@@ -6,7 +6,9 @@ Cloudflare Worker serving imagery API keys to OSM editors at
     GET /<imageryId>   ->  200 text/plain (the key)  |  404
 
 `<imageryId>` is the Editor Layer Index id (`Mapbox`, `mapbox_locator_overlay`,
-`tf-cycle`, ...). Requests need a `User-Agent` naming the editor (osm-gpui sends
+`tf-cycle`, ...), or `azure-maps` for the Azure Maps imagery osm-gpui adds in
+place of Bing (use the Azure Maps account's primary key; keep the secondary for
+rotation). An id with no key in `API_KEYS` is a 404 and the editor hides that layer. Requests need a `User-Agent` naming the editor (osm-gpui sends
 `osm-gpui/<version>`).
 
 ## Deploy
