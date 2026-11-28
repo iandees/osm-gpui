@@ -5,6 +5,7 @@
 //! location for populating the Imagery menu. Only `tms` type entries are
 //! supported — WMS, Bing, and other types are filtered out.
 
+pub mod api_key;
 pub mod esri;
 
 use std::fs;
