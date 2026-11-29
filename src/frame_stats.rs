@@ -206,9 +206,14 @@ const MAX_STALL_SAMPLES: usize = 8;
 /// `sample` on this process for two seconds, which records what the UI
 /// thread is doing while it is stuck. The report goes to
 /// `$OSM_GPUI_STALL_DIR` (default `~/osm-gpui-stalls`) and its path is
-/// printed as `STALL t+<s>s gap>=<ms> sample=<path>`. Only on macOS.
+/// printed as `STALL t+<s>s gap>=<ms> sample=<path>`. Only on macOS, and only
+/// with `OSM_GPUI_STALL_SAMPLES=1`.
 fn spawn_stall_watchdog(started: Instant) {
-    if !cfg!(target_os = "macos") {
+    // Opt-in: the app draws only when something changes, so a long gap
+    // between frames is usually the user pausing, not a hang, and each
+    // sample is a file of a megabyte or two.
+    let wanted = std::env::var("OSM_GPUI_STALL_SAMPLES").is_ok_and(|v| !v.is_empty() && v != "0");
+    if !cfg!(target_os = "macos") || !wanted {
         return;
     }
     let dir = std::env::var_os("OSM_GPUI_STALL_DIR")
