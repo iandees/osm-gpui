@@ -1,6 +1,6 @@
 //! A picture shown full size over the window, with zoom (wheel, Cmd or Ctrl +
 //! trackpad scroll, pinch, double-click to reset) and pan (drag, or trackpad
-//! scroll). Escape or the close button closes it. Extension panels open it
+//! scroll). Escape, the close button or a click outside the picture closes it. Extension panels open it
 //! with a double-click on a picture.
 
 use std::sync::Arc;
@@ -77,6 +77,20 @@ impl View {
         self.y += dy;
         self.clamp(w, h);
     }
+}
+
+/// Where the picture is actually drawn, `(left, top, right, bottom)` in
+/// window pixels: the fitted image inside the zoomed box.
+fn picture_rect(img_w: f32, img_h: f32, w: f32, h: f32, view: &View) -> (f32, f32, f32, f32) {
+    let (bw, bh) = (w * view.zoom, h * view.zoom);
+    if img_w <= 0.0 || img_h <= 0.0 {
+        return (view.x, view.y, view.x + bw, view.y + bh);
+    }
+    let fit = (bw / img_w).min(bh / img_h);
+    let (dw, dh) = (img_w * fit, img_h * fit);
+    let l = view.x + (bw - dw) / 2.0;
+    let t = view.y + (bh - dh) / 2.0;
+    (l, t, l + dw, t + dh)
 }
 
 /// The picture open full size, if any.
@@ -205,9 +219,25 @@ impl MapViewer {
                 }))
                 .on_mouse_up(
                     gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        if let Some(view) = this.viewer_view() {
-                            view.drag = None;
+                    cx.listener(|this, ev: &gpui::MouseUpEvent, window, cx| {
+                        let size = window.viewport_size();
+                        let (w, h) = (size.width.as_f32(), size.height.as_f32());
+                        let Some(open) = this.image_viewer.as_mut() else {
+                            return;
+                        };
+                        let isz = open.image.size(0);
+                        let (iw, ih) = (isz.width.0 as f32, isz.height.0 as f32);
+                        let rect = picture_rect(iw, ih, w, h, &open.view);
+                        let (mx, my) = (ev.position.x.as_f32(), ev.position.y.as_f32());
+                        // A click (not a drag) on the backdrop dismisses.
+                        let clicked_backdrop = open.view.drag.is_some_and(|((sx, sy), _)| {
+                            (mx - sx).abs() < 4.0
+                                && (my - sy).abs() < 4.0
+                                && (sx < rect.0 || sx > rect.2 || sy < rect.1 || sy > rect.3)
+                        });
+                        open.view.drag = None;
+                        if clicked_backdrop && ev.click_count == 1 {
+                            this.image_viewer = None;
                         }
                         cx.notify();
                     }),
@@ -223,16 +253,25 @@ impl MapViewer {
                 )
                 .child(picture)
                 .child(
-                    div().absolute().top_3().right_3().child(
-                        Button::new("image-viewer-close")
-                            .ghost()
-                            .icon(IconName::Close)
-                            .tooltip(tr!("image_viewer.close"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.image_viewer = None;
-                                cx.notify();
-                            })),
-                    ),
+                    div()
+                        .absolute()
+                        .top_3()
+                        .right_3()
+                        .rounded_full()
+                        .bg(gpui::rgba(0x3c3c3cf2))
+                        .border_1()
+                        .border_color(gpui::rgba(0xffffff73))
+                        .child(
+                            Button::new("image-viewer-close")
+                                .ghost()
+                                .text_color(gpui::white())
+                                .icon(IconName::Close)
+                                .tooltip(tr!("image_viewer.close"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.image_viewer = None;
+                                    cx.notify();
+                                })),
+                        ),
                 )
                 .into_any_element(),
         )
@@ -265,6 +304,13 @@ mod tests {
         // The zoom is capped.
         v.zoom_at(0.0, 0.0, 1000.0, w, h);
         assert_eq!(v.zoom, MAX_ZOOM);
+    }
+
+    #[test]
+    fn picture_rect_is_the_fitted_image() {
+        // A 2:1 image in an 800x600 window: letterboxed top and bottom.
+        let r = picture_rect(200.0, 100.0, 800.0, 600.0, &View::default());
+        assert_eq!(r, (0.0, 100.0, 800.0, 500.0));
     }
 
     #[test]
