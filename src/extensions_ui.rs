@@ -492,38 +492,35 @@ impl MapViewer {
         }
     }
 
-    /// Arrows under a panel picture to its neighbours (one button per
-    /// direction): a click asks the extension to show that picture.
+    /// Arrows under a panel picture to its neighbours (one button per side
+    /// of the way the picture faces): a click asks the extension to show
+    /// that picture.
     fn neighbor_arrows(
         &self,
         key: usize,
         extension: &str,
-        neighbors: &[osm_gpui::extensions::runtime::Neighbor],
+        picture: &osm_gpui::extensions::runtime::Image,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        use osm_gpui::extensions::runtime::Direction;
+        use crate::image_viewer::{sides, Side};
+        let shown = sides(&picture.neighbors, picture.heading.unwrap_or(0.0));
         let mut row = div().flex().flex_row().justify_center().gap_1();
         // Left, ahead, behind, right: the order of a D-pad's middle row.
-        for (direction, icon) in [
-            (Direction::Left, IconName::ArrowLeft),
-            (Direction::Forward, IconName::ArrowUp),
-            (Direction::Back, IconName::ArrowDown),
-            (Direction::Right, IconName::ArrowRight),
+        for (side, icon) in [
+            (Side::Left, IconName::ArrowLeft),
+            (Side::Forward, IconName::ArrowUp),
+            (Side::Back, IconName::ArrowDown),
+            (Side::Right, IconName::ArrowRight),
         ] {
-            let Some(neighbor) = neighbors.iter().find(|n| n.direction == direction) else {
+            let Some(neighbor) = shown[side.index()] else {
                 continue;
             };
             let (extension, id) = (extension.to_string(), neighbor.id.clone());
             row = row.child(
-                Button::new(("extension-neighbor", key * 4 + direction as usize))
+                Button::new(("extension-neighbor", key * 4 + side.index()))
                     .small()
                     .icon(icon)
-                    .tooltip(match direction {
-                        Direction::Forward => tr!("image_viewer.forward"),
-                        Direction::Right => tr!("image_viewer.right"),
-                        Direction::Back => tr!("image_viewer.back"),
-                        Direction::Left => tr!("image_viewer.left"),
-                    })
+                    .tooltip(side.tooltip())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.extension_marker_clicked(&extension, &id, cx);
                     })),
@@ -568,6 +565,7 @@ impl MapViewer {
                     image.clone(),
                     crate::image_viewer::ViewerSource {
                         url: picture.url.clone(),
+                        heading: picture.heading,
                         neighbors: picture.neighbors.clone(),
                         ..source
                     },
@@ -1008,6 +1006,7 @@ impl MapViewer {
                                 extension: open.extension.clone(),
                                 panel: open.id.clone(),
                                 url: p.url.clone(),
+                                heading: p.heading,
                                 neighbors: p.neighbors.clone(),
                             };
                             div()
@@ -1062,12 +1061,7 @@ impl MapViewer {
                 // A picture's neighbours as arrows under it.
                 if let Element::Picture(p) = el {
                     if !p.neighbors.is_empty() {
-                        body = body.child(self.neighbor_arrows(
-                            key,
-                            &open.extension,
-                            &p.neighbors,
-                            cx,
-                        ));
+                        body = body.child(self.neighbor_arrows(key, &open.extension, p, cx));
                     }
                 }
             }

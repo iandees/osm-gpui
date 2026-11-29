@@ -35,7 +35,7 @@ mod bindings {
 use std::cell::RefCell;
 
 pub use bindings::osm_gpui::extension::types::{
-    Bounds, Button, ButtonStyle, Direction, Element, FeatureKind, FeatureRef, HttpMethod, HttpRequest,
+    Bounds, Button, ButtonStyle, Element, FeatureKind, FeatureRef, HttpMethod, HttpRequest,
     HttpResponse, Image, LatLon, Marker, Neighbor, Panel, TextInput,
 };
 

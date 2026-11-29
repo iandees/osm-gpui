@@ -5,9 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use super::runtime::{
-    secret_name, Bounds, Direction, Element, FeatureRef, MemorySecrets, SecretStore,
-};
+use super::runtime::{secret_name, Bounds, Element, FeatureRef, MemorySecrets, SecretStore};
 use super::*;
 use crate::http::fake::{ok, FakeClient};
 use crate::http::{HttpClient, Method};
@@ -690,13 +688,18 @@ mod street_photos {
                 _ => None,
             })
             .unwrap();
-        let neighbors: Vec<(&str, bool)> = picture
-            .neighbors
-            .iter()
-            .map(|n| (n.id.as_str(), matches!(n.direction, Direction::Forward)))
-            .collect();
-        assert!(neighbors.contains(&("ID-next", true)), "{neighbors:?}");
-        assert!(neighbors.contains(&("ID-prev", false)), "{neighbors:?}");
+        // The camera faces 334 degrees. With no position given for a link,
+        // the next photo is taken to lie that way and the previous behind.
+        assert_eq!(picture.heading, Some(334.0));
+        let bearing = |id: &str| {
+            picture
+                .neighbors
+                .iter()
+                .find(|n| n.id == id)
+                .map(|n| n.bearing)
+        };
+        assert_eq!(bearing("ID-next"), Some(334.0));
+        assert_eq!(bearing("ID-prev"), Some(154.0));
     }
 
     #[test]
@@ -788,7 +791,7 @@ mod older_api_versions {
         ),
         (
             "0.4.0",
-            "be6fe27d64624e17cbc2b97ae0aa01b1c26f628cf43fa20fa7ea1d349f294f3f",
+            "76056dcdab510d839803228c732783f16633c18d26ee3d74457568ed93bd56dc",
         ),
     ];
 

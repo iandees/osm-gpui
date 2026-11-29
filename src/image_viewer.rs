@@ -16,7 +16,7 @@ use gpui_component::{
 use osm_gpui::settings_store;
 use osm_gpui::tr;
 
-use osm_gpui::extensions::runtime::{Direction, Neighbor};
+use osm_gpui::extensions::runtime::Neighbor;
 
 use crate::panorama::{self, Look};
 use crate::MapViewer;
@@ -103,7 +103,65 @@ pub(crate) struct ViewerSource {
     pub extension: String,
     pub panel: String,
     pub url: String,
+    /// The compass direction the picture faces, when known.
+    pub heading: Option<f32>,
     pub neighbors: Vec<Neighbor>,
+}
+
+/// A side of the view an arrow to a neighbour sits on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Forward,
+    Right,
+    Back,
+    Left,
+}
+
+impl Side {
+    /// Its place in the array [`sides`] returns.
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+
+    /// How far round from straight ahead it is, degrees (clockwise).
+    fn centre(self) -> f32 {
+        match self {
+            Side::Forward => 0.0,
+            Side::Right => 90.0,
+            Side::Back => 180.0,
+            Side::Left => -90.0,
+        }
+    }
+
+    pub(crate) fn tooltip(self) -> gpui::SharedString {
+        match self {
+            Side::Forward => tr!("image_viewer.forward"),
+            Side::Right => tr!("image_viewer.right"),
+            Side::Back => tr!("image_viewer.back"),
+            Side::Left => tr!("image_viewer.left"),
+        }
+    }
+}
+
+/// The neighbour to show on each side (indexed by [`Side::index`]) of a
+/// view facing compass `heading`: of those whose bearing lies in a side's
+/// quarter, the one closest to straight that way.
+pub(crate) fn sides(neighbors: &[Neighbor], heading: f32) -> [Option<&Neighbor>; 4] {
+    let mut out: [Option<(f32, &Neighbor)>; 4] = [None; 4];
+    for n in neighbors {
+        let relative = (n.bearing - heading + 540.0).rem_euclid(360.0) - 180.0;
+        let side = match relative.abs() {
+            a if a <= 45.0 => Side::Forward,
+            a if a > 135.0 => Side::Back,
+            _ if relative > 0.0 => Side::Right,
+            _ => Side::Left,
+        };
+        let off = ((relative - side.centre() + 540.0).rem_euclid(360.0) - 180.0).abs();
+        if out[side.index()].is_none_or(|(best, _)| off < best) {
+            out[side.index()] = Some((off, n));
+        }
+    }
+    out.map(|o| o.map(|(_, n)| n))
 }
 
 /// The picture open full size, if any.
@@ -227,13 +285,17 @@ impl Open {
         self.view.drag.is_some() || self.pano.as_ref().is_some_and(|p| p.drag.is_some())
     }
 
-    /// The neighbour to go to in `direction`, if the picture has one.
-    fn neighbor(&self, direction: Direction) -> Option<&Neighbor> {
-        self.source
-            .as_ref()?
-            .neighbors
-            .iter()
-            .find(|n| n.direction == direction)
+    /// The compass direction the viewer looks: the way the picture faces,
+    /// turned by where a 360 photo is looked at.
+    fn view_heading(&self) -> f32 {
+        let facing = self.source.as_ref().and_then(|s| s.heading).unwrap_or(0.0);
+        facing + self.pano.as_ref().map_or(0.0, |p| p.look.yaw.to_degrees())
+    }
+
+    /// The neighbour to go to on `side` of what is in view, if there is one.
+    fn neighbor(&self, side: Side) -> Option<&Neighbor> {
+        let source = self.source.as_ref()?;
+        sides(&source.neighbors, self.view_heading())[side.index()]
     }
 }
 
@@ -279,29 +341,18 @@ impl MapViewer {
         (width.max(1.0), (column * 0.5).floor().max(1.0))
     }
 
-    /// An arrow to the neighbour in `direction`, or a blank of its size.
-    fn viewer_arrow(
-        &self,
-        direction: Direction,
-        icon: IconName,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// An arrow to the neighbour on `side`, or a blank of its size.
+    fn viewer_arrow(&self, side: Side, icon: IconName, cx: &mut Context<Self>) -> AnyElement {
         let Some(open) = self.image_viewer.as_ref() else {
             return div().size_8().into_any_element();
         };
-        let (Some(neighbor), Some(source)) = (open.neighbor(direction), open.source.as_ref())
-        else {
+        let (Some(neighbor), Some(source)) = (open.neighbor(side), open.source.as_ref()) else {
             return div().size_8().into_any_element();
         };
         let (extension, id) = (source.extension.clone(), neighbor.id.clone());
-        Button::new(("image-viewer-go", direction as usize))
+        Button::new(("image-viewer-go", side.index()))
             .icon(icon)
-            .tooltip(match direction {
-                Direction::Forward => tr!("image_viewer.forward"),
-                Direction::Right => tr!("image_viewer.right"),
-                Direction::Back => tr!("image_viewer.back"),
-                Direction::Left => tr!("image_viewer.left"),
-            })
+            .tooltip(side.tooltip())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(open) = this.image_viewer.as_mut() {
                     open.loading = true;
@@ -391,19 +442,15 @@ impl MapViewer {
                         .items_center()
                         .gap_1()
                         .when(loading, |d| d.opacity(0.5))
-                        .child(self.viewer_arrow(Direction::Forward, IconName::ArrowUp, cx))
+                        .child(self.viewer_arrow(Side::Forward, IconName::ArrowUp, cx))
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
                                 .gap_1()
-                                .child(self.viewer_arrow(Direction::Left, IconName::ArrowLeft, cx))
-                                .child(self.viewer_arrow(Direction::Back, IconName::ArrowDown, cx))
-                                .child(self.viewer_arrow(
-                                    Direction::Right,
-                                    IconName::ArrowRight,
-                                    cx,
-                                )),
+                                .child(self.viewer_arrow(Side::Left, IconName::ArrowLeft, cx))
+                                .child(self.viewer_arrow(Side::Back, IconName::ArrowDown, cx))
+                                .child(self.viewer_arrow(Side::Right, IconName::ArrowRight, cx)),
                         ),
                 )
         });
@@ -551,6 +598,48 @@ mod tests {
         // The zoom is capped.
         v.zoom_at(0.0, 0.0, 1000.0, w, h);
         assert_eq!(v.zoom, MAX_ZOOM);
+    }
+
+    fn n(id: &str, bearing: f32) -> Neighbor {
+        Neighbor {
+            id: id.into(),
+            bearing,
+        }
+    }
+
+    fn ids(shown: [Option<&Neighbor>; 4]) -> Vec<Option<&str>> {
+        shown.map(|s| s.map(|n| n.id.as_str())).to_vec()
+    }
+
+    #[test]
+    fn arrows_follow_where_the_view_looks() {
+        // A street running north-south: the next photo is north, the
+        // previous south.
+        let along = [n("next", 0.0), n("prev", 180.0)];
+        // Looking north: next is ahead, previous behind.
+        assert_eq!(
+            ids(sides(&along, 0.0)),
+            [Some("next"), None, Some("prev"), None]
+        );
+        // Turning to look east (a sideways camera, or a 360 photo turned):
+        // next is on the left, previous on the right.
+        assert_eq!(
+            ids(sides(&along, 90.0)),
+            [None, Some("prev"), None, Some("next")]
+        );
+        // Looking south swaps ahead and behind; the compass wraps round.
+        assert_eq!(
+            ids(sides(&along, 180.0)),
+            [Some("prev"), None, Some("next"), None]
+        );
+        assert_eq!(
+            ids(sides(&[n("a", 359.0)], 2.0)),
+            [Some("a"), None, None, None]
+        );
+        // Two in one quarter: the one closer to straight wins.
+        let two = [n("off", 30.0), n("straight", 5.0)];
+        assert_eq!(ids(sides(&two, 0.0)), [Some("straight"), None, None, None]);
+        assert_eq!(ids(sides(&[], 0.0)), [None; 4]);
     }
 
     #[test]

@@ -96,6 +96,7 @@ fn element(v: types::Element) -> cur::Element {
         types::Element::Picture(i) => cur::Element::Picture(cur::Image {
             url: i.url,
             alt: i.alt,
+            heading: None,
             neighbors: Vec::new(),
         }),
         types::Element::Divider => cur::Element::Divider,

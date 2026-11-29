@@ -81,25 +81,25 @@ interface types {
         url: string,
         /// Said when the image cannot be shown.
         alt: string,
+        /// The compass direction the picture faces, degrees clockwise from
+        /// north (for a 360 picture, the direction of its middle), when
+        /// known. The arrows to neighbours are laid out relative to it, and
+        /// to where the viewer looks in a 360 picture.
+        heading: option<f32>,
         /// Other pictures to go to from this one (the next photo along the
-        /// street, say). While the picture is open in the app's viewer, each
-        /// is an arrow on it; a click calls `marker-clicked` with its id,
-        /// and the extension answers by showing that picture's panel. At
-        /// most one per direction is shown.
+        /// street, say). While the picture is open, each is an arrow, ahead,
+        /// right, behind or left of where the viewer looks (one per side: the
+        /// one closest to straight that way); a click calls
+        /// `marker-clicked` with its id, and the extension answers by showing that picture's
+        /// panel.
         neighbors: list<neighbor>,
-    }
-
-    /// Which way a neighbouring picture lies, seen from the one shown.
-    enum direction {
-        forward,
-        right,
-        back,
-        left,
     }
 
     record neighbor {
         id: string,
-        direction: direction,
+        /// The compass direction to it from this picture, degrees clockwise
+        /// from north.
+        bearing: f32,
     }
 
     enum button-style {
