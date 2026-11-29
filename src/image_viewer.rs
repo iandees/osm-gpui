@@ -1,4 +1,4 @@
-//! A picture shown full size over the window, with zoom (wheel, Cmd or Ctrl +
+//! A picture shown full size in a pane above the map, with zoom (wheel, Cmd or Ctrl +
 //! trackpad scroll, pinch, double-click to reset) and pan (drag, or trackpad
 //! scroll). Escape or the close button closes it. Extension panels open it
 //! with a double-click on a picture. A 360° photo (an equirectangular
@@ -15,6 +15,8 @@ use gpui_component::{
 };
 use osm_gpui::settings_store;
 use osm_gpui::tr;
+
+use osm_gpui::extensions::runtime::{Direction, Neighbor};
 
 use crate::panorama::{self, Look};
 use crate::MapViewer;
@@ -93,16 +95,41 @@ struct Pano {
     moved: Instant,
 }
 
+/// Where a picture opened from an extension's panel comes from, so the
+/// viewer can follow the panel when the extension shows another picture
+/// (a neighbour's arrow was clicked).
+#[derive(Clone, Debug)]
+pub(crate) struct ViewerSource {
+    pub extension: String,
+    pub panel: String,
+    pub url: String,
+    pub neighbors: Vec<Neighbor>,
+}
+
 /// The picture open full size, if any.
 pub(crate) struct Open {
     image: Arc<RenderImage>,
     view: View,
     /// Set for a 360° photo, which ignores `view`.
     pano: Option<Pano>,
+    /// The size of the pane the picture is drawn in, as of the last frame.
+    pane: (f32, f32),
+    /// The panel picture shown, followed as the panel changes.
+    pub(crate) source: Option<ViewerSource>,
+    /// The panel shows another picture that is still downloading.
+    pub(crate) loading: bool,
+}
+
+/// Window position of the pane's top-left corner.
+fn pane_origin() -> (f32, f32) {
+    (
+        MapViewer::MODE_PANEL_WIDTH,
+        crate::menu::top_chrome_height().as_f32(),
+    )
 }
 
 impl Open {
-    fn new(image: Arc<RenderImage>) -> Self {
+    fn new(image: Arc<RenderImage>, source: Option<ViewerSource>) -> Self {
         let size = image.size(0);
         let pano =
             panorama::is_equirectangular(size.width.0.max(0) as u32, size.height.0.max(0) as u32)
@@ -116,17 +143,36 @@ impl Open {
             image,
             view: View::default(),
             pano,
+            pane: (1.0, 1.0),
+            source,
+            loading: false,
         }
     }
 
-    fn zoom_at(&mut self, px: f32, py: f32, factor: f32, w: f32, h: f32) {
+    /// Show another picture in place of this one, keeping the pane.
+    pub(crate) fn show(&mut self, image: Arc<RenderImage>, source: ViewerSource) {
+        let pane = self.pane;
+        *self = Open::new(image, Some(source));
+        self.pane = pane;
+    }
+
+    /// Window position to pane-local.
+    fn local(x: f32, y: f32) -> (f32, f32) {
+        let (ox, oy) = pane_origin();
+        (x - ox, y - oy)
+    }
+
+    fn zoom_at(&mut self, x: f32, y: f32, factor: f32) {
+        let (w, h) = self.pane;
+        let (x, y) = Self::local(x, y);
         match &mut self.pano {
             Some(p) => p.look.zoom_by(factor),
-            None => self.view.zoom_at(px, py, factor, w, h),
+            None => self.view.zoom_at(x, y, factor, w, h),
         }
     }
 
-    fn pan_by(&mut self, dx: f32, dy: f32, w: f32, h: f32) {
+    fn pan_by(&mut self, dx: f32, dy: f32) {
+        let (w, h) = self.pane;
         match &mut self.pano {
             Some(p) => p.look.turn_by_pixels(dx, dy, w),
             None => self.view.pan_by(dx, dy, w, h),
@@ -147,7 +193,8 @@ impl Open {
         }
     }
 
-    fn drag_to(&mut self, x: f32, y: f32, w: f32, h: f32) {
+    fn drag_to(&mut self, x: f32, y: f32) {
+        let (w, h) = self.pane;
         match &mut self.pano {
             Some(Pano {
                 look,
@@ -179,17 +226,90 @@ impl Open {
     fn dragging(&self) -> bool {
         self.view.drag.is_some() || self.pano.as_ref().is_some_and(|p| p.drag.is_some())
     }
+
+    /// The neighbour to go to in `direction`, if the picture has one.
+    fn neighbor(&self, direction: Direction) -> Option<&Neighbor> {
+        self.source
+            .as_ref()?
+            .neighbors
+            .iter()
+            .find(|n| n.direction == direction)
+    }
 }
 
 impl MapViewer {
+    /// Open a picture that has no panel behind it (no arrows, nothing to
+    /// follow).
+    #[allow(dead_code)]
     pub(crate) fn open_image_viewer(&mut self, image: Arc<RenderImage>, cx: &mut Context<Self>) {
-        self.image_viewer = Some(Open::new(image));
+        self.image_viewer = Some(Open::new(image, None));
         cx.notify();
     }
 
-    /// Escape closes the full-size view. Returns whether one was open.
+    /// Open a picture from an extension's panel; the viewer follows that
+    /// panel and shows arrows for the picture's neighbours.
+    pub(crate) fn open_image_viewer_from(
+        &mut self,
+        image: Arc<RenderImage>,
+        source: ViewerSource,
+        cx: &mut Context<Self>,
+    ) {
+        self.image_viewer = Some(Open::new(image, Some(source)));
+        cx.notify();
+    }
+
+    /// Escape closes the viewer. Returns whether one was open.
     pub(crate) fn close_image_viewer(&mut self) -> bool {
         self.image_viewer.take().is_some()
+    }
+
+    /// The pane's size in the window: the map column's width, half its
+    /// height when a picture is open, none otherwise.
+    pub(crate) fn image_viewer_pane_size(
+        &self,
+        window_size: gpui::Size<gpui::Pixels>,
+    ) -> (f32, f32) {
+        if self.image_viewer.is_none() {
+            return (0.0, 0.0);
+        }
+        let width = window_size.width.as_f32() - self.side_panel_width - Self::MODE_PANEL_WIDTH;
+        let column = window_size.height.as_f32()
+            - crate::status_bar::STATUS_BAR_HEIGHT
+            - crate::menu::top_chrome_height().as_f32();
+        (width.max(1.0), (column * 0.5).floor().max(1.0))
+    }
+
+    /// An arrow to the neighbour in `direction`, or a blank of its size.
+    fn viewer_arrow(
+        &self,
+        direction: Direction,
+        icon: IconName,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(open) = self.image_viewer.as_ref() else {
+            return div().size_8().into_any_element();
+        };
+        let (Some(neighbor), Some(source)) = (open.neighbor(direction), open.source.as_ref())
+        else {
+            return div().size_8().into_any_element();
+        };
+        let (extension, id) = (source.extension.clone(), neighbor.id.clone());
+        Button::new(("image-viewer-go", direction as usize))
+            .icon(icon)
+            .tooltip(match direction {
+                Direction::Forward => tr!("image_viewer.forward"),
+                Direction::Right => tr!("image_viewer.right"),
+                Direction::Back => tr!("image_viewer.back"),
+                Direction::Left => tr!("image_viewer.left"),
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(open) = this.image_viewer.as_mut() {
+                    open.loading = true;
+                }
+                this.extension_marker_clicked(&extension, &id, cx);
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     pub(crate) fn render_image_viewer(
@@ -197,13 +317,13 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let size = window.viewport_size();
-        let (w, h) = (size.width.as_f32(), size.height.as_f32());
+        let (w, h) = self.image_viewer_pane_size(window.viewport_size());
         let open = self.image_viewer.as_mut()?;
+        open.pane = (w, h);
         let dragging = open.dragging();
+        let loading = open.loading;
 
         let picture = if let Some(pano) = &mut open.pano {
-            // Re-project when the look or the window changed.
             // While the look is changing, draw small so it keeps up; a
             // moment after it stops, draw it sharp.
             if !matches!(&pano.frame, Some((l, _, _)) if *l == pano.look) {
@@ -251,53 +371,82 @@ impl MapViewer {
             )
         };
 
+        let has_neighbors = self
+            .image_viewer
+            .as_ref()
+            .and_then(|o| o.source.as_ref())
+            .is_some_and(|s| !s.neighbors.is_empty());
+        let arrows = has_neighbors.then(|| {
+            div()
+                .absolute()
+                .bottom_3()
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1()
+                        .when(loading, |d| d.opacity(0.5))
+                        .child(self.viewer_arrow(Direction::Forward, IconName::ArrowUp, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .child(self.viewer_arrow(Direction::Left, IconName::ArrowLeft, cx))
+                                .child(self.viewer_arrow(Direction::Back, IconName::ArrowDown, cx))
+                                .child(self.viewer_arrow(
+                                    Direction::Right,
+                                    IconName::ArrowRight,
+                                    cx,
+                                )),
+                        ),
+                )
+        });
+
         Some(
             div()
                 .id("image-viewer")
-                .absolute()
-                .inset_0()
-                .occlude()
+                .relative()
+                .flex_shrink_0()
+                .w_full()
+                .h(px(h))
                 .overflow_hidden()
-                .bg(gpui::rgba(0x000000f0))
+                .bg(gpui::rgb(0x101010))
                 .when(dragging, |d| d.cursor_grabbing())
                 .when(!dragging, |d| d.cursor_grab())
-                .on_scroll_wheel(
-                    cx.listener(|this, ev: &gpui::ScrollWheelEvent, window, cx| {
-                        let size = window.viewport_size();
-                        let (w, h) = (size.width.as_f32(), size.height.as_f32());
-                        let (px_, py_) = (ev.position.x.as_f32(), ev.position.y.as_f32());
-                        let sign = if settings_store::snapshot().invert_scroll_zoom {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        let zoom_modifier = ev.modifiers.platform || ev.modifiers.control;
-                        let Some(view) = this.image_viewer.as_mut() else {
-                            return;
-                        };
-                        match ev.delta {
-                            gpui::ScrollDelta::Lines(d) => {
-                                view.zoom_at(px_, py_, (sign * d.y * 0.15).exp(), w, h)
-                            }
-                            gpui::ScrollDelta::Pixels(d) if zoom_modifier => {
-                                view.zoom_at(px_, py_, (sign * d.y.as_f32() * 0.01).exp(), w, h)
-                            }
-                            gpui::ScrollDelta::Pixels(d) => {
-                                view.pan_by(d.x.as_f32(), d.y.as_f32(), w, h)
-                            }
+                .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, _, cx| {
+                    let (px_, py_) = (ev.position.x.as_f32(), ev.position.y.as_f32());
+                    let sign = if settings_store::snapshot().invert_scroll_zoom {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let zoom_modifier = ev.modifiers.platform || ev.modifiers.control;
+                    let Some(view) = this.image_viewer.as_mut() else {
+                        return;
+                    };
+                    match ev.delta {
+                        gpui::ScrollDelta::Lines(d) => {
+                            view.zoom_at(px_, py_, (sign * d.y * 0.15).exp())
                         }
-                        cx.notify();
-                    }),
-                )
-                .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, window, cx| {
-                    let size = window.viewport_size();
+                        gpui::ScrollDelta::Pixels(d) if zoom_modifier => {
+                            view.zoom_at(px_, py_, (sign * d.y.as_f32() * 0.01).exp())
+                        }
+                        gpui::ScrollDelta::Pixels(d) => view.pan_by(d.x.as_f32(), d.y.as_f32()),
+                    }
+                    cx.notify();
+                }))
+                .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
                     if let Some(view) = this.image_viewer.as_mut() {
                         view.zoom_at(
                             ev.position.x.as_f32(),
                             ev.position.y.as_f32(),
                             ev.delta.exp(),
-                            size.width.as_f32(),
-                            size.height.as_f32(),
                         );
                     }
                     cx.notify();
@@ -311,25 +460,22 @@ impl MapViewer {
                         if ev.click_count >= 2 {
                             open.reset();
                         } else {
-                            open.press(ev.position.x.as_f32(), ev.position.y.as_f32());
+                            let (x, y) =
+                                Open::local(ev.position.x.as_f32(), ev.position.y.as_f32());
+                            open.press(x, y);
                         }
                         cx.notify();
                     }),
                 )
-                .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
-                    let size = window.viewport_size();
+                .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
                     let Some(open) = this.image_viewer.as_mut() else {
                         return;
                     };
                     if !open.dragging() {
                         return;
                     }
-                    open.drag_to(
-                        ev.position.x.as_f32(),
-                        ev.position.y.as_f32(),
-                        size.width.as_f32(),
-                        size.height.as_f32(),
-                    );
+                    let (x, y) = Open::local(ev.position.x.as_f32(), ev.position.y.as_f32());
+                    open.drag_to(x, y);
                     cx.notify();
                 }))
                 .on_mouse_up(
@@ -351,6 +497,17 @@ impl MapViewer {
                     }),
                 )
                 .children(picture)
+                .when(loading, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top_3()
+                            .left_3()
+                            .text_color(gpui::rgb(0xcccccc))
+                            .child(tr!("image_viewer.loading")),
+                    )
+                })
+                .children(arrows)
                 .child(
                     div().absolute().top_3().right_3().child(
                         Button::new("image-viewer-close")

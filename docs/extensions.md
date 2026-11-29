@@ -319,7 +319,7 @@ A `Panel` is a title and a list of elements, laid out top to bottom:
 | `Buttons(Vec<Button>)` | A row of buttons. Pressing one calls `panel_button` with the panel's id and the button's `id`. |
 | `Input(TextInput)` | A text box with an optional label. `value` is only its starting text. Set `secret: true` to mask it. |
 | `Link((label, url))` | A link that opens `url` in the browser. |
-| `Picture(Image { url, alt })` | A picture the app downloads (from a host your manifest allows) and shows at the panel's width, letterboxed; a double-click opens it full size over the window, with zoom and pan. `alt` is shown if it can't be loaded. |
+| `Picture(Image { url, alt, neighbors })` | A picture the app downloads (from a host your manifest allows) and shows at the panel's width, letterboxed; a double-click opens it in a pane above the map, with zoom and pan (a 360° picture, twice as wide as tall, opens as a look-around view). `alt` is shown if it can't be loaded. Each `Neighbor { id, direction }` (forward, right, back or left, at most one per direction is shown) becomes an arrow on the open picture; a click calls `marker_clicked` with its id, and the viewer follows when you show that picture in the same panel. Leave `neighbors` empty for none. |
 | `Divider` | A thin rule. |
 
 `button(id, label, style)` builds a `Button`. Its styles are `Primary`,
@@ -566,17 +566,17 @@ API version the app supports.
 
 ## API versions
 
-The WIT package version (`osm-gpui:extension@0.3.0`) is the API version. The
+The WIT package version (`osm-gpui:extension@0.4.0`) is the API version. The
 SDK's version matches it, and the index records which version each extension
 was built against.
 
 **An extension keeps working when the API moves on.** The app runs
 extensions built against every API version it lists in
-`SUPPORTED_API_VERSIONS` (today 0.1.0, 0.2.0 and 0.3.0), not only the newest. An
+`SUPPORTED_API_VERSIONS` (today 0.1.0, 0.2.0, 0.3.0 and 0.4.0), not only the newest. An
 extension built against an older version gets the host it was built for: it
 simply doesn't see what came later. For example, a 0.1 extension's markers
 have no heading, and it is never sent viewport or selection events; an
-extension older than 0.3 has no section in Settings and can't set a
+extension older than 0.4 has no neighbour arrows on its pictures; one older than 0.3 has no section in Settings and can't set a
 checkmark. You only
 need to rebuild against a newer SDK to use what it adds.
 

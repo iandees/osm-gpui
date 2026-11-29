@@ -16,7 +16,7 @@ use std::f64::consts::PI;
 use std::time::{Duration, Instant};
 
 use osm_gpui_extension_api::{
-    self as osm, Bounds, Element, HttpRequest, Image, LatLon, Marker, Panel,
+    self as osm, Bounds, Direction, Element, HttpRequest, Image, LatLon, Marker, Neighbor, Panel,
 };
 
 pub mod mvt;
@@ -75,6 +75,66 @@ impl Photo {
     pub fn picture_url(&self) -> Option<&str> {
         self.large_url.as_deref().or(self.thumb_url.as_deref())
     }
+}
+
+// --- Neighbours ---
+
+/// Photos farther than this (metres) from the one shown are not neighbours.
+const NEIGHBOR_RANGE_M: f64 = 60.0;
+/// Closer than this, a photo is the same spot (or the photo itself).
+const NEIGHBOR_MIN_M: f64 = 1.5;
+
+/// Metres east and north from `from` to `to`, good for short distances.
+fn offset_m(from: &Photo, to: &Photo) -> (f64, f64) {
+    const METERS_PER_DEGREE: f64 = 111_320.0;
+    let north = (to.lat - from.lat) * METERS_PER_DEGREE;
+    let east = (to.lon - from.lon) * METERS_PER_DEGREE * from.lat.to_radians().cos();
+    (east, north)
+}
+
+/// The photos to go to from `photo`: of those in `others`, the nearest one
+/// ahead of the camera, to its right, behind it and to its left (a photo
+/// with no known heading is taken to face north). A photo taken on another
+/// day counts as three times as far, so a walk along the street stays on its
+/// own pass.
+pub fn neighbors(photo: &Photo, others: &[&Photo]) -> Vec<Neighbor> {
+    let facing = f64::from(photo.heading.unwrap_or(0.0));
+    let mut best: [Option<(f64, &str)>; 4] = [None; 4];
+    for other in others.iter().filter(|o| o.id != photo.id) {
+        let (east, north) = offset_m(photo, other);
+        let distance = east.hypot(north);
+        if !(NEIGHBOR_MIN_M..=NEIGHBOR_RANGE_M).contains(&distance) {
+            continue;
+        }
+        let bearing = east.atan2(north).to_degrees();
+        let relative = (bearing - facing + 540.0).rem_euclid(360.0) - 180.0;
+        let slot = match relative.abs() {
+            a if a <= 45.0 => 0,
+            a if a > 135.0 => 2,
+            _ if relative > 0.0 => 1,
+            _ => 3,
+        };
+        let other_day = matches!((&photo.captured, &other.captured), (Some(a), Some(b)) if a != b);
+        let cost = if other_day { distance * 3.0 } else { distance };
+        if best[slot].is_none_or(|(c, _)| cost < c) {
+            best[slot] = Some((cost, other.id.as_str()));
+        }
+    }
+    let directions = [
+        Direction::Forward,
+        Direction::Right,
+        Direction::Back,
+        Direction::Left,
+    ];
+    best.iter()
+        .zip(directions)
+        .filter_map(|(b, direction)| {
+            b.map(|(_, id)| Neighbor {
+                id: id.to_string(),
+                direction,
+            })
+        })
+        .collect()
 }
 
 // --- Map tiles ---
@@ -505,6 +565,7 @@ impl<S: Source> Photos<S> {
             Some(url) => elements.push(Element::Picture(Image {
                 url: url.to_string(),
                 alt: osm::t("photo.no_picture"),
+                neighbors: neighbors(photo, &self.photos()),
             })),
             None => elements.push(Element::Muted(osm::t("photo.no_picture"))),
         }
@@ -546,6 +607,58 @@ impl<S: Source> Photos<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(id: &str, north_m: f64, east_m: f64, heading: Option<f32>) -> Photo {
+        Photo {
+            id: id.into(),
+            lat: 45.0 + north_m / 111_320.0,
+            lon: -93.0 + east_m / (111_320.0 * 45.0_f64.to_radians().cos()),
+            heading,
+            ..Default::default()
+        }
+    }
+
+    fn pairs(n: Vec<Neighbor>) -> Vec<(String, Direction)> {
+        n.into_iter().map(|n| (n.id, n.direction)).collect()
+    }
+
+    #[test]
+    fn neighbours_are_the_nearest_photo_in_each_direction_of_the_camera() {
+        // Facing east: ahead is east, right is south, behind is west.
+        let me = at("me", 0.0, 0.0, Some(90.0));
+        let ahead = at("ahead", 0.0, 10.0, None);
+        let farther = at("farther", 0.0, 30.0, None);
+        let right = at("right", -12.0, 0.0, None);
+        let behind = at("behind", 1.0, -8.0, None);
+        let far_away = at("far", 0.0, 500.0, None);
+        let same_spot = at("same", 0.0, 0.5, None);
+        let all = [&me, &farther, &ahead, &right, &behind, &far_away, &same_spot];
+        assert_eq!(
+            pairs(neighbors(&me, &all)),
+            vec![
+                ("ahead".to_string(), Direction::Forward),
+                ("right".to_string(), Direction::Right),
+                ("behind".to_string(), Direction::Back),
+            ]
+        );
+        // With no heading the camera faces north, so east is on its right.
+        let north = at("n", 0.0, 0.0, None);
+        let n = neighbors(&north, &[&north, &ahead]);
+        assert_eq!(pairs(n), vec![("ahead".to_string(), Direction::Right)]);
+        assert!(neighbors(&north, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_photo_from_another_day_loses_to_a_slightly_farther_one_from_the_same_day() {
+        let mut me = at("me", 0.0, 0.0, Some(0.0));
+        me.captured = Some("2024-05-01".into());
+        let mut other_day = at("other", 10.0, 0.0, None);
+        other_day.captured = Some("2023-01-01".into());
+        let mut same_day = at("same-day", 20.0, 0.0, None);
+        same_day.captured = Some("2024-05-01".into());
+        let n = neighbors(&me, &[&other_day, &same_day]);
+        assert_eq!(pairs(n), vec![("same-day".to_string(), Direction::Forward)]);
+    }
 
     #[test]
     fn dates_from_millis() {

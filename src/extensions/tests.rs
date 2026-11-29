@@ -711,8 +711,8 @@ mod street_photos {
 
 mod older_api_versions {
     //! Extensions built against an older API version keep working: the
-    //! released MapRoulette 0.1.0 and 0.2.0 (built against API 0.1.0 and
-    //! 0.2.0, kept as fixtures) load and run in this app.
+    //! released MapRoulette 0.1.0, 0.2.0 and 0.3.0 (built against API 0.1.0,
+    //! 0.2.0 and 0.3.0, kept as fixtures) load and run in this app.
 
     use super::*;
 
@@ -737,7 +737,7 @@ mod older_api_versions {
             .collect();
         assert_eq!(
             older,
-            ["0.1.0", "0.2.0"],
+            ["0.1.0", "0.2.0", "0.3.0"],
             "add a fixture test for each older version"
         );
         for version in older {
@@ -762,6 +762,10 @@ mod older_api_versions {
         (
             "0.3.0",
             "2997644c30d8bf9412ff596267cccd6d222be4725762be9453be4f79528f7e5a",
+        ),
+        (
+            "0.4.0",
+            "be6fe27d64624e17cbc2b97ae0aa01b1c26f628cf43fa20fa7ea1d349f294f3f",
         ),
     ];
 
@@ -875,5 +879,28 @@ mod older_api_versions {
         ext.viewport_changed(context(15.0)).result.unwrap();
         ext.selection_changed(context(15.0)).result.unwrap();
         assert!(ext.settings(context(15.0)).result.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_0_3_extension_loads_runs_and_has_a_settings_section() {
+        let http = Arc::new(FakeClient::new(vec![
+            ok(200, TASKS),
+            ok(200, TASK),
+            ok(200, CHALLENGE),
+        ]));
+        let ext = LoadedExtension::load(
+            &fixture_of("0.3.0"),
+            services(http.clone(), Arc::new(MemorySecrets::default())),
+        )
+        .unwrap();
+        assert_eq!(ext.api_version, "0.3.0");
+
+        let out = ext.run_command(context(15.0), "tasks");
+        out.result.unwrap();
+        assert_eq!(markers(&out.effects).len(), 2);
+        let out = ext.marker_clicked(context(15.0), "317096925");
+        out.result.unwrap();
+        assert!(panel(&out.effects, "task").flatten().is_some());
+        assert!(ext.settings(context(15.0)).result.unwrap().is_some());
     }
 }

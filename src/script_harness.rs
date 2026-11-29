@@ -452,7 +452,7 @@ impl MapViewer {
         let to_window = |p: gpui::Point<gpui::Pixels>| {
             point(
                 p.x + px(MapViewer::MODE_PANEL_WIDTH),
-                p.y + crate::menu::top_chrome_height(),
+                p.y + crate::menu::top_chrome_height() + px(self.viewer_pane_height),
             )
         };
         match at {

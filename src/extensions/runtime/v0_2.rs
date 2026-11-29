@@ -1,19 +1,19 @@
 //! Extension API 0.2, kept so extensions built against it go on working.
 //!
-//! Its data types are the same as the current version's, so the bindings
-//! reuse them (`with`) and every host function passes straight through to
-//! the current implementation. What 0.2 lacks it never sees: it cannot set
+//! Its data types are the same as 0.3's, so the bindings reuse them (`with`)
+//! and every host function passes straight through to 0.3's, which adapts it
+//! to the current implementation. What 0.2 lacks it never sees: it cannot set
 //! a command's checkmark, and it has no settings section (the caller treats
 //! `settings` as `none` for it).
 
-use super::bindings::osm_gpui::extension::{host as cur_host, types as cur};
+use super::v0_3::{host as cur_host, types as cur};
 use super::HostState;
 
 wasmtime::component::bindgen!({
     path: "src/extensions/wit/v0_2",
     world: "extension",
     with: {
-        "osm-gpui:extension/types": super::bindings::osm_gpui::extension::types,
+        "osm-gpui:extension/types": super::v0_3::types,
     },
 });
 

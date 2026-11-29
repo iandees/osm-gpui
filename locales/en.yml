@@ -1712,3 +1712,7 @@ image_viewer:
   loading: "Loading the picture…"
   failed: "The picture could not be loaded"
   open: "Double-click to see it full size"
+  forward: "Go to the next photo ahead"
+  right: "Go to the photo on the right"
+  back: "Go to the photo behind"
+  left: "Go to the photo on the left"

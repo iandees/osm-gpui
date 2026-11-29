@@ -492,6 +492,52 @@ impl MapViewer {
         }
     }
 
+    /// Keep the picture viewer in step with the panel it was opened from:
+    /// when the extension shows another picture there (a neighbour's arrow
+    /// was clicked), show it once it has downloaded; when the panel is gone,
+    /// close the viewer.
+    pub(crate) fn sync_image_viewer(&mut self) {
+        let Some(open) = self.image_viewer.as_mut() else {
+            return;
+        };
+        let Some(source) = open.source.clone() else {
+            return;
+        };
+        let picture = self
+            .extensions
+            .panels
+            .iter()
+            .find(|p| p.extension == source.extension && p.id == source.panel)
+            .and_then(|p| {
+                p.panel.elements.iter().find_map(|el| match el {
+                    Element::Picture(i) => Some(i),
+                    _ => None,
+                })
+            });
+        let Some(picture) = picture else {
+            self.image_viewer = None;
+            return;
+        };
+        if picture.url == source.url {
+            open.loading = false;
+            return;
+        }
+        match self.extensions.images.get(&picture.url) {
+            Some(Picture::Ready(image)) => {
+                open.show(
+                    image.clone(),
+                    crate::image_viewer::ViewerSource {
+                        url: picture.url.clone(),
+                        neighbors: picture.neighbors.clone(),
+                        ..source
+                    },
+                );
+            }
+            Some(Picture::Failed) => open.loading = false,
+            _ => open.loading = true,
+        }
+    }
+
     /// Forget the calls waiting for extension `id`.
     fn drop_extension_queue(&mut self, id: &str) {
         if let Some(queue) = self.extensions.queue.remove(id) {
@@ -918,6 +964,12 @@ impl MapViewer {
                         // letterboxed; a double-click opens it full size.
                         Some(Picture::Ready(image)) => {
                             let full = image.clone();
+                            let source = crate::image_viewer::ViewerSource {
+                                extension: open.extension.clone(),
+                                panel: open.id.clone(),
+                                url: p.url.clone(),
+                                neighbors: p.neighbors.clone(),
+                            };
                             div()
                                 .id(("extension-picture", key))
                                 .w_full()
@@ -934,7 +986,11 @@ impl MapViewer {
                                 })
                                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                                     if ev.click_count() >= 2 {
-                                        this.open_image_viewer(full.clone(), cx);
+                                        this.open_image_viewer_from(
+                                            full.clone(),
+                                            source.clone(),
+                                            cx,
+                                        );
                                     }
                                 }))
                                 .child(
