@@ -249,11 +249,18 @@ impl EditableLayer for OsmLayer {
     }
 
     fn set_drag_preview(&mut self, node_ids: &HashSet<NodeId>, delta: Point<Pixels>) {
+        self.view.drag_ways = node_ids
+            .iter()
+            .filter_map(|id| self.derived.node_to_ways.get(id))
+            .flatten()
+            .copied()
+            .collect();
         self.view.drag_preview = Some((node_ids.clone(), delta));
     }
 
     fn clear_drag_preview(&mut self) {
         self.view.drag_preview = None;
+        self.view.drag_ways.clear();
     }
 
     fn node_drag_offset(&self, node_id: NodeId) -> Point<Pixels> {

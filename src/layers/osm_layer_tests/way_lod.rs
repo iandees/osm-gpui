@@ -428,6 +428,34 @@ fn a_drag_in_progress_draws_every_vertex() {
 }
 
 #[test]
+fn a_drag_only_draws_the_dragged_ways_in_full() {
+    // A second way with its own 0.2 m kink, apart from way 10.
+    let mut data = (*layer().store.osm_data.clone().unwrap()).clone();
+    let dlat = 0.0003;
+    for (id, lat, dlon) in [
+        (6, LAT + dlat, 0.0),
+        (7, LAT + dlat + 0.000002, 0.0005),
+        (8, LAT + dlat, 0.001),
+    ] {
+        data.nodes.insert(NodeId(id), node(id, lat, LON + dlon));
+    }
+    data.ways.insert(WayId(20), way(20, vec![6, 7, 8]));
+    let two = OsmLayer::new_with_data(LayerId(1), "t", Arc::new(data));
+    let mut one = layer();
+    let mut two = two;
+    let (one_base, two_base) = (scene_vertices(&one, 16.0), scene_vertices(&two, 16.0));
+    one.set_drag_preview(&HashSet::from([NodeId(4)]), point(px(3.0), px(0.0)));
+    two.set_drag_preview(&HashSet::from([NodeId(4)]), point(px(3.0), px(0.0)));
+    let (gained_one, gained_two) = (
+        scene_vertices(&one, 16.0) - one_base,
+        scene_vertices(&two, 16.0) - two_base,
+    );
+    assert!(gained_one > 0);
+    // Way 20 holds no dragged node, so it stays simplified.
+    assert_eq!(gained_two, gained_one);
+}
+
+#[test]
 fn repeated_frames_build_identical_scenes() {
     // The vertex-capacity hints carry over from frame to frame and must
     // not change what is drawn.

@@ -446,17 +446,14 @@ impl OsmLayer {
                 None => s,
             }
         };
-        // While nodes are being dragged the cached bounding boxes are stale,
-        // so draw every way in full.
-        let dragging = self.view.drag_preview.is_some();
+        // While nodes are being dragged, the ways through them have stale
+        // cached bounding boxes and move on screen, so those (and only
+        // those) are drawn in full; every other way keeps its normal LOD.
+        let drag_ways = &self.view.drag_ways;
         let hints = self.render.vertex_hints.snapshot();
         // The simplification tolerance in Web Mercator meters (nothing is
-        // dropped while dragging, for the same reason).
-        let tolerance_m = if dragging {
-            0.0
-        } else {
-            (lod.tolerance_px as f64 / ppm_x) as f32
-        };
+        // dropped from a dragged way, for the same reason).
+        let lod_tolerance_m = (lod.tolerance_px as f64 / ppm_x) as f32;
 
         // Area fills: painted before strokes so outlines and nodes stay on
         // top. Triangulation is cached (`way_fill_tris`, computed at
@@ -499,7 +496,7 @@ impl OsmLayer {
                 if !pb.intersects(view) {
                     continue;
                 }
-                if !dragging && !lod.fills(bbox_extent_px(pb, ppm_x, ppm_y)) {
+                if !lod.fills(bbox_extent_px(pb, ppm_x, ppm_y)) {
                     continue;
                 }
                 self.push_polygon_fill(
@@ -529,7 +526,7 @@ impl OsmLayer {
             if !bbox.intersects(view) {
                 continue;
             }
-            if !dragging && !lod.fills(bbox_extent_px(bbox, ppm_x, ppm_y)) {
+            if !drag_ways.contains(&i) && !lod.fills(bbox_extent_px(bbox, ppm_x, ppm_y)) {
                 continue;
             }
 
@@ -638,6 +635,8 @@ impl OsmLayer {
             }
             ways_in_view += 1;
 
+            let dragging = drag_ways.contains(&i);
+            let tolerance_m = if dragging { 0.0 } else { lod_tolerance_m };
             let detail = if dragging {
                 WayDetail::Full
             } else {
