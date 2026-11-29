@@ -483,14 +483,28 @@ impl MapViewer {
                     .then(|| (k.to_string(), v.to_string()))
             })
         };
-        let query = taginfo::plan(
-            taginfo_enabled(),
+        // Keys, values and popular keys come from the bundled snapshot
+        // (`osm_gpui::tagtrie`), instantly and without sending anything.
+        // Only related keys still ask taginfo, and a scripted run given
+        // canned taginfo answers keeps asking for all of them.
+        let planned = taginfo::plan(
+            true,
             which,
             &key_text,
             &typed,
             related.as_ref().map(|(k, v)| (k.as_str(), v.as_str())),
             self.object_info(&edit_features).0,
         );
+        let canned = crate::script_harness::script_mode()
+            && std::env::var_os(taginfo::FIXTURE_ENV).is_some();
+        let local = if canned {
+            None
+        } else {
+            planned
+                .as_ref()
+                .and_then(|q| osm_gpui::tagtrie::TagTrie::bundled().answer(q))
+        };
+        let query = planned.filter(|_| local.is_none() && taginfo_enabled());
         let lookup = self
             .tag_edit
             .tag_suggest
@@ -504,6 +518,7 @@ impl MapViewer {
             edit.suggest.target = Some(target);
             edit.suggest.highlight = None;
             match lookup {
+                _ if local.is_some() => edit.suggest.taginfo = local.unwrap_or_default(),
                 Lookup::Cached(items) => edit.suggest.taginfo = items,
                 // Keep the previous answer meanwhile; entries that no longer
                 // match the text are filtered out when the list is built.
