@@ -11,6 +11,8 @@ pub(crate) const MIN_FOV: f32 = 0.35;
 pub(crate) const MAX_FOV: f32 = 2.0;
 /// The widest the re-projected picture is made; the window scales it up.
 const MAX_OUT_WIDTH: u32 = 900;
+/// The width while the view is moving, so it keeps up.
+const DRAFT_OUT_WIDTH: u32 = 420;
 
 /// A full 360° picture is exactly twice as wide as it is tall.
 pub(crate) fn is_equirectangular(width: u32, height: u32) -> bool {
@@ -53,8 +55,13 @@ impl Look {
 }
 
 /// The size to render a window of `w`×`h` at.
-pub(crate) fn out_size(w: f32, h: f32) -> (u32, u32) {
-    let scale = (MAX_OUT_WIDTH as f32 / w.max(1.0)).min(1.0);
+pub(crate) fn out_size(w: f32, h: f32, draft: bool) -> (u32, u32) {
+    let cap = if draft {
+        DRAFT_OUT_WIDTH
+    } else {
+        MAX_OUT_WIDTH
+    };
+    let scale = (cap as f32 / w.max(1.0)).min(1.0);
     (((w * scale) as u32).max(1), ((h * scale) as u32).max(1))
 }
 
@@ -65,11 +72,36 @@ pub(crate) fn project(src: &[u8], sw: u32, sh: u32, look: Look, ow: u32, oh: u32
     if sw < 2 || sh < 2 || src.len() < (sw * sh * 4) as usize {
         return out;
     }
+    // Split the rows between the cores.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    let rows_per = oh.div_ceil(threads).max(1);
+    std::thread::scope(|s| {
+        for (n, chunk) in out.chunks_mut((rows_per * ow * 4) as usize).enumerate() {
+            let first = n as u32 * rows_per;
+            s.spawn(move || project_rows(src, sw, sh, look, ow, oh, first, chunk));
+        }
+    });
+    out
+}
+
+/// The rows of [`project`] from `first` on that fit in `out`.
+#[allow(clippy::too_many_arguments)]
+fn project_rows(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    look: Look,
+    ow: u32,
+    oh: u32,
+    first: u32,
+    out: &mut [u8],
+) {
     let f = (ow as f32 / 2.0) / (look.fov / 2.0).tan();
     let (sp, cp) = look.pitch.sin_cos();
     let (sy, cy) = look.yaw.sin_cos();
     let (swf, shf) = (sw as f32, sh as f32);
-    for j in 0..oh {
+    for row in 0..(out.len() as u32 / (ow * 4)) {
+        let j = first + row;
         let y = -(j as f32 + 0.5 - oh as f32 / 2.0);
         for i in 0..ow {
             let x = i as f32 + 0.5 - ow as f32 / 2.0;
@@ -90,7 +122,7 @@ pub(crate) fn project(src: &[u8], sw: u32, sh: u32, look: Look, ow: u32, oh: u32
             let y1p = (y0 + 1).min(sh - 1);
             let at = |px: u32, py: u32| ((py * sw + px) * 4) as usize;
             let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1p), at(x1, y1p));
-            let o = ((j * ow + i) * 4) as usize;
+            let o = ((row * ow + i) * 4) as usize;
             for ch in 0..3 {
                 let top = src[a + ch] as f32 * (1.0 - fu) + src[b + ch] as f32 * fu;
                 let bottom = src[c + ch] as f32 * (1.0 - fu) + src[d + ch] as f32 * fu;
@@ -98,7 +130,6 @@ pub(crate) fn project(src: &[u8], sw: u32, sh: u32, look: Look, ow: u32, oh: u32
             }
         }
     }
-    out
 }
 
 /// [`project`] as an image gpui can draw.

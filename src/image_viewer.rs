@@ -6,6 +6,7 @@
 //! drag or scroll to turn, wheel or pinch to change the field of view.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, RenderImage, Window};
 use gpui_component::{
@@ -88,6 +89,8 @@ struct Pano {
     /// A drag in progress: where it started and the look then.
     drag: Option<((f32, f32), Look)>,
     frame: Option<(Look, (u32, u32), Arc<RenderImage>)>,
+    /// When the look last changed.
+    moved: Instant,
 }
 
 /// The picture open full size, if any.
@@ -107,6 +110,7 @@ impl Open {
                     look: Look::default(),
                     drag: None,
                     frame: None,
+                    moved: Instant::now() - Duration::from_secs(1),
                 });
         Self {
             image,
@@ -200,8 +204,23 @@ impl MapViewer {
 
         let picture = if let Some(pano) = &mut open.pano {
             // Re-project when the look or the window changed.
-            let out = panorama::out_size(w, h);
+            // While the look is changing, draw small so it keeps up; a
+            // moment after it stops, draw it sharp.
+            if !matches!(&pano.frame, Some((l, _, _)) if *l == pano.look) {
+                pano.moved = Instant::now();
+            }
+            let settle = Duration::from_millis(200);
+            let draft = pano.moved.elapsed() < settle;
+            let out = panorama::out_size(w, h, draft);
             let fresh = matches!(&pano.frame, Some((l, o, _)) if *l == pano.look && *o == out);
+            if draft {
+                let wait = settle.saturating_sub(pano.moved.elapsed()) + Duration::from_millis(20);
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
             if !fresh {
                 if let Some(image) = panorama::render(&open.image, pano.look, out.0, out.1) {
                     let new = (pano.look, out, Arc::new(image));
