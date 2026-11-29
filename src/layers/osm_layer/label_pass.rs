@@ -649,6 +649,7 @@ impl OsmLayer {
             .and_then(|p| p.fade_end)
             .max(line_fade_end);
         if labels::wants_frame(step, fade_end, now) {
+            crate::frame_stats::count("redraw.requested_by_labels", 1);
             window.request_animation_frame();
         }
         if step == labels::Step::HideAndWait {

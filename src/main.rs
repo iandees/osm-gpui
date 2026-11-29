@@ -4232,6 +4232,9 @@ impl MapViewer {
     /// other precise-scrolling device (pixel deltas) pans, as in native Mac
     /// apps — unless Cmd or Ctrl is held, which makes it zoom instead.
     fn handle_scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        // A touchpad pan arrives here, not as a drag: let a stats block show
+        // that the user was panning (see `frame_stats::spawn_periodic_report`).
+        osm_gpui::frame_stats::count("ctx.wheel_events", 1);
         let position = self.window_to_map(event.position);
         let zoom_modifier = event.modifiers.platform || event.modifiers.control;
         // Read live so the Settings switch applies at once, without a restart.
@@ -6891,6 +6894,7 @@ impl Render for MapViewer {
         let zoom_level = self.viewport.zoom_level();
         let (total_tiles, cached_files, osm_objects) = self.get_layer_stats();
         let fps = self.tick_fps();
+        osm_gpui::frame_stats::heartbeat();
         // What was going on during this frame, for reading a stats block.
         osm_gpui::frame_stats::count("ctx.dragging", self.viewport.is_dragging as usize);
         osm_gpui::frame_stats::count("ctx.transfer_active", self.transfer.is_some() as usize);

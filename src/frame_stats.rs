@@ -175,6 +175,83 @@ pub fn spawn_periodic_report() {
         std::thread::sleep(Duration::from_secs(every));
         report(&format!("t+{}s", started.elapsed().as_secs()));
     });
+    spawn_stall_watchdog(started);
+}
+
+/// Milliseconds (since `beat_epoch`) of the last frame, for the watchdog.
+static LAST_BEAT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn beat_epoch() -> Instant {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    *EPOCH.get_or_init(Instant::now)
+}
+
+/// Call once per frame: tells the stall watchdog the UI thread is alive.
+#[inline]
+pub fn heartbeat() {
+    if enabled() {
+        LAST_BEAT_MS.store(
+            beat_epoch().elapsed().as_millis() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+}
+
+/// A frame gap longer than this counts as a stall.
+const STALL_AFTER: Duration = Duration::from_millis(250);
+/// At most this many stalls are sampled per run.
+const MAX_STALL_SAMPLES: usize = 8;
+
+/// While the UI thread draws no frame for [`STALL_AFTER`], run macOS
+/// `sample` on this process for two seconds, which records what the UI
+/// thread is doing while it is stuck. The report goes to
+/// `$OSM_GPUI_STALL_DIR` (default `~/osm-gpui-stalls`) and its path is
+/// printed as `STALL t+<s>s gap>=<ms> sample=<path>`. Only on macOS.
+fn spawn_stall_watchdog(started: Instant) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let dir = std::env::var_os("OSM_GPUI_STALL_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("osm-gpui-stalls"))
+        });
+    let Some(dir) = dir else { return };
+    let _ = beat_epoch();
+    std::thread::spawn(move || {
+        let pid = std::process::id();
+        let mut taken = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(50));
+            let last = LAST_BEAT_MS.load(std::sync::atomic::Ordering::Relaxed);
+            let now = beat_epoch().elapsed().as_millis() as u64;
+            if last == 0
+                || taken >= MAX_STALL_SAMPLES
+                || now.saturating_sub(last) < STALL_AFTER.as_millis() as u64
+            {
+                continue;
+            }
+            taken += 1;
+            let _ = std::fs::create_dir_all(&dir);
+            let path = dir.join(format!("stall-{}s.txt", started.elapsed().as_secs()));
+            println!(
+                "STALL t+{}s gap>={}ms sample={}",
+                started.elapsed().as_secs(),
+                now - last,
+                path.display()
+            );
+            let _ = std::process::Command::new("/usr/bin/sample")
+                .args([&pid.to_string(), "2", "-file"])
+                .arg(&path)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            // Wait for the UI thread to draw again before looking for the next.
+            while LAST_BEAT_MS.load(std::sync::atomic::Ordering::Relaxed) == last {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    });
 }
 
 #[cfg(test)]
