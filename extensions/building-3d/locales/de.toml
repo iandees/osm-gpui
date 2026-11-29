@@ -7,3 +7,6 @@ not_a_building = "Das gewählte Objekt ist kein Gebäude"
 
 [commands]
 open = "3D-Gebäude"
+
+[history]
+height = "Gebäudehöhe setzen"

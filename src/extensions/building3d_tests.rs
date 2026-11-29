@@ -241,6 +241,82 @@ fn it_opens_a_selected_part_draws_it_and_selects_what_is_clicked() {
 }
 
 #[test]
+fn dragging_a_roof_up_is_one_tag_edit_with_a_taller_height() {
+    let ext = load();
+    let ctx = context(vec![R {
+        kind: K::Way,
+        id: 11,
+    }]);
+    let reopen = || {
+        ext.run_command(ctx.clone(), "open").result.unwrap();
+        ext.canvas_event(
+            ctx.clone(),
+            "view",
+            CanvasInput::Resized(CanvasSize {
+                width: 800,
+                height: 400,
+                scale: 2.0,
+            }),
+        )
+        .result
+        .unwrap();
+    };
+
+    // Press at grid points and pull up: where a roof is grabbed the drag
+    // ends as an edit of that way's height.
+    let left = Some(MouseButton::Left);
+    let mut edit = None;
+    'scan: for gy in 2..10 {
+        for gx in 1..20 {
+            let (x, y) = (gx as f32 * 40.0, gy as f32 * 40.0);
+            // Each try starts from the same view: a press on the ground
+            // orbits the camera.
+            reopen();
+            ext.canvas_event(
+                ctx.clone(),
+                "view",
+                CanvasInput::PointerDown(pointer(x, y, left)),
+            )
+            .result
+            .unwrap();
+            for step in 1..=5 {
+                ext.canvas_event(
+                    ctx.clone(),
+                    "view",
+                    CanvasInput::PointerMove(pointer(x, y - 24.0 * step as f32, left)),
+                )
+                .result
+                .unwrap();
+            }
+            let out = ext.canvas_event(
+                ctx.clone(),
+                "view",
+                CanvasInput::PointerUp(pointer(x, y - 120.0, left)),
+            );
+            out.result.unwrap();
+            if let Some(found) = out.effects.iter().find_map(|e| match e {
+                Effect::Edit { label, ops } => Some((label.clone(), ops.clone())),
+                _ => None,
+            }) {
+                edit = Some(found);
+                break 'scan;
+            }
+        }
+    }
+    let (label, ops) = edit.expect("some roof can be grabbed");
+    assert_eq!(label, "Set building height");
+    let [runtime::EditOp::SetTags(change)] = ops.as_slice() else {
+        panic!("one tag edit, got {ops:?}");
+    };
+    assert_eq!(change.target.kind, K::Way);
+    assert!([10, 11, 12].contains(&change.target.id));
+    assert!(change
+        .tags
+        .iter()
+        .any(|(k, _)| k == "height" || k == "building:levels"));
+}
+
+#[test]
 fn with_nothing_selected_it_says_what_to_do() {
     let ext = load();
     let out = ext.run_command(context(Vec::new()), "open");

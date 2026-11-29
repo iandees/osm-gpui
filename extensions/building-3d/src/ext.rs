@@ -3,8 +3,8 @@
 //! picture shown on a canvas.
 
 use osm_gpui_extension_api::{
-    self as osm, Bounds, Canvas, CanvasInput, Extension, FeatureKind, FeatureRef, Features,
-    MouseButton, Pointer,
+    self as osm, Bounds, Canvas, CanvasInput, EditOp, Extension, FeatureKind, FeatureRef, Features,
+    MouseButton, Pointer, TagEdit,
 };
 
 use crate::model::BuildingRoot;
@@ -199,15 +199,42 @@ impl Building3d {
             return;
         };
         let out = open.session.input(input);
-        if let Some(Action::Select(way)) = out.action {
-            osm::select(&[FeatureRef {
-                kind: FeatureKind::Way,
-                id: way,
-            }]);
-            open.session.select_way(Some(way));
-            self.show();
-        } else if out.redraw {
-            self.show();
+        if let Some(status) = &out.status {
+            osm::set_status(status);
+        }
+        match out.action {
+            Some(Action::Select(way)) => {
+                osm::select(&[FeatureRef {
+                    kind: FeatureKind::Way,
+                    id: way,
+                }]);
+                open.session.select_way(Some(way));
+                self.show();
+            }
+            Some(Action::SetTags {
+                way_id,
+                tags,
+                label,
+            }) => {
+                osm::edit(
+                    &osm::t(&format!("history.{label}")),
+                    &[EditOp::SetTags(TagEdit {
+                        target: FeatureRef {
+                            kind: FeatureKind::Way,
+                            id: way_id,
+                        },
+                        tags,
+                    })],
+                );
+                osm::select(&[FeatureRef {
+                    kind: FeatureKind::Way,
+                    id: way_id,
+                }]);
+                open.session.select_way(Some(way_id));
+                self.show();
+            }
+            None if out.redraw => self.show(),
+            None => {}
         }
     }
 }

@@ -82,6 +82,8 @@ pub struct Solid {
     pub ring: Vec<Pt>,
     pub heights: Heights,
     pub roof: RoofShape,
+    /// The way's tags (what an edit changes).
+    pub tags: HashMap<String, String>,
     pub wall_colour: Option<[f32; 3]>,
     pub roof_colour: Option<[f32; 3]>,
     /// Whether this is a building outline standing in for a part (a building

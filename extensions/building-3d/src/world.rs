@@ -89,6 +89,7 @@ fn solid_from_way(
         ring,
         heights: tags::heights(&way.tags),
         roof: tags::roof_shape(&way.tags),
+        tags: way.tags.clone(),
         wall_colour: way
             .tags
             .get("building:colour")

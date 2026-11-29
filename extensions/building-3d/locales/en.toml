@@ -7,3 +7,6 @@ not_a_building = "The selected feature is not a building"
 
 [commands]
 open = "3D Building"
+
+[history]
+height = "Set building height"

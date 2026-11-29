@@ -24,6 +24,7 @@ fn boxed(id: i64, x: f64, y: f64, w: f64, d: f64, h: f64, roof: RoofShape, rh: f
             roof_height: rh,
         },
         roof,
+        tags: Default::default(),
         wall_colour: None,
         roof_colour: None,
         is_outline: false,
