@@ -137,6 +137,8 @@ pub(crate) struct ExtensionsState {
     pub(crate) zooms: HashMap<String, crate::panel_zoom::PanelZoom>,
     /// The selection last reported to `selection` subscribers.
     selection_sent: Vec<osm_gpui::selection::FeatureRef>,
+    /// The data state last reported to `data` subscribers.
+    data_sent: Option<(u64, u64, u64)>,
     /// The changeset tags each extension last asked for, read when the
     /// upload dialog opens (asking then could wait on a busy extension).
     changeset_tags: HashMap<String, Vec<(String, String)>>,
@@ -151,9 +153,14 @@ type CallFn = Box<dyn FnOnce(&LoadedExtension, CallContext) -> Outcome<()> + Sen
 
 /// What a queued call is, so a newer event replaces an older one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CallKind {
+pub(crate) enum CallKind {
     Viewport,
     Selection,
+    /// The editing layer's data changed.
+    Data,
+    /// Only the latest pointer position and pane size matter.
+    CanvasMove,
+    CanvasResize,
     Other,
 }
 
@@ -361,6 +368,7 @@ impl MapViewer {
                 })
                 .collect(),
             locale: osm_gpui::i18n::current_locale(),
+            data: self.extension_data(),
         }
     }
 
@@ -376,7 +384,7 @@ impl MapViewer {
     }
 
     /// Run `call` on extension `id` now, or after the call it is running.
-    fn queue_extension_call(
+    pub(crate) fn queue_extension_call(
         &mut self,
         id: &str,
         kind: CallKind,
@@ -673,6 +681,21 @@ impl MapViewer {
                 }
             }
         }
+        let data_ids = self.subscribers("data");
+        if !data_ids.is_empty() {
+            let key = self.extension_data_key();
+            if self.extensions.data_sent != Some(key) {
+                self.extensions.data_sent = Some(key);
+                for id in data_ids {
+                    self.queue_extension_call(
+                        &id,
+                        CallKind::Data,
+                        Box::new(|ext, ctx| ext.data_changed(ctx)),
+                        cx,
+                    );
+                }
+            }
+        }
         if self.selected != self.extensions.selection_sent {
             self.extensions.selection_sent = self.selected.clone();
             for id in self.subscribers("selection") {
@@ -687,8 +710,21 @@ impl MapViewer {
     }
 
     fn apply_extension_effects(&mut self, id: &str, effects: Vec<Effect>, cx: &mut Context<Self>) {
+        // The features this call's edits created, by the handles it used.
+        let mut handles = osm_gpui::extensions::edit::Handles::new();
         for effect in effects {
             match effect {
+                Effect::Edit { label, ops } => {
+                    self.apply_extension_edit(id, label, ops, &mut handles)
+                }
+                Effect::Select(refs) => self.apply_extension_select(refs, &handles),
+                Effect::GroundImagery { area, max_size } => {
+                    self.request_extension_imagery(id, area, max_size, cx)
+                }
+                Effect::ShowCanvas {
+                    id: canvas_id,
+                    canvas,
+                } => self.show_extension_canvas(id, canvas_id, canvas, cx),
                 Effect::Status(message) => self.set_status(message),
                 Effect::FlyTo { at, zoom } => {
                     self.viewport.pan_to(LatLon::new(at.lat, at.lon));
@@ -877,6 +913,7 @@ impl MapViewer {
         }
         self.extensions.dismissed.remove(id);
         self.extensions.panels.retain(|p| p.extension != id);
+        self.drop_extension_canvas(id);
         self.drop_extension_queue(id);
         self.extensions.changeset_tags.remove(id);
         self.extensions.checked.remove(id);

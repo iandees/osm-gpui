@@ -399,6 +399,10 @@ impl ImageryLayer for TileLayer {
             .try_lock()
             .map_or(0, |tile_cache| tile_cache.stats().0)
     }
+
+    fn tile_source(&self) -> Option<(String, Option<u32>)> {
+        Some((self.url_template.clone(), self.max_zoom))
+    }
 }
 
 impl Drop for TileLayer {

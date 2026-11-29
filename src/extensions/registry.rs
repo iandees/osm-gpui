@@ -427,9 +427,10 @@ mod tests {
         assert!(!api_compatible("0.0.1"), "a line it never ran");
         assert!(api_compatible("0.2.0"));
         assert!(api_compatible("0.3.0"));
-        assert!(!api_compatible("0.5.0"));
+        assert!(api_compatible("0.4.0"));
+        assert!(!api_compatible("0.6.0"));
         assert!(!api_compatible("1.0.0"));
-        assert!(!api_compatible("0.4.99"), "newer than the app");
+        assert!(!api_compatible("0.5.99"), "newer than the app");
         assert!(!api_compatible("0.1.1"), "newer than the 0.1 it runs");
         assert!(!api_compatible("garbage"));
     }

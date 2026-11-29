@@ -1020,6 +1020,9 @@ dialog:
     can_reach: "Can reach %{hosts} over HTTPS"
     no_network: "No network access"
     can_store_secrets: "May keep secrets in your keychain"
+    can_read_data: "May read the OpenStreetMap data you have open"
+    can_edit_data: "May read and change the OpenStreetMap data you have open (you can undo it)"
+    can_see_imagery: "May see the map imagery you are showing"
   cancel: "Cancel"
   no_matches: "No matches."
   upload:
@@ -1698,6 +1701,8 @@ extensions:
   not_installed: "Extension %{id} is not installed"
   busy: "%{name} is still working…"
   bad_area: "%{name} asked to download an area that is not valid"
+  edit_refused: "%{name} could not make its change: %{detail}"
+  no_data_layer: "%{name} needs an open data layer to change"
   open_url_failed: "Could not open %{url}: %{detail}"
   pick_folder: "Choose an extension folder (with extension.toml)"
   building: "Building the extension in %{path}…"

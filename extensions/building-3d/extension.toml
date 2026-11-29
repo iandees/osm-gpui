@@ -1,0 +1,22 @@
+id = "building-3d"
+name = "3D Buildings"
+version = "0.1.0"
+schema_version = 1
+authors = ["Ian Dees"]
+description = "View a building and its parts in 3D, drawn on a canvas above the map. Click a part to select it."
+repository = "https://github.com/iandees/osm-gpui"
+
+# Follow the selection (to highlight the selected part) and the data (to
+# redraw after an edit, undo or download).
+subscribe = ["selection", "data"]
+
+[capabilities]
+# Reads the building and its neighbours, and selects the part you click.
+data = "edit"
+# Drapes the imagery layer on top over the ground under the building.
+imagery = true
+
+[[commands]]
+id = "open"
+label = "3D Building"
+menu = "tools"

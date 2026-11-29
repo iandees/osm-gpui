@@ -996,6 +996,9 @@ dialog:
     can_reach: "Darf %{hosts} über HTTPS erreichen"
     no_network: "Kein Netzzugriff"
     can_store_secrets: "Darf Geheimnisse im Schlüsselbund ablegen"
+    can_read_data: "Darf die geöffneten OpenStreetMap-Daten lesen"
+    can_edit_data: "Darf die geöffneten OpenStreetMap-Daten lesen und ändern (rückgängig machbar)"
+    can_see_imagery: "Darf die angezeigten Luftbilder und Kartenkacheln sehen"
   cancel: "Abbrechen"
   no_matches: "Keine Treffer."
   upload:
@@ -1630,6 +1633,8 @@ extensions:
   not_installed: "Die Erweiterung %{id} ist nicht installiert"
   busy: "%{name} arbeitet noch…"
   bad_area: "%{name} wollte einen ungültigen Bereich herunterladen"
+  edit_refused: "%{name} konnte seine Änderung nicht ausführen: %{detail}"
+  no_data_layer: "%{name} braucht eine geöffnete Datenebene zum Ändern"
   open_url_failed: "%{url} konnte nicht geöffnet werden: %{detail}"
   pick_folder: "Erweiterungsordner wählen (mit extension.toml)"
   building: "Die Erweiterung in %{path} wird gebaut…"

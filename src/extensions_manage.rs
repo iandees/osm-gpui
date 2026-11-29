@@ -57,6 +57,18 @@ fn capability_lines(c: &Capabilities) -> Vec<String> {
     if c.secrets {
         lines.push(tr!("dialog.extensions.can_store_secrets").to_string());
     }
+    match c.data {
+        osm_gpui::extensions::manifest::DataAccess::None => {}
+        osm_gpui::extensions::manifest::DataAccess::Read => {
+            lines.push(tr!("dialog.extensions.can_read_data").to_string());
+        }
+        osm_gpui::extensions::manifest::DataAccess::Edit => {
+            lines.push(tr!("dialog.extensions.can_edit_data").to_string());
+        }
+    }
+    if c.imagery {
+        lines.push(tr!("dialog.extensions.can_see_imagery").to_string());
+    }
     lines
 }
 

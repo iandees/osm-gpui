@@ -35,8 +35,10 @@ mod bindings {
 use std::cell::RefCell;
 
 pub use bindings::osm_gpui::extension::types::{
-    Bounds, Button, ButtonStyle, Element, FeatureKind, FeatureRef, HttpMethod, HttpRequest,
-    HttpResponse, Image, LatLon, Marker, Neighbor, Panel, TextInput,
+    Bounds, Button, ButtonStyle, Canvas, CanvasInput, CanvasSize, EditOp, Element, FeatureKind,
+    FeatureRef, Features, GroundImage, GroundRequest, HttpMethod, HttpRequest, HttpResponse, Image,
+    LatLon, Marker, Member, Modifiers, MouseButton, Neighbor, NewNode, NewWay, NodeData, NodeMove,
+    Panel, Pointer, RelationData, RelationMembers, Scroll, TagEdit, TextInput, WayData, WayNodes,
 };
 
 use bindings::osm_gpui::extension::host;
@@ -87,6 +89,23 @@ pub trait Extension: 'static {
     /// [`SETTINGS_PANEL`].
     fn settings(&mut self) -> Option<Panel> {
         None
+    }
+
+    /// The editing layer's data changed (an edit, undo, redo or download).
+    /// Only called when the manifest has `subscribe = ["data"]`.
+    fn data_changed(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// The picture asked for with [`request_ground_imagery`], or `None` when
+    /// there is none.
+    fn ground_imagery(&mut self, _image: Option<GroundImage>) -> Result<()> {
+        Ok(())
+    }
+
+    /// Something happened in canvas `canvas` (shown with [`show_canvas`]).
+    fn canvas_event(&mut self, _canvas: &str, _event: CanvasInput) -> Result<()> {
+        Ok(())
     }
 
     /// Tags for the next changeset: `comment` and `hashtags` fill the upload
@@ -183,6 +202,47 @@ pub fn set_markers(markers: &[Marker]) {
 /// Show (or replace) panel `id` in the side panel; `None` closes it.
 pub fn show_panel(id: &str, panel: Option<&Panel>) {
     host::show_panel(id, panel)
+}
+
+/// The editing layer's features in `area`: nodes inside it, ways with a node
+/// inside it (and all their nodes), and relations with a member among those
+/// ways.
+pub fn query_area(area: Bounds) -> Features {
+    host::query_area(area)
+}
+
+/// These features with what they need (a way's nodes, a relation's members).
+pub fn get_features(refs: &[FeatureRef]) -> Features {
+    host::get_features(refs)
+}
+
+/// The relations that have `feature` as a member.
+pub fn relations_of(feature: FeatureRef) -> Vec<RelationData> {
+    host::relations_of(feature)
+}
+
+/// Change the editing layer: `ops` in order, as one undo step. Applied when
+/// the call returns. New features are named by negative handles.
+pub fn edit(label: &str, ops: &[EditOp]) {
+    host::edit(label, ops)
+}
+
+/// Make these the selection.
+pub fn select(features: &[FeatureRef]) {
+    host::select(features)
+}
+
+/// Ask for a picture of the map's imagery covering `area`, at most
+/// `max_size` pixels on a side. The app answers later with
+/// [`Extension::ground_imagery`]. Needs `imagery = true` in the manifest.
+pub fn request_ground_imagery(area: Bounds, max_size: u32) {
+    host::request_ground_imagery(GroundRequest { area, max_size })
+}
+
+/// Show (or replace the picture of) canvas `id`, a pane above the map;
+/// `None` closes it.
+pub fn show_canvas(id: &str, canvas: Option<&Canvas>) {
+    host::show_canvas(id, canvas)
 }
 
 pub fn storage_get(key: &str) -> Option<String> {
@@ -314,6 +374,18 @@ impl bindings::Guest for Component {
 
     fn settings() -> Option<Panel> {
         with_extension(|e| e.settings())
+    }
+
+    fn data_changed() -> Result<(), String> {
+        with_extension(|e| e.data_changed())
+    }
+
+    fn ground_imagery(image: Option<GroundImage>) -> Result<(), String> {
+        with_extension(|e| e.ground_imagery(image))
+    }
+
+    fn canvas_event(canvas: String, event: CanvasInput) -> Result<(), String> {
+        with_extension(|e| e.canvas_event(&canvas, event))
     }
 
     fn changeset_tags() -> Vec<(String, String)> {

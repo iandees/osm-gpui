@@ -257,6 +257,12 @@ pub trait ImageryLayer {
 
     /// How many tile files the layer's cache holds (0 while the cache is busy).
     fn cached_file_count(&self) -> usize;
+
+    /// The URL template of the layer's tiles and the deepest zoom they have,
+    /// when they are fetched from a plain tile server.
+    fn tile_source(&self) -> Option<(String, Option<u32>)> {
+        None
+    }
 }
 
 /// The numbers the status line shows, read from the layers' typed accessors.

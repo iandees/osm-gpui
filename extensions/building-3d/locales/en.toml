@@ -1,0 +1,37 @@
+name = "3D Buildings"
+description = "View a building and its parts in 3D, drawn on a canvas above the map. Click a part to select it."
+title = "3D building"
+select_a_building = "Select a building or a building part first"
+not_loaded = "The selected building is not in the loaded data"
+not_a_building = "The selected feature is not a building"
+
+tools_title = "3D building tools"
+
+[commands]
+open = "3D Building"
+
+[history]
+height = "Set building height"
+wall = "Move building wall"
+split = "Split building part"
+split_height = "Stack building part"
+new_part = "Add building part"
+
+[tool]
+select = "Select"
+draw = "Draw part"
+split = "Split"
+split_height = "Stack"
+
+[status]
+hint_select = "Click a part to select it. Drag a roof or wall to change it."
+hint_draw = "Drag a rectangle on a roof or the ground for a new part."
+hint_split_first = "Click the roof where the cut should pass."
+hint_split_second = "Click a second point on the roof to cut along the line."
+hint_split_height = "Click a wall at the height where the part should be cut."
+split_click_roof = "Click the roof of a part to start the cut"
+split_height_click_wall = "Click a wall of a part"
+split_misses = "The line does not cross the part"
+split_too_many = "The line would cut the part into more than two pieces"
+split_height_outside = "That height is at the top or bottom of the part"
+gone = "That part is not there any more"

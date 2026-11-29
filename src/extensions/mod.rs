@@ -19,6 +19,9 @@
 //! extension from its source folder with `cargo` and installs the result,
 //! as Zed's command of the same name does.
 
+pub mod data;
+pub mod edit;
+pub mod imagery;
 pub mod locales;
 pub mod manifest;
 pub mod registry;
@@ -229,3 +232,9 @@ pub fn uninstall(root: &Path, id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod edit_tests;
+
+#[cfg(test)]
+mod building3d_tests;

@@ -39,6 +39,35 @@ pub struct Capabilities {
     /// May keep secrets in the system keychain (`secret-get`/`secret-set`).
     #[serde(default)]
     pub secrets: bool,
+    /// What it may do with the editing layer's OSM data.
+    #[serde(default)]
+    pub data: DataAccess,
+    /// May ask for pictures of the map's imagery (`request-ground-imagery`).
+    #[serde(default)]
+    pub imagery: bool,
+}
+
+/// How far an extension may go with the editing layer's data.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DataAccess {
+    /// Neither read nor change it.
+    #[default]
+    None,
+    /// Read it (`query-area`, `get-features`, `relations-of`).
+    Read,
+    /// Read it and change it (`edit`, `select`).
+    Edit,
+}
+
+impl DataAccess {
+    pub fn can_read(self) -> bool {
+        self != DataAccess::None
+    }
+
+    pub fn can_edit(self) -> bool {
+        self == DataAccess::Edit
+    }
 }
 
 /// One menu command an extension adds.
@@ -106,9 +135,9 @@ impl Manifest {
             }
         }
         for event in &m.subscribe {
-            if !matches!(event.as_str(), "viewport" | "selection") {
+            if !matches!(event.as_str(), "viewport" | "selection" | "data") {
                 return Err(format!(
-                    "subscribe: unknown event {event:?} (known: viewport, selection)"
+                    "subscribe: unknown event {event:?} (known: viewport, selection, data)"
                 ));
             }
         }
