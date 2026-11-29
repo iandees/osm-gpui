@@ -3,9 +3,22 @@ name: Release
 # Tag pushes (v*) build all platforms and publish a GitHub Release.
 # Manual runs (e.g. to test packaging changes) run the same build-and-package
 # jobs but upload only workflow artifacts (no release).
+#
+# Pushes to main that touch the dependency set (or this workflow) also run the
+# build jobs, purely to warm the build cache: GitHub Actions caches are scoped
+# to the ref that saved them, and a tag can only restore caches saved on the
+# default branch, never ones saved by an earlier tag. Without a main-branch
+# save under the release-* keys, every tag build compiled all dependencies
+# from scratch. No release is created from these runs.
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain*"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -185,6 +198,8 @@ jobs:
           if-no-files-found: error
 
   publish:
+    # Main-branch runs only warm the build cache; nothing to package.
+    if: github.ref != 'refs/heads/main'
     needs: [version, macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
