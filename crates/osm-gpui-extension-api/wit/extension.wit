@@ -289,6 +289,29 @@ interface types {
         modifiers: modifiers,
     }
 
+    // --- Imagery ---
+
+    /// A request for the map's imagery under `area`.
+    record ground-request {
+        area: bounds,
+        /// The picture is at most this many pixels on a side.
+        max-size: u32,
+    }
+
+    /// A picture of the imagery layer on top (the topmost visible one that
+    /// is made of tiles), stitched from its tiles and cropped to whole
+    /// tiles, so it covers `bounds`, which includes the layer's offset.
+    /// Pixels of tiles that could not be fetched are transparent.
+    record ground-image {
+        bounds: bounds,
+        width: u32,
+        height: u32,
+        /// `width * height * 4` bytes, RGBA, top row (north) first.
+        rgba: list<u8>,
+        /// The imagery layer's name.
+        source: string,
+    }
+
     variant canvas-input {
         /// The pane opened or changed size. Always the first event.
         resized(canvas-size),
@@ -304,7 +327,7 @@ interface types {
 }
 
 interface host {
-    use types.{lat-lon, bounds, http-request, http-response, feature-ref, marker, panel, features, relation-data, edit-op, canvas};
+    use types.{lat-lon, bounds, http-request, http-response, feature-ref, marker, panel, features, relation-data, edit-op, canvas, ground-request};
 
     /// Send an HTTP request. Refused unless the URL's host is listed in the
     /// manifest's `[capabilities] http`. Non-2xx answers are `ok` too: look
@@ -378,6 +401,11 @@ interface host {
     /// earlier in this call.
     select: func(features: list<feature-ref>);
 
+    /// Ask for a picture of the imagery under an area (only for an extension
+    /// whose manifest has `[capabilities] imagery = true`). The app fetches
+    /// the tiles in the background and answers with `ground-imagery`.
+    request-ground-imagery: func(request: ground-request);
+
     /// Show (or replace the picture of) the canvas `id`, a pane above the
     /// map, or close it with `none`. One canvas is open at a time; showing
     /// another replaces it.
@@ -393,7 +421,7 @@ interface host {
 
 world extension {
     import host;
-    use types.{panel, canvas-input};
+    use types.{panel, canvas-input, ground-image};
 
     /// Called once, after loading.
     export init: func() -> result<_, string>;
@@ -430,6 +458,10 @@ world extension {
     /// not), undo, redo, or a download (only for an extension whose manifest
     /// has `subscribe = ["data"]`).
     export data-changed: func() -> result<_, string>;
+
+    /// The answer to `request-ground-imagery`: the picture, or `none` when
+    /// there is no tile imagery layer showing or nothing could be fetched.
+    export ground-imagery: func(image: option<ground-image>) -> result<_, string>;
 
     /// Something happened in canvas `canvas`. The extension answers by
     /// showing its next picture.

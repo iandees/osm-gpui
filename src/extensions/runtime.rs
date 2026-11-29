@@ -33,9 +33,9 @@ mod bindings {
 
 pub use bindings::osm_gpui::extension::types::{
     Bounds, Button, ButtonStyle, Canvas, CanvasInput, CanvasSize, EditOp, Element, FeatureKind,
-    FeatureRef, Features, HttpMethod, HttpResponse, Image, LatLon, Marker, Member, Modifiers,
-    MouseButton, Neighbor, NewNode, NewWay, NodeData, NodeMove, Panel, Pointer, RelationData,
-    RelationMembers, Scroll, TagEdit, TextInput, WayData, WayNodes,
+    FeatureRef, Features, GroundImage, GroundRequest, HttpMethod, HttpResponse, Image, LatLon,
+    Marker, Member, Modifiers, MouseButton, Neighbor, NewNode, NewWay, NodeData, NodeMove, Panel,
+    Pointer, RelationData, RelationMembers, Scroll, TagEdit, TextInput, WayData, WayNodes,
 };
 use bindings::osm_gpui::extension::{host, types};
 
@@ -105,6 +105,12 @@ pub enum Effect {
     },
     /// Make these the selection (negative ids are handles of earlier `Edit`s).
     Select(Vec<FeatureRef>),
+    /// Fetch a picture of the imagery under `area`, at most `max_size`
+    /// pixels on a side, and give it to the extension.
+    GroundImagery {
+        area: Bounds,
+        max_size: u32,
+    },
     /// Show (`Some`) or close (`None`) canvas `id`.
     ShowCanvas {
         id: String,
@@ -452,6 +458,33 @@ impl host::Host for HostState {
             return;
         }
         self.effects.push(Effect::Select(features));
+    }
+
+    fn request_ground_imagery(&mut self, request: GroundRequest) {
+        if !self.manifest.capabilities.imagery {
+            eprintln!(
+                "[ext {}] request-ground-imagery refused: the manifest does not ask for `imagery`",
+                self.manifest.id
+            );
+            return;
+        }
+        let a = request.area;
+        let valid = [a.min_lat, a.max_lat, a.min_lon, a.max_lon]
+            .iter()
+            .all(|v| v.is_finite())
+            && a.min_lat < a.max_lat
+            && a.min_lon < a.max_lon;
+        if !valid {
+            eprintln!(
+                "[ext {}] request-ground-imagery: bad area",
+                self.manifest.id
+            );
+            return;
+        }
+        self.effects.push(Effect::GroundImagery {
+            area: a,
+            max_size: request.max_size.clamp(256, 4096),
+        });
     }
 
     fn show_canvas(&mut self, id: String, canvas: Option<Canvas>) {
@@ -820,6 +853,15 @@ impl LoadedExtension {
     pub fn data_changed(&self, context: CallContext) -> Outcome<()> {
         self.call(context, |g, s| match g {
             Guest::Current(b) => b.call_data_changed(s),
+            _ => Ok(Ok(())),
+        })
+    }
+
+    /// The picture of imagery that was asked for (`None`: there is none).
+    /// Nothing before 0.5.
+    pub fn ground_imagery(&self, context: CallContext, image: Option<GroundImage>) -> Outcome<()> {
+        self.call(context, |g, s| match g {
+            Guest::Current(b) => b.call_ground_imagery(s, image.as_ref()),
             _ => Ok(Ok(())),
         })
     }

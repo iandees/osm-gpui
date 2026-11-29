@@ -206,6 +206,8 @@ secrets = true
 # What it may do with the editing layer's OSM data: "none" (the default),
 # "read" or "edit" (read, and change it).
 data = "edit"
+# May ask for pictures of the map's imagery (see Imagery below).
+imagery = true
 ```
 
 The manager shows these to the user before installing, and the app enforces
@@ -216,6 +218,7 @@ them:
   dropped.
 - Without `data = "read"` (or `"edit"`), the data calls find nothing; without
   `data = "edit"`, `edit` and `select` are refused.
+- Without `imagery = true`, `request_ground_imagery` is refused.
 
 There is no menu of its own for each extension. A command goes in the app's
 menus next to the app's own items of the same kind, chosen with `menu`:
@@ -293,6 +296,7 @@ calls, but not across restarts; use [storage](#storage-and-secrets) for that.
 | `set_command_checked(id, on)` | Check or uncheck a `toggle = true` command. |
 | `query_area(bounds)`, `get_features(&[FeatureRef])`, `relations_of(feature)` | Read the editing layer's data (needs `data = "read"`; see [Reading and editing data](#reading-and-editing-data)). |
 | `edit(label, &[EditOp])`, `select(&[FeatureRef])` | Change the editing layer as one undo step; change the selection (needs `data = "edit"`). |
+| `request_ground_imagery(bounds, max_size)` | Ask for a picture of the imagery under `bounds` (needs `imagery = true`; see [Imagery](#imagery)). The answer comes to `ground_imagery`. |
 | `show_canvas(id, Option<&Canvas>)` | Show a picture you draw yourself in a pane above the map; `None` closes it (see [Canvases](#canvases)). |
 | `http_fetch(&HttpRequest)` | Send an HTTP request (see [Networking](#networking)). |
 | `http_fetch_many(&[HttpRequest])` | Send several requests in parallel; each answer is at its request's position. |
@@ -480,6 +484,25 @@ own scene, such as a 3D model, without the app carrying a renderer. Drawing
 in WebAssembly is fast enough for modest scenes (a software rasteriser draws
 tens of thousands of triangles in under 10 ms at 800 x 600), but draw only
 when something changed, and keep what doesn't change between frames cached.
+
+## Imagery
+
+With `imagery = true` an extension can ask for a picture of the map's
+imagery, for example to drape it over the ground in a 3D scene.
+`request_ground_imagery(area, max_size)` asks for the imagery of the topmost
+visible layer that is made of tiles from a tile server (the app's own
+OpenStreetMap layer counts) under `area`, at most `max_size` pixels on a side.
+It returns at once; the app fetches the tiles in the background, stitches
+them, and calls `ground_imagery(Some(GroundImage))` when the picture is
+ready, or `ground_imagery(None)` when there is no such layer or no tile could
+be had.
+
+A `GroundImage` is `width`, `height` and `rgba` (top row north), the
+`bounds` it covers and the layer's `source` name. The picture is made of whole
+tiles, so `bounds` is larger than `area`; the layer's imagery offset is already
+in `bounds`. Pixels of tiles that could not be fetched are transparent. The
+picture is at the deepest zoom whose tiles fit `max_size` (and at most 100
+tiles).
 
 ## Networking
 

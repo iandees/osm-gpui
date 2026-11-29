@@ -317,6 +317,64 @@ fn dragging_a_roof_up_is_one_tag_edit_with_a_taller_height() {
 }
 
 #[test]
+fn opening_asks_for_imagery_and_the_answer_is_drawn_on_the_ground() {
+    let ext = load();
+    let ctx = context(vec![R {
+        kind: K::Way,
+        id: 11,
+    }]);
+    let out = ext.run_command(ctx.clone(), "open");
+    out.result.unwrap();
+    let (area, max_size) = out
+        .effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::GroundImagery { area, max_size } => Some((*area, *max_size)),
+            _ => None,
+        })
+        .expect("imagery is asked for");
+    assert!(area.min_lat < 45.0 && area.max_lat > 45.0004, "{area:?}");
+    assert!((256..=4096).contains(&max_size));
+
+    ext.canvas_event(
+        ctx.clone(),
+        "view",
+        CanvasInput::Resized(CanvasSize {
+            width: 640,
+            height: 400,
+            scale: 1.0,
+        }),
+    )
+    .result
+    .unwrap();
+    let plain = |canvas: &runtime::Canvas| {
+        canvas
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[..3] == [255, 0, 0])
+            .count()
+    };
+    // The picture the app would give: all red, covering the area.
+    let image = runtime::GroundImage {
+        bounds: area,
+        width: 2,
+        height: 2,
+        rgba: [255u8, 0, 0, 255].repeat(4),
+        source: "Test imagery".into(),
+    };
+    let out = ext.ground_imagery(ctx.clone(), Some(image));
+    out.result.unwrap();
+    let canvas = canvas_of(&out.effects).expect("redrawn with the imagery");
+    assert!(plain(&canvas) > 2_000, "red ground: {}", plain(&canvas));
+    // No imagery (no tile layer showing) leaves the scene as it is.
+    let out = ext.ground_imagery(ctx, None);
+    out.result.unwrap();
+    assert!(canvas_of(&out.effects).is_none());
+}
+
+#[test]
 fn with_nothing_selected_it_says_what_to_do() {
     let ext = load();
     let out = ext.run_command(context(Vec::new()), "open");

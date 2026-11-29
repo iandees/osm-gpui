@@ -227,3 +227,180 @@ pub fn draw_lines(frame: &mut Frame, mesh: &Mesh, view_proj: Mat4) {
         }
     }
 }
+
+/// A picture to drape over the ground: RGBA with a box-filtered mip chain,
+/// so far away ground does not shimmer.
+pub struct Texture {
+    levels: Vec<Level>,
+}
+
+struct Level {
+    w: usize,
+    h: usize,
+    rgba: Vec<u8>,
+}
+
+impl Texture {
+    /// `None` unless `rgba` is `w * h * 4` bytes of a non-empty picture.
+    pub fn new(w: usize, h: usize, rgba: Vec<u8>) -> Option<Texture> {
+        if w == 0 || h == 0 || rgba.len() != w * h * 4 {
+            return None;
+        }
+        let mut levels = vec![Level { w, h, rgba }];
+        while levels.last().is_some_and(|l| l.w > 1 || l.h > 1) {
+            let prev = levels.last().unwrap();
+            let (nw, nh) = ((prev.w / 2).max(1), (prev.h / 2).max(1));
+            let mut next = vec![0u8; nw * nh * 4];
+            for y in 0..nh {
+                for x in 0..nw {
+                    let mut acc = [0u32; 4];
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let sx = (x * 2 + dx).min(prev.w - 1);
+                        let sy = (y * 2 + dy).min(prev.h - 1);
+                        let i = (sy * prev.w + sx) * 4;
+                        for c in 0..4 {
+                            acc[c] += prev.rgba[i + c] as u32;
+                        }
+                    }
+                    let o = (y * nw + x) * 4;
+                    for c in 0..4 {
+                        next[o + c] = (acc[c] / 4) as u8;
+                    }
+                }
+            }
+            levels.push(Level {
+                w: nw,
+                h: nh,
+                rgba: next,
+            });
+        }
+        Some(Texture { levels })
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        (self.levels[0].w, self.levels[0].h)
+    }
+
+    fn sample(&self, level: usize, u: f32, v: f32) -> [u8; 4] {
+        let l = &self.levels[level.min(self.levels.len() - 1)];
+        let x = ((u * l.w as f32) as isize).clamp(0, l.w as isize - 1) as usize;
+        let y = ((v * l.h as f32) as isize).clamp(0, l.h as isize - 1) as usize;
+        let i = (y * l.w + x) * 4;
+        [l.rgba[i], l.rgba[i + 1], l.rgba[i + 2], l.rgba[i + 3]]
+    }
+}
+
+/// Where a texture lies on the ground: its north-west and south-east
+/// corners in the scene's frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextureRect {
+    pub west: f32,
+    pub north: f32,
+    pub east: f32,
+    pub south: f32,
+}
+
+/// Draw the square ground of half-width `half` at height `z` with `tex`
+/// on it (`rect` says where), over `fallback` where the picture is clear.
+/// Perspective-correct, with the mip level chosen per cell of a 16 x 16 grid.
+pub fn draw_textured_ground(
+    frame: &mut Frame,
+    view_proj: Mat4,
+    half: f32,
+    z: f32,
+    tex: &Texture,
+    rect: TextureRect,
+    fallback: [u8; 3],
+) {
+    const N: usize = 16;
+    let (w, h) = (frame.width as f32, frame.height as f32);
+    let (tw, th) = tex.size();
+    let span_x = (rect.east - rect.west).max(1e-6);
+    let span_y = (rect.north - rect.south).max(1e-6);
+
+    struct V {
+        sx: f32,
+        sy: f32,
+        z: f32,
+        iw: f32,
+        u: f32,
+        v: f32,
+    }
+    let mut grid: Vec<Option<V>> = Vec::with_capacity((N + 1) * (N + 1));
+    for j in 0..=N {
+        for i in 0..=N {
+            let x = -half + 2.0 * half * i as f32 / N as f32;
+            let y = -half + 2.0 * half * j as f32 / N as f32;
+            let c = view_proj * Vec4::new(x, y, z, 1.0);
+            grid.push((c.w > 0.01).then(|| {
+                let iw = 1.0 / c.w;
+                V {
+                    sx: (c.x * iw * 0.5 + 0.5) * w,
+                    sy: (1.0 - (c.y * iw * 0.5 + 0.5)) * h,
+                    z: c.z * iw,
+                    iw,
+                    u: (x - rect.west) / span_x,
+                    v: (rect.north - y) / span_y,
+                }
+            }));
+        }
+    }
+
+    for j in 0..N {
+        for i in 0..N {
+            let at = |di: usize, dj: usize| grid[(j + dj) * (N + 1) + i + di].as_ref();
+            for tri in [
+                [at(0, 0), at(1, 0), at(1, 1)],
+                [at(0, 0), at(1, 1), at(0, 1)],
+            ] {
+                let [Some(a), Some(b), Some(c)] = tri else {
+                    continue;
+                };
+                let area = (b.sx - a.sx) * (c.sy - a.sy) - (b.sy - a.sy) * (c.sx - a.sx);
+                if area.abs() < 1e-6 {
+                    continue;
+                }
+                let uv_area = ((b.u - a.u) * (c.v - a.v) - (b.v - a.v) * (c.u - a.u)).abs();
+                let texels = uv_area * (tw * th) as f32;
+                let lod = (0.5 * (texels / (area.abs() * 0.5)).max(1.0).log2()).round() as usize;
+                let min_x = a.sx.min(b.sx).min(c.sx).floor().max(0.0) as usize;
+                let max_x = a.sx.max(b.sx).max(c.sx).ceil().min(w - 1.0).max(0.0) as usize;
+                let min_y = a.sy.min(b.sy).min(c.sy).floor().max(0.0) as usize;
+                let max_y = a.sy.max(b.sy).max(c.sy).ceil().min(h - 1.0).max(0.0) as usize;
+                if a.sx.max(b.sx).max(c.sx) < 0.0 || a.sy.max(b.sy).max(c.sy) < 0.0 {
+                    continue;
+                }
+                let inv = 1.0 / area;
+                for y in min_y..=max_y {
+                    let py = y as f32 + 0.5;
+                    for x in min_x..=max_x {
+                        let px = x as f32 + 0.5;
+                        let w0 = ((b.sx - px) * (c.sy - py) - (b.sy - py) * (c.sx - px)) * inv;
+                        let w1 = ((c.sx - px) * (a.sy - py) - (c.sy - py) * (a.sx - px)) * inv;
+                        let w2 = 1.0 - w0 - w1;
+                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                            continue;
+                        }
+                        let depth = w0 * a.z + w1 * b.z + w2 * c.z;
+                        let di = y * frame.width + x;
+                        if depth >= frame.depth[di] {
+                            continue;
+                        }
+                        let iw = w0 * a.iw + w1 * b.iw + w2 * c.iw;
+                        let u = (w0 * a.u * a.iw + w1 * b.u * b.iw + w2 * c.u * c.iw) / iw;
+                        let v = (w0 * a.v * a.iw + w1 * b.v * b.iw + w2 * c.v * c.iw) / iw;
+                        let t = tex.sample(lod, u, v);
+                        let alpha = t[3] as f32 / 255.0;
+                        frame.depth[di] = depth;
+                        let o = di * 4;
+                        for k in 0..3 {
+                            frame.rgba[o + k] =
+                                (t[k] as f32 * alpha + fallback[k] as f32 * (1.0 - alpha)) as u8;
+                        }
+                        frame.rgba[o + 3] = 255;
+                    }
+                }
+            }
+        }
+    }
+}

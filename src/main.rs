@@ -55,6 +55,7 @@ use modes::{BuildingReference, ExtrudeDrag, ExtrudeStyle};
 mod app_update;
 mod extensions_canvas;
 mod extensions_data;
+mod extensions_imagery;
 mod extensions_manage;
 mod extensions_ui;
 mod image_viewer;

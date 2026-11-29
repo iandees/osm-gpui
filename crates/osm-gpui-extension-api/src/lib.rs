@@ -36,9 +36,9 @@ use std::cell::RefCell;
 
 pub use bindings::osm_gpui::extension::types::{
     Bounds, Button, ButtonStyle, Canvas, CanvasInput, CanvasSize, EditOp, Element, FeatureKind,
-    FeatureRef, Features, HttpMethod, HttpRequest, HttpResponse, Image, LatLon, Marker, Member,
-    Modifiers, MouseButton, Neighbor, NewNode, NewWay, NodeData, NodeMove, Panel, Pointer,
-    RelationData, RelationMembers, Scroll, TagEdit, TextInput, WayData, WayNodes,
+    FeatureRef, Features, GroundImage, GroundRequest, HttpMethod, HttpRequest, HttpResponse, Image,
+    LatLon, Marker, Member, Modifiers, MouseButton, Neighbor, NewNode, NewWay, NodeData, NodeMove,
+    Panel, Pointer, RelationData, RelationMembers, Scroll, TagEdit, TextInput, WayData, WayNodes,
 };
 
 use bindings::osm_gpui::extension::host;
@@ -94,6 +94,12 @@ pub trait Extension: 'static {
     /// The editing layer's data changed (an edit, undo, redo or download).
     /// Only called when the manifest has `subscribe = ["data"]`.
     fn data_changed(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// The picture asked for with [`request_ground_imagery`], or `None` when
+    /// there is none.
+    fn ground_imagery(&mut self, _image: Option<GroundImage>) -> Result<()> {
         Ok(())
     }
 
@@ -224,6 +230,13 @@ pub fn edit(label: &str, ops: &[EditOp]) {
 /// Make these the selection.
 pub fn select(features: &[FeatureRef]) {
     host::select(features)
+}
+
+/// Ask for a picture of the map's imagery covering `area`, at most
+/// `max_size` pixels on a side. The app answers later with
+/// [`Extension::ground_imagery`]. Needs `imagery = true` in the manifest.
+pub fn request_ground_imagery(area: Bounds, max_size: u32) {
+    host::request_ground_imagery(GroundRequest { area, max_size })
 }
 
 /// Show (or replace the picture of) canvas `id`, a pane above the map;
@@ -365,6 +378,10 @@ impl bindings::Guest for Component {
 
     fn data_changed() -> Result<(), String> {
         with_extension(|e| e.data_changed())
+    }
+
+    fn ground_imagery(image: Option<GroundImage>) -> Result<(), String> {
+        with_extension(|e| e.ground_imagery(image))
     }
 
     fn canvas_event(canvas: String, event: CanvasInput) -> Result<(), String> {

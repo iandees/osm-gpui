@@ -15,6 +15,9 @@ use crate::session::{Action, Button, Input, Mods, Session, Tool};
 use crate::world::{build_scene, resolve_root, MemberKind, Relation, Way, World};
 
 const CANVAS: &str = "view";
+
+/// The imagery picture asked for is at most this many pixels on a side.
+const GROUND_PX: u32 = 1024;
 /// The side-panel section with the tools.
 const TOOLS_PANEL: &str = "tools";
 
@@ -288,6 +291,19 @@ impl Building3d {
         });
         self.show();
         self.show_tools();
+        // The imagery arrives later, in `ground_imagery`.
+        if let Some(open) = self.open.as_ref() {
+            let (min_lat, min_lon, max_lat, max_lon) = open.session.scene.ground_bounds();
+            osm::request_ground_imagery(
+                Bounds {
+                    min_lat,
+                    min_lon,
+                    max_lat,
+                    max_lon,
+                },
+                GROUND_PX,
+            );
+        }
         Ok(())
     }
 
@@ -443,6 +459,25 @@ impl Extension for Building3d {
             "open" => self.open_selected(),
             other => Err(format!("unknown command {other}")),
         }
+    }
+
+    fn ground_imagery(&mut self, image: Option<osm::GroundImage>) -> osm::Result<()> {
+        let Some(open) = self.open.as_mut() else {
+            return Ok(());
+        };
+        let Some(image) = image else {
+            return Ok(());
+        };
+        let b = image.bounds;
+        if open.session.set_ground(
+            image.width as usize,
+            image.height as usize,
+            image.rgba,
+            (b.min_lat, b.min_lon, b.max_lat, b.max_lon),
+        ) {
+            self.show();
+        }
+        Ok(())
     }
 
     fn panel_button(

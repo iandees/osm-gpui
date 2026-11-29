@@ -683,6 +683,9 @@ impl MapViewer {
                     self.apply_extension_edit(id, label, ops, &mut handles)
                 }
                 Effect::Select(refs) => self.apply_extension_select(refs, &handles),
+                Effect::GroundImagery { area, max_size } => {
+                    self.request_extension_imagery(id, area, max_size, cx)
+                }
                 Effect::ShowCanvas {
                     id: canvas_id,
                     canvas,

@@ -21,6 +21,7 @@
 
 pub mod data;
 pub mod edit;
+pub mod imagery;
 pub mod locales;
 pub mod manifest;
 pub mod registry;

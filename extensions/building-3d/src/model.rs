@@ -146,6 +146,21 @@ pub struct Scene {
     pub relation_members: Option<Vec<(crate::world::MemberKind, i64, String)>>,
 }
 
+impl Scene {
+    /// Half-width of the square of ground drawn (and covered by imagery),
+    /// around the frame's origin.
+    pub fn ground_half(&self) -> f64 {
+        self.ground_radius * 1.25
+    }
+
+    /// The ground square as (min lat, min lon, max lat, max lon).
+    pub fn ground_bounds(&self) -> (f64, f64, f64, f64) {
+        let h = self.ground_half();
+        let (a, b) = (self.frame.unproject((-h, -h)), self.frame.unproject((h, h)));
+        (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
+    }
+}
+
 pub fn signed_area(ring: &[Pt]) -> f64 {
     let n = ring.len();
     let mut a = 0.0;

@@ -17,7 +17,7 @@ use crate::mesh::{
 };
 use crate::model::{signed_area, Pt, Scene, Solid};
 use crate::plan::{self, Plan};
-use crate::raster::{draw, draw_lines, Frame};
+use crate::raster::{draw, draw_lines, draw_textured_ground, Frame, Texture, TextureRect};
 use crate::tags::{format_height, Heights, RoofShape};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,8 +177,16 @@ struct Drag {
 const SKY: [u8; 4] = [196, 214, 232, 255];
 const GROUND: [f32; 4] = [0.84, 0.87, 0.82, 1.0];
 
+/// Imagery draped over the ground, with the (min lat, min lon, max lat,
+/// max lon) box it covers.
+struct Ground {
+    texture: Texture,
+    bounds: (f64, f64, f64, f64),
+}
+
 pub struct Session {
     pub scene: Scene,
+    ground: Option<Ground>,
     camera: OrbitCamera,
     context: Mesh,
     context_pick: PickIndex,
@@ -247,6 +255,7 @@ impl Session {
         let size = (size.0.max(1), size.1.max(1));
         Self {
             scene,
+            ground: None,
             camera,
             context,
             context_pick,
@@ -313,6 +322,20 @@ impl Session {
 
     pub fn camera(&self) -> &OrbitCamera {
         &self.camera
+    }
+
+    /// Drape a picture of the imagery over the ground. `bounds` is what it
+    /// covers: (min lat, min lon, max lat, max lon). Returns whether it was
+    /// usable.
+    pub fn set_ground(
+        &mut self,
+        width: usize,
+        height: usize,
+        rgba: Vec<u8>,
+        bounds: (f64, f64, f64, f64),
+    ) -> bool {
+        self.ground = Texture::new(width, height, rgba).map(|texture| Ground { texture, bounds });
+        self.ground.is_some()
     }
 
     pub fn tool(&self) -> Tool {
@@ -392,7 +415,10 @@ impl Session {
             .map(|p| p.way_id);
         let camera = self.camera;
         let (size, hover) = (self.size, None);
+        let (ground, tool) = (self.ground.take(), self.tool);
         *self = Session::new(scene, size);
+        self.ground = ground;
+        self.tool = tool;
         self.camera = camera;
         self.hover = hover;
         self.select_way(selected_way);
@@ -882,11 +908,29 @@ impl Session {
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let vp = self.camera.view_proj(aspect, self.scene_radius);
         self.frame.clear(SKY);
-        draw(
-            &mut self.frame,
-            &ground_mesh(self.scene.ground_radius as f32),
-            vp,
-        );
+        let half = self.scene.ground_half() as f32;
+        match &self.ground {
+            Some(g) => {
+                let frame = &self.scene.frame;
+                let nw = frame.project((g.bounds.2, g.bounds.1));
+                let se = frame.project((g.bounds.0, g.bounds.3));
+                draw_textured_ground(
+                    &mut self.frame,
+                    vp,
+                    half,
+                    -0.02,
+                    &g.texture,
+                    TextureRect {
+                        west: nw.0 as f32,
+                        north: nw.1 as f32,
+                        east: se.0 as f32,
+                        south: se.1 as f32,
+                    },
+                    [214, 222, 209],
+                );
+            }
+            None => draw(&mut self.frame, &ground_mesh(half), vp),
+        }
         draw(&mut self.frame, &self.context, vp);
         draw(&mut self.frame, &building, vp);
         draw_lines(&mut self.frame, &self.context, vp);
@@ -1347,6 +1391,59 @@ mod tests {
         let plan = plan_of(&out);
         assert_eq!(plan.label, "split_height");
         assert_eq!(s.tool(), Tool::Select);
+    }
+
+    #[test]
+    fn imagery_is_draped_over_the_ground_and_clear_pixels_show_the_ground() {
+        let mut s = Session::new(scene(), (640, 480));
+        let count = |s: &mut Session, rgb: [u8; 3]| {
+            s.render()
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[..3] == rgb)
+                .count()
+        };
+        let non_sky = |s: &mut Session| {
+            s.render()
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[..3] != SKY[..3])
+                .count()
+        };
+        let plain = non_sky(&mut s);
+        assert!(plain > 10_000, "the bare ground is drawn: {plain}");
+
+        // A 2 x 2 picture of the whole ground square: left column red,
+        // right column blue.
+        let red = [255u8, 0, 0, 255];
+        let blue = [0u8, 0, 255, 255];
+        let rgba: Vec<u8> = [red, blue, red, blue].concat();
+        assert!(s.set_ground(2, 2, rgba, s.scene.ground_bounds()));
+        let reds = count(&mut s, [255, 0, 0]);
+        let blues = count(&mut s, [0, 0, 255]);
+        assert!(reds > 3_000 && blues > 3_000, "{reds} red, {blues} blue");
+        assert!(
+            non_sky(&mut s) > plain * 9 / 10,
+            "the ground is still all there"
+        );
+        assert_eq!(count(&mut s, [214, 222, 209]), 0, "no bare ground shows");
+
+        // Pixels the imagery lacks (clear) leave the plain ground.
+        let clear = vec![0u8; 2 * 2 * 4];
+        assert!(s.set_ground(2, 2, clear, s.scene.ground_bounds()));
+        assert!(count(&mut s, [214, 222, 209]) > plain / 3);
+        // A picture that is not w * h * 4 bytes is refused.
+        assert!(!s.set_ground(2, 2, vec![0; 3], s.scene.ground_bounds()));
+        // It survives a data reload.
+        let ground = s.set_ground(2, 2, [red; 4].concat(), s.scene.ground_bounds());
+        assert!(ground);
+        let scene = s.scene.clone();
+        s.replace_scene(scene);
+        assert!(count(&mut s, [255, 0, 0]) > 3_000);
     }
 
     #[test]

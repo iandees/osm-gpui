@@ -13,6 +13,8 @@ subscribe = ["selection", "data"]
 [capabilities]
 # Reads the building and its neighbours, and selects the part you click.
 data = "edit"
+# Drapes the imagery layer on top over the ground under the building.
+imagery = true
 
 [[commands]]
 id = "open"

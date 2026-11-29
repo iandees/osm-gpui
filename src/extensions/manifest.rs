@@ -42,6 +42,9 @@ pub struct Capabilities {
     /// What it may do with the editing layer's OSM data.
     #[serde(default)]
     pub data: DataAccess,
+    /// May ask for pictures of the map's imagery (`request-ground-imagery`).
+    #[serde(default)]
+    pub imagery: bool,
 }
 
 /// How far an extension may go with the editing layer's data.

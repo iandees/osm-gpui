@@ -797,7 +797,7 @@ mod older_api_versions {
         ),
         (
             "0.5.0",
-            "307321da3c93fcc15b516d8e5a74be63f454710048604e349d7bb5349559122a",
+            "28e9471c47d980cd2600a59f4c03c0dd82b73a3e8e50c79f52aa8d6ca5da4806",
         ),
     ];
 
