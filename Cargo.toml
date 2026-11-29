@@ -50,6 +50,8 @@ wasmtime = { version = "50", default-features = false, features = ["component-mo
 wasmtime-wasi = { version = "50", default-features = false, features = ["p2"] }
 toml = "1"
 tar = { version = "0.4", default-features = false }
+# In-place update: unpacks the Windows release zip (macOS uses ditto, Linux a tarball).
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # gpui_linux is pulled in with default-features = false, so without these two
 # features no windowing backend is compiled in and gpui panics at startup

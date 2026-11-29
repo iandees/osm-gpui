@@ -11,6 +11,7 @@ meta:
 menu:
   app:
     about: "About %{app}"
+    check_for_updates: "Check for Updates…"
     settings: "Settings…"
     services: "Services"
     hide: "Hide %{app}"
@@ -191,6 +192,8 @@ welcome:
   dismiss: "Don't show this again (can be turned back on in Settings)"
 
 status:
+  # `%{version}` is the newer release found at startup.
+  update_available: "Version %{version} is available. Choose Check for Updates to install it."
   # One-line hint for what the mouse and keyboard do in each mode.
   hint:
     select_empty: "Click to select · Shift-click to add · drag to box-select · Space-drag to pan"
@@ -526,6 +529,9 @@ settings:
     scroll_group: "Scrolling"
     invert_scroll_zoom: "Invert scroll zoom"
     invert_scroll_zoom_description: "Reverse the scroll direction that zooms the map. By default, scrolling up (the wheel rolled away from you) zooms in, as in JOSM and on the OpenStreetMap website; turn this on to zoom out instead. Cmd/Ctrl + trackpad scroll follows the same direction. Panning, pinch and keyboard zoom are not affected."
+    updates_group: "Updates"
+    check_for_updates: "Check for updates at startup"
+    check_for_updates_description: "Look for a newer version when the app starts and say so in the status bar. Nothing is installed until you choose Install and Restart in the Check for Updates dialog. Check for Updates works whether or not this is on."
     welcome_group: "Welcome card"
     welcome_card: "Show welcome card"
     welcome_card_description: "Show the welcome card over the map while no OpenStreetMap data is loaded."
@@ -1083,6 +1089,25 @@ dialog:
     title: "About %{app}"
     version: "Version %{version}"
     description: "An experimental OpenStreetMap editor."
+    close: "Close"
+  update:
+    title: "Check for Updates"
+    checking: "Checking for a newer version…"
+    # `%{version}` is the running version.
+    up_to_date: "osm-gpui is up to date (version %{version})."
+    available: "Version %{new} is available. You have version %{current}."
+    unsaved_note: "You have unsaved edits. Upload or export them first: installing restarts the app."
+    # No package is published for this operating system or processor.
+    no_package: "Version %{new} is available, but there is no download for this computer that the app can install by itself. Open the release page to get it."
+    downloading: "Downloading the update…"
+    installing: "Installing the update. The app will restart."
+    failed: "The update could not be completed: %{detail}"
+    install: "Install and Restart"
+    later: "Later"
+    release_notes: "Release Notes"
+    open_release: "Open Release Page"
+    retry: "Try Again"
+    cancel: "Cancel"
     close: "Close"
   quit:
     title: "Unsaved Changes"
