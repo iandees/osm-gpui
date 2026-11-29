@@ -88,6 +88,7 @@ pub mod topology;
 pub mod trace_style;
 pub mod transfer;
 pub mod ui;
+pub mod update;
 pub mod upload_chunks;
 pub mod validator;
 pub mod vector_tile;

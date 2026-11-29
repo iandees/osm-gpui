@@ -174,6 +174,10 @@ pub struct AppSettings {
     /// The one-time notice that Mapillary, Fotoshi and Panoramax photos
     /// moved to extensions was shown.
     pub street_imagery_notice_shown: bool,
+    /// Look for a newer release at startup (one request to GitHub) and say so
+    /// in the status bar when there is one. On by default; Help > Check for
+    /// Updates works either way.
+    pub check_for_updates: bool,
 }
 
 /// A saved window placement in logical pixels (screen coordinates).
@@ -299,6 +303,7 @@ impl Default for AppSettings {
             window_bounds: None,
             gps_trace_style: Default::default(),
             street_imagery_notice_shown: false,
+            check_for_updates: true,
         }
     }
 }
@@ -791,6 +796,7 @@ mod tests {
                 ..Default::default()
             },
             street_imagery_notice_shown: true,
+            check_for_updates: false,
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);
@@ -1014,6 +1020,7 @@ mod tests {
             window_bounds: None,
             gps_trace_style: Default::default(),
             street_imagery_notice_shown: false,
+            check_for_updates: true,
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);

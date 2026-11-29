@@ -51,6 +51,7 @@ mod road_paint;
 use modes::AddProgress;
 #[cfg(test)]
 use modes::{BuildingReference, ExtrudeDrag, ExtrudeStyle};
+mod app_update;
 mod extensions_manage;
 mod extensions_ui;
 mod image_viewer;
@@ -83,7 +84,7 @@ use crate::menu::{
     add_imagery_layer, add_osm_carto, add_saved_custom_imagery, download_from_osm,
     no_op_imagery_info, open_custom_imagery_dialog, open_esri_layer_dialog, open_osm_file,
     open_pmtiles_dialog, open_settings, quit, rebuild_menus, revert_changeset,
-    toggle_debug_overlay, upload_to_osm, validate, ShowAbout,
+    toggle_debug_overlay, upload_to_osm, validate, CheckForUpdates, ShowAbout,
 };
 use crate::script_harness::{LiveApp, ScriptBus, KEYSTROKE_QUEUE, SCRIPT_ACTIVE, SCRIPT_BUS};
 use crate::undo::{
@@ -970,6 +971,8 @@ struct MapViewer {
     todo: todo_ui::TodoState,
     /// Installed extensions, their markers and panel (see `extensions_ui`).
     extensions: extensions_ui::ExtensionsState,
+    /// Check for Updates: what the last check found and any install running.
+    app_update: app_update::UpdateState,
     /// Downloaded OSM GPS traces (see `gps_traces_ui`).
     gps_traces: gps_traces_ui::GpsTracesState,
     pmtiles: pmtiles_ui::PmtilesState,
@@ -1180,6 +1183,7 @@ impl MapViewer {
             todo: Default::default(),
             image_viewer: None,
             extensions: Default::default(),
+            app_update: Default::default(),
             gps_traces: Default::default(),
             pmtiles: Default::default(),
         }
@@ -3522,6 +3526,7 @@ impl MapViewer {
             open_modal(&self.dialogs.restore_dialog, cx),
             open_modal(&self.dialogs.find_dialog, cx),
             open_modal(&self.dialogs.about_dialog, cx),
+            open_modal(&self.dialogs.update_dialog, cx),
             open_modal(&self.dialogs.settings, cx),
             open_modal(&self.dialogs.nsi_dialog, cx),
             open_modal(&self.dialogs.preset_picker_dialog, cx),
@@ -7217,6 +7222,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_open_esri_layer_dialog))
             .on_action(cx.listener(Self::on_open_pmtiles_dialog))
             .on_action(cx.listener(Self::on_show_about))
+            .on_action(cx.listener(Self::on_check_for_updates))
             .children(self.open_modals(cx).into_iter().map(|m| m.view))
             .children(self.render_image_viewer(window, cx))
             .children(self.render_context_menu(window, cx))

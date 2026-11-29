@@ -8,7 +8,8 @@ use osm_gpui::ui::{
     pmtiles_dialog::PmtilesDialog, preset_picker_dialog::PresetPickerDialog,
     quit_confirm_dialog::QuitConfirmDialog, relation_picker_dialog::RelationPickerDialog,
     restore_dialog::RestoreDialog, revert_changeset_dialog::RevertChangesetDialog,
-    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, upload_dialog::UploadDialog,
+    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, update_dialog::UpdateDialog,
+    upload_dialog::UploadDialog,
 };
 
 /// Each dialog is `Some` while it is open. `MapViewer::open_modals` lists them
@@ -29,6 +30,8 @@ pub(crate) struct Dialogs {
     /// Edit > Find, while open.
     pub(crate) find_dialog: Option<gpui::Entity<FindDialog>>,
     pub(crate) about_dialog: Option<gpui::Entity<AboutDialog>>,
+    /// Check for Updates, while open.
+    pub(crate) update_dialog: Option<gpui::Entity<UpdateDialog>>,
     /// Settings, drawn inside the main window, while open.
     pub(crate) settings: Option<gpui::Entity<osm_gpui::ui::settings_window::SettingsWindow>>,
     /// Active upload-review dialog, if open.

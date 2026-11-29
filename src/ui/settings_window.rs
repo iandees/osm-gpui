@@ -453,6 +453,12 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Turn the startup check for a newer release on or off.
+    fn set_check_for_updates(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.commit(|s| s.check_for_updates = on);
+        cx.notify();
+    }
+
     /// Turn automatic downloading on or off. Written straight to the store,
     /// which the main window reads every frame.
     fn set_auto_fetch_data(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -929,6 +935,7 @@ impl SettingsWindow {
         let welcome_view = view.clone();
         let invert_view = view.clone();
         let label_views: [Entity<Self>; 4] = std::array::from_fn(|_| view.clone());
+        let updates_view = view.clone();
         let set_value_view = view;
         let [labels_view, icons_view, streets_view, areas_view] = label_views;
         let labels_item = SettingItem::new(
@@ -1000,6 +1007,16 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.appearance.welcome_card_description"));
+        let updates_item = SettingItem::new(
+            tr!("settings.appearance.check_for_updates"),
+            SettingField::switch(
+                |_cx: &App| settings_store::snapshot().check_for_updates,
+                move |on: bool, cx: &mut App| {
+                    updates_view.update(cx, |this, cx| this.set_check_for_updates(on, cx));
+                },
+            ),
+        )
+        .description(tr!("settings.appearance.check_for_updates_description"));
         let theme_item = SettingItem::new(
             tr!("settings.appearance.theme"),
             SettingField::dropdown(
@@ -1061,6 +1078,9 @@ impl SettingsWindow {
                 SettingGroup::new()
                     .title(tr!("settings.appearance.welcome_group"))
                     .item(welcome_item),
+                SettingGroup::new()
+                    .title(tr!("settings.appearance.updates_group"))
+                    .item(updates_item),
             ])
     }
 

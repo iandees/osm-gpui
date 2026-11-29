@@ -11,6 +11,7 @@ meta:
 menu:
   app:
     about: "Über %{app}"
+    check_for_updates: "Nach Updates suchen…"
     settings: "Einstellungen …"
     services: "Dienste"
     hide: "%{app} ausblenden"
@@ -185,6 +186,8 @@ welcome:
   dismiss: "Nicht mehr anzeigen (in den Einstellungen wieder einschaltbar)"
 
 status:
+  # `%{version}` is the newer release found at startup.
+  update_available: "Version %{version} ist verfügbar. Wähle „Nach Updates suchen“, um sie zu installieren."
   # Einzeiliger Hinweis zu Maus und Tastatur im jeweiligen Modus.
   hint:
     select_empty: "Klicken zum Wählen · Umschalt-Klick ergänzt · Ziehen für Rahmen · Leertaste+Ziehen verschiebt"
@@ -505,6 +508,9 @@ settings:
     show_area_labels_description: "Die Namen von Flächen wie Gebäuden, Parks und Seen anzeigen."
     invert_scroll_zoom: "Scroll-Zoom umkehren"
     invert_scroll_zoom_description: "Die Scrollrichtung zum Zoomen der Karte umkehren. Standardmäßig zoomt Hochscrollen (Mausrad vom Körper weg gedreht) hinein, wie in JOSM und auf der OpenStreetMap-Website; mit dieser Option zoomt es heraus. Cmd/Strg + Trackpad-Scrollen folgt derselben Richtung. Verschieben, Pinch-Geste und Tastatur-Zoom bleiben unverändert."
+    updates_group: "Updates"
+    check_for_updates: "Beim Start nach Updates suchen"
+    check_for_updates_description: "Beim Start der App nach einer neueren Version suchen und es in der Statusleiste anzeigen. Es wird nichts installiert, bis du im Dialog „Nach Updates suchen“ „Installieren und neu starten“ wählst. „Nach Updates suchen“ funktioniert unabhängig von dieser Einstellung."
     welcome_group: "Hinweiskasten"
     welcome_card: "Hinweiskasten anzeigen"
     welcome_card_description: "Den Hinweiskasten über der Karte anzeigen, solange keine OpenStreetMap-Daten geladen sind."
@@ -1049,6 +1055,23 @@ dialog:
     title: "Über %{app}"
     version: "Version %{version}"
     description: "Ein experimenteller OpenStreetMap-Editor."
+    close: "Schließen"
+  update:
+    title: "Nach Updates suchen"
+    checking: "Suche nach einer neueren Version …"
+    up_to_date: "osm-gpui ist auf dem neuesten Stand (Version %{version})."
+    available: "Version %{new} ist verfügbar. Du hast Version %{current}."
+    unsaved_note: "Du hast ungespeicherte Änderungen. Lade sie zuerst hoch oder exportiere sie: Die Installation startet die App neu."
+    no_package: "Version %{new} ist verfügbar, aber es gibt keinen Download für diesen Computer, den die App selbst installieren kann. Öffne die Release-Seite, um sie zu holen."
+    downloading: "Das Update wird heruntergeladen …"
+    installing: "Das Update wird installiert. Die App startet neu."
+    failed: "Das Update konnte nicht abgeschlossen werden: %{detail}"
+    install: "Installieren und neu starten"
+    later: "Später"
+    release_notes: "Versionshinweise"
+    open_release: "Release-Seite öffnen"
+    retry: "Erneut versuchen"
+    cancel: "Abbrechen"
     close: "Schließen"
   quit:
     title: "Ungesicherte Änderungen"
