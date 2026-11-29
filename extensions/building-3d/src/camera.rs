@@ -333,4 +333,3 @@ pub fn least_obstructed(base: OrbitCamera, look_at: &[Vec3], blockers: &[PickTri
     }
     best.1
 }
-

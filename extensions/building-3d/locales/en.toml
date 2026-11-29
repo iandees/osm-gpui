@@ -1,0 +1,9 @@
+name = "3D Buildings"
+description = "View a building and its parts in 3D, drawn on a canvas above the map. Click a part to select it."
+title = "3D building"
+select_a_building = "Select a building or a building part first"
+not_loaded = "The selected building is not in the loaded data"
+not_a_building = "The selected feature is not a building"
+
+[commands]
+open = "3D Building"

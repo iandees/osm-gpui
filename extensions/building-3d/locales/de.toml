@@ -1,0 +1,9 @@
+name = "3D-Gebäude"
+description = "Zeigt ein Gebäude und seine Teile in 3D auf einer Fläche über der Karte. Ein Klick auf ein Teil wählt es aus."
+title = "3D-Gebäude"
+select_a_building = "Wähle zuerst ein Gebäude oder Gebäudeteil aus"
+not_loaded = "Das gewählte Gebäude ist nicht in den geladenen Daten"
+not_a_building = "Das gewählte Objekt ist kein Gebäude"
+
+[commands]
+open = "3D-Gebäude"

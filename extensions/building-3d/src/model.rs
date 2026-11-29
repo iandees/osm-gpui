@@ -7,16 +7,57 @@
 //! Buildings tagging. A building with no parts is modelled as one solid: its
 //! own outline.
 
-use std::collections::{HashMap, HashSet};
-
-
-
+use std::collections::HashMap;
 
 use crate::tags::{Heights, RoofShape};
 
-/// Stand-in for the app's local projection (the spike builds scenes in metres).
+const EARTH_RADIUS_M: f64 = 6_371_008.8;
+
+/// A (latitude, longitude) pair in degrees.
+pub type LatLon = (f64, f64);
+
+/// An equirectangular projection around a fixed origin, accurate to well
+/// under a millimetre across the size of a single building. x is east and y
+/// north, in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LocalProjection;
+pub struct LocalProjection {
+    lat0: f64,
+    lon0: f64,
+    cos_lat0: f64,
+}
+
+impl LocalProjection {
+    pub fn new(origin: LatLon) -> Self {
+        Self {
+            lat0: origin.0,
+            lon0: origin.1,
+            cos_lat0: origin.0.to_radians().cos(),
+        }
+    }
+
+    pub fn project(&self, p: LatLon) -> Pt {
+        (
+            wrap_delta_lon(p.1 - self.lon0).to_radians() * self.cos_lat0 * EARTH_RADIUS_M,
+            (p.0 - self.lat0).to_radians() * EARTH_RADIUS_M,
+        )
+    }
+
+    pub fn unproject(&self, xy: Pt) -> LatLon {
+        (
+            self.lat0 + (xy.1 / EARTH_RADIUS_M).to_degrees(),
+            wrap_delta_lon(self.lon0 + (xy.0 / (EARTH_RADIUS_M * self.cos_lat0)).to_degrees()),
+        )
+    }
+}
+
+/// Fold a longitude difference into [-180, 180].
+fn wrap_delta_lon(d: f64) -> f64 {
+    if (-180.0..=180.0).contains(&d) {
+        d
+    } else {
+        d - 360.0 * (d / 360.0).round()
+    }
+}
 
 pub type Pt = (f64, f64);
 
@@ -163,4 +204,3 @@ pub fn node_positions(scene: &Scene) -> HashMap<i64, Pt> {
     }
     out
 }
-

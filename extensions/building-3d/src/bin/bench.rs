@@ -18,7 +18,11 @@ fn boxed(id: i64, x: f64, y: f64, w: f64, d: f64, h: f64, roof: RoofShape, rh: f
         way_id: id,
         node_ids,
         ring,
-        heights: Heights { min_height: 0.0, height: h, roof_height: rh },
+        heights: Heights {
+            min_height: 0.0,
+            height: h,
+            roof_height: rh,
+        },
         roof,
         wall_colour: None,
         roof_colour: None,
@@ -32,7 +36,9 @@ fn scene(n: usize) -> Scene {
     let mut context = Vec::new();
     let mut seed = 12345u64;
     let mut rnd = move || {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((seed >> 33) as f64) / ((1u64 << 31) as f64)
     };
     'outer: for gx in 0..side {
@@ -43,9 +49,26 @@ fn scene(n: usize) -> Scene {
                 continue;
             }
             let h = 6.0 + rnd() * 24.0;
-            let roof = if rnd() < 0.3 { RoofShape::Gabled { across: false } } else { RoofShape::Flat };
-            let rh = if matches!(roof, RoofShape::Flat) { 0.0 } else { 3.0 };
-            context.push(boxed(1000 + context.len() as i64, x, y, 11.0, 9.0, h, roof, rh));
+            let roof = if rnd() < 0.3 {
+                RoofShape::Gabled { across: false }
+            } else {
+                RoofShape::Flat
+            };
+            let rh = if matches!(roof, RoofShape::Flat) {
+                0.0
+            } else {
+                3.0
+            };
+            context.push(boxed(
+                1000 + context.len() as i64,
+                x,
+                y,
+                11.0,
+                9.0,
+                h,
+                roof,
+                rh,
+            ));
             if context.len() >= n {
                 break 'outer;
             }
@@ -56,8 +79,12 @@ fn scene(n: usize) -> Scene {
         boxed(2, -10.0, -10.0, 20.0, 20.0, 45.0, RoofShape::Pyramidal, 6.0),
     ];
     Scene {
-        frame: LocalProjection,
-        building: Building { root: BuildingRoot::Way(1), outline: None, parts },
+        frame: LocalProjection::new((0.0, 0.0)),
+        building: Building {
+            root: BuildingRoot::Way(1),
+            outline: None,
+            parts,
+        },
         context,
         ground_radius: 200.0,
         building_radius: 40.0,
@@ -65,7 +92,10 @@ fn scene(n: usize) -> Scene {
 }
 
 fn main() {
-    let args: Vec<usize> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
+    let args: Vec<usize> = std::env::args()
+        .skip(1)
+        .filter_map(|a| a.parse().ok())
+        .collect();
     let n = *args.first().unwrap_or(&2000);
     let (w, h) = (*args.get(1).unwrap_or(&800), *args.get(2).unwrap_or(&600));
     let ss = *args.get(3).unwrap_or(&1);

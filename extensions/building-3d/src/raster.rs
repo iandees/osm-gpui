@@ -176,3 +176,54 @@ pub fn draw(frame: &mut Frame, mesh: &Mesh, view_proj: Mat4) {
         }
     }
 }
+
+/// Draw `mesh`'s edge lines (pairs of vertices) into `frame`, depth-tested
+/// against what is already there with a small bias so they sit on faces.
+pub fn draw_lines(frame: &mut Frame, mesh: &Mesh, view_proj: Mat4) {
+    let (w, h) = (frame.width as f32, frame.height as f32);
+    for pair in mesh.lines.chunks_exact(2) {
+        let to_clip =
+            |v: &crate::mesh::LineVertex| view_proj * Vec4::new(v.pos[0], v.pos[1], v.pos[2], 1.0);
+        let (c0, c1) = (to_clip(&pair[0]), to_clip(&pair[1]));
+        if c0.w <= 0.01 || c1.w <= 0.01 {
+            continue;
+        }
+        let p = |c: Vec4| {
+            let inv = 1.0 / c.w;
+            (
+                (c.x * inv * 0.5 + 0.5) * w,
+                (1.0 - (c.y * inv * 0.5 + 0.5)) * h,
+                c.z * inv,
+            )
+        };
+        let (a, b) = (p(c0), p(c1));
+        let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4096.0);
+        if steps < 1.0 {
+            continue;
+        }
+        let col = pair[0].color;
+        let rgb = [
+            (col[0].clamp(0.0, 1.0) * 255.0) as u8,
+            (col[1].clamp(0.0, 1.0) * 255.0) as u8,
+            (col[2].clamp(0.0, 1.0) * 255.0) as u8,
+        ];
+        let n = steps as usize;
+        for i in 0..=n {
+            let t = i as f32 / steps;
+            let (x, y, z) = (
+                a.0 + (b.0 - a.0) * t,
+                a.1 + (b.1 - a.1) * t,
+                a.2 + (b.2 - a.2) * t,
+            );
+            if x < 0.0 || y < 0.0 || x >= w || y >= h {
+                continue;
+            }
+            let di = y as usize * frame.width + x as usize;
+            if z <= frame.depth[di] + 2e-5 {
+                let o = di * 4;
+                frame.rgba[o..o + 3].copy_from_slice(&rgb);
+                frame.rgba[o + 3] = 255;
+            }
+        }
+    }
+}

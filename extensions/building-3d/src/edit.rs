@@ -352,4 +352,3 @@ pub fn snap_point(p: Pt, candidates: &[Pt], tolerance: f64) -> Pt {
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map_or(p, |(c, _)| c)
 }
-

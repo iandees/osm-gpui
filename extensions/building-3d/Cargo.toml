@@ -3,19 +3,29 @@ name = "building-3d"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Spike: the 3D building viewer's pure modules plus a CPU rasteriser, to time software rendering in wasm"
+description = "View and edit a building in 3D: its parts extruded to their heights, drawn by a software renderer on an extension canvas"
 
+# An extension builds on its own, for wasm32-wasip2.
 [workspace]
+
+[lib]
+name = "building_3d"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
 
 [dependencies]
 glam = "0.30"
 earcutr = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
 
-[lib]
-name = "building_3d"
-path = "src/lib.rs"
+# The host glue only exists in the wasm build; the rest builds natively too,
+# for tests and the benchmark.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+osm-gpui-extension-api = { path = "../../crates/osm-gpui-extension-api" }
 
-[[bin]]
-name = "bench"
-path = "src/bin/bench.rs"
+[profile.release]
+opt-level = 3
