@@ -183,6 +183,9 @@ struct ViewState {
     /// Transient screen-space offset applied to the given node ids while
     /// rendering, for live drag feedback. Never touches `osm_data`.
     drag_preview: Option<(HashSet<NodeId>, Point<Pixels>)>,
+    /// Indices of the ways through the nodes in `drag_preview`: the only ones
+    /// whose cached geometry is stale while the drag lasts.
+    drag_ways: HashSet<usize>,
 }
 
 /// Starting point for `next_new_id`: one below the most negative existing
@@ -262,6 +265,7 @@ impl OsmLayer {
                 highlight: Vec::new(),
                 preview_way: None,
                 drag_preview: None,
+                drag_ways: HashSet::new(),
             },
         }
     }
@@ -341,6 +345,7 @@ impl OsmLayer {
                 highlight: Vec::new(),
                 preview_way: None,
                 drag_preview: None,
+                drag_ways: HashSet::new(),
             },
         }
     }
@@ -464,6 +469,7 @@ impl OsmLayer {
         self.derived.way_id_to_index.clear();
         self.derived.node_to_ways.clear();
         self.view.drag_preview = None;
+        self.view.drag_ways.clear();
         self.store.modified = false;
         self.store.revision += 1;
         self.store.next_new_id = -1;
