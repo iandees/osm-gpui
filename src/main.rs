@@ -6307,24 +6307,18 @@ impl MapViewer {
                 })
                 .await;
 
-            let _ = this.update(cx, |this, cx| {
-                this.transfer = None;
-                this.data_generation += 1;
-                match result {
-                    Ok(data) => {
-                        this.apply_download(data);
-                        // New data, new downloaded area: refetch the notes.
-                        if this.shows_notes() {
-                            this.refresh_notes(cx);
-                        }
-                        this.auto_fetch_next(cx);
-                    }
-                    Err(e) => {
-                        this.auto_fetch_queue.clear();
-                        this.set_status(e.to_string());
-                    }
+            let _ = this.update(cx, |this, cx| match result {
+                // The transfer stays "running" until the data is on the map,
+                // so downloads stay one at a time and the next queued tile
+                // sees the area this one added.
+                Ok(data) => this.apply_download_off_thread(data, cx),
+                Err(e) => {
+                    this.transfer = None;
+                    this.data_generation += 1;
+                    this.auto_fetch_queue.clear();
+                    this.set_status(e.to_string());
+                    cx.notify();
                 }
-                cx.notify();
             });
         })
         .detach();
@@ -6671,6 +6665,115 @@ impl MapViewer {
         self.dialogs.pending_notice = Some((tr!("revert.notice_title").to_string(), message));
     }
 
+    /// Put a finished download on the map without stalling the UI. Merging
+    /// into an existing layer copies the whole dataset and rebuilds every
+    /// derived table and spatial index, so that runs on a background thread
+    /// (`OsmLayer::begin_download_merge`) and only the swap happens here. A
+    /// result made stale by an edit in the meantime is redone from the new
+    /// state. Without a layer to merge into, the data becomes a new layer
+    /// the same way (`create_download_layer_off_thread`).
+    fn apply_download_off_thread(&mut self, data: OsmData, cx: &mut Context<Self>) {
+        let target = self.active_layer.and_then(|id| {
+            let job = self
+                .layer_manager
+                .find_layer_mut(id)?
+                .as_osm_mut()?
+                .begin_download_merge();
+            Some((id, job))
+        });
+        let data = Arc::new(data);
+        let Some((layer_id, mut job)) = target else {
+            self.create_download_layer_off_thread(data, cx);
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            loop {
+                let incoming = data.clone();
+                let merged = cx
+                    .background_executor()
+                    .spawn(async move { job.run((*incoming).clone()) })
+                    .await;
+                let retry = this.update(cx, |this, cx| {
+                    let layer = this
+                        .layer_manager
+                        .find_layer_mut(layer_id)
+                        .and_then(|l| l.as_osm_mut());
+                    match layer {
+                        Some(layer) => match swap_in(layer, merged) {
+                            Ok(stats) => {
+                                this.set_status(tr!(
+                                    "status.downloaded",
+                                    summary = stats.summary()
+                                ));
+                                this.finish_download(cx);
+                                None
+                            }
+                            Err(_stale) => Some(layer.begin_download_merge()),
+                        },
+                        None => {
+                            // The layer was closed meanwhile.
+                            this.apply_download((*data).clone());
+                            this.finish_download(cx);
+                            None
+                        }
+                    }
+                });
+                match retry {
+                    Ok(Some(next)) => job = next,
+                    _ => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Build the layer for a download that has nothing to merge into (every
+    /// derived table and index) on a background thread, then add it and make
+    /// it active. Its id and name are taken now; the stylesheet too.
+    fn create_download_layer_off_thread(&mut self, data: Arc<OsmData>, cx: &mut Context<Self>) {
+        let name = self.layer_manager.unique_name(DOWNLOAD_LAYER_NAME);
+        let layer_id = self.layer_manager.alloc_id();
+        let sheet = osm_gpui::style::custom::active_stylesheet();
+        let built = data.clone();
+        cx.spawn(async move |this, cx| {
+            let layer = cx
+                .background_executor()
+                .spawn(async move { OsmLayer::new_with_data_styled(layer_id, name, built, sheet) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.active_layer.is_some() {
+                    // A layer appeared meanwhile: merge into it instead.
+                    this.apply_download_off_thread((*data).clone(), cx);
+                    return;
+                }
+                this.install_download_layer(layer_id, layer);
+                this.finish_download(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Add a layer made from a download and make it the active one.
+    fn install_download_layer(&mut self, layer_id: LayerId, layer: OsmLayer) {
+        self.layer_manager.add_layer(Box::new(layer));
+        self.note_download_origin(layer_id);
+        self.active_layer = Some(layer_id);
+        self.status_message = None;
+    }
+
+    /// The end of a successful download: the transfer is over and the data is
+    /// on the map.
+    fn finish_download(&mut self, cx: &mut Context<Self>) {
+        self.transfer = None;
+        self.data_generation += 1;
+        // New data, new downloaded area: refetch the notes.
+        if self.shows_notes() {
+            self.refresh_notes(cx);
+        }
+        self.auto_fetch_next(cx);
+        cx.notify();
+    }
+
     /// Put downloaded OSM data on the map. It is merged, by object id, into
     /// the active layer when there is one, keeping any local edits (see
     /// `osm_gpui::layers::merge`), so a second download extends the same
@@ -6695,13 +6798,21 @@ impl MapViewer {
                     Arc::new(data),
                     osm_gpui::style::custom::active_stylesheet(),
                 );
-                self.layer_manager.add_layer(Box::new(layer));
-                self.note_download_origin(layer_id);
-                self.active_layer = Some(layer_id);
-                self.status_message = None;
+                self.install_download_layer(layer_id, layer);
             }
         }
     }
+}
+
+/// `OsmLayer::finish_download_merge`, timed as `download.swap_in` (the one
+/// part of a download merge that runs on the UI thread).
+fn swap_in(
+    layer: &mut OsmLayer,
+    merged: osm_gpui::layers::osm_layer::MergedDownload,
+) -> Result<osm_gpui::layers::merge::MergeStats, osm_gpui::layers::osm_layer::StaleMerge> {
+    let _swap =
+        osm_gpui::frame_stats::Scoped::new("download.swap_in", osm_gpui::frame_stats::start());
+    layer.finish_download_merge(merged)
 }
 
 /// Name of the layer created by the first download.
@@ -7299,6 +7410,9 @@ fn main() {
     eprintln!("🚀 Starting OSM-GPUI Map Viewer with Tile Loading");
 
     let args = parse_cli_args();
+    if args.script.is_none() {
+        osm_gpui::frame_stats::spawn_periodic_report();
+    }
     let window_size_given = args.window_size.is_some();
     let (win_w, win_h) = args.window_size.unwrap_or((1200, 800));
     let cli_language = args.language.clone();

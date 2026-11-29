@@ -110,6 +110,45 @@ pub(super) fn decimate_into(pts: &[Point<Pixels>], min_px: f32, out: &mut Vec<(u
     }
 }
 
+/// Drop the segments at the start and end of `segs` that lie wholly outside
+/// `rect` (`(min_x, min_y, max_x, max_y)` in the same pixels as `pts`) grown
+/// by `margin`, so a way that crosses the view is not drawn for its whole
+/// length. What is left is one contiguous run (`segs[k].1 == segs[k + 1].0`
+/// still holds), so it strokes as one polyline; a stretch that leaves the view
+/// and comes back is kept. Returns how many segments went.
+pub(super) fn trim_offscreen_ends(
+    pts: &[Point<Pixels>],
+    segs: &mut Vec<(usize, usize)>,
+    rect: (f32, f32, f32, f32),
+    margin: f32,
+) -> usize {
+    let (x0, y0, x1, y1) = (
+        rect.0 - margin,
+        rect.1 - margin,
+        rect.2 + margin,
+        rect.3 + margin,
+    );
+    let reaches = |&(a, b): &(usize, usize)| {
+        let (pa, pb) = (pts[a], pts[b]);
+        let (ax, ay, bx, by) = (
+            f32::from(pa.x),
+            f32::from(pa.y),
+            f32::from(pb.x),
+            f32::from(pb.y),
+        );
+        !(ax.max(bx) < x0 || ax.min(bx) > x1 || ay.max(by) < y0 || ay.min(by) > y1)
+    };
+    let before = segs.len();
+    let Some(first) = segs.iter().position(reaches) else {
+        segs.clear();
+        return before;
+    };
+    let last = segs.iter().rposition(reaches).unwrap_or(first);
+    segs.truncate(last + 1);
+    segs.drain(..first);
+    before - segs.len()
+}
+
 /// The triangle for a direction arrow centered on the segment `p0`-`p1`,
 /// pointing from `p0` to `p1` (or the other way if `reverse`): tip first,
 /// then the two base corners. `half_length` is measured along the segment
@@ -620,6 +659,7 @@ impl OsmLayer {
         let mut ways_in_view = 0usize;
         let mut ways_skipped = 0usize;
         let mut ways_collapsed = 0usize;
+        let mut segs_trimmed = 0usize;
 
         let fs_phase = crate::frame_stats::start();
         for (i, verts) in self.derived.way_vertices.iter().enumerate() {
@@ -796,6 +836,25 @@ impl OsmLayer {
             } else {
                 half_width
             };
+            // Dashes and arrows are spaced from the way's first segment, so
+            // trimming its start would shift them as the map moves: those
+            // ways are drawn whole. The margin covers the stroke and its
+            // joins and caps.
+            let spaced = dashes.is_some()
+                || (draw_arrows
+                    && style.direction != Direction::None
+                    && style.direction_style != DirectionStyle::None);
+            if !spaced {
+                segs_trimmed += trim_offscreen_ends(
+                    &scratch_pts,
+                    &mut segs,
+                    screen_rect,
+                    widest_hw * 4.0 + 16.0,
+                );
+                if segs.is_empty() {
+                    continue;
+                }
+            }
             let with_joins = shaped_lod && widest_hw * 2.0 >= way_stroke::JOIN_MIN_WIDTH_PX;
             let caps = with_joins && style.width >= way_stroke::CAP_MIN_WIDTH_PX;
             let shape_of = |hw: f32| way_stroke::Shape {
@@ -955,6 +1014,7 @@ impl OsmLayer {
         crate::frame_stats::count("count.ways_in_view", ways_in_view);
         crate::frame_stats::count("count.ways_skipped", ways_skipped);
         crate::frame_stats::count("count.ways_collapsed", ways_collapsed);
+        crate::frame_stats::count("count.segments_trimmed_offscreen", segs_trimmed);
         crate::frame_stats::lap("osm.ways_build", fs_phase);
 
         let mut next_hints = HashMap::new();

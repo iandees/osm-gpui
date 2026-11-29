@@ -6,10 +6,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{AnyElement, Bounds, Pixels, Point, Window};
+use gpui::{point, px, AnyElement, Bounds, Pixels, Point, Window};
 
 use crate::extensions::runtime::Marker;
-use crate::layers::paint::{circle_outline, paint_polygon, PaintFrame};
+use crate::layers::paint::{circle_outline, paint_polygon, PaintFrame, PathBatch};
 use crate::layers::{LayerHit, LayerId, LayerKind, MapLayer};
 use crate::viewport::Viewport;
 
@@ -77,11 +77,22 @@ impl ExtensionLayer {
     }
 }
 
-/// Selected markers last, so they are drawn (and hit) on top.
-fn draw_order(markers: &[Marker]) -> Vec<&Marker> {
-    let mut v: Vec<&Marker> = markers.iter().collect();
-    v.sort_by_key(|m| m.selected);
-    v
+/// Fill the convex outline `ring` as a fan of triangles around `center`.
+fn fan(batch: &mut PathBatch, center: (f32, f32), ring: &[(f32, f32)]) {
+    let pt = |(x, y): (f32, f32)| point(px(x), px(y));
+    for i in 0..ring.len() {
+        let next = ring[(i + 1) % ring.len()];
+        batch.triangle(pt(center), pt(ring[i]), pt(next));
+    }
+}
+
+/// `pts` scaled about its first point by `1 + extra`, to give a wedge a
+/// halo of roughly `extra * WEDGE_LENGTH` pixels.
+fn grow_about(pts: &[(f32, f32)], extra: f32) -> Vec<(f32, f32)> {
+    let (cx, cy) = pts[0];
+    pts.iter()
+        .map(|&(x, y)| (cx + (x - cx) * (1.0 + extra), cy + (y - cy) * (1.0 + extra)))
+        .collect()
 }
 
 fn radius(m: &Marker) -> f32 {
@@ -174,7 +185,16 @@ impl MapLayer for ExtensionLayer {
         let (w, h) = frame.view_size();
         self.store.with(|markers| {
             let dense = markers.len() > DENSE_MARKERS;
-            for m in draw_order(markers) {
+            // The many unselected markers are batched into a few raw-triangle
+            // paths (one white halo path, one fill path per colour) instead
+            // of up to four tessellated paths each; with thousands of photos
+            // in view that was the frame's whole budget. Halos go below all
+            // fills. The selected markers are few: they are drawn one by one
+            // afterwards, on top.
+            let mut halos = PathBatch::new();
+            let mut fills: Vec<(u32, PathBatch)> = Vec::new();
+            let mut selected: Vec<(&Marker, f32, f32)> = Vec::new();
+            for m in markers {
                 let (x, y) = frame.local_geo(m.at.lat, m.at.lon);
                 if !(x.is_finite() && y.is_finite())
                     || x < -20.0
@@ -185,24 +205,51 @@ impl MapLayer for ExtensionLayer {
                     continue;
                 }
                 let (x, y) = frame.to_window((x, y));
-                let fill = (m.color << 8) | 0xff;
-                if dense && !m.selected {
-                    paint_polygon(window, &circle_outline(x, y, DENSE_RADIUS), fill, None);
+                if m.selected {
+                    selected.push((m, x, y));
                     continue;
                 }
-                let (halo, halo_w) = if m.selected {
-                    (SELECTED_HALO_RGBA, 4.0)
-                } else {
-                    (HALO_RGBA, 2.5)
+                let batch = match fills.iter().position(|(c, _)| *c == m.color) {
+                    Some(i) => &mut fills[i].1,
+                    None => {
+                        fills.push((m.color, PathBatch::new()));
+                        &mut fills.last_mut().unwrap().1
+                    }
                 };
+                if dense {
+                    fan(batch, (x, y), &circle_outline(x, y, DENSE_RADIUS));
+                    continue;
+                }
                 if let Some(heading) = m.heading {
-                    let scale = if m.selected { 1.3 } else { 1.0 };
-                    let wedge = wedge_outline(x, y, heading, scale);
+                    let wedge = wedge_outline(x, y, heading, 1.0);
+                    fan(
+                        &mut halos,
+                        wedge[0],
+                        &grow_about(&wedge, 2.0 / WEDGE_LENGTH)[1..],
+                    );
+                    fan(batch, wedge[0], &wedge[1..]);
+                }
+                let r = radius(m);
+                fan(&mut halos, (x, y), &circle_outline(x, y, r + 1.25));
+                fan(batch, (x, y), &circle_outline(x, y, r));
+            }
+            if let Some(path) = halos.finish() {
+                window.paint_path(path, gpui::rgba(HALO_RGBA));
+            }
+            for (color, batch) in fills {
+                if let Some(path) = batch.finish() {
+                    window.paint_path(path, gpui::rgba((color << 8) | 0xff));
+                }
+            }
+            for (m, x, y) in selected {
+                let fill = (m.color << 8) | 0xff;
+                if let Some(heading) = m.heading {
+                    let wedge = wedge_outline(x, y, heading, 1.3);
                     paint_polygon(window, &wedge, HALO_RGBA, Some(2.0));
                     paint_polygon(window, &wedge, fill, None);
                 }
                 let outline = circle_outline(x, y, radius(m));
-                paint_polygon(window, &outline, halo, Some(halo_w));
+                paint_polygon(window, &outline, SELECTED_HALO_RGBA, Some(4.0));
                 paint_polygon(window, &outline, fill, None);
             }
         });

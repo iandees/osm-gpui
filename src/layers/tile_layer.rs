@@ -94,6 +94,15 @@ impl TileFade {
     }
 }
 
+/// Whether a tile needs another animation frame: it is loaded and part-way
+/// through its fade-in. A tile that is still loading, or never will (it
+/// failed, or the server has none), sits at alpha 0 with nothing to animate;
+/// asking for frames for it would redraw the whole window as fast as it can,
+/// for as long as the tile stays unloaded. Its arrival redraws the window.
+fn needs_animation_frame(ready: bool, alpha: f32) -> bool {
+    ready && alpha < 1.0
+}
+
 /// Whether the parent tile is drawn behind a tile of opacity `alpha`. It stays
 /// until the tile has fully faded in, so it shows through the fade instead of
 /// the bare placeholder background.
@@ -493,7 +502,7 @@ impl MapLayer for TileLayer {
                 .use_asset::<crate::tile_cache::TileAsset>(&asset_key, cx)
                 .is_some();
             let alpha = fade.alpha(&tile_url, child_ready, now);
-            fading |= alpha < 1.0;
+            fading |= needs_animation_frame(child_ready, alpha);
 
             // Parent-tile fallback: while the child tile is loading, show the
             // already-cached parent (z-1) tile scaled 2x and clipped to this
@@ -596,7 +605,7 @@ impl MapLayer for TileLayer {
 
         drop(fade);
         if fading {
-            window.request_animation_frame();
+            crate::frame_pacing::request_frame(window);
         }
         elements
     }
@@ -628,9 +637,9 @@ impl MapLayer for TileLayer {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_effective_tile_zoom, edge_bleed_margin, hidpi_tile_zoom, render_tile_zoom,
-        shows_parent_fallback, tile_screen_rect, wanted_urls, TileFade, OSM_CARTO_TEMPLATE,
-        TILE_FADE, TILE_OVERLAP_PX,
+        compute_effective_tile_zoom, edge_bleed_margin, hidpi_tile_zoom, needs_animation_frame,
+        render_tile_zoom, shows_parent_fallback, tile_screen_rect, wanted_urls, TileFade,
+        OSM_CARTO_TEMPLATE, TILE_FADE, TILE_OVERLAP_PX,
     };
     use crate::coordinates::{LatLon, Mercator};
     use crate::tiles::TileCoord;
@@ -656,6 +665,26 @@ mod tests {
     fn tile_ready_on_first_sight_is_opaque() {
         let mut f = TileFade::default();
         assert_eq!(f.alpha("a", true, Instant::now()), 1.0);
+    }
+
+    #[test]
+    fn only_a_loaded_tile_mid_fade_asks_for_frames() {
+        let mut f = TileFade::default();
+        let t0 = Instant::now();
+        // Never loads: no frames, however long it waits.
+        for ms in [0, 500, 60_000] {
+            let at = t0 + std::time::Duration::from_millis(ms);
+            let alpha = f.alpha("stuck", false, at);
+            assert!(!needs_animation_frame(false, alpha));
+        }
+        // Loads while being watched: frames during the fade, none after.
+        f.alpha("a", false, t0);
+        let ready = t0 + std::time::Duration::from_millis(10);
+        assert!(needs_animation_frame(true, f.alpha("a", true, ready)));
+        assert!(!needs_animation_frame(
+            true,
+            f.alpha("a", true, ready + TILE_FADE * 2)
+        ));
     }
 
     #[test]
