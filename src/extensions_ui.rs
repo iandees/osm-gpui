@@ -112,6 +112,10 @@ pub(crate) struct ExtensionsState {
     pub(crate) row_errors: HashMap<String, String>,
     /// Each extension's marker layer, made when it first sets markers.
     layers: HashMap<String, (LayerId, MarkerStore)>,
+    /// Extensions whose marker layer the user deleted. Their markers are
+    /// ignored (so the layer does not come back with the next pan) until the
+    /// user runs one of their commands again.
+    dismissed: HashSet<String>,
     /// Open panels, in the order they were first shown.
     panels: Vec<OpenPanel>,
     /// Extensions with a call in flight.
@@ -245,9 +249,30 @@ impl MapViewer {
         self.load_panel_pictures(cx);
         let present: HashSet<LayerId> =
             self.layer_manager.layers().iter().map(|l| l.id()).collect();
-        self.extensions
+        // A marker layer the user deleted: forget it, and untick the
+        // extension's toggles as if it had been switched off, so it stops
+        // drawing (a `viewport` subscriber would otherwise remake the layer
+        // at the next pan).
+        let deleted: Vec<String> = self
+            .extensions
             .layers
-            .retain(|_, (id, _)| present.contains(id));
+            .iter()
+            .filter(|(_, (id, _))| !present.contains(id))
+            .map(|(ext, _)| ext.clone())
+            .collect();
+        for ext in deleted {
+            self.extensions.layers.remove(&ext);
+            self.extensions.dismissed.insert(ext.clone());
+            let toggles: Vec<String> = self
+                .extensions
+                .checked
+                .get(&ext)
+                .map(|set| set.iter().cloned().collect())
+                .unwrap_or_default();
+            for command in toggles {
+                self.call_extension(&ext, move |e, context| e.run_command(context, &command), cx);
+            }
+        }
         for open in &mut self.extensions.panels {
             for el in &open.panel.elements {
                 let Element::Input(input) = el else {
@@ -699,6 +724,9 @@ impl MapViewer {
         id: &str,
         markers: Vec<osm_gpui::extensions::runtime::Marker>,
     ) {
+        if self.extensions.dismissed.contains(id) {
+            return;
+        }
         if let Some((_, store)) = self.extensions.layers.get(id) {
             store.replace(markers);
             return;
@@ -728,6 +756,7 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         let command = action.command.clone();
+        self.extensions.dismissed.remove(&action.extension);
         self.call_extension(
             &action.extension,
             move |ext, context| ext.run_command(context, &command),
@@ -836,6 +865,7 @@ impl MapViewer {
                 self.layer_manager.remove_at(i);
             }
         }
+        self.extensions.dismissed.remove(id);
         self.extensions.panels.retain(|p| p.extension != id);
         self.drop_extension_queue(id);
         self.extensions.changeset_tags.remove(id);
