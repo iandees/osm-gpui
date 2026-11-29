@@ -84,13 +84,16 @@ impl PanelZoom {
 
 /// The picture in a panel: `height` tall, as wide as the panel, with the
 /// picture fitted whole until zoomed. `view` is its zoom so far (kept per
-/// URL in `ExtensionsState::zooms`); a double-click opens it full size.
+/// URL in `ExtensionsState::zooms`); a double-click opens it in the viewer
+/// above the map, which follows the panel (`source`) and shows arrows to the
+/// picture's neighbours.
 pub(crate) fn zoomable_picture(
     id: usize,
     url: &str,
     image: &Arc<RenderImage>,
     view: PanelZoom,
     height: f32,
+    source: crate::image_viewer::ViewerSource,
     cx: &mut Context<MapViewer>,
 ) -> AnyElement {
     let rect: BoxRect = Rc::new(Cell::new((0.0, 0.0, 0.0, 0.0)));
@@ -164,7 +167,7 @@ pub(crate) fn zoomable_picture(
             gpui::MouseButton::Left,
             cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
                 if ev.click_count >= 2 {
-                    this.open_image_viewer(full.clone(), cx);
+                    this.open_image_viewer_from(full.clone(), source.clone(), cx);
                     return;
                 }
                 let (x, y, _, _) = local(&r3, ev.position);

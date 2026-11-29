@@ -12,7 +12,7 @@ use osm_gpui_extension_api::{
     self as osm, button, ButtonStyle, Element, Extension, HttpRequest, Inputs, Panel, TextInput,
 };
 use serde_json::Value;
-use street_photos::{date_from_millis, mvt, Photo, Photos, Source, Tile, TOGGLE_COMMAND};
+use street_photos::{date_from_millis, mvt, Link, Photo, Photos, Source, Tile, TOGGLE_COMMAND};
 
 const TOKEN: &str = "access-token";
 
@@ -83,6 +83,37 @@ fn str_of(v: Option<&Value>) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The images before and after `id` in an `image_ids` answer
+/// (`{"data":[{"id":..},..]}`). The answer gives ids only, so the links have
+/// no positions.
+pub fn sequence_neighbors(answer: &Value, id: &str) -> (Option<Link>, Option<Link>) {
+    let ids: Vec<String> = answer
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|d| {
+            d.iter()
+                .filter_map(|i| {
+                    let i = i.get("id")?;
+                    i.as_str()
+                        .map(str::to_string)
+                        .or_else(|| i.as_i64().map(|n| n.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let Some(at) = ids.iter().position(|i| i == id) else {
+        return (None, None);
+    };
+    let link = |i: &String| Link {
+        id: i.clone(),
+        at: None,
+    };
+    (
+        at.checked_sub(1).and_then(|i| ids.get(i)).map(link),
+        ids.get(at + 1).map(link),
+    )
+}
+
 /// One Mapillary image object (the graph API). The computed (corrected)
 /// position and heading win over the raw ones.
 pub fn parse_image(item: &Value) -> Option<Photo> {
@@ -115,6 +146,9 @@ pub fn parse_image(item: &Value) -> Option<Photo> {
         license: Some("CC BY-SA 4.0".to_string()),
         thumb_url: str_of(item.get("thumb_256_url")),
         large_url: str_of(item.get("thumb_1024_url")),
+        prev: None,
+        next: None,
+        sequence: str_of(item.get("sequence")),
     })
 }
 
@@ -147,7 +181,7 @@ impl Source for Mapillary {
         Some(osm::get(&format!(
             "https://graph.mapillary.com/{}?fields=id,geometry,computed_geometry,\
              compass_angle,computed_compass_angle,captured_at,creator,\
-             thumb_256_url,thumb_1024_url&access_token={}",
+             thumb_256_url,thumb_1024_url,sequence&access_token={}",
             urlencoding::encode(&photo.id),
             urlencoding::encode(&token)
         )))
@@ -156,6 +190,25 @@ impl Source for Mapillary {
     fn decode_detail(&self, body: &[u8]) -> Result<Option<Photo>, String> {
         let v: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
         Ok(parse_image(&v))
+    }
+
+    /// The ids of the images in the photo's sequence, in order.
+    fn links_request(&self, photo: &Photo) -> Option<HttpRequest> {
+        let token = token()?;
+        Some(osm::get(&format!(
+            "https://graph.mapillary.com/image_ids?sequence_id={}&access_token={}",
+            urlencoding::encode(photo.sequence.as_deref()?),
+            urlencoding::encode(&token)
+        )))
+    }
+
+    fn decode_links(
+        &self,
+        photo: &Photo,
+        body: &[u8],
+    ) -> Result<(Option<Link>, Option<Link>), String> {
+        let v: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+        Ok(sequence_neighbors(&v, &photo.id))
     }
 
     fn web_url(&self, id: &str) -> String {
@@ -281,6 +334,39 @@ osm::register_extension!(MapillaryExtension);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_images_before_and_after_one_in_its_sequence() {
+        let answer = serde_json::json!({"data":[{"id":"1"},{"id":"2"},{"id":3},{"id":"4"}]});
+        let ids = |(p, n): (Option<Link>, Option<Link>)| (p.map(|l| l.id), n.map(|l| l.id));
+        assert_eq!(
+            ids(sequence_neighbors(&answer, "2")),
+            (Some("1".into()), Some("3".into()))
+        );
+        assert_eq!(
+            ids(sequence_neighbors(&answer, "1")),
+            (None, Some("2".into()))
+        );
+        assert_eq!(
+            ids(sequence_neighbors(&answer, "4")),
+            (Some("3".into()), None)
+        );
+        assert_eq!(ids(sequence_neighbors(&answer, "nope")), (None, None));
+        assert_eq!(
+            ids(sequence_neighbors(&serde_json::json!({}), "1")),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn an_image_names_its_sequence() {
+        let item = serde_json::json!({"id":"7","geometry":{"type":"Point","coordinates":[1.0,2.0]},
+            "sequence":"seq-abc"});
+        assert_eq!(
+            parse_image(&item).unwrap().sequence.as_deref(),
+            Some("seq-abc")
+        );
+    }
 
     const IMAGE: &str = r#"{"id":"111","geometry":{"type":"Point","coordinates":[-111.0,45.0]},
          "computed_geometry":{"type":"Point","coordinates":[-111.0001,45.0001]},

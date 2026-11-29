@@ -57,6 +57,7 @@ mod extensions_manage;
 mod extensions_ui;
 mod image_viewer;
 mod notes_ui;
+mod panorama;
 mod pmtiles_ui;
 mod pointer_state;
 #[cfg(test)]
@@ -929,6 +930,8 @@ struct MapViewer {
     tag_edit: side_panel_state::TagEditState,
     /// Current width of the side panel in pixels (user-resizable).
     side_panel_width: f32,
+    /// Height of the picture pane above the map, 0 when none is open.
+    viewer_pane_height: f32,
     /// An in-progress drag of the side panel's resize handle: the window x
     /// and panel width at mouse-down.
     side_panel_resize: Option<(f32, f32)>,
@@ -1161,6 +1164,7 @@ impl MapViewer {
             tag_edit: Default::default(),
             // Scripted runs use the default width, not the user's saved one,
             // so scripts' click coordinates hold on every machine.
+            viewer_pane_height: 0.0,
             side_panel_width: osm_gpui::ui::style::initial_side_panel_width(
                 settings_store::snapshot()
                     .side_panel_width
@@ -1714,7 +1718,10 @@ impl MapViewer {
     /// bar (Windows/Linux, see `menu::in_window_menu_enabled`) above it.
     /// Painting adds `bounds.origin` back; this is the input-side counterpart.
     fn window_to_map(&self, position: gpui::Point<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
-        window_to_map_origin(position, menu::top_chrome_height())
+        window_to_map_origin(
+            position,
+            menu::top_chrome_height() + px(self.viewer_pane_height),
+        )
     }
 
     /// The node a press at `position` lands on, if it is not already
@@ -6716,6 +6723,7 @@ impl Render for MapViewer {
         self.notes_frame(window, cx);
         self.todo_frame();
         self.extensions_frame(window, cx);
+        self.sync_image_viewer();
         self.pmtiles_frame(cx);
         self.maybe_rebuild_imagery_menu(cx);
         // Re-run the validator (debounced) if the edits changed since the
@@ -6735,9 +6743,14 @@ impl Render for MapViewer {
         let window_size = window.viewport_size();
         let panel_width = px(self.side_panel_width);
         let left_panel_width = px(Self::MODE_PANEL_WIDTH);
+        // A picture shown above the map takes some of its height.
+        self.viewer_pane_height = self.image_viewer_pane_size(window_size).1;
         let map_size = gpui::size(
             window_size.width - panel_width - left_panel_width,
-            window_size.height - px(status_bar::STATUS_BAR_HEIGHT) - menu::top_chrome_height(),
+            window_size.height
+                - px(status_bar::STATUS_BAR_HEIGHT)
+                - menu::top_chrome_height()
+                - px(self.viewer_pane_height),
         );
         self.viewport.update_size(map_size);
         self.auto_fetch_frame(cx);
@@ -6773,6 +6786,8 @@ impl Render for MapViewer {
         // imagery (`canvas { fill-color: ..; show-imagery: no; }`).
         let canvas_style = osm_gpui::style::custom::active_stylesheet().canvas_style();
         let (map_layers, top_run) = self.render_map_layers(canvas_style.show_imagery, window, cx);
+        // A photo or picture shown above the map (see `image_viewer`).
+        let viewer_pane = self.render_image_viewer(window, cx);
         let main_row = div()
             .flex_1()
             .min_h_0()
@@ -6780,337 +6795,372 @@ impl Render for MapViewer {
             .flex_row()
             .child(self.render_mode_panel(cx))
             .child(
-                // Map area
                 div()
-                    .id("map-area")
                     .flex_1()
-                    .relative()
-                    .track_focus(&self.focus_handle)
-                    .cursor(match &self.offset_adjust {
-                        // Imagery is dragged with the left button: a hand.
-                        Some(adjust) if !self.viewport.is_dragging && !self.pointer.space_held => {
-                            if adjust.dragging() {
-                                gpui::CursorStyle::ClosedHand
-                            } else {
-                                gpui::CursorStyle::OpenHand
-                            }
-                        }
-                        _ => modes::pointer::map_cursor(
-                            // A New Note waiting for its click: a crosshair.
-                            if self.notes_armed() {
-                                EditMode::Add
-                            } else {
-                                self.mode()
-                            },
-                            self.viewport.is_dragging,
-                            self.pointer.space_held,
-                            self.pointer.hovered.is_some(),
-                        ),
-                    })
-                    // When the pointer leaves the map, drop everything that
-                    // tracks it: the hover highlight, the status bar's cursor
-                    // coordinates, and the drawing modes' rubber bands.
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if !*hovered {
-                            this.pointer.hovered = None;
-                            this.clear_vertex_preview();
-                            this.pointer.snap_preview = None;
-                            this.pointer.last_mouse_pos = None;
-                            cx.notify();
-                        }
-                    }))
-                    // The right and middle buttons pan the map. A right press
-                    // released without moving is a click instead: it opens
-                    // the selection-actions context menu.
-                    .map(|mut area| {
-                        for button in [gpui::MouseButton::Right, gpui::MouseButton::Middle] {
-                            let is_right = button == gpui::MouseButton::Right;
-                            area = area
-                                .on_mouse_down(
-                                    button,
-                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                        if is_right {
-                                            this.pointer.right_press = Some(ev.position);
-                                        }
-                                        let position = this.window_to_map(ev.position);
-                                        this.start_pan_drag(position, cx);
-                                    }),
-                                )
-                                .on_mouse_up(
-                                    button,
-                                    cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
-                                        this.end_pan_drag(cx);
-                                        if is_right {
-                                            this.finish_right_press(ev.position, window, cx);
-                                        }
-                                    }),
-                                )
-                                .on_mouse_up_out(
-                                    button,
-                                    cx.listener(move |this, _ev: &MouseUpEvent, _, cx| {
-                                        if is_right {
-                                            this.pointer.right_press = None;
-                                        }
-                                        this.end_pan_drag(cx);
-                                    }),
-                                );
-                        }
-                        area
-                    })
-                    // Left button: selection, box-select, or move-drag if the
-                    // press lands on an already-selected feature — or a pan,
-                    // while Space is held.
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                            this.on_left_press(ev, window, cx);
-                        }),
-                    )
-                    .on_mouse_up_out(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
-                            if this.viewport.is_dragging {
-                                this.end_pan_drag(cx);
-                            }
-                        }),
-                    )
-                    .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
-                        if ev.keystroke.key == "space" && this.pointer.space_held {
-                            this.pointer.space_held = false;
-                            cx.notify();
-                        }
-                        if this.transform_key_released(&ev.keystroke.key) {
-                            cx.notify();
-                        }
-                    }))
-                    .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
-                        this.handle_pinch(ev, cx);
-                    }))
-                    .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-                        this.on_map_key_down(ev, window, cx);
-                    }))
-                    .on_mouse_up(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, ev: &MouseUpEvent, _, cx| {
-                            this.on_left_release(ev, cx);
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                        this.handle_mouse_move(ev, cx);
-                    }))
-                    .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
-                        this.handle_scroll(ev, cx);
-                    }))
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .children(viewer_pane)
                     .child(
+                        // Map area
                         div()
-                            .size_full()
+                            .id("map-area")
+                            .flex_1()
+                            .min_h_0()
                             .relative()
-                            .overflow_hidden()
-                            .when_some(canvas_style.background, |d, color| d.bg(rgb(color)))
-                            // The layer stack below its topmost canvas run, in
-                            // drawing order (see `render_map_layers`).
-                            .children(map_layers)
-                            // The topmost run of canvas layers, then the
-                            // overlays above every layer.
-                            .child(
-                                canvas(|_, _, _| {}, {
-                                    let viewport_clone = self.viewport.clone();
-                                    // The paint closure runs after `render` returns,
-                                    // so it can't borrow `self`; it holds an
-                                    // `Entity<Self>` and reads through it at paint time.
-                                    let entity = cx.entity();
-                                    let selected = self.selected.clone();
-                                    // An already-selected feature keeps its
-                                    // selection highlight under the cursor.
-                                    let hovered =
-                                        self.pointer.hovered.filter(|h| !self.selected.contains(h));
-                                    let fs_frame = osm_gpui::frame_stats::start();
-                                    move |bounds, _, window, cx| {
-                                        let fs_paint = osm_gpui::frame_stats::start();
-                                        let _paint_scope = osm_gpui::frame_stats::Scoped::new(
-                                            "canvas.paint",
-                                            fs_paint,
-                                        );
-                                        let _frame_scope = osm_gpui::frame_stats::Scoped::new(
-                                            "frame.render_start_to_canvas_end",
-                                            fs_frame,
-                                        );
-                                        osm_gpui::frame_stats::interval("frame.interval");
-                                        let this = entity.read(cx);
-                                        this.paint_layer_run(
-                                            &top_run,
-                                            &viewport_clone,
-                                            bounds,
-                                            window,
-                                        );
-                                        // A selection of tens of thousands (Edit >
-                                        // Find) highlights only its first
-                                        // `MAX_SELECTION_HIGHLIGHTS`; features off
-                                        // screen cost almost nothing.
-                                        for sel in selected.iter().take(MAX_SELECTION_HIGHLIGHTS) {
-                                            this.layer_manager.render_highlight(
-                                                sel,
-                                                HighlightKind::Selected,
-                                                &viewport_clone,
-                                                bounds,
-                                                window,
-                                                cx,
-                                            );
-                                        }
-
-                                        // Hover goes after the selection so a hovered
-                                        // vertex of a selected way shows above the way.
-                                        if let Some(hovered) = &hovered {
-                                            this.layer_manager.render_highlight(
-                                                hovered,
-                                                HighlightKind::Hovered,
-                                                &viewport_clone,
-                                                bounds,
-                                                window,
-                                                cx,
-                                            );
-                                        }
-
-                                        this.layer_manager.render_all_labels(
-                                            &viewport_clone,
-                                            bounds,
-                                            &selected,
-                                            hovered.as_ref(),
-                                            osm_gpui::settings_store::snapshot().label_visibility(),
-                                            window,
-                                            cx,
-                                        );
-
-                                        this.paint_mode_preview(
-                                            &modes::PreviewFrame {
-                                                viewport: &viewport_clone,
-                                                bounds,
-                                                cx,
-                                            },
-                                            window,
-                                        );
+                            .track_focus(&self.focus_handle)
+                            .cursor(match &self.offset_adjust {
+                                // Imagery is dragged with the left button: a hand.
+                                Some(adjust)
+                                    if !self.viewport.is_dragging && !self.pointer.space_held =>
+                                {
+                                    if adjust.dragging() {
+                                        gpui::CursorStyle::ClosedHand
+                                    } else {
+                                        gpui::CursorStyle::OpenHand
                                     }
-                                })
-                                .absolute()
-                                .size_full(),
-                            ),
-                    )
-                    .child({
-                        // Debug info overlay (toggleable via View menu)
-                        if self.show_debug_overlay {
-                            div()
-                                .absolute()
-                                .top_4()
-                                .left_4()
-                                .p_3()
-                                .bg(cx.theme().popover)
-                                .border_1()
-                                .border_color(cx.theme().border)
-                                .rounded_lg()
-                                .text_color(cx.theme().popover_foreground)
-                                .opacity(0.9)
-                                .min_w_64()
-                                .child(format!("Zoom: {:.1}", zoom_level))
-                                .child(format!("Center: {:.4}, {:.4}", center_lat, center_lon))
-                                .child(format!("Objects: {}", osm_objects))
-                                .child(format!("Tiles: {} visible", total_tiles))
-                                .child(format!("Cache: {} files", cached_files))
-                                .child(format!("FPS: {:.0}", fps))
-                                .into_any_element()
-                        } else {
-                            div().into_any_element()
-                        }
-                    })
-                    .child({
-                        if let Some((start, current)) = self.pointer.interaction.box_select_rect() {
-                            let rect = normalize_rect(from_pt(start), from_pt(current));
-                            div()
-                                .absolute()
-                                .left(rect.origin.x)
-                                .top(rect.origin.y)
-                                .w(rect.size.width)
-                                .h(rect.size.height)
-                                // The same theme color as the selection
-                                // highlight it will become.
-                                .bg(cx.theme().selection)
-                                .border_1()
-                                .border_color(cx.theme().selection)
-                                .opacity(0.35)
-                                .into_any_element()
-                        } else {
-                            div().into_any_element()
-                        }
-                    })
-                    .children(self.object_history.view.clone())
-                    .children(self.render_imagery_offset_panel(window, cx))
-                    .children(self.render_photo_adjust_handles(cx))
-                    .children(self.render_photo_adjust_panel(cx))
-                    .children(self.render_gps_traces_legend(cx))
-                    .children(self.render_lane_end_markers())
-                    .child({
-                        // Legally-required tile/imagery attribution for
-                        // every currently-visible layer that has one,
-                        // deduplicated (e.g. shared OSM Carto credit).
-                        // Entries with a link are clickable and open
-                        // it in the system browser.
-                        let raw_credits = self.layer_manager.layers().iter().filter_map(|layer| {
-                            if !layer.is_visible() {
-                                return None;
-                            }
-                            layer
-                                .as_imagery()?
-                                .attribution()
-                                .map(|a| (a.text.clone(), a.url.clone()))
-                        });
-                        let credits = interaction::dedupe_attributions(raw_credits);
-                        if credits.is_empty() {
-                            div().into_any_element()
-                        } else {
-                            let n = credits.len();
-                            let link_hover = cx.theme().link_hover;
-                            // Tucked into the map's bottom-right corner with
-                            // no margin and small text, so it covers as
-                            // little of the map as it can while staying
-                            // readable.
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .right_0()
-                                .px_1()
-                                .bg(cx.theme().popover)
-                                .rounded_tl_sm()
-                                .text_color(cx.theme().popover_foreground)
-                                .text_size(px(10.0))
-                                .opacity(0.75)
-                                .flex()
-                                .flex_row()
-                                .children(credits.into_iter().enumerate().map(
-                                    |(i, (text, url))| {
-                                        let separator = if i + 1 < n { " | " } else { "" };
-                                        let label = format!("{text}{separator}");
-                                        if let Some(url) = url {
-                                            div()
-                                                .id(("attribution-link", i))
-                                                .cursor_pointer()
-                                                .hover(move |this| this.text_color(link_hover))
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    move |_ev: &MouseDownEvent, _, _| {
-                                                        let _ = open::that(&url);
-                                                    },
-                                                )
-                                                .child(label)
-                                                .into_any_element()
-                                        } else {
-                                            div().child(label).into_any_element()
-                                        }
+                                }
+                                _ => modes::pointer::map_cursor(
+                                    // A New Note waiting for its click: a crosshair.
+                                    if self.notes_armed() {
+                                        EditMode::Add
+                                    } else {
+                                        self.mode()
                                     },
-                                ))
-                                .into_any_element()
-                        }
-                    })
-                    // Last, so it paints over every other map overlay.
-                    .children(self.render_welcome(cx)),
+                                    self.viewport.is_dragging,
+                                    self.pointer.space_held,
+                                    self.pointer.hovered.is_some(),
+                                ),
+                            })
+                            // When the pointer leaves the map, drop everything that
+                            // tracks it: the hover highlight, the status bar's cursor
+                            // coordinates, and the drawing modes' rubber bands.
+                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                if !*hovered {
+                                    this.pointer.hovered = None;
+                                    this.clear_vertex_preview();
+                                    this.pointer.snap_preview = None;
+                                    this.pointer.last_mouse_pos = None;
+                                    cx.notify();
+                                }
+                            }))
+                            // The right and middle buttons pan the map. A right press
+                            // released without moving is a click instead: it opens
+                            // the selection-actions context menu.
+                            .map(|mut area| {
+                                for button in [gpui::MouseButton::Right, gpui::MouseButton::Middle]
+                                {
+                                    let is_right = button == gpui::MouseButton::Right;
+                                    area = area
+                                        .on_mouse_down(
+                                            button,
+                                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                                if is_right {
+                                                    this.pointer.right_press = Some(ev.position);
+                                                }
+                                                let position = this.window_to_map(ev.position);
+                                                this.start_pan_drag(position, cx);
+                                            }),
+                                        )
+                                        .on_mouse_up(
+                                            button,
+                                            cx.listener(
+                                                move |this, ev: &MouseUpEvent, window, cx| {
+                                                    this.end_pan_drag(cx);
+                                                    if is_right {
+                                                        this.finish_right_press(
+                                                            ev.position,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                        .on_mouse_up_out(
+                                            button,
+                                            cx.listener(move |this, _ev: &MouseUpEvent, _, cx| {
+                                                if is_right {
+                                                    this.pointer.right_press = None;
+                                                }
+                                                this.end_pan_drag(cx);
+                                            }),
+                                        );
+                                }
+                                area
+                            })
+                            // Left button: selection, box-select, or move-drag if the
+                            // press lands on an already-selected feature — or a pan,
+                            // while Space is held.
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                                    this.on_left_press(ev, window, cx);
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
+                                    if this.viewport.is_dragging {
+                                        this.end_pan_drag(cx);
+                                    }
+                                }),
+                            )
+                            .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
+                                if ev.keystroke.key == "space" && this.pointer.space_held {
+                                    this.pointer.space_held = false;
+                                    cx.notify();
+                                }
+                                if this.transform_key_released(&ev.keystroke.key) {
+                                    cx.notify();
+                                }
+                            }))
+                            .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
+                                this.handle_pinch(ev, cx);
+                            }))
+                            .on_key_down(cx.listener(
+                                |this, ev: &gpui::KeyDownEvent, window, cx| {
+                                    this.on_map_key_down(ev, window, cx);
+                                },
+                            ))
+                            .on_mouse_up(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                                    this.on_left_release(ev, cx);
+                                }),
+                            )
+                            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                                this.handle_mouse_move(ev, cx);
+                            }))
+                            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
+                                this.handle_scroll(ev, cx);
+                            }))
+                            .child(
+                                div()
+                                    .size_full()
+                                    .relative()
+                                    .overflow_hidden()
+                                    .when_some(canvas_style.background, |d, color| d.bg(rgb(color)))
+                                    // The layer stack below its topmost canvas run, in
+                                    // drawing order (see `render_map_layers`).
+                                    .children(map_layers)
+                                    // The topmost run of canvas layers, then the
+                                    // overlays above every layer.
+                                    .child(
+                                        canvas(|_, _, _| {}, {
+                                            let viewport_clone = self.viewport.clone();
+                                            // The paint closure runs after `render` returns,
+                                            // so it can't borrow `self`; it holds an
+                                            // `Entity<Self>` and reads through it at paint time.
+                                            let entity = cx.entity();
+                                            let selected = self.selected.clone();
+                                            // An already-selected feature keeps its
+                                            // selection highlight under the cursor.
+                                            let hovered = self
+                                                .pointer
+                                                .hovered
+                                                .filter(|h| !self.selected.contains(h));
+                                            let fs_frame = osm_gpui::frame_stats::start();
+                                            move |bounds, _, window, cx| {
+                                                let fs_paint = osm_gpui::frame_stats::start();
+                                                let _paint_scope =
+                                                    osm_gpui::frame_stats::Scoped::new(
+                                                        "canvas.paint",
+                                                        fs_paint,
+                                                    );
+                                                let _frame_scope =
+                                                    osm_gpui::frame_stats::Scoped::new(
+                                                        "frame.render_start_to_canvas_end",
+                                                        fs_frame,
+                                                    );
+                                                osm_gpui::frame_stats::interval("frame.interval");
+                                                let this = entity.read(cx);
+                                                this.paint_layer_run(
+                                                    &top_run,
+                                                    &viewport_clone,
+                                                    bounds,
+                                                    window,
+                                                );
+                                                // A selection of tens of thousands (Edit >
+                                                // Find) highlights only its first
+                                                // `MAX_SELECTION_HIGHLIGHTS`; features off
+                                                // screen cost almost nothing.
+                                                for sel in
+                                                    selected.iter().take(MAX_SELECTION_HIGHLIGHTS)
+                                                {
+                                                    this.layer_manager.render_highlight(
+                                                        sel,
+                                                        HighlightKind::Selected,
+                                                        &viewport_clone,
+                                                        bounds,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }
+
+                                                // Hover goes after the selection so a hovered
+                                                // vertex of a selected way shows above the way.
+                                                if let Some(hovered) = &hovered {
+                                                    this.layer_manager.render_highlight(
+                                                        hovered,
+                                                        HighlightKind::Hovered,
+                                                        &viewport_clone,
+                                                        bounds,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }
+
+                                                this.layer_manager.render_all_labels(
+                                                    &viewport_clone,
+                                                    bounds,
+                                                    &selected,
+                                                    hovered.as_ref(),
+                                                    osm_gpui::settings_store::snapshot()
+                                                        .label_visibility(),
+                                                    window,
+                                                    cx,
+                                                );
+
+                                                this.paint_mode_preview(
+                                                    &modes::PreviewFrame {
+                                                        viewport: &viewport_clone,
+                                                        bounds,
+                                                        cx,
+                                                    },
+                                                    window,
+                                                );
+                                            }
+                                        })
+                                        .absolute()
+                                        .size_full(),
+                                    ),
+                            )
+                            .child({
+                                // Debug info overlay (toggleable via View menu)
+                                if self.show_debug_overlay {
+                                    div()
+                                        .absolute()
+                                        .top_4()
+                                        .left_4()
+                                        .p_3()
+                                        .bg(cx.theme().popover)
+                                        .border_1()
+                                        .border_color(cx.theme().border)
+                                        .rounded_lg()
+                                        .text_color(cx.theme().popover_foreground)
+                                        .opacity(0.9)
+                                        .min_w_64()
+                                        .child(format!("Zoom: {:.1}", zoom_level))
+                                        .child(format!(
+                                            "Center: {:.4}, {:.4}",
+                                            center_lat, center_lon
+                                        ))
+                                        .child(format!("Objects: {}", osm_objects))
+                                        .child(format!("Tiles: {} visible", total_tiles))
+                                        .child(format!("Cache: {} files", cached_files))
+                                        .child(format!("FPS: {:.0}", fps))
+                                        .into_any_element()
+                                } else {
+                                    div().into_any_element()
+                                }
+                            })
+                            .child({
+                                if let Some((start, current)) =
+                                    self.pointer.interaction.box_select_rect()
+                                {
+                                    let rect = normalize_rect(from_pt(start), from_pt(current));
+                                    div()
+                                        .absolute()
+                                        .left(rect.origin.x)
+                                        .top(rect.origin.y)
+                                        .w(rect.size.width)
+                                        .h(rect.size.height)
+                                        // The same theme color as the selection
+                                        // highlight it will become.
+                                        .bg(cx.theme().selection)
+                                        .border_1()
+                                        .border_color(cx.theme().selection)
+                                        .opacity(0.35)
+                                        .into_any_element()
+                                } else {
+                                    div().into_any_element()
+                                }
+                            })
+                            .children(self.object_history.view.clone())
+                            .children(self.render_imagery_offset_panel(window, cx))
+                            .children(self.render_photo_adjust_handles(cx))
+                            .children(self.render_photo_adjust_panel(cx))
+                            .children(self.render_gps_traces_legend(cx))
+                            .children(self.render_lane_end_markers())
+                            .child({
+                                // Legally-required tile/imagery attribution for
+                                // every currently-visible layer that has one,
+                                // deduplicated (e.g. shared OSM Carto credit).
+                                // Entries with a link are clickable and open
+                                // it in the system browser.
+                                let raw_credits =
+                                    self.layer_manager.layers().iter().filter_map(|layer| {
+                                        if !layer.is_visible() {
+                                            return None;
+                                        }
+                                        layer
+                                            .as_imagery()?
+                                            .attribution()
+                                            .map(|a| (a.text.clone(), a.url.clone()))
+                                    });
+                                let credits = interaction::dedupe_attributions(raw_credits);
+                                if credits.is_empty() {
+                                    div().into_any_element()
+                                } else {
+                                    let n = credits.len();
+                                    let link_hover = cx.theme().link_hover;
+                                    // Tucked into the map's bottom-right corner with
+                                    // no margin and small text, so it covers as
+                                    // little of the map as it can while staying
+                                    // readable.
+                                    div()
+                                        .absolute()
+                                        .bottom_0()
+                                        .right_0()
+                                        .px_1()
+                                        .bg(cx.theme().popover)
+                                        .rounded_tl_sm()
+                                        .text_color(cx.theme().popover_foreground)
+                                        .text_size(px(10.0))
+                                        .opacity(0.75)
+                                        .flex()
+                                        .flex_row()
+                                        .children(credits.into_iter().enumerate().map(
+                                            |(i, (text, url))| {
+                                                let separator = if i + 1 < n { " | " } else { "" };
+                                                let label = format!("{text}{separator}");
+                                                if let Some(url) = url {
+                                                    div()
+                                                        .id(("attribution-link", i))
+                                                        .cursor_pointer()
+                                                        .hover(move |this| {
+                                                            this.text_color(link_hover)
+                                                        })
+                                                        .on_mouse_down(
+                                                            gpui::MouseButton::Left,
+                                                            move |_ev: &MouseDownEvent, _, _| {
+                                                                let _ = open::that(&url);
+                                                            },
+                                                        )
+                                                        .child(label)
+                                                        .into_any_element()
+                                                } else {
+                                                    div().child(label).into_any_element()
+                                                }
+                                            },
+                                        ))
+                                        .into_any_element()
+                                }
+                            })
+                            // Last, so it paints over every other map overlay.
+                            .children(self.render_welcome(cx)),
+                    ),
             )
             .child(
                 // Right panel with layer controls
@@ -7229,7 +7279,6 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_show_about))
             .on_action(cx.listener(Self::on_check_for_updates))
             .children(self.open_modals(cx).into_iter().map(|m| m.view))
-            .children(self.render_image_viewer(window, cx))
             .children(self.render_context_menu(window, cx))
     }
 }

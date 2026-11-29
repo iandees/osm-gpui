@@ -20,12 +20,12 @@ version = "0.3.0"
 
 [mapillary]
 path = "extensions/mapillary"
-version = "0.2.0"
+version = "0.3.0"
 
 [fotoshi]
 path = "extensions/fotoshi"
-version = "0.2.0"
+version = "0.3.0"
 
 [panoramax]
 path = "extensions/panoramax"
-version = "0.2.0"
+version = "0.3.0"

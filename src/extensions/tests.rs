@@ -588,7 +588,10 @@ mod street_photos {
         {"type":"Feature","id":"ID","geometry":{"type":"Point","coordinates":[-93.2234,44.926]},
          "properties":{"datetime":"2025-09-16T18:02:01Z","view:azimuth":334,"license":"CC-BY-SA-4.0"},
          "providers":[{"name":"someone","roles":["producer"]}],
-         "assets":{"sd":{"href":"https://panoramax.openstreetmap.fr/sd.jpg"}}}]}"#;
+         "assets":{"sd":{"href":"https://panoramax.openstreetmap.fr/sd.jpg"}},
+         "links":[
+           {"rel":"prev","id":"ID-prev","href":"https://x/items/ID-prev"},
+           {"rel":"next","id":"ID-next","href":"https://x/items/ID-next"}]}]}"#;
 
     /// The view: the middle of the fixture tile (z15 7898/11796).
     fn view() -> CallContext {
@@ -674,6 +677,29 @@ mod street_photos {
             Element::Picture(i) if i.url == "https://panoramax.openstreetmap.fr/sd.jpg"
         )));
         assert!(markers(&out.effects).iter().any(|m| m.selected));
+        // The provider's links to the photos before and after it become the
+        // picture's neighbours: with no position given, the next one is
+        // ahead and the previous one behind.
+        let picture = p
+            .elements
+            .iter()
+            .find_map(|e| match e {
+                Element::Picture(i) => Some(i),
+                _ => None,
+            })
+            .unwrap();
+        // The camera faces 334 degrees. With no position given for a link,
+        // the next photo is taken to lie that way and the previous behind.
+        assert_eq!(picture.heading, Some(334.0));
+        let bearing = |id: &str| {
+            picture
+                .neighbors
+                .iter()
+                .find(|n| n.id == id)
+                .map(|n| n.bearing)
+        };
+        assert_eq!(bearing("ID-next"), Some(334.0));
+        assert_eq!(bearing("ID-prev"), Some(154.0));
     }
 
     #[test]
@@ -711,8 +737,8 @@ mod street_photos {
 
 mod older_api_versions {
     //! Extensions built against an older API version keep working: the
-    //! released MapRoulette 0.1.0 and 0.2.0 (built against API 0.1.0 and
-    //! 0.2.0, kept as fixtures) load and run in this app.
+    //! released MapRoulette 0.1.0, 0.2.0 and 0.3.0 (built against API 0.1.0,
+    //! 0.2.0 and 0.3.0, kept as fixtures) load and run in this app.
 
     use super::*;
 
@@ -737,7 +763,7 @@ mod older_api_versions {
             .collect();
         assert_eq!(
             older,
-            ["0.1.0", "0.2.0"],
+            ["0.1.0", "0.2.0", "0.3.0"],
             "add a fixture test for each older version"
         );
         for version in older {
@@ -762,6 +788,10 @@ mod older_api_versions {
         (
             "0.3.0",
             "2997644c30d8bf9412ff596267cccd6d222be4725762be9453be4f79528f7e5a",
+        ),
+        (
+            "0.4.0",
+            "76056dcdab510d839803228c732783f16633c18d26ee3d74457568ed93bd56dc",
         ),
     ];
 
@@ -875,5 +905,28 @@ mod older_api_versions {
         ext.viewport_changed(context(15.0)).result.unwrap();
         ext.selection_changed(context(15.0)).result.unwrap();
         assert!(ext.settings(context(15.0)).result.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_0_3_extension_loads_runs_and_has_a_settings_section() {
+        let http = Arc::new(FakeClient::new(vec![
+            ok(200, TASKS),
+            ok(200, TASK),
+            ok(200, CHALLENGE),
+        ]));
+        let ext = LoadedExtension::load(
+            &fixture_of("0.3.0"),
+            services(http.clone(), Arc::new(MemorySecrets::default())),
+        )
+        .unwrap();
+        assert_eq!(ext.api_version, "0.3.0");
+
+        let out = ext.run_command(context(15.0), "tasks");
+        out.result.unwrap();
+        assert_eq!(markers(&out.effects).len(), 2);
+        let out = ext.marker_clicked(context(15.0), "317096925");
+        out.result.unwrap();
+        assert!(panel(&out.effects, "task").flatten().is_some());
+        assert!(ext.settings(context(15.0)).result.unwrap().is_some());
     }
 }

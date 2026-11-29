@@ -498,6 +498,90 @@ impl MapViewer {
         }
     }
 
+    /// Arrows under a panel picture to its neighbours (one button per side
+    /// of the way the picture faces): a click asks the extension to show
+    /// that picture.
+    fn neighbor_arrows(
+        &self,
+        key: usize,
+        extension: &str,
+        picture: &osm_gpui::extensions::runtime::Image,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use crate::image_viewer::{sides, Side};
+        let shown = sides(&picture.neighbors, picture.heading.unwrap_or(0.0));
+        let mut row = div().flex().flex_row().justify_center().gap_1();
+        // Left, ahead, behind, right: the order of a D-pad's middle row.
+        for (side, icon) in [
+            (Side::Left, IconName::ArrowLeft),
+            (Side::Forward, IconName::ArrowUp),
+            (Side::Back, IconName::ArrowDown),
+            (Side::Right, IconName::ArrowRight),
+        ] {
+            let Some(neighbor) = shown[side.index()] else {
+                continue;
+            };
+            let (extension, id) = (extension.to_string(), neighbor.id.clone());
+            row = row.child(
+                Button::new(("extension-neighbor", key * 4 + side.index()))
+                    .small()
+                    .icon(icon)
+                    .tooltip(side.tooltip())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.extension_marker_clicked(&extension, &id, cx);
+                    })),
+            );
+        }
+        row.into_any_element()
+    }
+
+    /// Keep the picture viewer in step with the panel it was opened from:
+    /// when the extension shows another picture there (a neighbour's arrow
+    /// was clicked), show it once it has downloaded; when the panel is gone,
+    /// close the viewer.
+    pub(crate) fn sync_image_viewer(&mut self) {
+        let Some(open) = self.image_viewer.as_mut() else {
+            return;
+        };
+        let Some(source) = open.source.clone() else {
+            return;
+        };
+        let picture = self
+            .extensions
+            .panels
+            .iter()
+            .find(|p| p.extension == source.extension && p.id == source.panel)
+            .and_then(|p| {
+                p.panel.elements.iter().find_map(|el| match el {
+                    Element::Picture(i) => Some(i),
+                    _ => None,
+                })
+            });
+        let Some(picture) = picture else {
+            self.image_viewer = None;
+            return;
+        };
+        if picture.url == source.url {
+            open.loading = false;
+            return;
+        }
+        match self.extensions.images.get(&picture.url) {
+            Some(Picture::Ready(image)) => {
+                open.show(
+                    image.clone(),
+                    crate::image_viewer::ViewerSource {
+                        url: picture.url.clone(),
+                        heading: picture.heading,
+                        neighbors: picture.neighbors.clone(),
+                        ..source
+                    },
+                );
+            }
+            Some(Picture::Failed) => open.loading = false,
+            _ => open.loading = true,
+        }
+    }
+
     /// Forget the calls waiting for extension `id`.
     fn drop_extension_queue(&mut self, id: &str) {
         if let Some(queue) = self.extensions.queue.remove(id) {
@@ -940,6 +1024,13 @@ impl MapViewer {
                                 .copied()
                                 .unwrap_or_default(),
                             PICTURE_HEIGHT,
+                            crate::image_viewer::ViewerSource {
+                                extension: open.extension.clone(),
+                                panel: open.id.clone(),
+                                url: p.url.clone(),
+                                heading: p.heading,
+                                neighbors: p.neighbors.clone(),
+                            },
                             cx,
                         ),
                         Some(Picture::Failed) => div()
@@ -959,6 +1050,12 @@ impl MapViewer {
                     },
                 };
                 body = body.child(row);
+                // A picture's neighbours as arrows under it.
+                if let Element::Picture(p) = el {
+                    if !p.neighbors.is_empty() {
+                        body = body.child(self.neighbor_arrows(key, &open.extension, p, cx));
+                    }
+                }
             }
 
             sections.push(
