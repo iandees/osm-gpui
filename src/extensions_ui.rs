@@ -124,6 +124,8 @@ pub(crate) struct ExtensionsState {
     viewport_seen: Option<([f64; 4], std::time::Instant)>,
     /// The pictures panels show, by URL.
     images: HashMap<String, Picture>,
+    /// How far each of those pictures is zoomed (see `panel_zoom`).
+    pub(crate) zooms: HashMap<String, crate::panel_zoom::PanelZoom>,
     /// The selection last reported to `selection` subscribers.
     selection_sent: Vec<osm_gpui::selection::FeatureRef>,
     /// The changeset tags each extension last asked for, read when the
@@ -157,7 +159,7 @@ enum Picture {
 const MAX_PICTURE_BYTES: u64 = 20 * 1024 * 1024;
 
 /// Height of a picture in a panel.
-const PICTURE_HEIGHT: f32 = 200.0;
+const PICTURE_HEIGHT: f32 = 180.0;
 
 struct Queued {
     kind: CallKind,
@@ -449,6 +451,9 @@ impl MapViewer {
         }
         self.extensions
             .images
+            .retain(|url, _| wanted.iter().any(|(w, _)| w == url));
+        self.extensions
+            .zooms
             .retain(|url, _| wanted.iter().any(|(w, _)| w == url));
         for (url, allowed) in wanted {
             if self.extensions.images.contains_key(&url) {
@@ -907,7 +912,15 @@ impl MapViewer {
                     cx.notify();
                 }));
 
-            let mut body = v_flex().flex_shrink_0().gap_2().px_3().pt_0p5().pb_2();
+            let mut body = v_flex()
+                .flex_shrink_0()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .gap_2()
+                .px_3()
+                .pt_0p5()
+                .pb_2();
             for (i, el) in open.panel.elements.iter().enumerate() {
                 let key = index * 1000 + i;
                 let row: AnyElement = match el {
@@ -999,49 +1012,27 @@ impl MapViewer {
                     }
                     Element::Divider => div().h(px(1.0)).bg(border).into_any_element(),
                     Element::Picture(p) => match self.extensions.images.get(&p.url) {
-                        // Capped in height (photos are often portrait) and
-                        // letterboxed; a double-click opens it full size.
-                        Some(Picture::Ready(image)) => {
-                            let full = image.clone();
-                            let source = crate::image_viewer::ViewerSource {
+                        // Capped in height (photos are often portrait);
+                        // scroll zooms, a double-click opens it full size.
+                        Some(Picture::Ready(image)) => crate::panel_zoom::zoomable_picture(
+                            key,
+                            &p.url,
+                            image,
+                            self.extensions
+                                .zooms
+                                .get(&p.url)
+                                .copied()
+                                .unwrap_or_default(),
+                            PICTURE_HEIGHT,
+                            crate::image_viewer::ViewerSource {
                                 extension: open.extension.clone(),
                                 panel: open.id.clone(),
                                 url: p.url.clone(),
                                 heading: p.heading,
                                 neighbors: p.neighbors.clone(),
-                            };
-                            div()
-                                .id(("extension-picture", key))
-                                .w_full()
-                                .h(px(PICTURE_HEIGHT))
-                                .flex_shrink_0()
-                                .overflow_hidden()
-                                .cursor_pointer()
-                                .tooltip({
-                                    let tip = tr!("image_viewer.open");
-                                    move |w, cx| {
-                                        gpui_component::tooltip::Tooltip::new(tip.clone())
-                                            .build(w, cx)
-                                    }
-                                })
-                                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                                    if ev.click_count() >= 2 {
-                                        this.open_image_viewer_from(
-                                            full.clone(),
-                                            source.clone(),
-                                            cx,
-                                        );
-                                    }
-                                }))
-                                .child(
-                                    gpui::img(image.clone())
-                                        .w_full()
-                                        .h(px(PICTURE_HEIGHT))
-                                        .rounded_sm()
-                                        .object_fit(gpui::ObjectFit::Contain),
-                                )
-                                .into_any_element()
-                        }
+                            },
+                            cx,
+                        ),
                         Some(Picture::Failed) => div()
                             .text_size(muted_text_size())
                             .text_color(cx.theme().danger)

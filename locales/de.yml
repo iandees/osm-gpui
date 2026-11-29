@@ -1673,3 +1673,4 @@ image_viewer:
   right: "Zum Foto rechts"
   back: "Zum Foto dahinter"
   left: "Zum Foto links"
+  panel_hint: "Scrollen zum Zoomen, Ziehen zum Verschieben, Doppelklick für volle Größe"
