@@ -78,6 +78,7 @@ pub mod svg_normalize;
 pub mod tag_suggest;
 pub mod taginfo;
 pub mod tags;
+pub mod tagtrie;
 pub mod tile_cache;
 pub mod tiles;
 pub mod todo;

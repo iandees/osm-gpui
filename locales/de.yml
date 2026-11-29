@@ -494,8 +494,8 @@ settings:
     auto_fetch: "Daten automatisch herunterladen"
     auto_fetch_description: "Wenn die Karte kurz stillsteht und auf Stufe 16 oder höher vergrößert ist, wird der sichtbare Bereich vom OpenStreetMap-Server heruntergeladen, sofern er nicht schon geladen ist. Die Daten werden in die aktuelle Ebene eingefügt, Ihre Änderungen bleiben erhalten. Standardmäßig aus; Downloads sind außerdem durch die maximale Fläche des Servers begrenzt."
     taginfo_group: "Tag-Vorschläge"
-    taginfo: "Tags von taginfo vorschlagen"
-    taginfo_description: "Während Sie in die Felder für Tag-Schlüssel und -Werte tippen, wird der Text an taginfo.openstreetmap.org gesendet, um Schlüssel und Werte vorzuschlagen, die andere verwenden. Werte von Freitext-Schlüsseln wie name oder addr:* werden nie gesendet. Vorschläge aus den geladenen Daten und dem Tagging-Schema funktionieren immer, auch ohne taginfo."
+    taginfo: "Verwandte Tags von taginfo vorschlagen"
+    taginfo_description: "Schlüssel und Werte werden aus einem mitgelieferten taginfo-Abzug, den geladenen Daten und dem Tagging-Schema vorgeschlagen, ohne etwas zu senden. Ist dies aktiviert, wird der Haupt-Tag des gewählten Objekts (z. B. amenity=bank) an taginfo.openstreetmap.org gesendet, um Schlüssel vorzuschlagen, die üblicherweise dazugehören, und Beschreibungen der Werte eines Feldes werden abgerufen. Freitext-Schlüssel wie name oder addr:* werden nie gesendet."
   account:
     title: "Konto"
     api_server_group: "API-Server"
