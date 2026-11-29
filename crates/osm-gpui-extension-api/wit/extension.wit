@@ -16,7 +16,7 @@
 // The package version is the API version. A breaking change bumps it, and the
 // app refuses extensions built against a version it does not provide.
 
-package osm-gpui:extension@0.4.0;
+package osm-gpui:extension@0.5.0;
 
 interface types {
     record lat-lon {
@@ -149,10 +149,162 @@ interface types {
         title: string,
         elements: list<element>,
     }
+
+    // --- OSM data ---
+
+    record node-data {
+        id: s64,
+        at: lat-lon,
+        tags: list<tuple<string, string>>,
+    }
+
+    record way-data {
+        id: s64,
+        /// Node ids in order; a closed way repeats its first node last.
+        nodes: list<s64>,
+        tags: list<tuple<string, string>>,
+    }
+
+    record member {
+        kind: feature-kind,
+        id: s64,
+        role: string,
+    }
+
+    record relation-data {
+        id: s64,
+        members: list<member>,
+        tags: list<tuple<string, string>>,
+    }
+
+    /// Features of the editing layer, with what they need to be drawn: a way
+    /// comes with its nodes.
+    record features {
+        nodes: list<node-data>,
+        ways: list<way-data>,
+        relations: list<relation-data>,
+    }
+
+    // --- Edits ---
+    //
+    // An edit is a list of operations the app applies together, as one undo
+    // step. A feature that does not exist yet is named by a *handle*: a
+    // negative id the extension picks (-1, -2, ...), which later operations
+    // of the same edit may use where an id is expected. The app gives it a
+    // real id.
+
+    record tag-edit {
+        target: feature-ref,
+        /// The feature's whole tag set afterwards.
+        tags: list<tuple<string, string>>,
+    }
+
+    record node-move {
+        id: s64,
+        at: lat-lon,
+    }
+
+    record new-node {
+        handle: s64,
+        at: lat-lon,
+        tags: list<tuple<string, string>>,
+    }
+
+    record new-way {
+        handle: s64,
+        /// Node ids or handles; repeat the first node last to close it.
+        nodes: list<s64>,
+        tags: list<tuple<string, string>>,
+    }
+
+    record way-nodes {
+        id: s64,
+        nodes: list<s64>,
+    }
+
+    record relation-members {
+        id: s64,
+        members: list<member>,
+    }
+
+    variant edit-op {
+        set-tags(tag-edit),
+        move-nodes(list<node-move>),
+        create-node(new-node),
+        create-way(new-way),
+        set-way-nodes(way-nodes),
+        set-relation-members(relation-members),
+    }
+
+    // --- Canvas ---
+
+    /// A picture the extension draws itself, shown in a pane above the map.
+    record canvas {
+        title: string,
+        /// Size of `rgba` in pixels; the pane shows it stretched to fit, so
+        /// draw it at the size `resized` reported.
+        width: u32,
+        height: u32,
+        /// `width * height * 4` bytes, RGBA, top row first.
+        rgba: list<u8>,
+    }
+
+    /// The pane's size, in physical pixels (all positions below are in the
+    /// same pixels).
+    record canvas-size {
+        width: u32,
+        height: u32,
+        /// Physical pixels per logical pixel.
+        scale: f32,
+    }
+
+    enum mouse-button {
+        left,
+        right,
+        middle,
+    }
+
+    record modifiers {
+        shift: bool,
+        alt: bool,
+        /// Command on macOS, Control elsewhere.
+        command: bool,
+    }
+
+    record pointer {
+        x: f32,
+        y: f32,
+        /// The button that went down or up; for a move, the button held, if
+        /// any.
+        button: option<mouse-button>,
+        modifiers: modifiers,
+    }
+
+    record scroll {
+        x: f32,
+        y: f32,
+        /// Positive `dy` is scrolling up (away from the user).
+        dx: f32,
+        dy: f32,
+        modifiers: modifiers,
+    }
+
+    variant canvas-input {
+        /// The pane opened or changed size. Always the first event.
+        resized(canvas-size),
+        pointer-down(pointer),
+        pointer-move(pointer),
+        pointer-up(pointer),
+        /// The pointer left the pane.
+        pointer-leave,
+        scroll(scroll),
+        /// The user closed the pane.
+        closed,
+    }
 }
 
 interface host {
-    use types.{lat-lon, bounds, http-request, http-response, feature-ref, marker, panel};
+    use types.{lat-lon, bounds, http-request, http-response, feature-ref, marker, panel, features, relation-data, edit-op, canvas};
 
     /// Send an HTTP request. Refused unless the URL's host is listed in the
     /// manifest's `[capabilities] http`. Non-2xx answers are `ok` too: look
@@ -207,6 +359,30 @@ interface host {
     /// the key itself), with each `%{name}` replaced from `args`.
     translate: func(key: string, args: list<tuple<string, string>>) -> string;
 
+    /// The features of the editing layer in `area` (what it holds, edits
+    /// included): nodes inside it, ways with a node inside it (with all
+    /// their nodes), and relations with a member among those ways.
+    query-area: func(area: bounds) -> features;
+    /// These features and what they need: for a way its nodes; for a
+    /// relation its members that the layer holds, with the ways' nodes. Ones
+    /// the layer does not hold are left out.
+    get-features: func(refs: list<feature-ref>) -> features;
+    /// The relations that have `feature` as a member.
+    relations-of: func(feature: feature-ref) -> list<relation-data>;
+
+    /// Change the editing layer: the operations in order, as one undo step
+    /// named `label`. Applied when the call returns; if any operation is
+    /// refused, none of them is.
+    edit: func(label: string, ops: list<edit-op>);
+    /// Make these the selection. A negative id is a handle from an `edit`
+    /// earlier in this call.
+    select: func(features: list<feature-ref>);
+
+    /// Show (or replace the picture of) the canvas `id`, a pane above the
+    /// map, or close it with `none`. One canvas is open at a time; showing
+    /// another replaces it.
+    show-canvas: func(id: string, canvas: option<canvas>);
+
     /// Show or clear the checkmark of menu command `command`, one the
     /// manifest declares with `toggle = true`.
     set-command-checked: func(command: string, checked: bool);
@@ -217,7 +393,7 @@ interface host {
 
 world extension {
     import host;
-    use types.{panel};
+    use types.{panel, canvas-input};
 
     /// Called once, after loading.
     export init: func() -> result<_, string>;
@@ -249,6 +425,15 @@ world extension {
     /// The selection changed (only for an extension whose manifest has
     /// `subscribe = ["selection"]`). `host.selection` gives it.
     export selection-changed: func() -> result<_, string>;
+
+    /// The data of the editing layer changed: an edit (the extension's or
+    /// not), undo, redo, or a download (only for an extension whose manifest
+    /// has `subscribe = ["data"]`).
+    export data-changed: func() -> result<_, string>;
+
+    /// Something happened in canvas `canvas`. The extension answers by
+    /// showing its next picture.
+    export canvas-event: func(canvas: string, event: canvas-input) -> result<_, string>;
 
     /// Tags this extension wants on the next changeset (asked when the
     /// upload dialog opens). `comment` and `hashtags` fill the dialog's

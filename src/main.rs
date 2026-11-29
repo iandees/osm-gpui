@@ -53,6 +53,8 @@ use modes::AddProgress;
 #[cfg(test)]
 use modes::{BuildingReference, ExtrudeDrag, ExtrudeStyle};
 mod app_update;
+mod extensions_canvas;
+mod extensions_data;
 mod extensions_manage;
 mod extensions_ui;
 mod image_viewer;
@@ -971,6 +973,10 @@ struct MapViewer {
     notes: notes_ui::NotesState,
     /// A picture shown full size over the window (see `image_viewer`).
     image_viewer: Option<image_viewer::Open>,
+    /// A picture an extension draws itself, shown in the same pane
+    /// (see `extensions_canvas`), and pictures of its waiting to be freed.
+    extension_canvas: Option<extensions_canvas::CanvasPane>,
+    canvas_retired: Vec<Arc<gpui::RenderImage>>,
     /// The to-do list and its side-panel section (see `todo_ui`).
     todo: todo_ui::TodoState,
     /// Installed extensions, their markers and panel (see `extensions_ui`).
@@ -1187,6 +1193,8 @@ impl MapViewer {
             notes: Default::default(),
             todo: Default::default(),
             image_viewer: None,
+            extension_canvas: None,
+            canvas_retired: Vec::new(),
             extensions: Default::default(),
             app_update: Default::default(),
             gps_traces: Default::default(),
@@ -6724,6 +6732,7 @@ impl Render for MapViewer {
         self.todo_frame();
         self.extensions_frame(window, cx);
         self.sync_image_viewer();
+        self.canvas_frame(window, cx);
         self.pmtiles_frame(cx);
         self.maybe_rebuild_imagery_menu(cx);
         // Re-run the validator (debounced) if the edits changed since the
@@ -6787,7 +6796,9 @@ impl Render for MapViewer {
         let canvas_style = osm_gpui::style::custom::active_stylesheet().canvas_style();
         let (map_layers, top_run) = self.render_map_layers(canvas_style.show_imagery, window, cx);
         // A photo or picture shown above the map (see `image_viewer`).
-        let viewer_pane = self.render_image_viewer(window, cx);
+        let viewer_pane = self
+            .render_image_viewer(window, cx)
+            .or_else(|| self.render_extension_canvas(window, cx));
         let main_row = div()
             .flex_1()
             .min_h_0()

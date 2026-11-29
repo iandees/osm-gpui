@@ -1630,6 +1630,8 @@ extensions:
   not_installed: "Die Erweiterung %{id} ist nicht installiert"
   busy: "%{name} arbeitet noch…"
   bad_area: "%{name} wollte einen ungültigen Bereich herunterladen"
+  edit_refused: "%{name} konnte seine Änderung nicht ausführen: %{detail}"
+  no_data_layer: "%{name} braucht eine geöffnete Datenebene zum Ändern"
   open_url_failed: "%{url} konnte nicht geöffnet werden: %{detail}"
   pick_folder: "Erweiterungsordner wählen (mit extension.toml)"
   building: "Die Erweiterung in %{path} wird gebaut…"

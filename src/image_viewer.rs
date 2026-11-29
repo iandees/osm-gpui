@@ -179,7 +179,7 @@ pub(crate) struct Open {
 }
 
 /// Window position of the pane's top-left corner.
-fn pane_origin() -> (f32, f32) {
+pub(crate) fn pane_origin() -> (f32, f32) {
     (
         MapViewer::MODE_PANEL_WIDTH,
         crate::menu::top_chrome_height().as_f32(),
@@ -305,6 +305,7 @@ impl MapViewer {
     #[allow(dead_code)]
     pub(crate) fn open_image_viewer(&mut self, image: Arc<RenderImage>, cx: &mut Context<Self>) {
         self.image_viewer = Some(Open::new(image, None));
+        self.retire_canvas();
         cx.notify();
     }
 
@@ -317,6 +318,7 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         self.image_viewer = Some(Open::new(image, Some(source)));
+        self.retire_canvas();
         cx.notify();
     }
 
@@ -331,7 +333,7 @@ impl MapViewer {
         &self,
         window_size: gpui::Size<gpui::Pixels>,
     ) -> (f32, f32) {
-        if self.image_viewer.is_none() {
+        if self.image_viewer.is_none() && self.extension_canvas.is_none() {
             return (0.0, 0.0);
         }
         let width = window_size.width.as_f32() - self.side_panel_width - Self::MODE_PANEL_WIDTH;

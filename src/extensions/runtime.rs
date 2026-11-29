@@ -22,6 +22,7 @@ use crate::http::{Body, HttpClient, HttpRequest, Method};
 mod v0_1;
 mod v0_2;
 mod v0_3;
+mod v0_4;
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -31,8 +32,10 @@ mod bindings {
 }
 
 pub use bindings::osm_gpui::extension::types::{
-    Bounds, Button, ButtonStyle, Element, FeatureKind, FeatureRef, HttpMethod, HttpResponse, Image,
-    LatLon, Marker, Neighbor, Panel, TextInput,
+    Bounds, Button, ButtonStyle, Canvas, CanvasInput, CanvasSize, EditOp, Element, FeatureKind,
+    FeatureRef, Features, HttpMethod, HttpResponse, Image, LatLon, Marker, Member, Modifiers,
+    MouseButton, Neighbor, NewNode, NewWay, NodeData, NodeMove, Panel, Pointer, RelationData,
+    RelationMembers, Scroll, TagEdit, TextInput, WayData, WayNodes,
 };
 use bindings::osm_gpui::extension::{host, types};
 
@@ -52,6 +55,9 @@ pub struct CallContext {
     pub selection: Vec<FeatureRef>,
     /// The app's UI language.
     pub locale: String,
+    /// The editing layer's data as of the start of the call (what
+    /// `query-area` and the like answer from); `None` without one.
+    pub data: Option<Arc<crate::osm::OsmData>>,
 }
 
 impl Default for CallContext {
@@ -66,6 +72,7 @@ impl Default for CallContext {
             zoom: 0.0,
             selection: Vec::new(),
             locale: "en".into(),
+            data: None,
         }
     }
 }
@@ -90,6 +97,18 @@ pub enum Effect {
     CommandChecked {
         command: String,
         checked: bool,
+    },
+    /// Apply `ops` to the editing layer as one undo step.
+    Edit {
+        label: String,
+        ops: Vec<EditOp>,
+    },
+    /// Make these the selection (negative ids are handles of earlier `Edit`s).
+    Select(Vec<FeatureRef>),
+    /// Show (`Some`) or close (`None`) canvas `id`.
+    ShowCanvas {
+        id: String,
+        canvas: Option<Canvas>,
     },
 }
 
@@ -280,6 +299,31 @@ impl WasiView for HostState {
 
 impl types::Host for HostState {}
 
+/// Longest side of a canvas picture, in pixels.
+const MAX_CANVAS_SIDE: u32 = 8192;
+
+fn empty_features() -> Features {
+    Features {
+        nodes: Vec::new(),
+        ways: Vec::new(),
+        relations: Vec::new(),
+    }
+}
+
+impl HostState {
+    /// The data snapshot of this call, when the manifest may read it.
+    fn readable_data(&self, what: &str) -> Option<Arc<crate::osm::OsmData>> {
+        if !self.manifest.capabilities.data.can_read() {
+            eprintln!(
+                "[ext {}] {what} refused: the manifest does not ask for `data`",
+                self.manifest.id
+            );
+            return None;
+        }
+        self.context.data.clone()
+    }
+}
+
 impl host::Host for HostState {
     fn http_fetch(&mut self, request: types::HttpRequest) -> Result<types::HttpResponse, String> {
         send(&self.manifest, self.http.as_ref(), request)
@@ -365,6 +409,73 @@ impl host::Host for HostState {
         self.effects.push(Effect::ShowPanel { id, panel });
     }
 
+    fn query_area(&mut self, area: Bounds) -> Features {
+        match self.readable_data("query-area") {
+            Some(data) => super::data::query_area(&data, &area),
+            None => empty_features(),
+        }
+    }
+
+    fn get_features(&mut self, refs: Vec<FeatureRef>) -> Features {
+        match self.readable_data("get-features") {
+            Some(data) => super::data::get_features(&data, &refs),
+            None => empty_features(),
+        }
+    }
+
+    fn relations_of(&mut self, feature: FeatureRef) -> Vec<RelationData> {
+        match self.readable_data("relations-of") {
+            Some(data) => super::data::relations_of(&data, &feature),
+            None => Vec::new(),
+        }
+    }
+
+    fn edit(&mut self, label: String, ops: Vec<EditOp>) {
+        if !self.manifest.capabilities.data.can_edit() {
+            eprintln!(
+                "[ext {}] edit refused: the manifest does not ask for `data = \"edit\"`",
+                self.manifest.id
+            );
+            return;
+        }
+        if !ops.is_empty() {
+            self.effects.push(Effect::Edit { label, ops });
+        }
+    }
+
+    fn select(&mut self, features: Vec<FeatureRef>) {
+        if !self.manifest.capabilities.data.can_edit() {
+            eprintln!(
+                "[ext {}] select refused: the manifest does not ask for `data = \"edit\"`",
+                self.manifest.id
+            );
+            return;
+        }
+        self.effects.push(Effect::Select(features));
+    }
+
+    fn show_canvas(&mut self, id: String, canvas: Option<Canvas>) {
+        if let Some(c) = &canvas {
+            let expected = (c.width as usize)
+                .checked_mul(c.height as usize)
+                .and_then(|n| n.checked_mul(4));
+            if expected != Some(c.rgba.len())
+                || c.width > MAX_CANVAS_SIDE
+                || c.height > MAX_CANVAS_SIDE
+            {
+                eprintln!(
+                    "[ext {}] canvas {id:?} refused: {}x{} with {} bytes",
+                    self.manifest.id,
+                    c.width,
+                    c.height,
+                    c.rgba.len()
+                );
+                return;
+            }
+        }
+        self.effects.push(Effect::ShowCanvas { id, canvas });
+    }
+
     fn secret_get(&mut self, key: String) -> Option<String> {
         if !self.manifest.capabilities.secrets {
             eprintln!(
@@ -429,11 +540,11 @@ impl host::Host for HostState {
 
 /// The current extension API version: the WIT package version of
 /// `crates/osm-gpui-extension-api/wit`, which the SDK builds against.
-pub const API_VERSION: &str = "0.4.0";
+pub const API_VERSION: &str = "0.5.0";
 
 /// Every API version this app runs extensions for, oldest first. Each older
 /// one has a module here (`v0_1`, `v0_2`) that adapts it to the current host.
-pub const SUPPORTED_API_VERSIONS: &[&str] = &["0.1.0", "0.2.0", "0.3.0", API_VERSION];
+pub const SUPPORTED_API_VERSIONS: &[&str] = &["0.1.0", "0.2.0", "0.3.0", "0.4.0", API_VERSION];
 
 /// The extension API version `wasm` was built against, read from its import
 /// of `osm-gpui:extension/host@<version>`. `Err` when it is not a component
@@ -469,6 +580,7 @@ fn engine() -> &'static Engine {
 /// built against.
 enum Guest {
     Current(bindings::Extension),
+    V0_4(v0_4::Extension),
     V0_3(v0_3::Extension),
     V0_2(v0_2::Extension),
     V0_1(v0_1::Extension),
@@ -480,6 +592,7 @@ macro_rules! dispatch {
     ($guest:expr, $store:expr, $f:ident($($args:expr),*)) => {
         match $guest {
             Guest::Current(b) => b.$f($store $(, $args)*),
+            Guest::V0_4(b) => b.$f($store $(, $args)*),
             Guest::V0_3(b) => b.$f($store $(, $args)*),
             Guest::V0_2(b) => b.$f($store $(, $args)*),
             Guest::V0_1(b) => b.$f($store $(, $args)*),
@@ -558,6 +671,8 @@ impl LoadedExtension {
         // versioned interface, so a guest links to the one it was built for.
         bindings::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)
             .map_err(|e| e.to_string())?;
+        v0_4::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)
+            .map_err(|e| e.to_string())?;
         v0_3::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)
             .map_err(|e| e.to_string())?;
         v0_2::Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)
@@ -585,6 +700,9 @@ impl LoadedExtension {
             v if v == API_VERSION => Guest::Current(
                 bindings::Extension::instantiate(&mut store, &component, &linker)
                     .map_err(failed)?,
+            ),
+            "0.4.0" => Guest::V0_4(
+                v0_4::Extension::instantiate(&mut store, &component, &linker).map_err(failed)?,
             ),
             "0.3.0" => Guest::V0_3(
                 v0_3::Extension::instantiate(&mut store, &component, &linker).map_err(failed)?,
@@ -668,6 +786,7 @@ impl LoadedExtension {
     pub fn viewport_changed(&self, context: CallContext) -> Outcome<()> {
         self.call(context, |g, s| match g {
             Guest::Current(b) => b.call_viewport_changed(s),
+            Guest::V0_4(b) => b.call_viewport_changed(s),
             Guest::V0_3(b) => b.call_viewport_changed(s),
             Guest::V0_2(b) => b.call_viewport_changed(s),
             Guest::V0_1(_) => Ok(Ok(())),
@@ -678,6 +797,7 @@ impl LoadedExtension {
     pub fn selection_changed(&self, context: CallContext) -> Outcome<()> {
         self.call(context, |g, s| match g {
             Guest::Current(b) => b.call_selection_changed(s),
+            Guest::V0_4(b) => b.call_selection_changed(s),
             Guest::V0_3(b) => b.call_selection_changed(s),
             Guest::V0_2(b) => b.call_selection_changed(s),
             Guest::V0_1(_) => Ok(Ok(())),
@@ -689,8 +809,31 @@ impl LoadedExtension {
     pub fn settings(&self, context: CallContext) -> Outcome<Option<Panel>> {
         self.call(context, |g, s| match g {
             Guest::Current(b) => b.call_settings(s).map(Ok),
+            Guest::V0_4(b) => b.call_settings(s).map(|p| Ok(p.map(v0_4::panel))),
             Guest::V0_3(b) => b.call_settings(s).map(|p| Ok(p.map(v0_3::panel))),
             Guest::V0_2(_) | Guest::V0_1(_) => Ok(Ok(None)),
+        })
+    }
+
+    /// The editing layer's data changed. Before 0.5 an extension cannot
+    /// subscribe to it, so none hears of it.
+    pub fn data_changed(&self, context: CallContext) -> Outcome<()> {
+        self.call(context, |g, s| match g {
+            Guest::Current(b) => b.call_data_changed(s),
+            _ => Ok(Ok(())),
+        })
+    }
+
+    /// Something happened in canvas `canvas`. Nothing before 0.5.
+    pub fn canvas_event(
+        &self,
+        context: CallContext,
+        canvas: &str,
+        event: CanvasInput,
+    ) -> Outcome<()> {
+        self.call(context, |g, s| match g {
+            Guest::Current(b) => b.call_canvas_event(s, canvas, event),
+            _ => Ok(Ok(())),
         })
     }
 

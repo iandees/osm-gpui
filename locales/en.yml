@@ -1698,6 +1698,8 @@ extensions:
   not_installed: "Extension %{id} is not installed"
   busy: "%{name} is still working…"
   bad_area: "%{name} asked to download an area that is not valid"
+  edit_refused: "%{name} could not make its change: %{detail}"
+  no_data_layer: "%{name} needs an open data layer to change"
   open_url_failed: "Could not open %{url}: %{detail}"
   pick_folder: "Choose an extension folder (with extension.toml)"
   building: "Building the extension in %{path}…"
