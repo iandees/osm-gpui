@@ -1712,3 +1712,4 @@ image_viewer:
   loading: "Loading the picture…"
   failed: "The picture could not be loaded"
   open: "Double-click to see it full size"
+  panel_hint: "Scroll to zoom, drag to pan, double-click to see it full size"

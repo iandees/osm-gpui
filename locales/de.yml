@@ -1646,3 +1646,4 @@ image_viewer:
   loading: "Bild wird geladen…"
   failed: "Das Bild konnte nicht geladen werden"
   open: "Doppelklick zeigt es in voller Größe"
+  panel_hint: "Scrollen zum Zoomen, Ziehen zum Verschieben, Doppelklick für volle Größe"

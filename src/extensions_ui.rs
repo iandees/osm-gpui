@@ -124,6 +124,8 @@ pub(crate) struct ExtensionsState {
     viewport_seen: Option<([f64; 4], std::time::Instant)>,
     /// The pictures panels show, by URL.
     images: HashMap<String, Picture>,
+    /// How far each of those pictures is zoomed (see `panel_zoom`).
+    pub(crate) zooms: HashMap<String, crate::panel_zoom::PanelZoom>,
     /// The selection last reported to `selection` subscribers.
     selection_sent: Vec<osm_gpui::selection::FeatureRef>,
     /// The changeset tags each extension last asked for, read when the
@@ -448,6 +450,9 @@ impl MapViewer {
         }
         self.extensions
             .images
+            .retain(|url, _| wanted.iter().any(|(w, _)| w == url));
+        self.extensions
+            .zooms
             .retain(|url, _| wanted.iter().any(|(w, _)| w == url));
         for (url, allowed) in wanted {
             if self.extensions.images.contains_key(&url) {
@@ -922,51 +927,20 @@ impl MapViewer {
                     }
                     Element::Divider => div().h(px(1.0)).bg(border).into_any_element(),
                     Element::Picture(p) => match self.extensions.images.get(&p.url) {
-                        // Capped in height (photos are often portrait) and
-                        // letterboxed; a double-click opens it full size.
-                        Some(Picture::Ready(image)) => {
-                            let full = image.clone();
-                            div()
-                                .id(("extension-picture", key))
-                                .w_full()
-                                .min_w_0()
-                                .h(px(PICTURE_HEIGHT))
-                                .max_h(px(PICTURE_HEIGHT))
-                                .flex_shrink_0()
-                                .overflow_hidden()
-                                .cursor_pointer()
-                                .tooltip({
-                                    let tip = tr!("image_viewer.open");
-                                    move |w, cx| {
-                                        gpui_component::tooltip::Tooltip::new(tip.clone())
-                                            .build(w, cx)
-                                    }
-                                })
-                                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                                    if ev.click_count() >= 2 {
-                                        this.open_image_viewer(full.clone(), cx);
-                                    }
-                                }))
-                                .child({
-                                    // Sized from the picture itself: at most
-                                    // PICTURE_HEIGHT tall, never wider than the
-                                    // panel, aspect kept.
-                                    let size = image.size(0);
-                                    let (iw, ih) =
-                                        (size.width.0.max(1) as f32, size.height.0.max(1) as f32);
-                                    let h = ih.min(PICTURE_HEIGHT);
-                                    let w = iw * h / ih;
-                                    div().w_full().flex().justify_center().child(
-                                        gpui::img(image.clone())
-                                            .w(px(w))
-                                            .h(px(h))
-                                            .max_w_full()
-                                            .rounded_sm()
-                                            .object_fit(gpui::ObjectFit::Contain),
-                                    )
-                                })
-                                .into_any_element()
-                        }
+                        // Capped in height (photos are often portrait);
+                        // scroll zooms, a double-click opens it full size.
+                        Some(Picture::Ready(image)) => crate::panel_zoom::zoomable_picture(
+                            key,
+                            &p.url,
+                            image,
+                            self.extensions
+                                .zooms
+                                .get(&p.url)
+                                .copied()
+                                .unwrap_or_default(),
+                            PICTURE_HEIGHT,
+                            cx,
+                        ),
                         Some(Picture::Failed) => div()
                             .text_size(muted_text_size())
                             .text_color(cx.theme().danger)

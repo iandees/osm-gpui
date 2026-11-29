@@ -46,6 +46,7 @@ mod menu;
 mod menu_sync;
 mod mode_panel;
 mod modes;
+mod panel_zoom;
 mod photo_overlay_ui;
 mod road_paint;
 use modes::AddProgress;
