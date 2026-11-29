@@ -1240,13 +1240,16 @@ impl MapViewer {
                         .map(|body| imagery::parse(&body))
                         .map(|mut entries| {
                             entries.push(imagery::azure_maps_entry());
+                            entries.push(imagery::bing::bing_entry());
                             // Sources that need a provider key (Mapbox, ...)
                             // get one from the key server, or are left out.
-                            imagery::api_key::resolve_entries(
+                            let entries = imagery::api_key::resolve_entries(
                                 http.as_ref(),
                                 &imagery::api_key::configured_sites(),
                                 entries,
-                            )
+                            );
+                            // Bing's key buys its tile template, not tiles.
+                            imagery::bing::resolve(http.as_ref(), entries)
                         })
                         .map_err(|e| e.to_string())
                 })

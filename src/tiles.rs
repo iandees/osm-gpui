@@ -98,9 +98,24 @@ pub(crate) fn collapse_switch(template: &str, marker: &str) -> String {
     out
 }
 
+/// The Bing Maps quadkey of a tile: one base-4 digit per zoom level, most
+/// significant first, where each digit packs the tile's x bit (1) and y bit (2)
+/// at that level. Zoom 0 has the empty quadkey.
+pub fn quadkey(tile: &TileCoord) -> String {
+    (1..=tile.z)
+        .rev()
+        .map(|level| {
+            let mask = 1u32 << (level - 1);
+            let digit = u32::from(tile.x & mask != 0) + 2 * u32::from(tile.y & mask != 0);
+            char::from_digit(digit, 4).unwrap_or('0')
+        })
+        .collect()
+}
+
 /// Substitute tile placeholders in a URL template.
 ///
-/// Supports `{z}` / `{zoom}`, `{x}`, `{y}`, the TMS-flipped `{-y}`, and
+/// Supports `{z}` / `{zoom}`, `{x}`, `{y}`, the TMS-flipped `{-y}`, `{quadkey}`
+/// (Bing's tile addressing), and
 /// `{switch:a,b,c}` / `{s}` subdomain placeholders. A `{s}` placeholder is
 /// only substituted when a `{switch:...}` list also appears in the template
 /// (that list becomes the subdomain pool); otherwise `{s}` is left as-is.
@@ -130,6 +145,7 @@ pub fn url_from_template(template: &str, tile: &TileCoord) -> String {
         );
         s = s.replace(BBOX_3857_PLACEHOLDER, &bbox);
     }
+    s = s.replace("{quadkey}", &quadkey(tile));
     s = s.replace("{zoom}", &z.to_string());
     s = s.replace("{z}", &z.to_string());
     s = s.replace("{x}", &x.to_string());
@@ -434,6 +450,22 @@ mod tests {
         assert_eq!(TileCoord::new(3, 2, 2).quadrant_in_parent(), (1, 0));
         assert_eq!(TileCoord::new(2, 3, 2).quadrant_in_parent(), (0, 1));
         assert_eq!(TileCoord::new(3, 3, 2).quadrant_in_parent(), (1, 1));
+    }
+
+    #[test]
+    fn quadkeys_follow_the_bing_tile_system() {
+        // The worked example in Microsoft's "Bing Maps Tile System" article.
+        assert_eq!(quadkey(&TileCoord::new(3, 5, 3)), "213");
+        assert_eq!(quadkey(&TileCoord::new(0, 0, 0)), "");
+        assert_eq!(quadkey(&TileCoord::new(0, 0, 1)), "0");
+        assert_eq!(quadkey(&TileCoord::new(1, 0, 1)), "1");
+        assert_eq!(quadkey(&TileCoord::new(0, 1, 1)), "2");
+        assert_eq!(quadkey(&TileCoord::new(1, 1, 1)), "3");
+        assert_eq!(quadkey(&TileCoord::new(3, 5, 4)).len(), 4);
+        assert_eq!(
+            url_from_template("https://e/a{quadkey}.jpeg", &TileCoord::new(3, 5, 3)),
+            "https://e/a213.jpeg"
+        );
     }
 
     #[test]
