@@ -52,6 +52,21 @@ pub struct Photo {
     /// Small preview, and a larger rendition for the panel.
     pub thumb_url: Option<String>,
     pub large_url: Option<String>,
+    /// The photos before and after this one in its sequence, as the provider
+    /// links them.
+    pub prev: Option<Link>,
+    pub next: Option<Link>,
+    /// The provider's id of the sequence this photo is in, for providers
+    /// that list a sequence's photos separately (see [`Source::links_request`]).
+    pub sequence: Option<String>,
+}
+
+/// A photo the provider links to from another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    pub id: String,
+    /// Where it is (`lat`, `lon`), when the provider says.
+    pub at: Option<(f64, f64)>,
 }
 
 impl Photo {
@@ -60,14 +75,26 @@ impl Photo {
     pub fn merged_with(&self, detail: Photo) -> Photo {
         Photo {
             id: self.id.clone(),
-            lat: self.lat,
-            lon: self.lon,
+            // A photo reached through a link has no position until now.
+            lat: if self.lat.is_nan() {
+                detail.lat
+            } else {
+                self.lat
+            },
+            lon: if self.lon.is_nan() {
+                detail.lon
+            } else {
+                self.lon
+            },
             heading: detail.heading.or(self.heading),
             captured: detail.captured.or_else(|| self.captured.clone()),
             creator: detail.creator.or_else(|| self.creator.clone()),
             license: detail.license.or_else(|| self.license.clone()),
             thumb_url: detail.thumb_url.or_else(|| self.thumb_url.clone()),
             large_url: detail.large_url.or_else(|| self.large_url.clone()),
+            prev: detail.prev.or_else(|| self.prev.clone()),
+            next: detail.next.or_else(|| self.next.clone()),
+            sequence: detail.sequence.or_else(|| self.sequence.clone()),
         }
     }
 
@@ -92,8 +119,24 @@ fn offset_m(from: &Photo, to: &Photo) -> (f64, f64) {
     (east, north)
 }
 
+/// A linked photo farther than this (metres) is no neighbour: sequences can
+/// jump.
+const SEQUENCE_RANGE_M: f64 = 150.0;
+
+/// Which of ahead (0), right (1), behind (2) and left (3) a bearing
+/// `relative` to the camera, in degrees from -180 to 180, falls in.
+fn direction_slot(relative: f64) -> usize {
+    match relative.abs() {
+        a if a <= 45.0 => 0,
+        a if a > 135.0 => 2,
+        _ if relative > 0.0 => 1,
+        _ => 3,
+    }
+}
+
 /// The photos to go to from `photo`: of those in `others`, the nearest one
-/// ahead of the camera, to its right, behind it and to its left (a photo
+/// ahead of the camera, to its right, behind it and to its left, with the
+/// photos the provider links before and after it taking ahead and behind (a photo
 /// with no known heading is taken to face north). A photo taken on another
 /// day counts as three times as far, so a walk along the street stays on its
 /// own pass.
@@ -108,17 +151,41 @@ pub fn neighbors(photo: &Photo, others: &[&Photo]) -> Vec<Neighbor> {
         }
         let bearing = east.atan2(north).to_degrees();
         let relative = (bearing - facing + 540.0).rem_euclid(360.0) - 180.0;
-        let slot = match relative.abs() {
-            a if a <= 45.0 => 0,
-            a if a > 135.0 => 2,
-            _ if relative > 0.0 => 1,
-            _ => 3,
-        };
+        let slot = direction_slot(relative);
         let other_day = matches!((&photo.captured, &other.captured), (Some(a), Some(b)) if a != b);
         let cost = if other_day { distance * 3.0 } else { distance };
         if best[slot].is_none_or(|(c, _)| cost < c) {
             best[slot] = Some((cost, other.id.as_str()));
         }
+    }
+    // The provider's own links win over a guess from where photos are: the
+    // photo it names before and after in the sequence, as ahead or behind
+    // (by where it lies, when known; a photo far off is no neighbour).
+    for (link, sequence_direction) in [(&photo.prev, 2), (&photo.next, 0)] {
+        let Some(link) = link else { continue };
+        let slot = match link.at {
+            Some((lat, lon)) => {
+                let there = Photo {
+                    lat,
+                    lon,
+                    ..Default::default()
+                };
+                let (east, north) = offset_m(photo, &there);
+                if east.hypot(north) > SEQUENCE_RANGE_M {
+                    continue;
+                }
+                let relative =
+                    (east.atan2(north).to_degrees() - facing + 540.0).rem_euclid(360.0) - 180.0;
+                direction_slot(relative)
+            }
+            None => sequence_direction,
+        };
+        for b in best.iter_mut() {
+            if b.is_some_and(|(_, id)| id == link.id) {
+                *b = None;
+            }
+        }
+        best[slot] = Some((0.0, link.id.as_str()));
     }
     let directions = [
         Direction::Forward,
@@ -264,6 +331,20 @@ pub trait Source {
     /// The details in a [`Source::detail_request`] answer.
     fn decode_detail(&self, _body: &[u8]) -> Result<Option<Photo>, String> {
         Ok(None)
+    }
+    /// For a provider whose photo details do not link to the photos around
+    /// (they give only a sequence id): the request for that sequence's photos.
+    fn links_request(&self, _photo: &Photo) -> Option<HttpRequest> {
+        None
+    }
+    /// The photos before and after `photo` in a [`Source::links_request`]
+    /// answer.
+    fn decode_links(
+        &self,
+        _photo: &Photo,
+        _body: &[u8],
+    ) -> Result<(Option<Link>, Option<Link>), String> {
+        Ok((None, None))
     }
     /// The photo's page on the provider's site.
     fn web_url(&self, id: &str) -> String;
@@ -497,8 +578,26 @@ impl<S: Source> Photos<S> {
             .into_iter()
             .find(|p| p.id == id)
             .cloned()
+            .or_else(|| self.linked_photo(id))
             .ok_or_else(|| format!("no photo {id}"))?;
         self.open(photo)
+    }
+
+    /// The photo the open one links to as `id`, which may lie outside the
+    /// tiles fetched. Its details are asked for when it opens.
+    fn linked_photo(&self, id: &str) -> Option<Photo> {
+        let open = self.open.as_ref()?;
+        let link = [&open.prev, &open.next]
+            .into_iter()
+            .flatten()
+            .find(|l| l.id == id)?;
+        let (lat, lon) = link.at.unwrap_or((f64::NAN, f64::NAN));
+        Some(Photo {
+            id: link.id.clone(),
+            lat,
+            lon,
+            ..Default::default()
+        })
     }
 
     /// Open `photo` in the panel, first asking for its details when it came
@@ -528,6 +627,24 @@ impl<S: Source> Photos<S> {
                         "photos.failed",
                         &[("detail", &self.source.redact(&e))],
                     )),
+                }
+                // Providers that only name the sequence list its photos in
+                // another request.
+                if photo.prev.is_none() && photo.next.is_none() && photo.sequence.is_some() {
+                    if let Some(request) = self.source.links_request(&photo) {
+                        match osm::http_fetch(&request) {
+                            Ok(resp) if (200..300).contains(&resp.status) => {
+                                if let Ok((prev, next)) =
+                                    self.source.decode_links(&photo, &resp.body)
+                                {
+                                    photo.prev = prev;
+                                    photo.next = next;
+                                }
+                            }
+                            // The photo opens without arrows along its sequence.
+                            _ => {}
+                        }
+                    }
                 }
                 // Keep what was learned for the next time it is opened.
                 for list in self.tiles.values_mut() {
@@ -632,7 +749,9 @@ mod tests {
         let behind = at("behind", 1.0, -8.0, None);
         let far_away = at("far", 0.0, 500.0, None);
         let same_spot = at("same", 0.0, 0.5, None);
-        let all = [&me, &farther, &ahead, &right, &behind, &far_away, &same_spot];
+        let all = [
+            &me, &farther, &ahead, &right, &behind, &far_away, &same_spot,
+        ];
         assert_eq!(
             pairs(neighbors(&me, &all)),
             vec![
@@ -646,6 +765,45 @@ mod tests {
         let n = neighbors(&north, &[&north, &ahead]);
         assert_eq!(pairs(n), vec![("ahead".to_string(), Direction::Right)]);
         assert!(neighbors(&north, &[]).is_empty());
+    }
+
+    #[test]
+    fn the_providers_links_take_ahead_and_behind_and_replace_a_guess() {
+        // Facing north. The provider says the previous photo is 20 m to the
+        // south (behind) and the next 40 m to the north (ahead), though a
+        // photo 10 m ahead is nearer.
+        let mut me = at("me", 0.0, 0.0, Some(0.0));
+        let nearer = at("nearer", 10.0, 0.0, None);
+        let next = at("next", 40.0, 0.0, None);
+        let prev = at("prev", -20.0, 0.0, None);
+        me.next = Some(Link {
+            id: "next".into(),
+            at: Some((next.lat, next.lon)),
+        });
+        me.prev = Some(Link {
+            id: "prev".into(),
+            at: Some((prev.lat, prev.lon)),
+        });
+        let n = neighbors(&me, &[&nearer, &next, &prev]);
+        assert_eq!(
+            pairs(n),
+            vec![
+                ("next".to_string(), Direction::Forward),
+                ("prev".to_string(), Direction::Back),
+            ]
+        );
+        // A link with no position is ahead (next) or behind (previous); one
+        // that lies far away is dropped.
+        me.next = Some(Link {
+            id: "n".into(),
+            at: None,
+        });
+        me.prev = Some(Link {
+            id: "far".into(),
+            at: Some((me.lat + 0.1, me.lon)),
+        });
+        let n = neighbors(&me, &[]);
+        assert_eq!(pairs(n), vec![("n".to_string(), Direction::Forward)]);
     }
 
     #[test]

@@ -109,6 +109,10 @@ fn photo_of(item: &Value, fallback: Option<(f64, f64)>) -> Option<Photo> {
         large_url: asset("image-1280")
             .or_else(|| asset("image-640"))
             .or_else(|| asset("thumbnail")),
+        // Fotoshi's items do not link to the photos around them.
+        prev: None,
+        next: None,
+        sequence: None,
     })
 }
 

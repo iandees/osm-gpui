@@ -9,7 +9,7 @@
 
 use osm_gpui_extension_api::{self as osm, Extension, HttpRequest};
 use serde_json::Value;
-use street_photos::{mvt, Photo, Photos, Source, Tile, TOGGLE_COMMAND};
+use street_photos::{mvt, Link, Photo, Photos, Source, Tile, TOGGLE_COMMAND};
 
 const API: &str = "https://api.panoramax.xyz";
 
@@ -42,6 +42,25 @@ pub fn decode_tile(t: Tile, bytes: &[u8]) -> Result<Vec<Photo>, String> {
         });
     }
     Ok(out)
+}
+
+/// The item's link `rel` (`prev` or `next`): the neighbour's id, which the
+/// link carries (else the last part of its address), and where it is.
+fn linked(f: &Value, rel: &str) -> Option<Link> {
+    let link = f
+        .get("links")?
+        .as_array()?
+        .iter()
+        .find(|l| l.get("rel").and_then(Value::as_str) == Some(rel))?;
+    let id = str_of(link.get("id")).or_else(|| {
+        str_of(link.get("href")).and_then(|h| h.rsplit('/').next().map(str::to_string))
+    })?;
+    let at = link
+        .get("geometry")
+        .and_then(|g| g.get("coordinates"))
+        .and_then(Value::as_array)
+        .and_then(|c| Some((c.get(1)?.as_f64()?, c.first()?.as_f64()?)));
+    Some(Link { id, at })
 }
 
 /// A STAC search answer `{"features":[{id, geometry, properties, assets,
@@ -107,6 +126,9 @@ pub fn parse_search(body: &str) -> Result<Vec<Photo>, String> {
             large_url: asset("sd")
                 .or_else(|| asset("hd"))
                 .or_else(|| asset("thumb")),
+            prev: linked(f, "prev"),
+            next: linked(f, "next"),
+            sequence: None,
         });
     }
     Ok(out)
@@ -190,6 +212,39 @@ osm::register_extension!(PanoramaxExtension);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_photos_prev_and_next_links_give_its_neighbours_with_positions() {
+        let body = r#"{"features":[{"id":"b","geometry":{"type":"Point","coordinates":[2.35,48.86]},
+            "properties":{"datetime":"2025-09-16T18:02:01+00:00"},
+            "links":[{"rel":"self","href":"https://x/items/b"},
+              {"rel":"prev","href":"https://x/api/collections/c/items/a","id":"a",
+               "geometry":{"type":"Point","coordinates":[2.3499,48.8598]}},
+              {"rel":"next","href":"https://x/api/collections/c/items/c3"}]}]}"#;
+        let photo = parse_search(body).unwrap().remove(0);
+        assert_eq!(
+            photo.prev,
+            Some(Link {
+                id: "a".into(),
+                at: Some((48.8598, 2.3499))
+            })
+        );
+        // Without an `id` the last part of the address is it; no position.
+        assert_eq!(
+            photo.next,
+            Some(Link {
+                id: "c3".into(),
+                at: None
+            })
+        );
+        // The first photo of a sequence has no `prev` link at all.
+        let first = parse_search(
+            r#"{"features":[{"id":"a","geometry":{"type":"Point","coordinates":[1,2]},"links":[]}]}"#,
+        )
+        .unwrap()
+        .remove(0);
+        assert_eq!((first.prev, first.next), (None, None));
+    }
 
     const SEARCH: &str = r#"{"type":"FeatureCollection","features":[
         {"type":"Feature","id":"aaa","geometry":{"type":"Point","coordinates":[-93.2234,44.926]},
