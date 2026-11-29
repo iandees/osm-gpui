@@ -6662,7 +6662,7 @@ impl MapViewer {
     /// (`OsmLayer::begin_download_merge`) and only the swap happens here. A
     /// result made stale by an edit in the meantime is redone from the new
     /// state. Without a layer to merge into, the data becomes a new layer
-    /// right away (`apply_download`): that is the first, small download.
+    /// the same way (`create_download_layer_off_thread`).
     fn apply_download_off_thread(&mut self, data: OsmData, cx: &mut Context<Self>) {
         let target = self.active_layer.and_then(|id| {
             let job = self
@@ -6672,12 +6672,11 @@ impl MapViewer {
                 .begin_download_merge();
             Some((id, job))
         });
+        let data = Arc::new(data);
         let Some((layer_id, mut job)) = target else {
-            self.apply_download(data);
-            self.finish_download(cx);
+            self.create_download_layer_off_thread(data, cx);
             return;
         };
-        let data = Arc::new(data);
         cx.spawn(async move |this, cx| {
             loop {
                 let incoming = data.clone();
@@ -6719,6 +6718,40 @@ impl MapViewer {
         .detach();
     }
 
+    /// Build the layer for a download that has nothing to merge into (every
+    /// derived table and index) on a background thread, then add it and make
+    /// it active. Its id and name are taken now; the stylesheet too.
+    fn create_download_layer_off_thread(&mut self, data: Arc<OsmData>, cx: &mut Context<Self>) {
+        let name = self.layer_manager.unique_name(DOWNLOAD_LAYER_NAME);
+        let layer_id = self.layer_manager.alloc_id();
+        let sheet = osm_gpui::style::custom::active_stylesheet();
+        let built = data.clone();
+        cx.spawn(async move |this, cx| {
+            let layer = cx
+                .background_executor()
+                .spawn(async move { OsmLayer::new_with_data_styled(layer_id, name, built, sheet) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.active_layer.is_some() {
+                    // A layer appeared meanwhile: merge into it instead.
+                    this.apply_download_off_thread((*data).clone(), cx);
+                    return;
+                }
+                this.install_download_layer(layer_id, layer);
+                this.finish_download(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Add a layer made from a download and make it the active one.
+    fn install_download_layer(&mut self, layer_id: LayerId, layer: OsmLayer) {
+        self.layer_manager.add_layer(Box::new(layer));
+        self.note_download_origin(layer_id);
+        self.active_layer = Some(layer_id);
+        self.status_message = None;
+    }
+
     /// The end of a successful download: the transfer is over and the data is
     /// on the map.
     fn finish_download(&mut self, cx: &mut Context<Self>) {
@@ -6756,10 +6789,7 @@ impl MapViewer {
                     Arc::new(data),
                     osm_gpui::style::custom::active_stylesheet(),
                 );
-                self.layer_manager.add_layer(Box::new(layer));
-                self.note_download_origin(layer_id);
-                self.active_layer = Some(layer_id);
-                self.status_message = None;
+                self.install_download_layer(layer_id, layer);
             }
         }
     }
