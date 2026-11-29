@@ -781,6 +781,44 @@ fn merge_download_matches_a_fresh_rebuild() {
     assert_fresh(&l, "after merging a download over local edits");
 }
 
+#[test]
+fn a_download_merged_off_the_layer_matches_a_fresh_rebuild() {
+    let mut l = start();
+    l.set_tag(FeatureKind::Way, 102, "name", "mine").unwrap();
+    let mut incoming = data();
+    incoming
+        .nodes
+        .insert(NodeId(40), node(40, 20.0, 20.0, &[("shop", "bakery")]));
+
+    let job = l.begin_download_merge();
+    let merged = job.run(incoming);
+    assert!(l.finish_download_merge(merged).is_ok());
+    assert_fresh(&l, "after installing a merge built off the layer");
+    assert!(l.is_modified(), "pending edits stay pending");
+}
+
+#[test]
+fn a_merge_made_stale_by_an_edit_is_refused_and_redone() {
+    let mut l = start();
+    let mut incoming = data();
+    incoming
+        .nodes
+        .insert(NodeId(40), node(40, 20.0, 20.0, &[("shop", "bakery")]));
+
+    let job = l.begin_download_merge();
+    l.set_tag(FeatureKind::Way, 102, "name", "mine").unwrap();
+    let stale = job.run(incoming.clone());
+    assert!(l.finish_download_merge(stale).is_err());
+
+    let merged = l.begin_download_merge().run(incoming);
+    assert!(l.finish_download_merge(merged).is_ok());
+    assert_fresh(&l, "after redoing the stale merge");
+    assert_eq!(
+        l.feature_counts().map(|(nodes, _)| nodes),
+        Some(data().nodes.len() + 1)
+    );
+}
+
 const OTHER_CSS: &str = "way { width: 4; color: #204060; } \
     way[highway] { width: 5; } \
     way[building] { fill-color: #55aa55; fill-opacity: 0.3; } \

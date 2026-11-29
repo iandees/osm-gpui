@@ -6298,24 +6298,18 @@ impl MapViewer {
                 })
                 .await;
 
-            let _ = this.update(cx, |this, cx| {
-                this.transfer = None;
-                this.data_generation += 1;
-                match result {
-                    Ok(data) => {
-                        this.apply_download(data);
-                        // New data, new downloaded area: refetch the notes.
-                        if this.shows_notes() {
-                            this.refresh_notes(cx);
-                        }
-                        this.auto_fetch_next(cx);
-                    }
-                    Err(e) => {
-                        this.auto_fetch_queue.clear();
-                        this.set_status(e.to_string());
-                    }
+            let _ = this.update(cx, |this, cx| match result {
+                // The transfer stays "running" until the data is on the map,
+                // so downloads stay one at a time and the next queued tile
+                // sees the area this one added.
+                Ok(data) => this.apply_download_off_thread(data, cx),
+                Err(e) => {
+                    this.transfer = None;
+                    this.data_generation += 1;
+                    this.auto_fetch_queue.clear();
+                    this.set_status(e.to_string());
+                    cx.notify();
                 }
-                cx.notify();
             });
         })
         .detach();
@@ -6660,6 +6654,82 @@ impl MapViewer {
             report.skipped_text(15)
         );
         self.dialogs.pending_notice = Some((tr!("revert.notice_title").to_string(), message));
+    }
+
+    /// Put a finished download on the map without stalling the UI. Merging
+    /// into an existing layer copies the whole dataset and rebuilds every
+    /// derived table and spatial index, so that runs on a background thread
+    /// (`OsmLayer::begin_download_merge`) and only the swap happens here. A
+    /// result made stale by an edit in the meantime is redone from the new
+    /// state. Without a layer to merge into, the data becomes a new layer
+    /// right away (`apply_download`): that is the first, small download.
+    fn apply_download_off_thread(&mut self, data: OsmData, cx: &mut Context<Self>) {
+        let target = self.active_layer.and_then(|id| {
+            let job = self
+                .layer_manager
+                .find_layer_mut(id)?
+                .as_osm_mut()?
+                .begin_download_merge();
+            Some((id, job))
+        });
+        let Some((layer_id, mut job)) = target else {
+            self.apply_download(data);
+            self.finish_download(cx);
+            return;
+        };
+        let data = Arc::new(data);
+        cx.spawn(async move |this, cx| {
+            loop {
+                let incoming = data.clone();
+                let merged = cx
+                    .background_executor()
+                    .spawn(async move { job.run((*incoming).clone()) })
+                    .await;
+                let retry = this.update(cx, |this, cx| {
+                    let layer = this
+                        .layer_manager
+                        .find_layer_mut(layer_id)
+                        .and_then(|l| l.as_osm_mut());
+                    match layer {
+                        Some(layer) => match layer.finish_download_merge(merged) {
+                            Ok(stats) => {
+                                this.set_status(tr!(
+                                    "status.downloaded",
+                                    summary = stats.summary()
+                                ));
+                                this.finish_download(cx);
+                                None
+                            }
+                            Err(_stale) => Some(layer.begin_download_merge()),
+                        },
+                        None => {
+                            // The layer was closed meanwhile.
+                            this.apply_download((*data).clone());
+                            this.finish_download(cx);
+                            None
+                        }
+                    }
+                });
+                match retry {
+                    Ok(Some(next)) => job = next,
+                    _ => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The end of a successful download: the transfer is over and the data is
+    /// on the map.
+    fn finish_download(&mut self, cx: &mut Context<Self>) {
+        self.transfer = None;
+        self.data_generation += 1;
+        // New data, new downloaded area: refetch the notes.
+        if self.shows_notes() {
+            self.refresh_notes(cx);
+        }
+        self.auto_fetch_next(cx);
+        cx.notify();
     }
 
     /// Put downloaded OSM data on the map. It is merged, by object id, into
