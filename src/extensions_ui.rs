@@ -126,6 +126,11 @@ pub(crate) struct ExtensionsState {
     /// view has been as it is now (reported once it settles).
     viewport_sent: Option<[f64; 4]>,
     viewport_seen: Option<([f64; 4], std::time::Instant)>,
+    /// A timer to look at the view again once it may have settled is waiting.
+    /// There is at most one: a timer per frame, each ending in a redraw that
+    /// makes the next, ran the frame rate up to thousands a second while the
+    /// map was being panned.
+    viewport_recheck_pending: bool,
     /// The pictures panels show, by URL.
     images: HashMap<String, Picture>,
     /// How far each of those pictures is zoomed (see `panel_zoom`).
@@ -652,12 +657,17 @@ impl MapViewer {
                             cx,
                         );
                     }
-                } else {
-                    // Look again once it has had time to settle.
+                } else if !self.extensions.viewport_recheck_pending {
+                    // Look again once it has had time to settle. One timer
+                    // at a time: while the map moves, every frame lands here.
+                    self.extensions.viewport_recheck_pending = true;
                     let wait = VIEWPORT_SETTLE.saturating_sub(still_since.elapsed());
                     cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(wait).await;
-                        let _ = this.update(cx, |_, cx| cx.notify());
+                        let _ = this.update(cx, |this, cx| {
+                            this.extensions.viewport_recheck_pending = false;
+                            cx.notify();
+                        });
                     })
                     .detach();
                 }
