@@ -7,6 +7,44 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.17.0
+
+### Editing
+
+- Midpoint handles move with a way while it is being dragged, and show on the hovered way, not just the selected one. ([#407](https://github.com/iandees/osm-gpui/pull/407)), ([#409](https://github.com/iandees/osm-gpui/pull/409))
+- Join joins all selected overlapping closed ways into one, not just two. ([#408](https://github.com/iandees/osm-gpui/pull/408))
+- Way snapping also pulls onto nearby vertices of the snapped segment. ([#412](https://github.com/iandees/osm-gpui/pull/412))
+- In Add mode, drawing continues after connecting to an existing node, unless the way closes. ([#410](https://github.com/iandees/osm-gpui/pull/410))
+- Improve Way moves to W to match JOSM, and rotating is done by holding Cmd/Ctrl+Shift. ([#414](https://github.com/iandees/osm-gpui/pull/414))
+- In Extrude mode, a click picks the way under the cursor when nothing is selected. ([#419](https://github.com/iandees/osm-gpui/pull/419))
+- Photo and scanned-map overlays can be stretched to fit the map with four corner handles. ([#417](https://github.com/iandees/osm-gpui/pull/417))
+- The Upload shortcut does nothing when there are no changes to upload. ([#426](https://github.com/iandees/osm-gpui/pull/426))
+- Dragging nodes draws only the ways through them in full, so the rest of the map keeps its level of detail. ([#420](https://github.com/iandees/osm-gpui/pull/420))
+
+### Photos
+
+- The photo viewer docks above the map with 360 look-around and arrows to neighbouring photos. ([#428](https://github.com/iandees/osm-gpui/pull/428))
+- Side-panel photos fit the sidebar; the wheel zooms them and a drag pans them. ([#429](https://github.com/iandees/osm-gpui/pull/429))
+- The photo viewer's close button is visible, and clicking outside the photo closes it. ([#427](https://github.com/iandees/osm-gpui/pull/427))
+
+### Inspector
+
+- Tag keys and values have a right-click menu with Find, OSM wiki and taginfo entries. ([#416](https://github.com/iandees/osm-gpui/pull/416))
+- Tag keys and values are suggested from a bundled taginfo snapshot instead of asking taginfo. ([#421](https://github.com/iandees/osm-gpui/pull/421))
+- Preset field dropdowns show option icons and descriptions. ([#411](https://github.com/iandees/osm-gpui/pull/411))
+- The Junction and Lanes sections start closed until opened. ([#415](https://github.com/iandees/osm-gpui/pull/415))
+
+### Interface
+
+- Check for Updates installs new versions in place from GitHub releases. ([#425](https://github.com/iandees/osm-gpui/pull/425))
+- The keyboard shortcuts page in Settings has a filter box. ([#424](https://github.com/iandees/osm-gpui/pull/424))
+- Menus show bare-letter mode and action shortcuts. ([#423](https://github.com/iandees/osm-gpui/pull/423))
+- Imagery API keys are fetched from a JOSM-style key server, and Azure Maps imagery is added along with the editorapikey worker. ([#418](https://github.com/iandees/osm-gpui/pull/418))
+
+### Fixes
+
+- Recent-comment rows in the upload dialog no longer shrink, so the list scrolls. ([#413](https://github.com/iandees/osm-gpui/pull/413))
+
 ## 0.16.0
 
 ### Editing
