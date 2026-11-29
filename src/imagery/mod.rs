@@ -6,6 +6,7 @@
 //! supported — WMS, Bing, and other types are filtered out.
 
 pub mod api_key;
+pub mod bing;
 pub mod esri;
 
 use std::fs;
