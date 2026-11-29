@@ -156,6 +156,27 @@ pub fn report(label: &str) {
     }
 }
 
+/// For a hand-driven session (no script to call `report`): print the
+/// collected phases every `OSM_GPUI_FRAME_STATS_EVERY` seconds (default 5),
+/// each block labelled `t+<seconds since start>s`, then clear them. Do
+/// something (pan, wait for a download) and the `ctx.*` counts in each block
+/// say what was going on during it. Does nothing when collection is off.
+pub fn spawn_periodic_report() {
+    if !enabled() {
+        return;
+    }
+    let every = std::env::var("OSM_GPUI_FRAME_STATS_EVERY")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&s| s > 0)
+        .unwrap_or(5);
+    let started = Instant::now();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(every));
+        report(&format!("t+{}s", started.elapsed().as_secs()));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

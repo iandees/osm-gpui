@@ -6690,7 +6690,7 @@ impl MapViewer {
                         .find_layer_mut(layer_id)
                         .and_then(|l| l.as_osm_mut());
                     match layer {
-                        Some(layer) => match layer.finish_download_merge(merged) {
+                        Some(layer) => match swap_in(layer, merged) {
                             Ok(stats) => {
                                 this.set_status(tr!(
                                     "status.downloaded",
@@ -6795,6 +6795,17 @@ impl MapViewer {
     }
 }
 
+/// `OsmLayer::finish_download_merge`, timed as `download.swap_in` (the one
+/// part of a download merge that runs on the UI thread).
+fn swap_in(
+    layer: &mut OsmLayer,
+    merged: osm_gpui::layers::osm_layer::MergedDownload,
+) -> Result<osm_gpui::layers::merge::MergeStats, osm_gpui::layers::osm_layer::StaleMerge> {
+    let _swap =
+        osm_gpui::frame_stats::Scoped::new("download.swap_in", osm_gpui::frame_stats::start());
+    layer.finish_download_merge(merged)
+}
+
 /// Name of the layer created by the first download.
 const DOWNLOAD_LAYER_NAME: &str = "OSM data";
 
@@ -6880,6 +6891,9 @@ impl Render for MapViewer {
         let zoom_level = self.viewport.zoom_level();
         let (total_tiles, cached_files, osm_objects) = self.get_layer_stats();
         let fps = self.tick_fps();
+        // What was going on during this frame, for reading a stats block.
+        osm_gpui::frame_stats::count("ctx.dragging", self.viewport.is_dragging as usize);
+        osm_gpui::frame_stats::count("ctx.transfer_active", self.transfer.is_some() as usize);
         let status_bar = self.render_status_bar(cx);
 
         // The stylesheet can set the map's background colour and hide the
@@ -7387,6 +7401,9 @@ fn main() {
     eprintln!("🚀 Starting OSM-GPUI Map Viewer with Tile Loading");
 
     let args = parse_cli_args();
+    if args.script.is_none() {
+        osm_gpui::frame_stats::spawn_periodic_report();
+    }
     let window_size_given = args.window_size.is_some();
     let (win_w, win_h) = args.window_size.unwrap_or((1200, 800));
     let cli_language = args.language.clone();
