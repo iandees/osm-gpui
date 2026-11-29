@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::InputState,
+    input::{Input, InputEvent, InputState},
     label::Label,
     radio::{Radio, RadioGroup},
     setting::{SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings},
@@ -287,6 +287,8 @@ pub struct SettingsWindow {
 
     recording: Option<&'static str>,
     shortcut_error: Option<(&'static str, SharedString)>,
+    /// Filter box above the shortcut list.
+    shortcut_filter_input: Entity<InputState>,
 }
 
 impl SettingsWindow {
@@ -327,6 +329,18 @@ impl SettingsWindow {
         let map_style_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(tr!("settings.map_style.placeholder"))
         });
+        let shortcut_filter_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr!("settings.shortcuts.filter_placeholder"))
+        });
+        cx.subscribe(
+            &shortcut_filter_input,
+            |_this, _input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         let login_state = Self::current_login_state(&app_settings);
         // Like every in-window dialog, take the focus so Escape reaches it.
         let focus_handle = cx.focus_handle();
@@ -358,6 +372,7 @@ impl SettingsWindow {
 
             recording: None,
             shortcut_error: None,
+            shortcut_filter_input,
         }
     }
 
@@ -788,7 +803,7 @@ impl SettingsWindow {
                 SettingsPage::Appearance => self.appearance_page(view.clone()),
                 SettingsPage::Editing => self.editing_page(view.clone()),
                 SettingsPage::Imagery => self.imagery_page(view.clone()),
-                SettingsPage::Shortcuts => self.shortcuts_page(view.clone()),
+                SettingsPage::Shortcuts => self.shortcuts_page(view.clone(), cx),
                 SettingsPage::Extensions => self.extensions_page(),
             })
             .collect()
@@ -1368,12 +1383,27 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn shortcuts_page(&self, view: Entity<Self>) -> SettingPage {
+    fn shortcuts_page(&self, view: Entity<Self>, cx: &App) -> SettingPage {
         let mut groups = Vec::new();
+        let filter_input = self.shortcut_filter_input.clone();
+        let query = filter_input.read(cx).value().trim().to_lowercase();
+        groups.push(SettingGroup::new().item(SettingItem::render(
+            move |_options, _window, _cx| Input::new(&filter_input).cleanable(true),
+        )));
         for category in ShortcutCategory::ALL {
+            let category_title = category.title();
             let items: Vec<SettingItem> = SHORTCUTS
                 .iter()
                 .filter(|d| d.category == category)
+                .filter(|d| {
+                    query.is_empty()
+                        || shortcut_matches(
+                            &query,
+                            &d.label(),
+                            &category_title,
+                            &keybindings::effective_spec(&self.app_settings, d.id),
+                        )
+                })
                 .map(|d| {
                     let id = d.id;
                     let label = d.label();
@@ -1404,7 +1434,10 @@ impl SettingsWindow {
                     )
                 })
                 .collect();
-            groups.push(SettingGroup::new().title(category.title()).items(items));
+            if items.is_empty() {
+                continue;
+            }
+            groups.push(SettingGroup::new().title(category_title).items(items));
         }
 
         let reset_all_view = view;
@@ -1865,6 +1898,14 @@ const URL_PREVIEW_CHARS: usize = 34;
 
 /// `text` shortened to at most `max` characters by replacing its middle with
 /// an ellipsis, so both the host and the placeholders at the end stay visible.
+/// Whether a shortcut row matches the lowercase filter `query`: any of its
+/// label, category heading or key combination contains it.
+fn shortcut_matches(query: &str, label: &str, category: &str, spec: &str) -> bool {
+    [label, category, spec]
+        .iter()
+        .any(|text| text.to_lowercase().contains(query))
+}
+
 fn truncate_middle(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max || max < 3 {
@@ -2181,6 +2222,15 @@ mod tests {
             parse_custom_api_url("https://osm.example.org///"),
             CustomApiUrl::Valid("https://osm.example.org".into())
         );
+    }
+
+    #[test]
+    fn shortcut_filter_matches_label_category_or_keys() {
+        use super::shortcut_matches;
+        assert!(shortcut_matches("undo", "Undo", "Edit", "cmd-z"));
+        assert!(shortcut_matches("edit", "Undo", "Edit", "cmd-z"));
+        assert!(shortcut_matches("cmd-z", "Undo", "Edit", "cmd-z"));
+        assert!(!shortcut_matches("zoom", "Undo", "Edit", "cmd-z"));
     }
 
     #[test]

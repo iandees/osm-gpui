@@ -584,6 +584,7 @@ settings:
   extensions:
     title: "Erweiterungen"
   shortcuts:
+    filter_placeholder: "Kürzel filtern …"
     title: "Tastaturkürzel"
     reset_all: "Alle auf Standard zurücksetzen"
     recording: "Tasten drücken … (Esc zum Abbrechen)"
