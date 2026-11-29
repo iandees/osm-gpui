@@ -101,6 +101,13 @@ fn nodes(handles: &Handles, ids: &[i64]) -> Vec<NodeId> {
     ids.iter().map(|&id| NodeId(resolve(handles, id))).collect()
 }
 
+fn check_way_size(len: usize) -> Result<(), String> {
+    match crate::limits::way_over_limit(len, crate::limits::way_full_message) {
+        Some(message) => Err(message),
+        None => Ok(()),
+    }
+}
+
 fn check_nodes_exist(rec: &Recording<'_>, ids: &[NodeId]) -> Result<(), String> {
     for id in ids {
         if rec.layer().node_lat_lon(*id).is_none() {
@@ -164,6 +171,7 @@ pub fn apply_ops(
                     return Err("a way needs at least two nodes".into());
                 }
                 check_nodes_exist(rec, &ids)?;
+                check_way_size(ids.len())?;
                 let id = rec.add_way(ids, pairs(&w.tags));
                 handles.insert(w.handle, id.get());
             }
@@ -173,6 +181,7 @@ pub fn apply_ops(
                     return Err("a way needs at least two nodes".into());
                 }
                 check_nodes_exist(rec, &ids)?;
+                check_way_size(ids.len())?;
                 rec.set_way_nodes(WayId(resolve(handles, w.id)), ids)
                     .map_err(|e| e.to_string())?;
             }

@@ -77,6 +77,10 @@ pub struct Solid {
     pub way_id: i64,
     /// The way's node ids, closed (first == last).
     pub node_ids: Vec<i64>,
+    /// Per entry of `node_ids`: the node may be moved rather than copied
+    /// (no other way, relation or tag uses it). Empty for solids that are
+    /// never reshaped (the neighbours).
+    pub movable: Vec<bool>,
     /// Vertex positions, one per node id *without* the closing repeat, so
     /// segment `i` runs from `ring[i]` to `ring[(i + 1) % ring.len()]`.
     pub ring: Vec<Pt>,

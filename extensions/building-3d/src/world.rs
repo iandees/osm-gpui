@@ -45,6 +45,8 @@ pub struct Relation {
 /// Nodes (latitude, longitude), ways and relations, by id.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World {
+    /// Nodes that carry tags.
+    pub tagged_nodes: HashSet<i64>,
     pub nodes: HashMap<i64, (f64, f64)>,
     pub ways: HashMap<i64, Way>,
     pub relations: Vec<Relation>,
@@ -70,11 +72,53 @@ fn way_ring_geo(world: &World, way: &Way) -> Option<Vec<(f64, f64)>> {
         .collect()
 }
 
+/// Which nodes are shared with ways or relations other than their own.
+struct Sharing {
+    users: HashMap<i64, Vec<i64>>,
+    in_relations: HashSet<i64>,
+}
+
+impl Sharing {
+    fn of(world: &World) -> Sharing {
+        let mut users: HashMap<i64, Vec<i64>> = HashMap::new();
+        for way in world.ways.values() {
+            for n in &way.nodes {
+                let list = users.entry(*n).or_default();
+                if !list.contains(&way.id) {
+                    list.push(way.id);
+                }
+            }
+        }
+        let in_relations = world
+            .relations
+            .iter()
+            .flat_map(|r| r.members.iter())
+            .filter(|(k, _, _)| *k == MemberKind::Node)
+            .map(|(_, id, _)| *id)
+            .collect();
+        Sharing {
+            users,
+            in_relations,
+        }
+    }
+
+    /// Whether node `id` of way `way` belongs to that way alone, untagged.
+    fn movable(&self, world: &World, way: i64, id: i64) -> bool {
+        !world.tagged_nodes.contains(&id)
+            && !self.in_relations.contains(&id)
+            && self
+                .users
+                .get(&id)
+                .is_none_or(|u| u.iter().all(|&w| w == way))
+    }
+}
+
 fn solid_from_way(
     world: &World,
     frame: &LocalProjection,
     way: &Way,
     is_outline: bool,
+    sharing: Option<&Sharing>,
 ) -> Option<Solid> {
     let ring: Vec<Pt> = way_ring_geo(world, way)?
         .into_iter()
@@ -86,6 +130,12 @@ fn solid_from_way(
     Some(Solid {
         way_id: way.id,
         node_ids: way.nodes.clone(),
+        movable: sharing.map_or_else(Vec::new, |s| {
+            way.nodes
+                .iter()
+                .map(|&id| s.movable(world, way.id, id))
+                .collect()
+        }),
         ring,
         heights: tags::heights(&way.tags),
         roof: tags::roof_shape(&way.tags),
@@ -210,9 +260,10 @@ pub fn build_scene(world: &World, root: BuildingRoot) -> Option<Scene> {
     let anchor = world.nodes.get(anchor_way.nodes.first()?)?;
     let frame = LocalProjection::new(*anchor);
 
+    let sharing = Sharing::of(world);
     let outline = outline_id
         .and_then(|id| world.ways.get(&id))
-        .and_then(|w| solid_from_way(world, &frame, w, true));
+        .and_then(|w| solid_from_way(world, &frame, w, true, Some(&sharing)));
 
     // An outline way with no relation: its parts are the building:part ways
     // inside it.
@@ -242,7 +293,7 @@ pub fn build_scene(world: &World, root: BuildingRoot) -> Option<Scene> {
     let mut parts: Vec<Solid> = part_ids
         .iter()
         .filter_map(|id| world.ways.get(id))
-        .filter_map(|w| solid_from_way(world, &frame, w, false))
+        .filter_map(|w| solid_from_way(world, &frame, w, false, Some(&sharing)))
         .collect();
     if parts.is_empty() {
         parts.push(outline.clone()?);
@@ -311,7 +362,7 @@ fn context_solids(
         if first.0 < min_lat || first.0 > max_lat || first.1 < min_lon || first.1 > max_lon {
             continue;
         }
-        if let Some(solid) = solid_from_way(world, frame, way, !part) {
+        if let Some(solid) = solid_from_way(world, frame, way, !part, None) {
             if part {
                 parts.push(solid);
             } else {
@@ -429,6 +480,35 @@ mod tests {
         );
         // The projection puts the first node of the outline at the origin.
         assert!(scene.building.outline.unwrap().ring[0].0.abs() < 1e-6);
+    }
+
+    #[test]
+    fn only_nodes_used_by_nothing_else_may_move() {
+        let mut w = World::default();
+        square(&mut w, 1, 0.0, 0.0, 0.0004, &[("building", "yes")]);
+        // A road sharing the building's second corner, a tag on the third
+        // and a relation holding the fourth.
+        w.ways.insert(
+            9,
+            Way {
+                id: 9,
+                nodes: vec![11, 99],
+                tags: tags(&[("highway", "path")]),
+            },
+        );
+        w.nodes.insert(99, (1.0, 1.0));
+        w.tagged_nodes.insert(12);
+        w.relations.push(Relation {
+            id: 5,
+            members: vec![(MemberKind::Node, 13, String::new())],
+            tags: Tags::new(),
+        });
+        let scene = build_scene(&w, BuildingRoot::Way(1)).unwrap();
+        let movable = &scene.building.parts[0].movable;
+        // Nodes 10, 11, 12, 13 and the closing 10.
+        assert_eq!(movable, &vec![true, false, false, false, true]);
+        // Neighbours are never reshaped.
+        assert!(scene.context.iter().all(|s| s.movable.is_empty()));
     }
 
     #[test]

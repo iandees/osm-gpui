@@ -4,14 +4,18 @@
 
 use osm_gpui_extension_api::{
     self as osm, Bounds, Canvas, CanvasInput, EditOp, Extension, FeatureKind, FeatureRef, Features,
-    MouseButton, Pointer, TagEdit,
+    LatLon, MouseButton, NewNode, NodeMove, Pointer, TagEdit, WayNodes,
 };
 
+use crate::extrude::PlanNode;
 use crate::model::BuildingRoot;
 use crate::session::{Action, Button, Input, Mods, Session};
 use crate::world::{build_scene, resolve_root, MemberKind, Relation, Way, World};
 
 const CANVAS: &str = "view";
+
+/// New features are named by negative handles counting down from here.
+const HANDLE_BASE: i64 = 1 << 40;
 
 /// How far around the building the data is read, metres.
 const AREA_RADIUS_M: f64 = 450.0;
@@ -33,6 +37,9 @@ struct Building3d {
 fn add(world: &mut World, f: &Features) {
     for n in &f.nodes {
         world.nodes.insert(n.id, (n.at.lat, n.at.lon));
+        if !n.tags.is_empty() {
+            world.tagged_nodes.insert(n.id);
+        }
     }
     for w in &f.ways {
         world.ways.insert(
@@ -226,6 +233,58 @@ impl Building3d {
                         tags,
                     })],
                 );
+                osm::select(&[FeatureRef {
+                    kind: FeatureKind::Way,
+                    id: way_id,
+                }]);
+                open.session.select_way(Some(way_id));
+                self.show();
+            }
+            Some(Action::Reshape {
+                way_id,
+                nodes,
+                new_nodes,
+                moved,
+                label,
+            }) => {
+                // New nodes are named by handles far from any real id, so
+                // they cannot be taken for existing local features.
+                let handle = |i: usize| -HANDLE_BASE - i as i64;
+                let mut ops: Vec<EditOp> = new_nodes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(lat, lon))| {
+                        EditOp::CreateNode(NewNode {
+                            handle: handle(i),
+                            at: LatLon { lat, lon },
+                            tags: Vec::new(),
+                        })
+                    })
+                    .collect();
+                if let Some(nodes) = nodes {
+                    ops.push(EditOp::SetWayNodes(WayNodes {
+                        id: way_id,
+                        nodes: nodes
+                            .iter()
+                            .map(|n| match *n {
+                                PlanNode::Existing(id) => id,
+                                PlanNode::New(i) => handle(i),
+                            })
+                            .collect(),
+                    }));
+                }
+                if !moved.is_empty() {
+                    ops.push(EditOp::MoveNodes(
+                        moved
+                            .iter()
+                            .map(|&(id, (lat, lon))| NodeMove {
+                                id,
+                                at: LatLon { lat, lon },
+                            })
+                            .collect(),
+                    ));
+                }
+                osm::edit(&osm::t(&format!("history.{label}")), &ops);
                 osm::select(&[FeatureRef {
                     kind: FeatureKind::Way,
                     id: way_id,

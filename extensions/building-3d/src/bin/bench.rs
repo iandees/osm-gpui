@@ -17,6 +17,7 @@ fn boxed(id: i64, x: f64, y: f64, w: f64, d: f64, h: f64, roof: RoofShape, rh: f
     Solid {
         way_id: id,
         node_ids,
+        movable: Vec::new(),
         ring,
         heights: Heights {
             min_height: 0.0,

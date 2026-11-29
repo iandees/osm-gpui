@@ -153,6 +153,25 @@ fn a_refused_operation_is_reported_and_can_be_rolled_back() {
 }
 
 #[test]
+fn a_way_may_not_grow_past_the_servers_limit() {
+    let mut layer = layer();
+    let mut rec = Recording::new(LayerId(1), &mut layer);
+    let mut handles = Handles::new();
+    let too_long: Vec<i64> = (0..5000).map(|i| 1 + i % 3).collect();
+    let err = apply_ops(
+        &mut rec,
+        &[EditOp::SetWayNodes(WayNodes {
+            id: 10,
+            nodes: too_long,
+        })],
+        &mut handles,
+    )
+    .unwrap_err();
+    assert!(!err.is_empty());
+    assert!(rec.roll_back().is_empty());
+}
+
+#[test]
 fn bad_handles_and_positions_are_refused() {
     let mut layer = layer();
     let mut rec = Recording::new(LayerId(1), &mut layer);

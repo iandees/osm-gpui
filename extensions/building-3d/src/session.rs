@@ -7,6 +7,7 @@ use glam::{Vec2, Vec3};
 
 use crate::camera::{self, least_obstructed, Hit, OrbitCamera, PickIndex, Ray};
 use crate::edit::{apply_vertical, drag_height, retag_heights, snap_height, VerticalEdit};
+use crate::extrude::{plan_extrude, ExtrudeKind, ExtrudePlan, PlanNode, SegmentNode};
 use crate::mesh::{
     build_building_mesh, build_context_mesh, FaceId, FaceKind, Mesh, MeshStyle, PickTri, SolidRef,
     Vertex,
@@ -57,7 +58,7 @@ pub enum Input {
 }
 
 /// What the host should be asked to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Select this way.
     Select(i64),
@@ -68,10 +69,21 @@ pub enum Action {
         tags: Vec<(String, String)>,
         label: &'static str,
     },
+    /// Reshape way `way_id`: create `new_nodes`, give it the node list
+    /// `nodes` (`PlanNode::New(i)` is `new_nodes[i]`; `None` when the list
+    /// stays as it is), and move the `moved` nodes. Positions are
+    /// (latitude, longitude).
+    Reshape {
+        way_id: i64,
+        nodes: Option<Vec<PlanNode>>,
+        new_nodes: Vec<(f64, f64)>,
+        moved: Vec<(i64, (f64, f64))>,
+        label: &'static str,
+    },
 }
 
 /// What an input changed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
     /// The picture needs drawing again.
     pub redraw: bool,
@@ -94,6 +106,25 @@ struct Vertical {
     current: Heights,
 }
 
+/// A wall being pushed or pulled.
+#[derive(Clone, Debug)]
+struct Wall {
+    part: usize,
+    segment: usize,
+    /// Where the wall was grabbed (on the horizontal plane through it).
+    start: Vec3,
+    /// How far the pointer has moved, in the ground plane, metres.
+    offset: (f64, f64),
+    kind: ExtrudeKind,
+}
+
+/// What a press landed on that a drag would change.
+#[derive(Clone, Copy, Debug)]
+enum Grab {
+    Vertical(usize, VerticalEdit, Vec3),
+    Wall(usize, usize, Vec3, ExtrudeKind),
+}
+
 #[derive(Clone, Debug)]
 struct Drag {
     button: Button,
@@ -102,10 +133,9 @@ struct Drag {
     moved: bool,
     /// Drag pans instead of orbiting.
     pan: bool,
-    /// A press on a roof or underside: which part, what a drag would
-    /// change, and where it was grabbed.
-    grab: Option<(usize, VerticalEdit, Vec3)>,
+    grab: Option<Grab>,
     vertical: Option<Vertical>,
+    wall: Option<Wall>,
 }
 
 const SKY: [u8; 4] = [196, 214, 232, 255];
@@ -121,11 +151,32 @@ pub struct Session {
     hover: Option<FaceId>,
     selected: Option<usize>,
     drag: Option<Drag>,
-    /// Heights just committed for a part, shown until the data comes back
-    /// with them.
-    pending: Option<(usize, Heights)>,
+    /// A part as just edited, shown until the data comes back with it.
+    pending: Option<(usize, Solid)>,
     frame: Frame,
     scene_radius: f32,
+}
+
+/// The open ring an extrude plan produces.
+fn plan_ring(plan: &ExtrudePlan, nodes: &[SegmentNode]) -> Vec<(f64, f64)> {
+    let mut ring: Vec<(f64, f64)> = plan
+        .nodes
+        .iter()
+        .map(|n| match *n {
+            PlanNode::New(i) => plan.new_nodes[i],
+            PlanNode::Existing(id) => plan
+                .moved
+                .iter()
+                .find(|m| m.0 == id)
+                .map(|m| m.1)
+                .or_else(|| nodes.iter().find(|n| n.id == id).map(|n| n.pos))
+                .unwrap_or_default(),
+        })
+        .collect();
+    if ring.len() > 1 && ring.first() == ring.last() {
+        ring.pop();
+    }
+    ring
 }
 
 fn ground_mesh(radius: f32) -> Mesh {
@@ -343,21 +394,71 @@ impl Session {
     /// The parts as drawn now: with a drag in progress, or a just-committed
     /// edit not yet read back, standing in for the real ones.
     fn overrides(&self) -> Vec<(usize, Solid)> {
-        let shown = self
-            .drag
-            .as_ref()
-            .and_then(|d| d.vertical.as_ref())
-            .map(|v| (v.part, v.current.clone()))
-            .or_else(|| self.pending.clone());
-        let Some((part, heights)) = shown else {
-            return Vec::new();
+        let drag = self.drag.as_ref();
+        if let Some(v) = drag.and_then(|d| d.vertical.as_ref()) {
+            if let Some(solid) = self.scene.building.parts.get(v.part) {
+                let mut solid = solid.clone();
+                solid.heights = v.current.clone();
+                return vec![(v.part, solid)];
+            }
+        }
+        if let Some(w) = drag.and_then(|d| d.wall.as_ref()) {
+            if let Some((plan, nodes)) = self.wall_plan(w) {
+                if let Some(solid) = self.scene.building.parts.get(w.part) {
+                    let mut solid = solid.clone();
+                    solid.ring = plan_ring(&plan, &nodes);
+                    return vec![(w.part, solid)];
+                }
+            }
+        }
+        match &self.pending {
+            Some((part, solid)) => vec![(*part, solid.clone())],
+            None => Vec::new(),
+        }
+    }
+
+    /// The plan for pushing `wall` as far as it has gone, with the nodes it
+    /// was made from.
+    fn wall_plan(&self, wall: &Wall) -> Option<(ExtrudePlan, Vec<SegmentNode>)> {
+        let solid = self.scene.building.parts.get(wall.part)?;
+        let n = solid.ring.len();
+        let nodes: Vec<SegmentNode> = solid
+            .node_ids
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| SegmentNode {
+                id,
+                pos: solid.ring[i % n],
+                movable: solid.movable.get(i).copied().unwrap_or(false),
+            })
+            .collect();
+        let plan = plan_extrude(&nodes, wall.segment, wall.offset, wall.kind)?;
+        Some((plan, nodes))
+    }
+
+    /// Follow the pointer at (x, y) with the wall being dragged.
+    fn drag_wall(&mut self, x: f32, y: f32) {
+        let ray = self.ray(x, y);
+        let Some(wall) = self.drag.as_mut().and_then(|d| d.wall.as_mut()) else {
+            return;
         };
-        let Some(solid) = self.scene.building.parts.get(part) else {
-            return Vec::new();
+        let Some(hit) = ray.hit_horizontal(wall.start.z) else {
+            return;
         };
-        let mut solid = solid.clone();
-        solid.heights = heights;
-        vec![(part, solid)]
+        let raw = ((hit.x - wall.start.x) as f64, (hit.y - wall.start.y) as f64);
+        // Whole decimetres along the drag.
+        let len = raw.0.hypot(raw.1);
+        wall.offset = if len < 1e-6 {
+            raw
+        } else {
+            let snapped = (len * 10.0).round() / 10.0;
+            (raw.0 / len * snapped, raw.1 / len * snapped)
+        };
+    }
+
+    fn wall_status(&self) -> Option<String> {
+        let w = self.drag.as_ref()?.wall.as_ref()?;
+        Some(format!("{} m", format_height(w.offset.0.hypot(w.offset.1))))
     }
 
     fn way_of(&self, face: FaceId) -> Option<i64> {
@@ -372,17 +473,33 @@ impl Session {
         match input {
             Input::Down { x, y, button, mods } => {
                 let pan = button != Button::Left || mods.command || mods.alt;
-                // A press on a roof or underside may become a height drag.
+                // A press on a roof, underside or wall may become a drag
+                // that changes it.
                 let grab = if pan {
                     None
                 } else {
                     self.pick_hit(x, y)
                         .and_then(|(face, point)| match face.solid {
                             SolidRef::Part(i) => match (face.kind, mods.shift) {
-                                (FaceKind::Roof, true) => Some((i, VerticalEdit::Lift, point)),
-                                (FaceKind::Roof, false) => Some((i, VerticalEdit::Top, point)),
-                                (FaceKind::Bottom, _) => Some((i, VerticalEdit::Bottom, point)),
-                                _ => None,
+                                (FaceKind::Roof, true) => {
+                                    Some(Grab::Vertical(i, VerticalEdit::Lift, point))
+                                }
+                                (FaceKind::Roof, false) => {
+                                    Some(Grab::Vertical(i, VerticalEdit::Top, point))
+                                }
+                                (FaceKind::Bottom, _) => {
+                                    Some(Grab::Vertical(i, VerticalEdit::Bottom, point))
+                                }
+                                (FaceKind::Wall(segment), shift) => Some(Grab::Wall(
+                                    i,
+                                    segment,
+                                    point,
+                                    if shift {
+                                        ExtrudeKind::Move
+                                    } else {
+                                        ExtrudeKind::Reshape
+                                    },
+                                )),
                             },
                             SolidRef::Context(_) => None,
                         })
@@ -395,6 +512,7 @@ impl Session {
                     pan,
                     grab,
                     vertical: None,
+                    wall: None,
                 });
             }
             Input::Move { x, y, held } => match self.drag.as_mut() {
@@ -403,21 +521,37 @@ impl Session {
                     drag.last = (x, y);
                     if !drag.moved && (x - drag.start.0).hypot(y - drag.start.1) > CLICK_SLOP {
                         drag.moved = true;
-                        if let Some((part, edit, anchor)) = drag.grab {
-                            if let Some(p) = self.scene.building.parts.get(part) {
-                                drag.vertical = Some(Vertical {
+                        match drag.grab {
+                            Some(Grab::Vertical(part, edit, anchor)) => {
+                                if let Some(p) = self.scene.building.parts.get(part) {
+                                    drag.vertical = Some(Vertical {
+                                        part,
+                                        edit,
+                                        anchor,
+                                        current: p.heights.clone(),
+                                    });
+                                }
+                            }
+                            Some(Grab::Wall(part, segment, start, kind)) => {
+                                drag.wall = Some(Wall {
                                     part,
-                                    edit,
-                                    anchor,
-                                    current: p.heights.clone(),
+                                    segment,
+                                    start,
+                                    offset: (0.0, 0.0),
+                                    kind,
                                 });
                             }
+                            None => {}
                         }
                     }
                     if drag.vertical.is_some() {
                         self.drag_vertical(x, y);
                         out.redraw = true;
                         out.status = self.vertical_status();
+                    } else if drag.wall.is_some() {
+                        self.drag_wall(x, y);
+                        out.redraw = true;
+                        out.status = self.wall_status();
                     } else if drag.moved {
                         if drag.pan {
                             self.camera.pan(dx, dy, self.size.1 as f32);
@@ -451,9 +585,35 @@ impl Session {
                                     .collect(),
                                 label: "height",
                             });
-                            self.pending = Some((v.part, v.current));
+                            let mut shown = part.clone();
+                            shown.heights = v.current;
+                            self.pending = Some((v.part, shown));
                         }
                         out.redraw = true;
+                    } else if let Some(w) = drag.wall {
+                        out.redraw = true;
+                        if let Some((plan, nodes)) = self.wall_plan(&w) {
+                            let frame = self.scene.frame;
+                            let geo = |p: (f64, f64)| frame.unproject(p);
+                            if let Some(part) = self.scene.building.parts.get(w.part) {
+                                let mut shown = part.clone();
+                                shown.ring = plan_ring(&plan, &nodes);
+                                out.action = Some(Action::Reshape {
+                                    way_id: part.way_id,
+                                    nodes: (plan.nodes
+                                        != part
+                                            .node_ids
+                                            .iter()
+                                            .map(|&id| PlanNode::Existing(id))
+                                            .collect::<Vec<_>>())
+                                    .then(|| plan.nodes.clone()),
+                                    new_nodes: plan.new_nodes.iter().map(|&p| geo(p)).collect(),
+                                    moved: plan.moved.iter().map(|&(id, p)| (id, geo(p))).collect(),
+                                    label: "wall",
+                                });
+                                self.pending = Some((w.part, shown));
+                            }
+                        }
                     } else if !drag.moved {
                         if let Some(way) = self.pick(x, y).and_then(|f| self.way_of(f)) {
                             out.action = Some(Action::Select(way));
@@ -697,6 +857,99 @@ mod tests {
         assert!(height > 20.0, "pulled up from 20 m: {height}");
         // Until the data is read back the part is drawn as edited.
         assert_eq!(s.pending.as_ref().map(|p| p.0), Some(0));
+    }
+
+    /// A pixel on a wall of part 0 that faces the camera, and which wall.
+    fn visible_wall(s: &mut Session) -> (Vec2, usize) {
+        s.render();
+        let part = s.scene.building.parts[0].clone();
+        let n = part.ring.len();
+        for seg in 0..n {
+            let (a, b) = (part.ring[seg], part.ring[(seg + 1) % n]);
+            let mid = Vec3::new(
+                ((a.0 + b.0) / 2.0) as f32,
+                ((a.1 + b.1) / 2.0) as f32,
+                part.heights.height as f32 / 2.0,
+            );
+            let at = s.project(mid).unwrap();
+            if let Some((face, _)) = s.pick_hit(at.x, at.y) {
+                if face.solid == SolidRef::Part(0) && face.kind == FaceKind::Wall(seg) {
+                    return (at, seg);
+                }
+            }
+        }
+        panic!("no wall faces the camera");
+    }
+
+    fn pull(s: &mut Session, from: Vec2, mods: Mods) -> Outcome {
+        s.input(Input::Down {
+            x: from.x,
+            y: from.y,
+            button: Button::Left,
+            mods,
+        });
+        let mut shown = None;
+        for step in 1..=5 {
+            let out = s.input(Input::Move {
+                x: from.x,
+                y: from.y + 12.0 * step as f32,
+                held: Some(Button::Left),
+            });
+            assert!(out.redraw);
+            shown = out.status.or(shown);
+            s.render();
+        }
+        assert!(shown.expect("a length is shown").ends_with(" m"));
+        s.input(Input::Up {
+            x: from.x,
+            y: from.y + 60.0,
+            button: Button::Left,
+        })
+    }
+
+    #[test]
+    fn pulling_a_free_wall_moves_its_two_nodes_and_creates_none() {
+        let mut s = Session::new(scene(), (640, 480));
+        let (at, _) = visible_wall(&mut s);
+        let out = pull(&mut s, at, Mods::default());
+        let Some(Action::Reshape {
+            way_id,
+            nodes,
+            new_nodes,
+            moved,
+            ..
+        }) = out.action
+        else {
+            panic!("expected a reshape, got {:?}", out.action);
+        };
+        assert_eq!(way_id, 2);
+        assert!(new_nodes.is_empty(), "a rectangle's wall just moves");
+        assert_eq!(moved.len(), 2);
+        assert_eq!(nodes, None, "the node list stays as it is");
+        // The part is drawn as edited until the data comes back.
+        assert!(s.pending.is_some());
+    }
+
+    #[test]
+    fn a_wall_with_shared_corners_is_pulled_out_on_copies() {
+        let mut scene = scene();
+        // Every node of the part is shared with something else.
+        scene.building.parts[0].movable = vec![false; 5];
+        let mut s = Session::new(scene, (640, 480));
+        let (at, _) = visible_wall(&mut s);
+        let out = pull(&mut s, at, Mods::default());
+        let Some(Action::Reshape {
+            nodes,
+            new_nodes,
+            moved,
+            ..
+        }) = out.action
+        else {
+            panic!("expected a reshape, got {:?}", out.action);
+        };
+        assert_eq!(new_nodes.len(), 2, "two copies at the pulled edge");
+        assert!(moved.is_empty());
+        assert_eq!(nodes.expect("a longer list").len(), 7);
     }
 
     #[test]

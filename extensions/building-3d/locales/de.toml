@@ -10,3 +10,4 @@ open = "3D-Gebäude"
 
 [history]
 height = "Gebäudehöhe setzen"
+wall = "Gebäudewand verschieben"

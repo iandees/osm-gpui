@@ -1,5 +1,6 @@
 pub mod camera;
 pub mod edit;
+pub mod extrude;
 pub mod mesh;
 pub mod model;
 pub mod raster;

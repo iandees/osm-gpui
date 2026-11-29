@@ -10,3 +10,4 @@ open = "3D Building"
 
 [history]
 height = "Set building height"
+wall = "Move building wall"
