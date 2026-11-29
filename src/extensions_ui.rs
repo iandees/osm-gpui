@@ -492,6 +492,46 @@ impl MapViewer {
         }
     }
 
+    /// Arrows under a panel picture to its neighbours (one button per
+    /// direction): a click asks the extension to show that picture.
+    fn neighbor_arrows(
+        &self,
+        key: usize,
+        extension: &str,
+        neighbors: &[osm_gpui::extensions::runtime::Neighbor],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use osm_gpui::extensions::runtime::Direction;
+        let mut row = div().flex().flex_row().justify_center().gap_1();
+        // Left, ahead, behind, right: the order of a D-pad's middle row.
+        for (direction, icon) in [
+            (Direction::Left, IconName::ArrowLeft),
+            (Direction::Forward, IconName::ArrowUp),
+            (Direction::Back, IconName::ArrowDown),
+            (Direction::Right, IconName::ArrowRight),
+        ] {
+            let Some(neighbor) = neighbors.iter().find(|n| n.direction == direction) else {
+                continue;
+            };
+            let (extension, id) = (extension.to_string(), neighbor.id.clone());
+            row = row.child(
+                Button::new(("extension-neighbor", key * 4 + direction as usize))
+                    .small()
+                    .icon(icon)
+                    .tooltip(match direction {
+                        Direction::Forward => tr!("image_viewer.forward"),
+                        Direction::Right => tr!("image_viewer.right"),
+                        Direction::Back => tr!("image_viewer.back"),
+                        Direction::Left => tr!("image_viewer.left"),
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.extension_marker_clicked(&extension, &id, cx);
+                    })),
+            );
+        }
+        row.into_any_element()
+    }
+
     /// Keep the picture viewer in step with the panel it was opened from:
     /// when the extension shows another picture there (a neighbour's arrow
     /// was clicked), show it once it has downloaded; when the panel is gone,
@@ -1019,6 +1059,17 @@ impl MapViewer {
                     },
                 };
                 body = body.child(row);
+                // A picture's neighbours as arrows under it.
+                if let Element::Picture(p) = el {
+                    if !p.neighbors.is_empty() {
+                        body = body.child(self.neighbor_arrows(
+                            key,
+                            &open.extension,
+                            &p.neighbors,
+                            cx,
+                        ));
+                    }
+                }
             }
 
             sections.push(

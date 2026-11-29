@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use super::runtime::{secret_name, Bounds, Element, FeatureRef, MemorySecrets, SecretStore};
+use super::runtime::{
+    secret_name, Bounds, Direction, Element, FeatureRef, MemorySecrets, SecretStore,
+};
 use super::*;
 use crate::http::fake::{ok, FakeClient};
 use crate::http::{HttpClient, Method};
@@ -588,7 +590,10 @@ mod street_photos {
         {"type":"Feature","id":"ID","geometry":{"type":"Point","coordinates":[-93.2234,44.926]},
          "properties":{"datetime":"2025-09-16T18:02:01Z","view:azimuth":334,"license":"CC-BY-SA-4.0"},
          "providers":[{"name":"someone","roles":["producer"]}],
-         "assets":{"sd":{"href":"https://panoramax.openstreetmap.fr/sd.jpg"}}}]}"#;
+         "assets":{"sd":{"href":"https://panoramax.openstreetmap.fr/sd.jpg"}},
+         "links":[
+           {"rel":"prev","id":"ID-prev","href":"https://x/items/ID-prev"},
+           {"rel":"next","id":"ID-next","href":"https://x/items/ID-next"}]}]}"#;
 
     /// The view: the middle of the fixture tile (z15 7898/11796).
     fn view() -> CallContext {
@@ -674,6 +679,24 @@ mod street_photos {
             Element::Picture(i) if i.url == "https://panoramax.openstreetmap.fr/sd.jpg"
         )));
         assert!(markers(&out.effects).iter().any(|m| m.selected));
+        // The provider's links to the photos before and after it become the
+        // picture's neighbours: with no position given, the next one is
+        // ahead and the previous one behind.
+        let picture = p
+            .elements
+            .iter()
+            .find_map(|e| match e {
+                Element::Picture(i) => Some(i),
+                _ => None,
+            })
+            .unwrap();
+        let neighbors: Vec<(&str, bool)> = picture
+            .neighbors
+            .iter()
+            .map(|n| (n.id.as_str(), matches!(n.direction, Direction::Forward)))
+            .collect();
+        assert!(neighbors.contains(&("ID-next", true)), "{neighbors:?}");
+        assert!(neighbors.contains(&("ID-prev", false)), "{neighbors:?}");
     }
 
     #[test]
