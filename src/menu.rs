@@ -411,10 +411,60 @@ pub(crate) fn rebuild_menus(
         // the bar's owned copy.
         let owned = build_menus(in_window_menu_is_macos_layout(), center, state, toggles)
             .into_iter()
-            .map(|menu| fit_owned_menu(menu.owned()))
+            .map(|menu| {
+                let mut owned = menu.owned();
+                owned.items = with_bare_key_hints(owned.items, cx);
+                fit_owned_menu(owned)
+            })
             .collect();
         sync_in_window_menu(cx, owned);
     }
+}
+
+/// Append the bare-letter shortcut to the name of each action that has one.
+///
+/// The bar shows an item's shortcut only when a binding of it would fire from
+/// the focused element, which the display-only bare-letter bindings never do
+/// (see `bare_key_menu_binding` in `main.rs`). So for the bar's own copy of the
+/// menus the letter goes into the label text. The native menu reads the keymap
+/// itself and is not touched, so nothing is shown twice.
+fn with_bare_key_hints(items: Vec<gpui::OwnedMenuItem>, cx: &App) -> Vec<gpui::OwnedMenuItem> {
+    use gpui::AsKeystroke as _;
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    items
+        .into_iter()
+        .map(|item| match item {
+            gpui::OwnedMenuItem::Action {
+                name,
+                action,
+                os_action,
+                checked,
+                disabled,
+            } => {
+                let hint = keymap
+                    .bindings_for_action(action.as_ref())
+                    .filter_map(|b| b.keystrokes().first().map(|k| k.as_keystroke().clone()))
+                    .find(|k| k.modifiers == gpui::Modifiers::default())
+                    .map(|k| gpui_component::kbd::Kbd::format(&k));
+                gpui::OwnedMenuItem::Action {
+                    name: match hint {
+                        Some(hint) => format!("{name}    {hint}"),
+                        None => name,
+                    },
+                    action,
+                    os_action,
+                    checked,
+                    disabled,
+                }
+            }
+            gpui::OwnedMenuItem::Submenu(mut sub) => {
+                sub.items = with_bare_key_hints(sub.items, cx);
+                gpui::OwnedMenuItem::Submenu(sub)
+            }
+            other => other,
+        })
+        .collect()
 }
 
 /// Most entries (separators and submenu rows included) a menu of the
