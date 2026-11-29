@@ -721,3 +721,26 @@ fn extrude_click_with_nothing_selected_selects_the_way(cx: &mut TestAppContext) 
         })
         .unwrap();
 }
+
+// Escape in Extrude mode first lets go of the chosen way, then leaves the
+// mode, as in Improve Way.
+#[gpui::test]
+fn extrude_escape_clears_the_selection_before_leaving_the_mode(cx: &mut TestAppContext) {
+    let window = setup_network(cx);
+    window
+        .update(cx, |view, _window, _cx| {
+            let layer_id = view.active_layer.unwrap();
+            view.enter_mode(osm_gpui::edit_mode::EditMode::Extrude);
+            view.set_selection(vec![osm_gpui::selection::FeatureRef {
+                layer_id,
+                kind: osm_gpui::selection::FeatureKind::Way,
+                id: 108,
+            }]);
+            view.mode_escape(false);
+            assert!(view.selected.is_empty());
+            assert_eq!(view.mode(), osm_gpui::edit_mode::EditMode::Extrude);
+            view.mode_escape(false);
+            assert_eq!(view.mode(), osm_gpui::edit_mode::EditMode::Select);
+        })
+        .unwrap();
+}
