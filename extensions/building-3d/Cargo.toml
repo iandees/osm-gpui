@@ -1,0 +1,21 @@
+[package]
+name = "building-3d"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Spike: the 3D building viewer's pure modules plus a CPU rasteriser, to time software rendering in wasm"
+
+[workspace]
+
+[dependencies]
+glam = "0.30"
+earcutr = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+[lib]
+name = "building_3d"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"

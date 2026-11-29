@@ -1,0 +1,166 @@
+//! The building being modelled and its surroundings, extracted from OSM data
+//! into a local metric frame (x east, y north, metres).
+//!
+//! A building is either a `type=building` relation (its `outline` and `part`
+//! members) or a plain building outline way, whose parts are the
+//! `building:part` ways that lie inside it — both forms are valid Simple 3D
+//! Buildings tagging. A building with no parts is modelled as one solid: its
+//! own outline.
+
+use std::collections::{HashMap, HashSet};
+
+
+
+
+use crate::tags::{Heights, RoofShape};
+
+/// Stand-in for the app's local projection (the spike builds scenes in metres).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LocalProjection;
+
+pub type Pt = (f64, f64);
+
+/// What a 3D session is centred on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuildingRoot {
+    /// A `type=building` relation.
+    Relation(i64),
+    /// A closed way: a building outline, or a lone `building:part`.
+    Way(i64),
+}
+
+/// One extruded footprint: a building part, a part-less building outline,
+/// or a neighbouring building drawn for context.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solid {
+    pub way_id: i64,
+    /// The way's node ids, closed (first == last).
+    pub node_ids: Vec<i64>,
+    /// Vertex positions, one per node id *without* the closing repeat, so
+    /// segment `i` runs from `ring[i]` to `ring[(i + 1) % ring.len()]`.
+    pub ring: Vec<Pt>,
+    pub heights: Heights,
+    pub roof: RoofShape,
+    pub wall_colour: Option<[f32; 3]>,
+    pub roof_colour: Option<[f32; 3]>,
+    /// Whether this is a building outline standing in for a part (a building
+    /// with no parts), rather than a `building:part`.
+    pub is_outline: bool,
+}
+
+impl Solid {
+    pub fn centroid(&self) -> Pt {
+        centroid(&self.ring)
+    }
+}
+
+/// The building being edited.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Building {
+    pub root: BuildingRoot,
+    /// The outline way, if there is one (a relation may lack it; a lone part
+    /// has none).
+    pub outline: Option<Solid>,
+    /// The parts drawn in 3D. When the building has no `building:part`s
+    /// this is just the outline, with `is_outline` set.
+    pub parts: Vec<Solid>,
+}
+
+impl Building {
+    /// Whether the building has real `building:part`s (as opposed to only
+    /// the outline standing in for one).
+    pub fn has_parts(&self) -> bool {
+        self.parts.iter().any(|p| !p.is_outline)
+    }
+
+    pub fn part_index(&self, way_id: i64) -> Option<usize> {
+        self.parts.iter().position(|p| p.way_id == way_id)
+    }
+}
+
+/// Everything the 3D view draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scene {
+    pub frame: LocalProjection,
+    pub building: Building,
+    /// Neighbouring buildings / parts, drawn greyed out for reference.
+    pub context: Vec<Solid>,
+    /// Half-width of the square of ground around the building that is drawn
+    /// (and textured with imagery), in metres.
+    pub ground_radius: f64,
+    /// Half the size of the building's footprint bounding box, in metres —
+    /// what the camera frames initially.
+    pub building_radius: f64,
+}
+
+pub fn signed_area(ring: &[Pt]) -> f64 {
+    let n = ring.len();
+    let mut a = 0.0;
+    for i in 0..n {
+        let (p, q) = (ring[i], ring[(i + 1) % n]);
+        a += p.0 * q.1 - q.0 * p.1;
+    }
+    a / 2.0
+}
+
+/// Area centroid of a simple polygon (vertex mean for a degenerate one).
+pub fn centroid(ring: &[Pt]) -> Pt {
+    let n = ring.len();
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    let area = signed_area(ring);
+    if area.abs() < 1e-9 {
+        let s = ring
+            .iter()
+            .fold((0.0, 0.0), |acc, p| (acc.0 + p.0, acc.1 + p.1));
+        return (s.0 / n as f64, s.1 / n as f64);
+    }
+    let (mut cx, mut cy) = (0.0, 0.0);
+    for i in 0..n {
+        let (p, q) = (ring[i], ring[(i + 1) % n]);
+        let cross = p.0 * q.1 - q.0 * p.1;
+        cx += (p.0 + q.0) * cross;
+        cy += (p.1 + q.1) * cross;
+    }
+    (cx / (6.0 * area), cy / (6.0 * area))
+}
+
+pub fn bbox(pts: &[Pt]) -> (Pt, Pt) {
+    let mut min = (f64::INFINITY, f64::INFINITY);
+    let mut max = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in pts {
+        min = (min.0.min(p.0), min.1.min(p.1));
+        max = (max.0.max(p.0), max.1.max(p.1));
+    }
+    (min, max)
+}
+
+/// Even-odd point-in-polygon test.
+pub fn point_in_ring(p: Pt, ring: &[Pt]) -> bool {
+    let n = ring.len();
+    let mut inside = false;
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[j]);
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Node-id -> position lookup for the vertices of every solid in the scene,
+/// used when planning edits that move shared nodes.
+pub fn node_positions(scene: &Scene) -> HashMap<i64, Pt> {
+    let mut out = HashMap::new();
+    let b = &scene.building;
+    for s in b.outline.iter().chain(b.parts.iter()) {
+        for (id, p) in s.node_ids.iter().zip(s.ring.iter()) {
+            out.insert(*id, *p);
+        }
+    }
+    out
+}
+
