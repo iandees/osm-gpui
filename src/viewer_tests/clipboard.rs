@@ -454,6 +454,9 @@ fn tag_copy_and_paste_are_modifier_key_bindings_on_the_map_context() {
     let bindings = key_bindings_from_settings(&settings_store::AppSettings::default(), true);
     let ids: Vec<String> = bindings
         .iter()
+        // The bare-letter actions are display-only bindings under another
+        // context; only the map-context ones are live.
+        .filter(|b| format!("{b:?}").contains(MAP_VIEWER_KEY_CONTEXT))
         .filter_map(|b| b.action().as_any().downcast_ref::<RunSelectionAction>())
         .map(|a| a.id.to_string())
         .collect();
@@ -496,11 +499,15 @@ fn every_listed_shortcut_is_bound_or_handled_as_a_bare_key() {
     for def in osm_gpui::keybindings::SHORTCUTS {
         let bound = key_binding_for(def.id, def.default_spec).is_some();
         if def.category.is_bare_key_category() {
-            assert!(
-                !bound,
-                "{} is a bare key handled by the map but also has a KeyBinding",
-                def.id
-            );
+            // A bare key may have a binding only to show it in the menus,
+            // under a context nothing has, so it can never fire.
+            if let Some(binding) = key_binding_for(def.id, def.default_spec) {
+                assert!(
+                    format!("{binding:?}").contains(crate::MENU_DISPLAY_ONLY_KEY_CONTEXT),
+                    "{} is a bare key handled by the map but has a live KeyBinding",
+                    def.id
+                );
+            }
             assert!(
                 osm_gpui::keybindings::is_bare_key(def.default_spec),
                 "{} is in a bare-key category but its default has a modifier",
