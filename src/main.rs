@@ -5112,6 +5112,10 @@ impl MapViewer {
     /// the global `menu::upload_to_osm` handler runs while this window is
     /// checked out for the dispatch, so its window lookup fails silently.
     fn on_upload_to_osm(&mut self, _: &UploadToOsm, window: &mut Window, cx: &mut Context<Self>) {
+        // The menu item is disabled without changes; the shortcut does nothing too.
+        if !self.has_uploadable_changes() {
+            return;
+        }
         self.open_upload_dialog(window, cx);
     }
 
