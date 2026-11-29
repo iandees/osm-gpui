@@ -29,6 +29,14 @@ const METADATA_URL: &str = "https://dev.virtualearth.net/REST/v1/Imagery/Metadat
 /// "no imagery" placeholder picture drawn as if it were a tile.
 const MISSING_TILE_PARAM: &str = "n=z";
 
+/// The deepest zoom Bing has imagery at, whatever its metadata advertises.
+/// `AerialOSM` reports `zoomMax: 21` but answers every zoom 21 tile with an
+/// empty body (checked over Chicago, London, Sydney, Nairobi and rural Kansas;
+/// 20 is the deepest that ever has pictures). The layer asks one zoom deeper on
+/// Hi-DPI displays whenever the source has tiles that deep, so advertising 21
+/// made the whole layer go blank as soon as the map reached zoom 20.
+const MAX_TILE_ZOOM: u32 = 20;
+
 /// Language Bing's tile URLs may ask for through `{culture}`.
 const CULTURE: &str = "en-US";
 
@@ -41,7 +49,7 @@ pub fn bing_entry() -> ImageryEntry {
         name: "Bing aerial imagery".to_string(),
         url_template: METADATA_URL.to_string(),
         min_zoom: Some(1),
-        max_zoom: Some(21),
+        max_zoom: Some(MAX_TILE_ZOOM),
         bbox: None,
         polygon: None,
         best: false,
@@ -82,7 +90,13 @@ pub fn resolve(client: &dyn HttpClient, entries: Vec<ImageryEntry>) -> Vec<Image
             let source = fetch_tile_source(client, &e.url_template)?;
             e.url_template = source.template;
             e.min_zoom = source.min_zoom.or(e.min_zoom);
-            e.max_zoom = source.max_zoom.or(e.max_zoom);
+            // Microsoft may lower its maximum, never raise ours past the
+            // depth that actually has imagery.
+            e.max_zoom = Some(
+                source
+                    .max_zoom
+                    .map_or(MAX_TILE_ZOOM, |z| z.min(MAX_TILE_ZOOM)),
+            );
             Some(e)
         })
         .collect()
@@ -298,9 +312,23 @@ mod tests {
             !out[1].url_template.contains("key="),
             "the key must not reach tile URLs"
         );
-        assert_eq!((out[1].min_zoom, out[1].max_zoom), (Some(1), Some(21)));
+        // Microsoft advertises zoom 21, which has no imagery: capped at 20.
+        assert_eq!((out[1].min_zoom, out[1].max_zoom), (Some(1), Some(20)));
         assert_eq!(client.request_count(), 1);
         assert!(client.requests.lock().unwrap()[0].url.ends_with("&key=K"));
+    }
+
+    #[test]
+    fn microsoft_may_lower_the_max_zoom_but_not_raise_it_past_the_imagery() {
+        let low = METADATA.replace("\"zoomMax\": 21", "\"zoomMax\": 18");
+        let client = FakeClient::new(vec![ok(200, low)]);
+        let out = resolve(&client, vec![keyed("https://m/?key=K")]);
+        assert_eq!(out[0].max_zoom, Some(18));
+
+        let none = METADATA.replace("\"zoomMax\": 21", "\"other\": 1");
+        let client = FakeClient::new(vec![ok(200, none)]);
+        let out = resolve(&client, vec![keyed("https://m/?key=K")]);
+        assert_eq!(out[0].max_zoom, Some(MAX_TILE_ZOOM));
     }
 
     #[test]

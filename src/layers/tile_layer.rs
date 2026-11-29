@@ -1113,6 +1113,19 @@ mod tests {
     }
 
     #[test]
+    fn bing_never_asks_for_the_empty_zoom_21_tiles_on_hidpi() {
+        // Bing (AerialOSM) has no imagery past zoom 20, and its entry's max is 20.
+        let bing = "https://ecn.{switch:t0,t1}.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=1";
+        for viewport in [19.0, 20.0, 21.0, 23.0] {
+            assert_eq!(
+                render_tile_zoom(bing, 256, Some(1), Some(20), viewport, 2.0),
+                Some(20),
+                "viewport zoom {viewport}"
+            );
+        }
+    }
+
+    #[test]
     fn wanted_urls_are_the_visible_tiles_and_their_parents() {
         let tiles = [TileCoord::new(2, 3, 2), TileCoord::new(3, 3, 2)];
         let wanted = wanted_urls(CUSTOM, &tiles);
