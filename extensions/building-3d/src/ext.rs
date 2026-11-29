@@ -9,7 +9,7 @@ use osm_gpui_extension_api::{
 };
 
 use crate::extrude::PlanNode;
-use crate::model::BuildingRoot;
+use crate::model::{BuildingRoot, Scene};
 use crate::plan::{Op, Plan};
 use crate::session::{Action, Button, Input, Mods, Session, Tool};
 use crate::world::{build_scene, resolve_root, MemberKind, Relation, Way, World};
@@ -35,6 +35,24 @@ struct Open {
     around: Bounds,
     /// Physical pixels per logical pixel of the pane.
     scale: f32,
+}
+
+impl Open {
+    /// Whether `target` is the building shown or one of its parts.
+    fn contains(&self, target: &FeatureRef) -> bool {
+        let building = &self.session.scene.building;
+        match target.kind {
+            FeatureKind::Relation => self.root == BuildingRoot::Relation(target.id),
+            FeatureKind::Way => {
+                building.part_index(target.id).is_some()
+                    || building
+                        .outline
+                        .as_ref()
+                        .is_some_and(|o| o.way_id == target.id)
+            }
+            FeatureKind::Node => false,
+        }
+    }
 }
 
 struct Building3d {
@@ -254,10 +272,9 @@ impl Building3d {
             .find(|f| matches!(f.kind, FeatureKind::Way | FeatureKind::Relation))
     }
 
-    fn open_selected(&mut self) -> osm::Result<()> {
-        let Some(target) = Self::selected_feature() else {
-            return Err(osm::t("select_a_building"));
-        };
+    /// The building `target` belongs to, the area its data was read around,
+    /// and its scene.
+    fn scene_for(target: FeatureRef) -> osm::Result<(BuildingRoot, Bounds, Scene)> {
         let first = osm::get_features(&[target]);
         let Some(around) = around_nodes(&first, AREA_RADIUS_M) else {
             return Err(osm::t("not_loaded"));
@@ -281,13 +298,24 @@ impl Building3d {
             }
         };
         let scene = build_scene(&world, root).ok_or_else(|| osm::t("not_a_building"))?;
-        let mut session = Session::new(scene, (800, 400));
+        Ok((root, around, scene))
+    }
+
+    /// Show the building of `target`: a new view, keeping the size of the
+    /// pane when one is open.
+    fn open_feature(&mut self, target: FeatureRef) -> osm::Result<()> {
+        let (root, around, scene) = Self::scene_for(target)?;
+        let (size, scale) = match self.open.as_ref() {
+            Some(o) => (o.session.size(), o.scale),
+            None => ((800, 400), 1.0),
+        };
+        let mut session = Session::new(scene, size);
         session.select_way(Some(target.id));
         self.open = Some(Open {
             session,
             root,
             around,
-            scale: 1.0,
+            scale,
         });
         self.show();
         self.show_tools();
@@ -305,6 +333,24 @@ impl Building3d {
             );
         }
         Ok(())
+    }
+
+    fn open_selected(&mut self) -> osm::Result<()> {
+        let Some(target) = Self::selected_feature() else {
+            return Err(osm::t("select_a_building"));
+        };
+        self.open_feature(target)
+    }
+
+    /// Mark the part of the building whose way is selected in the app.
+    fn highlight(&mut self, way: Option<i64>) {
+        if self
+            .open
+            .as_mut()
+            .is_some_and(|o| o.session.select_way(way))
+        {
+            self.show();
+        }
     }
 
     fn reload(&mut self) {
@@ -507,15 +553,31 @@ impl Extension for Building3d {
     }
 
     fn selection_changed(&mut self) -> osm::Result<()> {
-        let Some(open) = self.open.as_mut() else {
+        let Some(target) = Self::selected_feature() else {
+            // Nothing (or only a node) is selected: no part is highlighted.
+            self.highlight(None);
             return Ok(());
         };
-        let way = osm::selection()
-            .into_iter()
-            .find(|f| f.kind == FeatureKind::Way)
-            .map(|f| f.id);
-        if open.session.select_way(way) {
-            self.show();
+        let Some((contained, current)) = self.open.as_ref().map(|o| (o.contains(&target), o.root))
+        else {
+            return Ok(());
+        };
+        let way = (target.kind == FeatureKind::Way).then_some(target.id);
+        // Part of the building already shown: just highlight it.
+        if contained {
+            self.highlight(way);
+            return Ok(());
+        }
+        // Something else: a part just made (the data follows in a moment),
+        // or another building, which the view moves to. A feature that is
+        // not a building leaves the view as it is.
+        match Self::scene_for(target) {
+            Ok((root, _, _)) if root == current => {
+                self.reload();
+                self.highlight(way);
+            }
+            Ok(_) => self.open_feature(target)?,
+            Err(_) => self.highlight(None),
         }
         Ok(())
     }

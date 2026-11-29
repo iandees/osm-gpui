@@ -375,6 +375,45 @@ fn opening_asks_for_imagery_and_the_answer_is_drawn_on_the_ground() {
 }
 
 #[test]
+fn selecting_another_building_moves_the_view_to_it() {
+    let ext = load();
+    let way = |id| R { kind: K::Way, id };
+    let wants_imagery = |effects: &[Effect]| {
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::GroundImagery { .. }))
+    };
+    ext.run_command(context(vec![way(11)]), "open")
+        .result
+        .unwrap();
+
+    // The neighbouring building: the view opens on it.
+    let out = ext.selection_changed(context(vec![way(12)]));
+    out.result.unwrap();
+    assert!(canvas_of(&out.effects).is_some(), "a new picture");
+    assert!(wants_imagery(&out.effects), "a new building, new imagery");
+
+    // Selecting what is already shown only highlights it.
+    let out = ext.selection_changed(context(vec![way(12)]));
+    out.result.unwrap();
+    assert!(!wants_imagery(&out.effects));
+
+    // A feature that is not there (or not a building) leaves the view.
+    let out = ext.selection_changed(context(vec![way(999)]));
+    out.result.unwrap();
+    assert!(!wants_imagery(&out.effects));
+
+    // Back to the first building through its part, then through its outline
+    // (which is part of the same view).
+    let out = ext.selection_changed(context(vec![way(11)]));
+    out.result.unwrap();
+    assert!(wants_imagery(&out.effects));
+    let out = ext.selection_changed(context(vec![way(10)]));
+    out.result.unwrap();
+    assert!(!wants_imagery(&out.effects));
+}
+
+#[test]
 fn with_nothing_selected_it_says_what_to_do() {
     let ext = load();
     let out = ext.run_command(context(Vec::new()), "open");
