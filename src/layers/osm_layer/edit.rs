@@ -864,35 +864,11 @@ impl EditableLayer for OsmLayer {
     }
 
     fn merge_download(&mut self, incoming: OsmData) -> MergeStats {
-        let empty = || OsmData {
-            nodes: HashMap::new(),
-            ways: HashMap::new(),
-            relations: Vec::new(),
-            bounds: Vec::new(),
-        };
-        let mut current = self
-            .store
-            .osm_data
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(empty);
-        let mut original = self
-            .store
-            .original_data
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(empty);
-
-        let stats = merge::merge_download(&mut original, &mut current, incoming);
-
-        let modified = self.store.modified;
-        self.set_osm_data(Arc::new(current));
-        // `set_osm_data` treats its argument as a fresh server baseline;
-        // restore the real one so pending edits stay pending.
-        self.store.original_data = Some(Arc::new(original));
-        self.store.modified = modified;
-        self.store.revision += 1;
-        stats
+        let merged = self.begin_download_merge().run(incoming);
+        match self.finish_download_merge(merged) {
+            Ok(stats) => stats,
+            Err(_) => unreachable!("nothing changes the layer between begin and finish"),
+        }
     }
 
     fn has_feature(&self, kind: FeatureKind, id: i64) -> bool {

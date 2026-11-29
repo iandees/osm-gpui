@@ -188,6 +188,55 @@ struct ViewState {
     drag_ways: HashSet<usize>,
 }
 
+/// A `MergedDownload` was built from a state the layer has since left.
+#[derive(Debug)]
+pub struct StaleMerge;
+
+/// A download merge in flight; see `OsmLayer::begin_download_merge`.
+pub struct DownloadMergeJob {
+    current: Option<Arc<OsmData>>,
+    original: Option<Arc<OsmData>>,
+    stylesheet: Arc<Stylesheet>,
+    base_revision: u64,
+}
+
+/// The outcome of a `DownloadMergeJob`, ready for
+/// `OsmLayer::finish_download_merge`.
+pub struct MergedDownload {
+    current: Arc<OsmData>,
+    original: Arc<OsmData>,
+    caches: BuiltCaches,
+    stats: MergeStats,
+    base_revision: u64,
+}
+
+impl DownloadMergeJob {
+    /// Merge `incoming` into the snapshot (see `merge::merge_download`) and
+    /// rebuild the derived caches for the result. Touches no layer, so it
+    /// can run off the UI thread.
+    pub fn run(self, incoming: OsmData) -> MergedDownload {
+        let snapshot = |data: &Option<Arc<OsmData>>| {
+            data.as_deref().cloned().unwrap_or_else(|| OsmData {
+                nodes: HashMap::new(),
+                ways: HashMap::new(),
+                relations: Vec::new(),
+                bounds: Vec::new(),
+            })
+        };
+        let mut current = snapshot(&self.current);
+        let mut original = snapshot(&self.original);
+        let stats = merge::merge_download(&mut original, &mut current, incoming);
+        let caches = build_caches(&current, &self.stylesheet);
+        MergedDownload {
+            current: Arc::new(current),
+            original: Arc::new(original),
+            caches,
+            stats,
+            base_revision: self.base_revision,
+        }
+    }
+}
+
 /// Starting point for `next_new_id`: one below the most negative existing
 /// node id, or `-1` if every existing id is non-negative (the normal case
 /// for freshly downloaded OSM data).
@@ -395,6 +444,40 @@ impl OsmLayer {
         self.store.original_data = Some(osm_data);
         self.store.modified = false;
         self.store.revision += 1;
+    }
+
+    /// Start merging a download without holding the layer: the returned job
+    /// snapshots the layer's data (cheap `Arc` clones) and does the merge and
+    /// the cache rebuild — the expensive, whole-layer part of
+    /// `merge_download` — wherever it is run, e.g. on a background thread.
+    /// Hand its result to `finish_download_merge` on the layer's own thread.
+    pub fn begin_download_merge(&self) -> DownloadMergeJob {
+        DownloadMergeJob {
+            current: self.store.osm_data.clone(),
+            original: self.store.original_data.clone(),
+            stylesheet: self.store.stylesheet.clone(),
+            base_revision: self.store.revision,
+        }
+    }
+
+    /// Install a finished `DownloadMergeJob`. Equivalent to
+    /// `merge_download` with the same data, unless the layer changed after
+    /// the job began (an edit, an undo, a new stylesheet; anything that
+    /// bumps the revision): then the result is dropped as `StaleMerge` for
+    /// the caller to redo from a fresh `begin_download_merge`.
+    pub fn finish_download_merge(
+        &mut self,
+        merged: MergedDownload,
+    ) -> Result<MergeStats, StaleMerge> {
+        if merged.base_revision != self.store.revision {
+            return Err(StaleMerge);
+        }
+        self.install_caches(merged.caches);
+        self.store.osm_data = Some(merged.current);
+        self.store.original_data = Some(merged.original);
+        // `modified` stays as it was: pending edits stay pending.
+        self.store.revision += 1;
+        Ok(merged.stats)
     }
 
     /// The rectangles (Web Mercator meters) this layer's data was downloaded

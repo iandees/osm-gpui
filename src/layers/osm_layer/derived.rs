@@ -438,16 +438,69 @@ pub(super) fn build_way_index(
     RTree::bulk_load(items)
 }
 
+/// Every derived table `rebuild_caches` computes from the data and the
+/// stylesheet. It borrows nothing from a layer, so it can be built on a
+/// background thread and installed with `OsmLayer::install_caches`.
+pub(super) struct BuiltCaches {
+    derived: Derived,
+    way_styles: Vec<WayStyle>,
+    way_fill_tris: Vec<Option<Vec<u32>>>,
+    member_ways: HashSet<WayId>,
+    download_rects: Vec<crate::download_bounds::MercRect>,
+    next_new_id: i64,
+    next_placeholder_way_id: i64,
+}
+
+/// Compute all the tables derived from `osm_data` and `stylesheet`.
+pub(super) fn build_caches(osm_data: &OsmData, stylesheet: &Stylesheet) -> BuiltCaches {
+    let ways_sorted = sorted_ways(osm_data);
+    let node_cache = compute_node_cache(osm_data, stylesheet);
+    let member_ways = relation_member_ways(osm_data, stylesheet);
+    let (way_ids, way_bboxes, way_vertices, way_styles, way_fill_tris) =
+        compute_way_tables(osm_data, &node_cache, stylesheet, &member_ways);
+    let mut mp = MpCache::default();
+    mp.rebuild_all(osm_data, &node_cache, stylesheet);
+    let layer_bbox = compute_layer_bbox(&node_cache);
+    let node_index = build_node_index(&node_cache);
+    let way_index = build_way_index(&way_bboxes, &ways_sorted);
+    BuiltCaches {
+        derived: Derived {
+            way_ids,
+            way_bboxes,
+            way_vertices,
+            node_cache,
+            node_index,
+            way_index,
+            way_id_to_index: build_way_id_index(&ways_sorted),
+            node_to_ways: build_node_to_ways(&ways_sorted),
+            layer_bbox,
+            mp,
+        },
+        way_styles,
+        way_fill_tris,
+        member_ways,
+        download_rects: crate::download_bounds::merc_rects(&osm_data.bounds),
+        next_new_id: compute_next_new_id(osm_data),
+        next_placeholder_way_id: compute_next_way_id(osm_data),
+    }
+}
+
 impl OsmLayer {
     /// Recompute every derived cache and index from `osm_data`.
     pub(super) fn rebuild_caches(&mut self, osm_data: &Arc<OsmData>) {
-        let ways_sorted = sorted_ways(osm_data);
-        self.rebuild_styled_tables(osm_data, &ways_sorted);
-        self.derived.way_id_to_index = build_way_id_index(&ways_sorted);
-        self.derived.node_to_ways = build_node_to_ways(&ways_sorted);
-        self.store.next_new_id = compute_next_new_id(osm_data);
-        self.store.next_placeholder_way_id = compute_next_way_id(osm_data);
-        self.render.download_rects = crate::download_bounds::merc_rects(&osm_data.bounds);
+        let built = build_caches(osm_data, &self.store.stylesheet);
+        self.install_caches(built);
+    }
+
+    /// Replace every derived cache with `built`.
+    pub(super) fn install_caches(&mut self, built: BuiltCaches) {
+        self.derived = built.derived;
+        self.render.way_styles = built.way_styles;
+        self.render.way_fill_tris = built.way_fill_tris;
+        self.render.member_ways = built.member_ways;
+        self.render.download_rects = built.download_rects;
+        self.store.next_new_id = built.next_new_id;
+        self.store.next_placeholder_way_id = built.next_placeholder_way_id;
     }
 
     /// Recompute everything that depends on the stylesheet or on node

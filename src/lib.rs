@@ -24,6 +24,7 @@ pub mod extensions;
 pub mod extrude;
 pub mod feature_clipboard;
 pub mod fields;
+pub mod frame_pacing;
 pub mod frame_stats;
 pub mod geojson;
 pub mod geometry;
