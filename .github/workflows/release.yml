@@ -57,35 +57,54 @@ jobs:
             exit 1
           fi
 
-  macos:
+  macos-build:
     needs: version
+    runs-on: macos-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/osm-gpui
+          if-no-files-found: error
+
+  macos:
+    needs: [version, macos-build]
     runs-on: macos-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-universal
-
-      - name: Build (Apple Silicon)
-        run: cargo build --release --locked --target aarch64-apple-darwin
-
-      - name: Build (Intel)
-        run: cargo build --release --locked --target x86_64-apple-darwin
+          pattern: binary-*
+          path: bin
 
       - name: Create universal binary
         run: |
           mkdir -p target/universal
           lipo -create \
-            target/aarch64-apple-darwin/release/osm-gpui \
-            target/x86_64-apple-darwin/release/osm-gpui \
+            bin/binary-aarch64-apple-darwin/osm-gpui \
+            bin/binary-x86_64-apple-darwin/osm-gpui \
             -output target/universal/osm-gpui
+          chmod +x target/universal/osm-gpui
           lipo -info target/universal/osm-gpui
 
       - name: Bundle and sign .app
