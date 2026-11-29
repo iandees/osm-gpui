@@ -13,6 +13,49 @@ use gpui::{point, px};
 use std::sync::Arc;
 
 #[test]
+fn trimming_offscreen_ends_keeps_one_run_through_the_view() {
+    use super::super::{decimate_segments, trim_offscreen_ends};
+    // A road along y = 100 from far left to far right of a 0..200 view.
+    let xs = [-5000.0, -3000.0, -500.0, 50.0, 150.0, 400.0, 2500.0, 6000.0];
+    let pts: Vec<_> = xs.iter().map(|&x| point(px(x), px(100.0))).collect();
+    let mut segs = decimate_segments(&pts, 0.0);
+    let all = segs.len();
+    let rect = (0.0, 0.0, 200.0, 200.0);
+    let gone = trim_offscreen_ends(&pts, &mut segs, rect, 16.0);
+    // -500..50 and 150..400 reach the view; 400..2500 starts 200px past the
+    // edge (beyond the 16px margin), the outer ones are far away.
+    assert_eq!(segs, vec![(2, 3), (3, 4), (4, 5)]);
+    assert_eq!(gone, all - segs.len());
+    // Still a chain: each segment starts where the last ended.
+    assert!(segs.windows(2).all(|w| w[0].1 == w[1].0));
+}
+
+#[test]
+fn trimming_keeps_a_stretch_that_leaves_the_view_and_returns() {
+    use super::super::{decimate_segments, trim_offscreen_ends};
+    let pts = vec![
+        point(px(50.0), px(50.0)),
+        point(px(9000.0), px(50.0)),
+        point(px(9000.0), px(9000.0)),
+        point(px(50.0), px(9000.0)),
+        point(px(60.0), px(60.0)),
+    ];
+    let mut segs = decimate_segments(&pts, 0.0);
+    trim_offscreen_ends(&pts, &mut segs, (0.0, 0.0, 200.0, 200.0), 16.0);
+    // Both ends are on screen, so the whole excursion stays.
+    assert_eq!(segs.len(), 4);
+}
+
+#[test]
+fn a_way_wholly_outside_the_view_trims_to_nothing() {
+    use super::super::{decimate_segments, trim_offscreen_ends};
+    let pts = vec![point(px(1000.0), px(0.0)), point(px(1200.0), px(50.0))];
+    let mut segs = decimate_segments(&pts, 0.0);
+    trim_offscreen_ends(&pts, &mut segs, (0.0, 0.0, 200.0, 200.0), 16.0);
+    assert!(segs.is_empty());
+}
+
+#[test]
 fn decimate_segments_skips_short_interior_but_keeps_endpoints() {
     // Interior points are within 1px of each other (well under the 1.0
     // threshold); the last point is far away. Decimation should collapse

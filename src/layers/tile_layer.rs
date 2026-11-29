@@ -602,7 +602,7 @@ impl MapLayer for TileLayer {
         drop(fade);
         if fading {
             crate::frame_stats::count("redraw.requested_by_tile_fade", 1);
-            window.request_animation_frame();
+            crate::frame_pacing::request_frame(window);
         }
         elements
     }
