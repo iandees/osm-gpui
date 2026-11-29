@@ -605,6 +605,7 @@ settings:
   extensions:
     title: "Extensions"
   shortcuts:
+    filter_placeholder: "Filter shortcuts…"
     title: "Keyboard Shortcuts"
     reset_all: "Reset All to Defaults"
     recording: "Press keys… (Esc to cancel)"
