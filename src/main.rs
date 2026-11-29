@@ -231,8 +231,29 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "export_osm_file" => Some(KeyBinding::new(spec, ExportOsmFile, None)),
         "undo" => Some(KeyBinding::new(spec, Undo, Some(MAP_VIEWER_KEY_CONTEXT))),
         "redo" => Some(KeyBinding::new(spec, Redo, Some(MAP_VIEWER_KEY_CONTEXT))),
-        _ => None,
+        // Bare-letter shortcuts: display-only. They sit in the keymap so the
+        // menus can show the letter next to the item, but under a context no
+        // element ever has, so they never fire (the map canvas's key handler
+        // does the work, and only while the map has focus).
+        _ => bare_key_menu_binding(id, spec),
     }
+}
+
+/// Key context no element ever has: bindings under it never dispatch, but menus
+/// still read them to show a shortcut.
+const MENU_DISPLAY_ONLY_KEY_CONTEXT: &str = "MenuDisplayOnly";
+
+/// The display-only binding for the bare-key shortcut `id` (`mode_*` /
+/// `action_*`), on the menu action it is shown next to.
+fn bare_key_menu_binding(id: &str, spec: &str) -> Option<KeyBinding> {
+    let ctx = Some(MENU_DISPLAY_ONLY_KEY_CONTEXT);
+    if let Some(mode) = EditMode::ALL.into_iter().find(|m| m.shortcut_id() == id) {
+        return Some(KeyBinding::new(spec, SetMode { mode }, ctx));
+    }
+    selection_actions::ACTIONS
+        .iter()
+        .find(|a| a.shortcut_id == Some(id))
+        .map(|a| KeyBinding::new(spec, RunSelectionAction { id: a.id.into() }, ctx))
 }
 
 /// File > Revert Changeset…. With `id` (a changeset number, or `last` for the
