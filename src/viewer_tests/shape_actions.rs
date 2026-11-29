@@ -702,3 +702,45 @@ fn a_held_shortcut_key_applies_the_transform_on_release_and_a_tap_keeps_it(
         })
         .unwrap();
 }
+
+// With nothing selected, a plain click on a way's segment in Extrude mode
+// picks that way, as in Improve Way mode.
+#[gpui::test]
+fn extrude_click_with_nothing_selected_selects_the_way(cx: &mut TestAppContext) {
+    let window = setup_network(cx);
+    window
+        .update(cx, |view, _window, _cx| {
+            let layer_id = view.active_layer.unwrap();
+            let (drag, up) = extrude_triangle_drag(view, layer_id, ExtrudeStyle::Reshape, 0.0);
+            view.set_selection(Vec::new());
+            view.enter_mode(osm_gpui::edit_mode::EditMode::Extrude);
+            view.set_extrude_drag(Some(drag));
+            assert!(view.mode_release(1, up));
+            assert_eq!(view.selected.len(), 1);
+            assert_eq!(view.selected[0].id, 108);
+        })
+        .unwrap();
+}
+
+// Escape in Extrude mode first lets go of the chosen way, then leaves the
+// mode, as in Improve Way.
+#[gpui::test]
+fn extrude_escape_clears_the_selection_before_leaving_the_mode(cx: &mut TestAppContext) {
+    let window = setup_network(cx);
+    window
+        .update(cx, |view, _window, _cx| {
+            let layer_id = view.active_layer.unwrap();
+            view.enter_mode(osm_gpui::edit_mode::EditMode::Extrude);
+            view.set_selection(vec![osm_gpui::selection::FeatureRef {
+                layer_id,
+                kind: osm_gpui::selection::FeatureKind::Way,
+                id: 108,
+            }]);
+            view.mode_escape(false);
+            assert!(view.selected.is_empty());
+            assert_eq!(view.mode(), osm_gpui::edit_mode::EditMode::Extrude);
+            view.mode_escape(false);
+            assert_eq!(view.mode(), osm_gpui::edit_mode::EditMode::Select);
+        })
+        .unwrap();
+}

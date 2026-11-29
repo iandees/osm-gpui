@@ -139,6 +139,19 @@ pub(super) fn release(view: &mut MapViewer, click_count: usize, up_pos: Point<Pi
         }
     } else if click_count == 2 {
         view.insert_node_on_segment(&drag, up_pos);
+    } else if click_count == 1
+        && !view
+            .selected
+            .iter()
+            .any(|f| f.layer_id == drag.layer && f.kind == osm_gpui::selection::FeatureKind::Way)
+    {
+        // Like Improve Way: with no way chosen, a click picks the way under
+        // the cursor.
+        view.set_selection(vec![osm_gpui::selection::FeatureRef {
+            layer_id: drag.layer,
+            kind: osm_gpui::selection::FeatureKind::Way,
+            id: drag.way_id.get(),
+        }]);
     }
     true
 }
@@ -147,10 +160,16 @@ pub(super) fn release(view: &mut MapViewer, click_count: usize, up_pos: Point<Pi
 /// zero-movement mouse-up) does nothing.
 pub(super) fn click() {}
 
-/// Escape drops the drag, or else leaves the mode.
+/// Escape drops the drag, then lets go of the chosen way (to pick another),
+/// then leaves the mode, as in Improve Way.
 pub(super) fn escape(view: &mut MapViewer) {
-    if view.take_extrude_drag().is_none() {
+    if view.take_extrude_drag().is_some() {
+        return;
+    }
+    if view.selected.is_empty() {
         view.enter_mode(EditMode::Select);
+    } else {
+        view.set_selection(Vec::new());
     }
 }
 
