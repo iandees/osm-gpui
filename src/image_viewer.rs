@@ -1,7 +1,9 @@
 //! A picture shown full size over the window, with zoom (wheel, Cmd or Ctrl +
 //! trackpad scroll, pinch, double-click to reset) and pan (drag, or trackpad
 //! scroll). Escape or the close button closes it. Extension panels open it
-//! with a double-click on a picture.
+//! with a double-click on a picture. A 360° photo (an equirectangular
+//! picture, twice as wide as tall) opens as a look-around view instead:
+//! drag or scroll to turn, wheel or pinch to change the field of view.
 
 use std::sync::Arc;
 
@@ -13,6 +15,7 @@ use gpui_component::{
 use osm_gpui::settings_store;
 use osm_gpui::tr;
 
+use crate::panorama::{self, Look};
 use crate::MapViewer;
 
 const MAX_ZOOM: f32 = 12.0;
@@ -79,18 +82,104 @@ impl View {
     }
 }
 
+/// A 360° photo's look-around state, and the flat picture last drawn from it.
+struct Pano {
+    look: Look,
+    /// A drag in progress: where it started and the look then.
+    drag: Option<((f32, f32), Look)>,
+    frame: Option<(Look, (u32, u32), Arc<RenderImage>)>,
+}
+
 /// The picture open full size, if any.
 pub(crate) struct Open {
     image: Arc<RenderImage>,
     view: View,
+    /// Set for a 360° photo, which ignores `view`.
+    pano: Option<Pano>,
+}
+
+impl Open {
+    fn new(image: Arc<RenderImage>) -> Self {
+        let size = image.size(0);
+        let pano =
+            panorama::is_equirectangular(size.width.0.max(0) as u32, size.height.0.max(0) as u32)
+                .then(|| Pano {
+                    look: Look::default(),
+                    drag: None,
+                    frame: None,
+                });
+        Self {
+            image,
+            view: View::default(),
+            pano,
+        }
+    }
+
+    fn zoom_at(&mut self, px: f32, py: f32, factor: f32, w: f32, h: f32) {
+        match &mut self.pano {
+            Some(p) => p.look.zoom_by(factor),
+            None => self.view.zoom_at(px, py, factor, w, h),
+        }
+    }
+
+    fn pan_by(&mut self, dx: f32, dy: f32, w: f32, h: f32) {
+        match &mut self.pano {
+            Some(p) => p.look.turn_by_pixels(dx, dy, w),
+            None => self.view.pan_by(dx, dy, w, h),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.view = View::default();
+        if let Some(p) = &mut self.pano {
+            p.look = Look::default();
+        }
+    }
+
+    fn press(&mut self, x: f32, y: f32) {
+        match &mut self.pano {
+            Some(p) => p.drag = Some(((x, y), p.look)),
+            None => self.view.drag = Some(((x, y), (self.view.x, self.view.y))),
+        }
+    }
+
+    fn drag_to(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        match &mut self.pano {
+            Some(Pano {
+                look,
+                drag: Some(((sx, sy), start)),
+                ..
+            }) => {
+                *look = *start;
+                look.turn_by_pixels(x - *sx, y - *sy, w);
+            }
+            Some(_) => {}
+            None => {
+                let Some(((sx, sy), (ox, oy))) = self.view.drag else {
+                    return;
+                };
+                self.view.x = ox + (x - sx);
+                self.view.y = oy + (y - sy);
+                self.view.clamp(w, h);
+            }
+        }
+    }
+
+    fn release(&mut self) {
+        self.view.drag = None;
+        if let Some(p) = &mut self.pano {
+            p.drag = None;
+        }
+    }
+
+    fn dragging(&self) -> bool {
+        self.view.drag.is_some() || self.pano.as_ref().is_some_and(|p| p.drag.is_some())
+    }
 }
 
 impl MapViewer {
     pub(crate) fn open_image_viewer(&mut self, image: Arc<RenderImage>, cx: &mut Context<Self>) {
-        self.image_viewer = Some(Open {
-            image,
-            view: View::default(),
-        });
+        self.image_viewer = Some(Open::new(image));
         cx.notify();
     }
 
@@ -99,28 +188,49 @@ impl MapViewer {
         self.image_viewer.take().is_some()
     }
 
-    fn viewer_view(&mut self) -> Option<&mut View> {
-        self.image_viewer.as_mut().map(|o| &mut o.view)
-    }
-
     pub(crate) fn render_image_viewer(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let open = self.image_viewer.as_ref()?;
         let size = window.viewport_size();
         let (w, h) = (size.width.as_f32(), size.height.as_f32());
-        let view = open.view;
-        let dragging = view.drag.is_some();
+        let open = self.image_viewer.as_mut()?;
+        let dragging = open.dragging();
 
-        let picture = img(open.image.clone())
-            .absolute()
-            .left(px(view.x))
-            .top(px(view.y))
-            .w(px(w * view.zoom))
-            .h(px(h * view.zoom))
-            .object_fit(gpui::ObjectFit::Contain);
+        let picture = if let Some(pano) = &mut open.pano {
+            // Re-project when the look or the window changed.
+            let out = panorama::out_size(w, h);
+            let fresh = matches!(&pano.frame, Some((l, o, _)) if *l == pano.look && *o == out);
+            if !fresh {
+                if let Some(image) = panorama::render(&open.image, pano.look, out.0, out.1) {
+                    let new = (pano.look, out, Arc::new(image));
+                    if let Some((_, _, old)) = pano.frame.replace(new) {
+                        let _ = window.drop_image(old);
+                    }
+                }
+            }
+            pano.frame.as_ref().map(|(_, _, f)| {
+                img(f.clone())
+                    .absolute()
+                    .left(px(0.0))
+                    .top(px(0.0))
+                    .w(px(w))
+                    .h(px(h))
+                    .object_fit(gpui::ObjectFit::Fill)
+            })
+        } else {
+            let view = open.view;
+            Some(
+                img(open.image.clone())
+                    .absolute()
+                    .left(px(view.x))
+                    .top(px(view.y))
+                    .w(px(w * view.zoom))
+                    .h(px(h * view.zoom))
+                    .object_fit(gpui::ObjectFit::Contain),
+            )
+        };
 
         Some(
             div()
@@ -143,7 +253,7 @@ impl MapViewer {
                             1.0
                         };
                         let zoom_modifier = ev.modifiers.platform || ev.modifiers.control;
-                        let Some(view) = this.viewer_view() else {
+                        let Some(view) = this.image_viewer.as_mut() else {
                             return;
                         };
                         match ev.delta {
@@ -162,7 +272,7 @@ impl MapViewer {
                 )
                 .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, window, cx| {
                     let size = window.viewport_size();
-                    if let Some(view) = this.viewer_view() {
+                    if let Some(view) = this.image_viewer.as_mut() {
                         view.zoom_at(
                             ev.position.x.as_f32(),
                             ev.position.y.as_f32(),
@@ -176,38 +286,38 @@ impl MapViewer {
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                        let Some(view) = this.viewer_view() else {
+                        let Some(open) = this.image_viewer.as_mut() else {
                             return;
                         };
                         if ev.click_count >= 2 {
-                            *view = View::default();
+                            open.reset();
                         } else {
-                            view.drag = Some((
-                                (ev.position.x.as_f32(), ev.position.y.as_f32()),
-                                (view.x, view.y),
-                            ));
+                            open.press(ev.position.x.as_f32(), ev.position.y.as_f32());
                         }
                         cx.notify();
                     }),
                 )
                 .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
                     let size = window.viewport_size();
-                    let Some(view) = this.viewer_view() else {
+                    let Some(open) = this.image_viewer.as_mut() else {
                         return;
                     };
-                    let Some(((sx, sy), (ox, oy))) = view.drag else {
+                    if !open.dragging() {
                         return;
-                    };
-                    view.x = ox + (ev.position.x.as_f32() - sx);
-                    view.y = oy + (ev.position.y.as_f32() - sy);
-                    view.clamp(size.width.as_f32(), size.height.as_f32());
+                    }
+                    open.drag_to(
+                        ev.position.x.as_f32(),
+                        ev.position.y.as_f32(),
+                        size.width.as_f32(),
+                        size.height.as_f32(),
+                    );
                     cx.notify();
                 }))
                 .on_mouse_up(
                     gpui::MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
-                        if let Some(view) = this.viewer_view() {
-                            view.drag = None;
+                        if let Some(open) = this.image_viewer.as_mut() {
+                            open.release();
                         }
                         cx.notify();
                     }),
@@ -215,13 +325,13 @@ impl MapViewer {
                 .on_mouse_up_out(
                     gpui::MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
-                        if let Some(view) = this.viewer_view() {
-                            view.drag = None;
+                        if let Some(open) = this.image_viewer.as_mut() {
+                            open.release();
                         }
                         cx.notify();
                     }),
                 )
-                .child(picture)
+                .children(picture)
                 .child(
                     div().absolute().top_3().right_3().child(
                         Button::new("image-viewer-close")

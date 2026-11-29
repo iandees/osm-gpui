@@ -55,6 +55,7 @@ mod extensions_manage;
 mod extensions_ui;
 mod image_viewer;
 mod notes_ui;
+mod panorama;
 mod pmtiles_ui;
 mod pointer_state;
 #[cfg(test)]
