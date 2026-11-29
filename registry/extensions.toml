@@ -29,3 +29,7 @@ version = "0.3.0"
 [panoramax]
 path = "extensions/panoramax"
 version = "0.3.0"
+
+[building-3d]
+path = "extensions/building-3d"
+version = "0.1.0"

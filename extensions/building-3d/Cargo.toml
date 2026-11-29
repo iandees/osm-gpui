@@ -13,9 +13,15 @@ name = "building_3d"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
+# The benchmark is for native runs only: without its feature the wasm build
+# makes just the extension (the app takes the .wasm that cargo reports).
 [[bin]]
 name = "bench"
 path = "src/bin/bench.rs"
+required-features = ["bench"]
+
+[features]
+bench = []
 
 [dependencies]
 glam = "0.30"

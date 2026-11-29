@@ -41,12 +41,13 @@ picture on an extension canvas, so the app carries no 3D renderer.
 Everything but `ext` builds and tests natively:
 
     cargo test
-    cargo build --release                          # the benchmark
-    cargo build --release --target wasm32-wasip2   # the extension (rustup's cargo)
+    cargo run --release --features bench --bin bench   # the benchmark
+    cargo build --release --target wasm32-wasip2       # the extension (rustup's cargo)
 
 ## Speed
 
-`bench [neighbours] [width] [height] [supersample]` draws a synthetic dense
+`bench [neighbours] [width] [height] [supersample]` (built with
+`--features bench`) draws a synthetic dense
 neighbourhood. Per frame at 800 x 600 in a release build, with the
 neighbours' mesh built once:
 
