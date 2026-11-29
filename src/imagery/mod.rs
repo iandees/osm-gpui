@@ -5,6 +5,7 @@
 //! location for populating the Imagery menu. Only `tms` type entries are
 //! supported — WMS, Bing, and other types are filtered out.
 
+pub mod api_key;
 pub mod esri;
 
 use std::fs;
@@ -60,6 +61,34 @@ impl ImageryEntry {
             return polygons.iter().any(|ring| point_in_ring(at, ring));
         }
         true
+    }
+}
+
+/// Imagery id the key server is asked for to unlock [`azure_maps_entry`].
+pub const AZURE_MAPS_ID: &str = "azure-maps";
+
+/// Microsoft's satellite/aerial imagery through the Azure Maps tile API, which
+/// replaces the Bing Maps tiles ELI lists as type `bing` (and we skip). It is a
+/// plain XYZ source, so it rides the same `{apikey}` mechanism as Mapbox: with
+/// no key from the key server it is dropped from the menu.
+pub fn azure_maps_entry() -> ImageryEntry {
+    ImageryEntry {
+        id: AZURE_MAPS_ID.to_string(),
+        name: "Microsoft Azure Maps Imagery".to_string(),
+        url_template: "https://atlas.microsoft.com/map/tile?api-version=2024-04-01\
+            &tilesetId=microsoft.imagery&zoom={zoom}&x={x}&y={y}&subscription-key={apikey}"
+            .to_string(),
+        min_zoom: Some(1),
+        max_zoom: Some(19),
+        bbox: None,
+        polygon: None,
+        best: false,
+        country_code: None,
+        icon_url: None,
+        attribution: Some(AttributionInfo {
+            text: "Imagery © Microsoft".to_string(),
+            url: Some("https://azure.microsoft.com/products/azure-maps".to_string()),
+        }),
     }
 }
 
@@ -349,6 +378,27 @@ pub fn entries_for_viewport(all: &[ImageryEntry], center: LatLon) -> Vec<Imagery
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn azure_maps_entry_is_a_global_keyed_xyz_source() {
+        let e = azure_maps_entry();
+        assert!(api_key::needs_key(&e.url_template));
+        assert!(e.covers(LatLon::new(41.88, -87.63)));
+        assert!(e.covers(LatLon::new(-33.9, 151.2)));
+        let url = crate::tiles::url_from_template(
+            &e.url_template.replace(api_key::PLACEHOLDER, "K"),
+            &crate::tiles::TileCoord {
+                x: 8405,
+                y: 12191,
+                z: 15,
+            },
+        );
+        assert_eq!(
+            url,
+            "https://atlas.microsoft.com/map/tile?api-version=2024-04-01\
+             &tilesetId=microsoft.imagery&zoom=15&x=8405&y=12191&subscription-key=K"
+        );
+    }
 
     #[test]
     fn download_with_retries_then_succeeds() {

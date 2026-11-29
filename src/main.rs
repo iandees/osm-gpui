@@ -1220,6 +1220,16 @@ impl MapViewer {
                 .spawn(async move {
                     imagery::fetch_and_cache(http.as_ref())
                         .map(|body| imagery::parse(&body))
+                        .map(|mut entries| {
+                            entries.push(imagery::azure_maps_entry());
+                            // Sources that need a provider key (Mapbox, ...)
+                            // get one from the key server, or are left out.
+                            imagery::api_key::resolve_entries(
+                                http.as_ref(),
+                                &imagery::api_key::configured_sites(),
+                                entries,
+                            )
+                        })
                         .map_err(|e| e.to_string())
                 })
                 .await;
