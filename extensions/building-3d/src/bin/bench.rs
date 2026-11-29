@@ -90,6 +90,8 @@ fn scene(n: usize) -> Scene {
         context,
         ground_radius: 200.0,
         building_radius: 40.0,
+        touching: Vec::new(),
+        relation_members: None,
     }
 }
 

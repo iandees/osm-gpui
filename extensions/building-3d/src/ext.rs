@@ -3,16 +3,20 @@
 //! picture shown on a canvas.
 
 use osm_gpui_extension_api::{
-    self as osm, Bounds, Canvas, CanvasInput, EditOp, Extension, FeatureKind, FeatureRef, Features,
-    LatLon, MouseButton, NewNode, NodeMove, Pointer, TagEdit, WayNodes,
+    self as osm, Bounds, ButtonStyle, Canvas, CanvasInput, EditOp, Element, Extension, FeatureKind,
+    FeatureRef, Features, LatLon, Member, MouseButton, NewNode, NewWay, NodeMove, Panel, Pointer,
+    RelationMembers, TagEdit, WayNodes,
 };
 
 use crate::extrude::PlanNode;
 use crate::model::BuildingRoot;
-use crate::session::{Action, Button, Input, Mods, Session};
+use crate::plan::{Op, Plan};
+use crate::session::{Action, Button, Input, Mods, Session, Tool};
 use crate::world::{build_scene, resolve_root, MemberKind, Relation, Way, World};
 
 const CANVAS: &str = "view";
+/// The side-panel section with the tools.
+const TOOLS_PANEL: &str = "tools";
 
 /// New features are named by negative handles counting down from here.
 const HANDLE_BASE: i64 = 1 << 40;
@@ -119,7 +123,110 @@ fn mods(m: &osm::Modifiers) -> Mods {
     }
 }
 
+fn member_kind(k: MemberKind) -> FeatureKind {
+    match k {
+        MemberKind::Node => FeatureKind::Node,
+        MemberKind::Way => FeatureKind::Way,
+        MemberKind::Relation => FeatureKind::Relation,
+    }
+}
+
+/// A plan's operations as the host's edit operations.
+fn edit_ops(plan: &Plan) -> Vec<EditOp> {
+    plan.ops
+        .iter()
+        .map(|op| match op {
+            Op::CreateNode { handle, at } => EditOp::CreateNode(NewNode {
+                handle: *handle,
+                at: LatLon {
+                    lat: at.0,
+                    lon: at.1,
+                },
+                tags: Vec::new(),
+            }),
+            Op::CreateWay {
+                handle,
+                nodes,
+                tags,
+            } => EditOp::CreateWay(NewWay {
+                handle: *handle,
+                nodes: nodes.clone(),
+                tags: tags.clone(),
+            }),
+            Op::SetWayNodes { way, nodes } => EditOp::SetWayNodes(WayNodes {
+                id: *way,
+                nodes: nodes.clone(),
+            }),
+            Op::SetTags { way, tags } => EditOp::SetTags(TagEdit {
+                target: FeatureRef {
+                    kind: FeatureKind::Way,
+                    id: *way,
+                },
+                tags: tags.clone(),
+            }),
+            Op::SetRelationMembers { relation, members } => {
+                EditOp::SetRelationMembers(RelationMembers {
+                    id: *relation,
+                    members: members
+                        .iter()
+                        .map(|(kind, id, role)| Member {
+                            kind: member_kind(*kind),
+                            id: *id,
+                            role: role.clone(),
+                        })
+                        .collect(),
+                })
+            }
+        })
+        .collect()
+}
+
 impl Building3d {
+    /// The tools section of the side panel: one button per tool, the
+    /// current one highlighted, and what it does next.
+    fn show_tools(&self) {
+        let Some(open) = self.open.as_ref() else {
+            osm::show_panel(TOOLS_PANEL, None);
+            return;
+        };
+        let current = open.session.tool();
+        let button = |id: &str, tool: Tool| {
+            osm::button(
+                id,
+                &osm::t(&format!("tool.{id}")),
+                if tool == current {
+                    ButtonStyle::Primary
+                } else {
+                    ButtonStyle::Secondary
+                },
+            )
+        };
+        let hint = match current {
+            Tool::Select => "hint_select",
+            Tool::Draw => "hint_draw",
+            Tool::Split if open.session.splitting() => "hint_split_second",
+            Tool::Split => "hint_split_first",
+            Tool::SplitHeight => "hint_split_height",
+        };
+        osm::show_panel(
+            TOOLS_PANEL,
+            Some(&Panel {
+                title: osm::t("tools_title"),
+                elements: vec![
+                    Element::Buttons(vec![
+                        button("select", Tool::Select),
+                        button("draw", Tool::Draw),
+                    ]),
+                    Element::Buttons(vec![
+                        button("split", Tool::Split),
+                        button("split_height", Tool::SplitHeight),
+                    ]),
+                    Element::Muted(osm::t(&format!("status.{hint}"))),
+                ],
+            }),
+        );
+    }
+
     fn show(&mut self) {
         let Some(open) = self.open.as_mut() else {
             return;
@@ -180,6 +287,7 @@ impl Building3d {
             scale: 1.0,
         });
         self.show();
+        self.show_tools();
         Ok(())
     }
 
@@ -197,6 +305,7 @@ impl Building3d {
                 // The building is gone (deleted, or undone away).
                 self.open = None;
                 osm::show_canvas(CANVAS, None);
+                osm::show_panel(TOOLS_PANEL, None);
             }
         }
     }
@@ -209,6 +318,13 @@ impl Building3d {
         if let Some(status) = &out.status {
             osm::set_status(status);
         }
+        if let Some(hint) = out.hint {
+            osm::set_status(&osm::t(&format!("status.{hint}")));
+        }
+        if out.tool == Some(Tool::Select) && out.hint.is_none() {
+            osm::set_status(&osm::t("status.hint_select"));
+        }
+        let tool_changed = out.tool.is_some() || out.hint.is_some();
         match out.action {
             Some(Action::Select(way)) => {
                 osm::select(&[FeatureRef {
@@ -292,8 +408,27 @@ impl Building3d {
                 open.session.select_way(Some(way_id));
                 self.show();
             }
+            Some(Action::Plan(plan)) => {
+                osm::edit(
+                    &osm::t(&format!("history.{}", plan.label)),
+                    &edit_ops(&plan),
+                );
+                if let Some(select) = plan.select {
+                    osm::select(&[FeatureRef {
+                        kind: FeatureKind::Way,
+                        id: select,
+                    }]);
+                    if select > 0 {
+                        open.session.select_way(Some(select));
+                    }
+                }
+                self.show();
+            }
             None if out.redraw => self.show(),
             None => {}
+        }
+        if tool_changed {
+            self.show_tools();
         }
     }
 }
@@ -308,6 +443,32 @@ impl Extension for Building3d {
             "open" => self.open_selected(),
             other => Err(format!("unknown command {other}")),
         }
+    }
+
+    fn panel_button(
+        &mut self,
+        panel: &str,
+        button: &str,
+        _inputs: &osm::Inputs,
+    ) -> osm::Result<()> {
+        if panel != TOOLS_PANEL {
+            return Ok(());
+        }
+        let tool = match button {
+            "select" => Tool::Select,
+            "draw" => Tool::Draw,
+            "split" => Tool::Split,
+            "split_height" => Tool::SplitHeight,
+            _ => return Ok(()),
+        };
+        let Some(open) = self.open.as_mut() else {
+            return Ok(());
+        };
+        let hint = open.session.set_tool(tool);
+        osm::set_status(&osm::t(&format!("status.{hint}")));
+        self.show();
+        self.show_tools();
+        Ok(())
     }
 
     fn selection_changed(&mut self) -> osm::Result<()> {
@@ -383,7 +544,10 @@ impl Extension for Building3d {
                 y: s.y / scale,
                 dy: s.dy,
             }),
-            CanvasInput::Closed => self.open = None,
+            CanvasInput::Closed => {
+                self.open = None;
+                osm::show_panel(TOOLS_PANEL, None);
+            }
         }
         Ok(())
     }

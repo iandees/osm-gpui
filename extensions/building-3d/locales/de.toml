@@ -5,9 +5,33 @@ select_a_building = "Wähle zuerst ein Gebäude oder Gebäudeteil aus"
 not_loaded = "Das gewählte Gebäude ist nicht in den geladenen Daten"
 not_a_building = "Das gewählte Objekt ist kein Gebäude"
 
+tools_title = "3D-Gebäude-Werkzeuge"
+
 [commands]
 open = "3D-Gebäude"
 
 [history]
 height = "Gebäudehöhe setzen"
 wall = "Gebäudewand verschieben"
+split = "Gebäudeteil teilen"
+split_height = "Gebäudeteil stapeln"
+new_part = "Gebäudeteil hinzufügen"
+
+[tool]
+select = "Auswählen"
+draw = "Teil zeichnen"
+split = "Teilen"
+split_height = "Stapeln"
+
+[status]
+hint_select = "Klicke ein Teil an, um es auszuwählen. Ziehe an Dach oder Wand, um es zu ändern."
+hint_draw = "Ziehe ein Rechteck auf einem Dach oder dem Boden für ein neues Teil."
+hint_split_first = "Klicke auf das Dach, wo der Schnitt verlaufen soll."
+hint_split_second = "Klicke einen zweiten Punkt auf dem Dach, um entlang der Linie zu schneiden."
+hint_split_height = "Klicke eine Wand in der Höhe, in der das Teil geteilt werden soll."
+split_click_roof = "Klicke das Dach eines Teils an, um den Schnitt zu beginnen"
+split_height_click_wall = "Klicke eine Wand eines Teils an"
+split_misses = "Die Linie schneidet das Teil nicht"
+split_too_many = "Die Linie würde das Teil in mehr als zwei Stücke teilen"
+split_height_outside = "Diese Höhe liegt an der Ober- oder Unterkante des Teils"
+gone = "Dieses Teil gibt es nicht mehr"

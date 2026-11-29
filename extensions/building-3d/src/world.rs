@@ -315,6 +315,27 @@ pub fn build_scene(world: &World, root: BuildingRoot) -> Option<Scene> {
     }
     let context = context_solids(world, &frame, center, ground_radius, &own);
 
+    let own_nodes: HashSet<i64> = outline
+        .iter()
+        .chain(parts.iter())
+        .flat_map(|s| s.node_ids.iter().copied())
+        .collect();
+    let mut touching: Vec<(i64, Vec<i64>)> = world
+        .ways
+        .values()
+        .filter(|w| w.nodes.iter().any(|n| own_nodes.contains(n)))
+        .map(|w| (w.id, w.nodes.clone()))
+        .collect();
+    touching.sort_by_key(|(id, _)| *id);
+    let relation_members = match root {
+        BuildingRoot::Relation(id) => world
+            .relations
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| r.members.clone()),
+        BuildingRoot::Way(_) => None,
+    };
+
     Some(Scene {
         frame,
         building: Building {
@@ -325,6 +346,8 @@ pub fn build_scene(world: &World, root: BuildingRoot) -> Option<Scene> {
         context,
         ground_radius,
         building_radius,
+        touching,
+        relation_members,
     })
 }
 

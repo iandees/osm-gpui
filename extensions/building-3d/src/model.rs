@@ -138,6 +138,12 @@ pub struct Scene {
     /// Half the size of the building's footprint bounding box, in metres —
     /// what the camera frames initially.
     pub building_radius: f64,
+    /// Every way (id and node list) that has a node in common with the
+    /// building's own ways: where a cut through a shared wall must also
+    /// insert its new node.
+    pub touching: Vec<(i64, Vec<i64>)>,
+    /// The members of the building relation, when the building is one.
+    pub relation_members: Option<Vec<(crate::world::MemberKind, i64, String)>>,
 }
 
 pub fn signed_area(ring: &[Pt]) -> f64 {

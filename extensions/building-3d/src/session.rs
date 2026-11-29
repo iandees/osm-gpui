@@ -6,15 +6,19 @@
 use glam::{Vec2, Vec3};
 
 use crate::camera::{self, least_obstructed, Hit, OrbitCamera, PickIndex, Ray};
-use crate::edit::{apply_vertical, drag_height, retag_heights, snap_height, VerticalEdit};
+use crate::edit::{
+    apply_vertical, dominant_angle, drag_height, rectangle, retag_heights, snap_height, snap_point,
+    VerticalEdit,
+};
 use crate::extrude::{plan_extrude, ExtrudeKind, ExtrudePlan, PlanNode, SegmentNode};
 use crate::mesh::{
-    build_building_mesh, build_context_mesh, FaceId, FaceKind, Mesh, MeshStyle, PickTri, SolidRef,
-    Vertex,
+    add_guide_line, add_preview_solid, build_building_mesh, build_context_mesh, FaceId, FaceKind,
+    Mesh, MeshStyle, PickTri, SolidRef, Vertex,
 };
-use crate::model::{Scene, Solid};
+use crate::model::{signed_area, Pt, Scene, Solid};
+use crate::plan::{self, Plan};
 use crate::raster::{draw, draw_lines, Frame};
-use crate::tags::{format_height, Heights};
+use crate::tags::{format_height, Heights, RoofShape};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -57,6 +61,19 @@ pub enum Input {
     Leave,
 }
 
+/// What a click or drag does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    /// Select parts; drag roofs and walls.
+    Select,
+    /// Drag a rectangle on a roof or the ground for a new part.
+    Draw,
+    /// Click twice across a roof to cut a part in two.
+    Split,
+    /// Click a wall to cut a part at that height.
+    SplitHeight,
+}
+
 /// What the host should be asked to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -69,6 +86,8 @@ pub enum Action {
         tags: Vec<(String, String)>,
         label: &'static str,
     },
+    /// Create, cut or restructure parts.
+    Plan(Plan),
     /// Reshape way `way_id`: create `new_nodes`, give it the node list
     /// `nodes` (`PlanNode::New(i)` is `new_nodes[i]`; `None` when the list
     /// stays as it is), and move the `moved` nodes. Positions are
@@ -90,6 +109,10 @@ pub struct Outcome {
     pub action: Option<Action>,
     /// A message for the status bar (the height being dragged to).
     pub status: Option<String>,
+    /// A hint or refusal to show, as a key under `status.` in the locales.
+    pub hint: Option<&'static str>,
+    /// The tool changed.
+    pub tool: Option<Tool>,
 }
 
 /// A press is a click, not a drag, until it moves this far (pixels).
@@ -118,6 +141,15 @@ struct Wall {
     kind: ExtrudeKind,
 }
 
+/// A rectangle being drawn for a new part.
+#[derive(Clone, Debug)]
+struct Rect {
+    base_z: f64,
+    start: Pt,
+    end: Pt,
+    angle: f64,
+}
+
 /// What a press landed on that a drag would change.
 #[derive(Clone, Copy, Debug)]
 enum Grab {
@@ -136,6 +168,10 @@ struct Drag {
     grab: Option<Grab>,
     vertical: Option<Vertical>,
     wall: Option<Wall>,
+    /// Where a rectangle for a new part starts (Draw): its base height,
+    /// corner and the direction of its sides.
+    draw: Option<(f64, Pt, f64)>,
+    rect: Option<Rect>,
 }
 
 const SKY: [u8; 4] = [196, 214, 232, 255];
@@ -151,6 +187,11 @@ pub struct Session {
     hover: Option<FaceId>,
     selected: Option<usize>,
     drag: Option<Drag>,
+    tool: Tool,
+    /// The first click of a Split: the part and the point on its roof.
+    split_start: Option<(usize, Vec3)>,
+    /// Where the pointer is on the first thing under it.
+    hover_point: Option<Vec3>,
     /// A part as just edited, shown until the data comes back with it.
     pending: Option<(usize, Solid)>,
     frame: Frame,
@@ -214,6 +255,9 @@ impl Session {
             hover: None,
             selected: None,
             drag: None,
+            tool: Tool::Select,
+            split_start: None,
+            hover_point: None,
             pending: None,
             frame: Frame::new(size.0 as usize, size.1 as usize),
             scene_radius,
@@ -271,6 +315,66 @@ impl Session {
         &self.camera
     }
 
+    pub fn tool(&self) -> Tool {
+        self.tool
+    }
+
+    /// Whether a Split has its first click and waits for the second.
+    pub fn splitting(&self) -> bool {
+        self.split_start.is_some()
+    }
+
+    /// Switch tools; the hint to show for the new one.
+    pub fn set_tool(&mut self, tool: Tool) -> &'static str {
+        self.tool = tool;
+        self.split_start = None;
+        self.drag = None;
+        match tool {
+            Tool::Select => "hint_select",
+            Tool::Draw => "hint_draw",
+            Tool::Split => "hint_split_first",
+            Tool::SplitHeight => "hint_split_height",
+        }
+    }
+
+    /// Whether the picture follows the pointer for this tool.
+    fn guide_follows_pointer(&self) -> bool {
+        match self.tool {
+            Tool::Split => self.split_start.is_some(),
+            Tool::SplitHeight => true,
+            _ => false,
+        }
+    }
+
+    /// The point of the ground plane or first face under (x, y).
+    fn hit_point(&self, x: f32, y: f32) -> Option<Vec3> {
+        match self.pick_hit(x, y) {
+            Some((_, p)) => Some(p),
+            None => self.ray(x, y).hit_horizontal(0.0),
+        }
+    }
+
+    /// Follow the pointer at (x, y) with the rectangle being drawn.
+    fn drag_rect(&mut self, x: f32, y: f32) {
+        let ray = self.ray(x, y);
+        let tolerance = self.snap_tolerance();
+        let snaps: Vec<Pt> = self
+            .scene
+            .building
+            .outline
+            .iter()
+            .chain(self.scene.building.parts.iter())
+            .flat_map(|p| p.ring.iter().copied())
+            .collect();
+        let Some(rect) = self.drag.as_mut().and_then(|d| d.rect.as_mut()) else {
+            return;
+        };
+        let Some(hit) = ray.hit_horizontal(rect.base_z as f32) else {
+            return;
+        };
+        rect.end = snap_point((hit.x as f64, hit.y as f64), &snaps, tolerance);
+    }
+
     /// Mark the part of the building that is selected in the app (by way
     /// id), if it is one of its parts.
     pub fn select_way(&mut self, way_id: Option<i64>) -> bool {
@@ -317,10 +421,6 @@ impl Session {
             (None, Some(b)) => Some((b.0, b.1)),
             (None, None) => None,
         }
-    }
-
-    fn pick(&self, x: f32, y: f32) -> Option<FaceId> {
-        self.pick_hit(x, y).map(|(f, _)| f)
     }
 
     /// Heights a vertical drag of part `except` snaps to: the ground and
@@ -468,6 +568,112 @@ impl Session {
         }
     }
 
+    /// Where a rectangle for a new part would start when pressed at (x, y):
+    /// on a roof (standing on it) or on the ground, with the direction of
+    /// the building's walls.
+    fn draw_start(&self, x: f32, y: f32) -> Option<(f64, Pt, f64)> {
+        let hit = self.pick_hit(x, y);
+        if let Some((face, point)) = hit {
+            if let (SolidRef::Part(i), FaceKind::Roof) = (face.solid, face.kind) {
+                let solid = self.scene.building.parts.get(i)?;
+                return Some((
+                    solid.heights.wall_top(),
+                    (point.x as f64, point.y as f64),
+                    dominant_angle(&solid.ring),
+                ));
+            }
+        }
+        let ground = self.ray(x, y).hit_horizontal(0.0)?;
+        let ring = self
+            .scene
+            .building
+            .outline
+            .as_ref()
+            .or(self.scene.building.parts.first())
+            .map(|s| s.ring.clone())
+            .unwrap_or_default();
+        Some((
+            0.0,
+            (ground.x as f64, ground.y as f64),
+            dominant_angle(&ring),
+        ))
+    }
+
+    fn rect_status(&self) -> Option<String> {
+        let r = self.drag.as_ref()?.rect.as_ref()?;
+        let c = rectangle(r.start, r.end, r.angle);
+        let side = |a: Pt, b: Pt| (b.0 - a.0).hypot(b.1 - a.1);
+        Some(format!(
+            "{} × {} m",
+            format_height(side(c[0], c[1])),
+            format_height(side(c[1], c[2]))
+        ))
+    }
+
+    /// A click (a press that did not become a drag) at (x, y).
+    fn click(&mut self, x: f32, y: f32, out: &mut Outcome) {
+        let hit = self.pick_hit(x, y);
+        let part_face = hit.and_then(|(face, point)| match face.solid {
+            SolidRef::Part(i) => Some((i, face.kind, point)),
+            SolidRef::Context(_) => None,
+        });
+        match self.tool {
+            Tool::Select | Tool::Draw => {
+                if let Some(way) = hit.and_then(|(f, _)| self.way_of(f)) {
+                    out.action = Some(Action::Select(way));
+                }
+            }
+            Tool::Split => match self.split_start {
+                None => match part_face {
+                    Some((i, FaceKind::Roof, point)) => {
+                        self.split_start = Some((i, point));
+                        out.hint = Some("hint_split_second");
+                        out.redraw = true;
+                    }
+                    _ => out.hint = Some("split_click_roof"),
+                },
+                Some((part, start)) => {
+                    // The cut runs over the roof plane of the first click.
+                    let Some(end) = self.hit_point(x, y) else {
+                        return;
+                    };
+                    self.split_start = None;
+                    self.tool = Tool::Select;
+                    out.tool = Some(Tool::Select);
+                    out.redraw = true;
+                    match plan::split_line(
+                        &self.scene,
+                        part,
+                        (start.x as f64, start.y as f64),
+                        (end.x as f64, end.y as f64),
+                    ) {
+                        Ok(p) => out.action = Some(Action::Plan(p)),
+                        Err(why) => out.hint = Some(why),
+                    }
+                }
+            },
+            Tool::SplitHeight => {
+                let Some((i, FaceKind::Wall(_), point)) = part_face else {
+                    out.hint = Some("split_height_click_wall");
+                    return;
+                };
+                let at = snap_height(
+                    point.z as f64,
+                    &self.snap_heights(i),
+                    self.snap_tolerance(),
+                    true,
+                );
+                self.tool = Tool::Select;
+                out.tool = Some(Tool::Select);
+                out.redraw = true;
+                match plan::split_height(&self.scene, i, at) {
+                    Ok(p) => out.action = Some(Action::Plan(p)),
+                    Err(why) => out.hint = Some(why),
+                }
+            }
+        }
+    }
+
     pub fn input(&mut self, input: Input) -> Outcome {
         let mut out = Outcome::default();
         match input {
@@ -475,7 +681,9 @@ impl Session {
                 let pan = button != Button::Left || mods.command || mods.alt;
                 // A press on a roof, underside or wall may become a drag
                 // that changes it.
-                let grab = if pan {
+                let drawing = self.tool == Tool::Draw && !pan;
+                let draw = if drawing { self.draw_start(x, y) } else { None };
+                let grab = if pan || drawing {
                     None
                 } else {
                     self.pick_hit(x, y)
@@ -513,6 +721,8 @@ impl Session {
                     grab,
                     vertical: None,
                     wall: None,
+                    draw,
+                    rect: None,
                 });
             }
             Input::Move { x, y, held } => match self.drag.as_mut() {
@@ -543,8 +753,20 @@ impl Session {
                             }
                             None => {}
                         }
+                        if let Some((base_z, start, angle)) = drag.draw {
+                            drag.rect = Some(Rect {
+                                base_z,
+                                start,
+                                end: start,
+                                angle,
+                            });
+                        }
                     }
-                    if drag.vertical.is_some() {
+                    if drag.rect.is_some() {
+                        self.drag_rect(x, y);
+                        out.redraw = true;
+                        out.status = self.rect_status();
+                    } else if drag.vertical.is_some() {
                         self.drag_vertical(x, y);
                         out.redraw = true;
                         out.status = self.vertical_status();
@@ -563,8 +785,12 @@ impl Session {
                 }
                 _ => {
                     self.drag = None;
-                    let hover = self.pick(x, y);
-                    if hover != self.hover {
+                    let hit = self.pick_hit(x, y);
+                    let hover = hit.map(|(f, _)| f);
+                    let point = hit.map(|(_, p)| p);
+                    let moved_guide = self.guide_follows_pointer() && point != self.hover_point;
+                    self.hover_point = point;
+                    if hover != self.hover || moved_guide {
                         self.hover = hover;
                         out.redraw = true;
                     }
@@ -575,7 +801,17 @@ impl Session {
                     if drag.button != button || button != Button::Left {
                         return out;
                     }
-                    if let Some(v) = drag.vertical {
+                    if let Some(r) = drag.rect {
+                        out.redraw = true;
+                        let corners = rectangle(r.start, r.end, r.angle);
+                        if signed_area(&corners).abs() >= 0.5 {
+                            out.action =
+                                Some(Action::Plan(plan::new_part(&self.scene, corners, r.base_z)));
+                        }
+                        self.tool = Tool::Select;
+                        out.tool = Some(Tool::Select);
+                        out.hint = Some("hint_select");
+                    } else if let Some(v) = drag.vertical {
                         let part = self.scene.building.parts.get(v.part);
                         if let Some(part) = part.filter(|p| p.heights != v.current) {
                             out.action = Some(Action::SetTags {
@@ -615,9 +851,7 @@ impl Session {
                             }
                         }
                     } else if !drag.moved {
-                        if let Some(way) = self.pick(x, y).and_then(|f| self.way_of(f)) {
-                            out.action = Some(Action::Select(way));
-                        }
+                        self.click(x, y, &mut out);
                     }
                 }
             }
@@ -643,6 +877,7 @@ impl Session {
         let overrides = self.overrides();
         let mut building = build_building_mesh(&self.scene, &style, &overrides);
         self.building_tris = std::mem::take(&mut building.tris);
+        self.add_tool_guides(&mut building);
 
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let vp = self.camera.view_proj(aspect, self.scene_radius);
@@ -657,6 +892,64 @@ impl Session {
         draw_lines(&mut self.frame, &self.context, vp);
         draw_lines(&mut self.frame, &building, vp);
         &self.frame
+    }
+
+    /// What the current tool shows over the building: the rectangle being
+    /// drawn, the line a Split would cut along, the height a Stack would cut
+    /// at.
+    fn add_tool_guides(&self, m: &mut Mesh) {
+        if let Some(r) = self.drag.as_ref().and_then(|d| d.rect.as_ref()) {
+            let corners = rectangle(r.start, r.end, r.angle);
+            if signed_area(&corners).abs() > 1e-3 {
+                add_preview_solid(
+                    m,
+                    &Solid {
+                        way_id: 0,
+                        node_ids: Vec::new(),
+                        movable: Vec::new(),
+                        ring: corners.to_vec(),
+                        heights: Heights {
+                            min_height: r.base_z,
+                            height: r.base_z + 0.3,
+                            roof_height: 0.0,
+                        },
+                        roof: RoofShape::Flat,
+                        tags: Default::default(),
+                        wall_colour: None,
+                        roof_colour: None,
+                        is_outline: false,
+                    },
+                );
+            }
+        }
+        match (self.tool, self.split_start, self.hover_point) {
+            (Tool::Split, Some((_, start)), Some(end)) => {
+                let a = start + Vec3::Z * 0.05;
+                let b = Vec3::new(end.x, end.y, start.z + 0.05);
+                // Long enough to show the whole cut.
+                let dir = (b - a).normalize_or_zero();
+                let reach = self.scene.building_radius as f32 * 2.5;
+                add_guide_line(m, a - dir * reach, a + dir * reach);
+            }
+            (Tool::SplitHeight, _, Some(point)) => {
+                let wall = self.hover.and_then(|f| match (f.solid, f.kind) {
+                    (SolidRef::Part(i), FaceKind::Wall(_)) => self.scene.building.parts.get(i),
+                    _ => None,
+                });
+                if let Some(solid) = wall {
+                    let n = solid.ring.len();
+                    for k in 0..n {
+                        let (p, q) = (solid.ring[k], solid.ring[(k + 1) % n]);
+                        add_guide_line(
+                            m,
+                            Vec3::new(p.0 as f32, p.1 as f32, point.z),
+                            Vec3::new(q.0 as f32, q.1 as f32, point.z),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn frame(&self) -> &Frame {
@@ -950,6 +1243,110 @@ mod tests {
         assert_eq!(new_nodes.len(), 2, "two copies at the pulled edge");
         assert!(moved.is_empty());
         assert_eq!(nodes.expect("a longer list").len(), 7);
+    }
+
+    fn click_at(s: &mut Session, at: Vec2) -> Outcome {
+        s.input(Input::Down {
+            x: at.x,
+            y: at.y,
+            button: Button::Left,
+            mods: Mods::default(),
+        });
+        s.input(Input::Up {
+            x: at.x,
+            y: at.y,
+            button: Button::Left,
+        })
+    }
+
+    fn plan_of(out: &Outcome) -> &Plan {
+        match &out.action {
+            Some(Action::Plan(p)) => p,
+            other => panic!("expected a plan, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn drawing_a_rectangle_on_the_ground_makes_a_new_part() {
+        let mut s = Session::new(scene(), (640, 480));
+        s.render();
+        assert_eq!(s.set_tool(Tool::Draw), "hint_draw");
+        let c = s.scene.building.parts[0].centroid();
+        // Open ground east of the building.
+        let from = s
+            .project(Vec3::new(c.0 as f32 + 45.0, c.1 as f32, 0.0))
+            .unwrap();
+        s.input(Input::Down {
+            x: from.x,
+            y: from.y,
+            button: Button::Left,
+            mods: Mods::default(),
+        });
+        let mut size = None;
+        for step in 1..=4 {
+            let out = s.input(Input::Move {
+                x: from.x + 14.0 * step as f32,
+                y: from.y + 9.0 * step as f32,
+                held: Some(Button::Left),
+            });
+            assert!(out.redraw);
+            size = out.status.or(size);
+            s.render();
+        }
+        assert!(size.unwrap().contains('×'));
+        let out = s.input(Input::Up {
+            x: from.x + 56.0,
+            y: from.y + 36.0,
+            button: Button::Left,
+        });
+        let plan = plan_of(&out);
+        assert_eq!(plan.label, "new_part");
+        assert_eq!(
+            plan.ops
+                .iter()
+                .filter(|o| matches!(o, plan::Op::CreateNode { .. }))
+                .count(),
+            4
+        );
+        assert_eq!(out.tool, Some(Tool::Select), "the tool is used up");
+        assert_eq!(s.tool(), Tool::Select);
+    }
+
+    #[test]
+    fn two_clicks_across_a_roof_cut_the_part() {
+        let mut s = Session::new(scene(), (640, 480));
+        s.render();
+        s.set_tool(Tool::Split);
+        let part = s.scene.building.parts[0].clone();
+        let (c, top) = (part.centroid(), part.heights.height as f32);
+        let on_roof = |dy: f64| {
+            s.project(Vec3::new(c.0 as f32, (c.1 + dy) as f32, top))
+                .unwrap()
+        };
+        let (first, second) = (on_roof(-6.0), on_roof(6.0));
+        // The first click only starts the cut; a click off the roof is told so.
+        let off = click_at(&mut s, Vec2::new(5.0, 5.0));
+        assert_eq!(off.hint, Some("split_click_roof"));
+        let out = click_at(&mut s, first);
+        assert_eq!(out.hint, Some("hint_split_second"));
+        assert!(out.action.is_none());
+        let out = click_at(&mut s, second);
+        let plan = plan_of(&out);
+        assert_eq!(plan.label, "split");
+        assert_eq!(out.tool, Some(Tool::Select));
+    }
+
+    #[test]
+    fn a_click_on_a_wall_stacks_the_part_at_that_height() {
+        let mut s = Session::new(scene(), (640, 480));
+        let (at, _) = visible_wall(&mut s);
+        s.set_tool(Tool::SplitHeight);
+        let off = click_at(&mut s, Vec2::new(5.0, 5.0));
+        assert_eq!(off.hint, Some("split_height_click_wall"));
+        let out = click_at(&mut s, at);
+        let plan = plan_of(&out);
+        assert_eq!(plan.label, "split_height");
+        assert_eq!(s.tool(), Tool::Select);
     }
 
     #[test]
