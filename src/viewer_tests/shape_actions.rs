@@ -702,3 +702,22 @@ fn a_held_shortcut_key_applies_the_transform_on_release_and_a_tap_keeps_it(
         })
         .unwrap();
 }
+
+// With nothing selected, a plain click on a way's segment in Extrude mode
+// picks that way, as in Improve Way mode.
+#[gpui::test]
+fn extrude_click_with_nothing_selected_selects_the_way(cx: &mut TestAppContext) {
+    let window = setup_network(cx);
+    window
+        .update(cx, |view, _window, _cx| {
+            let layer_id = view.active_layer.unwrap();
+            let (drag, up) = extrude_triangle_drag(view, layer_id, ExtrudeStyle::Reshape, 0.0);
+            view.set_selection(Vec::new());
+            view.enter_mode(osm_gpui::edit_mode::EditMode::Extrude);
+            view.set_extrude_drag(Some(drag));
+            assert!(view.mode_release(1, up));
+            assert_eq!(view.selected.len(), 1);
+            assert_eq!(view.selected[0].id, 108);
+        })
+        .unwrap();
+}
