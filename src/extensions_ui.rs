@@ -237,6 +237,7 @@ impl MapViewer {
         if !self.extensions.started {
             self.extensions.started = true;
             self.start_extensions(cx);
+            self.start_update_check(cx);
         }
         self.watch_extension_events(cx);
         self.load_panel_pictures(cx);

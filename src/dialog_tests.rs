@@ -65,6 +65,15 @@ fn openers() -> Vec<(&'static str, Opener)> {
         ("about", |v, w, cx| {
             v.dialogs.about_dialog = Some(cx.new(|cx| ui::about_dialog::AboutDialog::new(w, cx)));
         }),
+        ("update", |v, w, cx| {
+            v.dialogs.update_dialog = Some(cx.new(|cx| {
+                ui::update_dialog::UpdateDialog::new(
+                    ui::update_dialog::UpdateStatus::UpToDate,
+                    w,
+                    cx,
+                )
+            }));
+        }),
         ("settings", |v, w, cx| {
             v.dialogs.settings =
                 Some(cx.new(|cx| ui::settings_window::SettingsWindow::new(None, w, cx)));
@@ -300,6 +309,12 @@ fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
         about_dialog::AboutDialog::new,
         about_dialog::DialogEvent,
         about_dialog::DialogEvent::Closed
+    );
+    closes_on_escape!(
+        cx,
+        |w, cx| update_dialog::UpdateDialog::new(update_dialog::UpdateStatus::UpToDate, w, cx),
+        update_dialog::DialogEvent,
+        update_dialog::DialogEvent::Closed
     );
     closes_on_escape!(
         cx,

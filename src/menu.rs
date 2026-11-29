@@ -862,6 +862,7 @@ fn build_menus(
             name: APP_NAME.into(),
             items: vec![
                 MenuItem::action(tr!("menu.app.about", app = APP_NAME), ShowAbout),
+                MenuItem::action(tr!("menu.app.check_for_updates"), CheckForUpdates),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.app.settings"), OpenSettings),
                 MenuItem::separator(),
@@ -881,6 +882,10 @@ fn build_menus(
         edit_tail.push(MenuItem::separator());
         edit_tail.push(MenuItem::action(tr!("menu.app.settings"), OpenSettings));
         help_items.push(MenuItem::separator());
+        help_items.push(MenuItem::action(
+            tr!("menu.app.check_for_updates"),
+            CheckForUpdates,
+        ));
         help_items.push(MenuItem::action(
             tr!("menu.app.about", app = APP_NAME),
             ShowAbout,
@@ -1003,7 +1008,15 @@ fn build_menus(
 /// and the main window's title.
 pub(crate) const APP_NAME: &str = "osm-gpui";
 
-actions!(osm_gpui, [OpenMapFeaturesWiki, OpenProjectPage, ShowAbout]);
+actions!(
+    osm_gpui,
+    [
+        OpenMapFeaturesWiki,
+        OpenProjectPage,
+        ShowAbout,
+        CheckForUpdates
+    ]
+);
 
 /// Register the app-level (window-independent) handlers for the standard
 /// macOS app-menu items and the Help menu links.
@@ -1570,6 +1583,7 @@ mod tests {
         assert!(has::<Quit>(&actions));
         assert!(has::<OpenSettings>(&actions));
         assert!(has::<ShowAbout>(&actions));
+        assert!(has::<CheckForUpdates>(&actions));
         assert!(has::<OpenOsmFile>(&actions));
         assert!(has::<ExportOsmFile>(&actions));
         assert!(has::<DownloadFromOsm>(&actions));

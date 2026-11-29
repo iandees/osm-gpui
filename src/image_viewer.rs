@@ -556,16 +556,25 @@ impl MapViewer {
                 })
                 .children(arrows)
                 .child(
-                    div().absolute().top_3().right_3().child(
-                        Button::new("image-viewer-close")
-                            .ghost()
-                            .icon(IconName::Close)
-                            .tooltip(tr!("image_viewer.close"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.image_viewer = None;
-                                cx.notify();
-                            })),
-                    ),
+                    div()
+                        .absolute()
+                        .top_3()
+                        .right_3()
+                        .rounded_full()
+                        .bg(gpui::rgba(0x3c3c3cf2))
+                        .border_1()
+                        .border_color(gpui::rgba(0xffffff73))
+                        .child(
+                            Button::new("image-viewer-close")
+                                .ghost()
+                                .text_color(gpui::white())
+                                .icon(IconName::Close)
+                                .tooltip(tr!("image_viewer.close"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.image_viewer = None;
+                                    cx.notify();
+                                })),
+                        ),
                 )
                 .into_any_element(),
         )
