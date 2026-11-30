@@ -298,6 +298,8 @@ pub(crate) enum Dialog {
     RelationPicker,
     /// Create Parallel Way: enter the offset (see `create_parallel_ways`).
     ParallelOffset,
+    /// Terrace: enter how many parts to cut into (see `create_terrace`).
+    TerraceParts,
 }
 
 /// The interactive session an action starts.
@@ -676,6 +678,18 @@ pub(crate) const ACTIONS: &[SelectionAction] = &[
         is_applicable: |env| env.selected_ways().iter().any(|w| w.node_ids.len() >= 2),
         // The dialog's answer is applied by `create_parallel_ways`.
         run: Run::Dialog(Dialog::ParallelOffset),
+    },
+    SelectionAction {
+        id: "terrace",
+        shortcut_id: None,
+        fixed_shortcut: None,
+        needs_active_layer: true,
+        menu: MenuSlot::Tools,
+        destructive: false,
+        problem: None,
+        is_applicable: |env| !env.selected_ways().iter().all(|w| !is_four_cornered(w)),
+        // The dialog's answer is applied by `create_terrace`.
+        run: Run::Dialog(Dialog::TerraceParts),
     },
     SelectionAction {
         id: "copy_tags",
@@ -4225,6 +4239,100 @@ pub(crate) fn create_parallel_ways(
     })
 }
 
+/// Whether `way` is a closed ring of exactly four different nodes, which
+/// Terrace can cut into parts.
+fn is_four_cornered(way: &WayGeometry) -> bool {
+    let ids = &way.node_ids;
+    ids.len() == 5
+        && ids.first() == ids.last()
+        && (1..4).all(|i| ids[..i].iter().all(|&earlier| earlier != ids[i]))
+}
+
+/// Cut every selected four-cornered way of the active layer into `parts`
+/// equal strips (the dialog's answer; see `osm_gpui::terrace`). The first
+/// strip stays the original way (and keeps its relations); the others are new
+/// ways with a copy of its tags. Neighbouring strips share their dividing
+/// nodes. The strips become the selection. One undo step.
+pub(crate) fn create_terrace(
+    layers: &mut LayerManager,
+    selection: &[FeatureRef],
+    active: Option<LayerId>,
+    parts: usize,
+) -> Result<ActionOutcome, String> {
+    let (layer_id, editable) = active_editable_mut(layers, active)?;
+    let mut seen: Vec<WayId> = Vec::new();
+    let mut plans = Vec::new();
+    for way in selected_ways_in(editable, layer_id, selection) {
+        if !is_four_cornered(&way) || seen.contains(&way.way_id) {
+            continue;
+        }
+        seen.push(way.way_id);
+        let corners = [way.points[0], way.points[1], way.points[2], way.points[3]];
+        let layout = osm_gpui::terrace::layout(corners, parts)
+            .ok_or_else(|| tr!("action.terrace.hint").to_string())?;
+        let tags = editable
+            .feature_tags(&FeatureRef {
+                layer_id,
+                kind: FeatureKind::Way,
+                id: way.way_id.get(),
+            })
+            .unwrap_or_default();
+        plans.push((way, layout, tags));
+    }
+    if plans.is_empty() {
+        return Err(tr!("action.terrace.hint").to_string());
+    }
+
+    let (selected, ops) = record_edit(layer_id, editable, |rec| {
+        let mut selected = Vec::new();
+        for (way, layout, tags) in plans {
+            let q = |i: usize| way.node_ids[(i + layout.rotation) % 4];
+            // The nodes along each long edge: its two corners, with a new
+            // node at every point between them.
+            let along = |rec: &mut Recording<'_>, from: NodeId, to: NodeId, points: &[LatLon]| {
+                let mut ids = vec![from];
+                ids.extend(
+                    points[1..points.len() - 1]
+                        .iter()
+                        .map(|&at| rec.add_node(at)),
+                );
+                ids.push(to);
+                ids
+            };
+            let a = along(rec, q(0), q(1), &layout.a);
+            let b = along(rec, q(3), q(2), &layout.b);
+            for i in 0..parts {
+                let ring = vec![a[i], a[i + 1], b[i + 1], b[i], a[i]];
+                let id = if i == 0 {
+                    rec.set_way_nodes(way.way_id, ring).map_err(refused)?;
+                    way.way_id
+                } else {
+                    rec.add_way(ring, tags.clone())
+                };
+                selected.push(FeatureRef {
+                    layer_id,
+                    kind: FeatureKind::Way,
+                    id: id.get(),
+                });
+            }
+        }
+        Ok(selected)
+    })?;
+
+    let label = tr_count!("action.terrace.done", seen.len(), parts = parts).to_string();
+    Ok(ActionOutcome {
+        undo: Some(UndoableAction::edit(
+            layer_id,
+            EditLabel::Text(label.clone()),
+            ops,
+        )),
+        status: label,
+        clear_selection: false,
+        select: Some(selected),
+        continue_way: None,
+    })
+}
+
 /// A small road network with server (positive) ids, shared by the tests here
 /// and in `viewer_tests`:
 ///
@@ -4433,6 +4541,7 @@ mod tests {
                 "rotate",
                 "scale",
                 "parallel",
+                "terrace",
                 "copy_tags",
                 "new_relation",
                 "create_multipolygon",
@@ -4997,6 +5106,85 @@ mod tests {
         let (_, ops) = edit_of(&out);
         assert_eq!(shape(ops), ["put", "way_nodes", "way_nodes"]);
         assert!(!n.applicable(&sel).contains(&"create_junction"));
+    }
+
+    /// Way 20: a 0.0010 x 0.0002 degree tagged building (wide, so it is cut
+    /// into vertical strips); way 21 is an open way; way 22 has five corners.
+    fn terrace_net() -> Net {
+        let (lat, lon) = (crate::test_support::LAT, crate::test_support::LON);
+        net_over(
+            crate::test_support::Build::new()
+                .node_at(1, lat, lon)
+                .node_at(2, lat, lon + 0.001)
+                .node_at(3, lat + 0.0002, lon + 0.001)
+                .node_at(4, lat + 0.0002, lon)
+                .node_at(5, lat + 0.01, lon)
+                .node_at(6, lat + 0.01, lon + 0.001)
+                .node_at(7, lat + 0.011, lon + 0.001)
+                .node_at(8, lat + 0.011, lon)
+                .node_at(9, lat + 0.0105, lon - 0.0005)
+                .way(20, &[1, 2, 3, 4, 1], &[("building", "terrace")])
+                .way(21, &[5, 6, 7], &[])
+                .way(22, &[5, 6, 7, 8, 9, 5], &[])
+                .done(),
+        )
+    }
+
+    #[test]
+    fn terrace_cuts_a_four_cornered_way_into_equal_tagged_strips() {
+        let mut n = terrace_net();
+        let sel = n.ways(&[20]);
+        assert!(n.applicable(&sel).contains(&"terrace"));
+        let out = terrace(&mut n, &[20], 4).unwrap();
+        assert_eq!(out.status, "Cut 1 way into 4 parts");
+        let (_, ops) = edit_of(&out);
+        // 6 new nodes, 3 new ways, and the original way rewritten.
+        assert_eq!(ops.len(), 6 + 3 + 1);
+        let selected = out.select.unwrap();
+        assert_eq!(selected.len(), 4);
+        assert_eq!(selected[0].id, 20, "the first strip keeps the original way");
+        let mut shared = 0;
+        for (i, f) in selected.iter().enumerate() {
+            let ids = n.editable().way_node_ids(WayId(f.id)).unwrap();
+            assert_eq!((ids.len(), ids.first() == ids.last()), (5, true));
+            let tags = n.editable().feature_tags(f).unwrap();
+            assert_eq!(tags.get("building"), Some("terrace"));
+            // Each strip is a quarter of the width.
+            let lons: Vec<f64> = ids[..4]
+                .iter()
+                .map(|&id| n.editable().node_lat_lon(id).unwrap().lon)
+                .collect();
+            let (lo, hi) = lons
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+            assert!((hi - lo - 0.00025).abs() < 1e-9, "strip {i} is {}", hi - lo);
+            if i > 0 {
+                let before = n
+                    .editable()
+                    .way_node_ids(WayId(selected[i - 1].id))
+                    .unwrap();
+                shared += ids.iter().filter(|id| before.contains(id)).count();
+            }
+        }
+        // Neighbouring strips share their two dividing nodes; the closing
+        // node repeats one of them, so each of the three pairs counts three.
+        assert_eq!(shared, 3 * 3);
+    }
+
+    #[test]
+    fn terrace_only_applies_to_closed_four_cornered_ways() {
+        let n = terrace_net();
+        assert!(!n.applicable(&n.ways(&[21])).contains(&"terrace"));
+        assert!(!n.applicable(&n.ways(&[22])).contains(&"terrace"));
+        assert!(n.applicable(&n.ways(&[21, 20])).contains(&"terrace"));
+        let mut n = terrace_net();
+        assert!(terrace(&mut n, &[21], 3).is_err());
+        assert!(terrace(&mut n, &[20], 1).is_err(), "one part is no cut");
+    }
+
+    fn terrace(n: &mut Net, ways: &[i64], parts: usize) -> Result<ActionOutcome, String> {
+        let selection = n.ways(ways);
+        create_terrace(&mut n.layers, &selection, Some(n.layer_id), parts)
     }
 
     #[test]

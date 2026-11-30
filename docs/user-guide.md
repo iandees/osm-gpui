@@ -67,7 +67,7 @@ Pick a mode from the toolbar, the **Mode** menu, or the keyboard. Each mode show
 | Building | `B` | Three clicks draw a rectangular building. With a squared way selected, it aligns the new building to it. |
 | Extrude | `X` | Drag a way segment to reshape the way: pull out an L or push in a notch. Cmd/Ctrl-drag moves the segment; Alt-drag makes a new way. |
 | Arc | `V` | Click the start, click the end, move the mouse to bend the arc, and click to finish. |
-| Circle | `K` | Click to place the centre, then click again to set the radius; a preview follows the cursor. After placing the centre, scroll the wheel or press `[` and `]` to change how many nodes the circle has (3 to 360, default 24). The first node lands where you click. Cmd/Ctrl-scroll still zooms. |
+| Circle | `I` | Click to place the centre, then click again to set the radius; a preview follows the cursor. After placing the centre, scroll the wheel or press `[` and `]` to change how many nodes the circle has (3 to 360, default 24). The first node lands where you click. Cmd/Ctrl-scroll still zooms. |
 | Improve Way | `W` | With a way selected, click to move the nearest node to the cursor. Cmd/Ctrl/Alt-click inserts a node, and Cmd/Ctrl+Alt-click deletes the nearest node. Holding Shift locks the node being improved (and never picks another way) while you move the cursor. |
 
 Esc cancels what you are drawing or deselects. Delete or Backspace removes the selection.
@@ -80,6 +80,7 @@ Select features, then use the **Tools** menu or the right-click menu. Each actio
 - **Reverse Way** (`R`) flips direction (and direction-dependent tags).
 - **Join Ways** (`C`), **Split Way** (`P`), **Merge Nodes** (`M`) and **Straighten Way** (`T`) change how ways connect.
 - **Create Junction** (select two or more ways) adds a shared node, spliced into both ways, wherever they cross without already sharing one. Bridges, tunnels and ways on different `layer`s are left alone.
+- **Terrace…** cuts a selected closed way with exactly four corners, such as a row of houses, into 2 to 50 equal strips across its shorter direction. The first strip stays the original way; the others are new ways with a copy of its tags, and neighbouring strips share their dividing nodes.
 - **Separate Node** (`G`) and **Unjoin Node from Way** pull shared nodes apart; **Extend Way** (`E`) continues a way.
 - **Rotate Selection** (hold `⇧⌘`, or `Ctrl+Shift`, and move the pointer; release to apply) and **Scale Selection** (`D`) turn or resize the selected nodes and ways about their centre. Rotate follows the pointer around the centre. For Scale, hold the key and move the pointer, then release it to apply; or tap the key, move the pointer, and click or press Enter. Scale follows its distance from the centre (Shift snaps to 5%). Esc cancels.
 - **Extract Point** moves POI tags from a building onto a new node.
