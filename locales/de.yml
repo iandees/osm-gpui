@@ -747,6 +747,15 @@ action:
       other: "Knoten in %{count} Kopien aufgetrennt"
     error:
       restriction: "Abtrennen nicht möglich: Weg %{way} gehört zur Abbiegebeschränkung %{relation}, die ihn am Via-Knoten braucht"
+  create_junction:
+    label: "Kreuzung erstellen"
+    hint: "Zwei oder mehr sich kreuzende Wege auswählen, um jeder Kreuzung einen gemeinsamen Knoten zu geben"
+    done:
+      one: "%{count} Kreuzung erstellt"
+      other: "%{count} Kreuzungen erstellt"
+    error:
+      none: "Die ausgewählten Wege kreuzen sich nicht, ohne bereits einen Knoten zu teilen"
+      grade_separated: "Die sich kreuzenden Wege sind Brücken, Tunnel oder liegen auf verschiedenen Ebenen und wurden daher nicht verändert"
   unjoin:
     label: "Knoten vom Weg lösen"
     hint: "Einen Knoten und einen Weg wählen, zu dem er gehört (und den ein anderer Weg mitnutzt), damit dieser Weg eine eigene Kopie des Knotens bekommt"
