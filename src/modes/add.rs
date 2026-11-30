@@ -73,7 +73,7 @@ pub(super) fn hover_snap_target(
     }
     view.active_layer.and_then(|layer_id| {
         let sources = view.add_snap_sources(layer_id);
-        view.find_snap_target(layer_id, pos, None, &sources, view.add_progress().is_some())
+        view.find_snap_target(layer_id, pos, None, &sources, true)
     })
 }
 
@@ -141,7 +141,7 @@ impl MapViewer {
 
         // Clicking an existing node connects the in-progress way to it.
         // Skipped when a snapping-off modifier is held.
-        if !ctrl_held && self.add_progress().is_some() {
+        if !ctrl_held {
             let per_layer = self.layer_manager.hit_test_all(&self.viewport, screen_pt);
             let sources = self.add_snap_sources(layer_id);
             let node_allowed = |id: NodeId| {
@@ -171,6 +171,26 @@ impl MapViewer {
                             )
                         })
                 });
+            if let (Some(node_id), None) = (hit_node, self.add_progress()) {
+                // First click on an existing node: start the new way from
+                // that node. Splicing a fresh node in here would stack a
+                // duplicate on top of it, a zero-length segment in the way.
+                self.set_add_progress(Some(AddProgress {
+                    way_id: None,
+                    last_node_id: node_id,
+                    at_start: false,
+                }));
+                self.selected = vec![osm_gpui::selection::FeatureRef {
+                    layer_id,
+                    kind: osm_gpui::selection::FeatureKind::Node,
+                    id: node_id.get(),
+                }];
+                self.fields_panel.fields_text_inputs.clear();
+                self.fields_panel.fields_text_subscribed.clear();
+                self.fields_panel.fields_open_combo = None;
+                self.fields_panel.fields_promoted_more_fields.clear();
+                return;
+            }
             if let Some(node_id) = hit_node {
                 let at_start = self.add_progress().is_some_and(|p| p.at_start);
                 let way_id = self.add_extend_or_start_way(layer_id, node_id, Vec::new(), None);
