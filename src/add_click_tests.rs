@@ -459,3 +459,87 @@ fn second_click_on_an_osm_node_under_a_reference_vertex_connects_to_the_osm_node
         let _ = base_pending;
     });
 }
+
+fn way_nodes_of(view: &MapViewer, layer: LayerId, way: i64) -> Vec<NodeId> {
+    view.layer_manager
+        .find_layer(layer)
+        .and_then(|l| l.as_editable())
+        .and_then(|e| e.way_node_ids(WayId(way)))
+        .unwrap()
+}
+
+// A slow second click on the node just placed must not repeat it in the way.
+#[gpui::test]
+fn clicking_the_last_node_again_adds_nothing(cx: &mut TestAppContext) {
+    with_refs(
+        cx,
+        |_| vec![],
+        |view, _w, _cx, layer| {
+            view.handle_add_click(screen(view, A_V1), false);
+            view.handle_add_click(screen(view, A_V2), false);
+            let way = view.selected[0].id;
+            let before = state(view, layer);
+            view.handle_add_click(screen(view, A_V2), false);
+            assert_eq!(state(view, layer), before);
+            assert_eq!(way_nodes_of(view, layer, way).len(), 2);
+            // Drawing carries on from the same node.
+            assert!(view.add_progress().is_some_and(|p| p.way_id.is_some()));
+        },
+    );
+}
+
+// Closing a two-node way back onto its first node would make a ring of two
+// distinct nodes.
+#[gpui::test]
+fn a_two_node_way_is_not_closed_onto_its_first_node(cx: &mut TestAppContext) {
+    with_refs(
+        cx,
+        |_| vec![],
+        |view, _w, _cx, layer| {
+            view.handle_add_click(screen(view, A_V1), false);
+            view.handle_add_click(screen(view, A_V2), false);
+            let way = view.selected[0].id;
+            let before = state(view, layer);
+            view.handle_add_click(screen(view, A_V1), false);
+            assert_eq!(state(view, layer), before);
+            assert_eq!(way_nodes_of(view, layer, way).len(), 2);
+            assert!(view.add_progress().is_some());
+        },
+    );
+}
+
+// The second click of a new way on the lone first node makes no way.
+#[gpui::test]
+fn a_second_click_on_the_lone_first_node_makes_no_way(cx: &mut TestAppContext) {
+    with_refs(
+        cx,
+        |_| vec![],
+        |view, _w, _cx, layer| {
+            view.handle_add_click(screen(view, A_V1), false);
+            let before = state(view, layer);
+            view.handle_add_click(screen(view, A_V1), false);
+            assert_eq!(state(view, layer), before);
+            assert!(view.add_progress().is_some_and(|p| p.way_id.is_none()));
+        },
+    );
+}
+
+// With three nodes, clicking the first one still closes the ring.
+#[gpui::test]
+fn a_three_node_way_still_closes_onto_its_first_node(cx: &mut TestAppContext) {
+    with_refs(
+        cx,
+        |_| vec![],
+        |view, _w, _cx, layer| {
+            view.handle_add_click(screen(view, A_V1), false);
+            view.handle_add_click(screen(view, A_V2), false);
+            view.handle_add_click(screen(view, MARKER), false);
+            let way = view.selected[0].id;
+            view.handle_add_click(screen(view, A_V1), false);
+            let nodes = way_nodes_of(view, layer, way);
+            assert_eq!(nodes.len(), 4);
+            assert_eq!(nodes.first(), nodes.last());
+            assert!(view.add_progress().is_none());
+        },
+    );
+}
