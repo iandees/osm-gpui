@@ -928,6 +928,15 @@ pub fn is_lane_key(key: &str) -> bool {
         || key.starts_with("parking:")
 }
 
+/// Whether `key` describes the lane structure itself (lane counts and
+/// per-lane tags). Pasting removes these when the clipboard lacks them, since
+/// stale per-lane values would disagree with the new lane count. Other copied
+/// keys (`oneway*`, `cycleway:*`, `parking:*`) are only overwritten, never
+/// removed, by a paste.
+fn is_lane_structure_key(key: &str) -> bool {
+    key.starts_with("lanes") || key.contains(":lanes")
+}
+
 /// The lane tags of `tags` as `key=value` lines, for copying.
 pub fn lane_tags_text(tags: &Tags) -> String {
     let mut pairs: Vec<_> = tags.iter().filter(|(k, _)| is_lane_key(k)).collect();
@@ -950,8 +959,10 @@ pub fn parse_lane_tags(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The changes that make `tags`' lane tags exactly `pasted`: new values set,
-/// lane tags missing from the paste removed.
+/// The changes that apply `pasted` to `tags`: new values set, and lane
+/// structure tags (`lanes*`, `*:lanes*`) missing from the paste removed.
+/// `oneway*`, `cycleway:*` and `parking:*` on the target are kept unless the
+/// paste carries them.
 pub fn paste_changes(tags: &Tags, pasted: &[(String, String)]) -> Vec<(String, Option<String>)> {
     let mut out: Vec<(String, Option<String>)> = pasted
         .iter()
@@ -961,7 +972,7 @@ pub fn paste_changes(tags: &Tags, pasted: &[(String, String)]) -> Vec<(String, O
     let mut gone: Vec<_> = tags
         .iter()
         .map(|(k, _)| k)
-        .filter(|k| is_lane_key(k) && !pasted.iter().any(|(pk, _)| pk == *k))
+        .filter(|k| is_lane_structure_key(k) && !pasted.iter().any(|(pk, _)| pk == *k))
         .collect();
     gone.sort();
     out.extend(gone.into_iter().map(|k| (k.clone(), None)));
@@ -990,6 +1001,78 @@ mod tests {
 
     fn unset(k: &str) -> (String, Option<String>) {
         (k.to_string(), None)
+    }
+
+    fn paste(target: &[(&str, &str)], clip: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
+        let clip: Vec<(String, String)> = clip
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let mut out = paste_changes(&Tags::from(target), &clip);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn paste_keeps_target_oneway() {
+        let out = paste(
+            &[("highway", "primary"), ("oneway", "yes"), ("lanes", "1")],
+            &[("lanes", "2")],
+        );
+        assert_eq!(out, vec![set("lanes", "2")]);
+    }
+
+    #[test]
+    fn paste_keeps_target_cycleway_and_parking() {
+        let out = paste(
+            &[
+                ("cycleway:left", "lane"),
+                ("parking:right", "lane"),
+                ("oneway:bicycle", "no"),
+            ],
+            &[("lanes", "2")],
+        );
+        assert_eq!(out, vec![set("lanes", "2")]);
+    }
+
+    #[test]
+    fn paste_removes_stale_per_lane_tags() {
+        let out = paste(
+            &[
+                ("lanes", "3"),
+                ("turn:lanes", "left|through|right"),
+                ("lanes:forward", "2"),
+            ],
+            &[("lanes", "2")],
+        );
+        assert_eq!(
+            out,
+            vec![
+                set("lanes", "2"),
+                unset("lanes:forward"),
+                unset("turn:lanes")
+            ]
+        );
+    }
+
+    #[test]
+    fn paste_applies_clipboard_oneway() {
+        let out = paste(&[("highway", "primary")], &[("oneway", "yes")]);
+        assert_eq!(out, vec![set("oneway", "yes")]);
+    }
+
+    #[test]
+    fn copy_then_paste_is_identity() {
+        let tags = Tags::from([
+            ("highway", "primary"),
+            ("oneway", "yes"),
+            ("lanes", "2"),
+            ("turn:lanes", "left|right"),
+            ("cycleway:right", "lane"),
+            ("parking:left", "no"),
+        ]);
+        let pasted = parse_lane_tags(&lane_tags_text(&tags));
+        assert!(paste_changes(&tags, &pasted).is_empty());
     }
 
     #[test]
@@ -1425,7 +1508,6 @@ mod tests {
             [
                 unset("lanes:forward"),
                 set("oneway", "yes"),
-                unset("parking:both"),
                 set("turn:lanes", "left|through|through;right"),
             ]
         );
