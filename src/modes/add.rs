@@ -139,6 +139,13 @@ impl MapViewer {
             }
         }
 
+        // A click on the node just placed, or one that would close a way of
+        // fewer than three nodes onto itself, would repeat a node or make a
+        // degenerate ring: ignore it.
+        if self.add_click_is_degenerate(layer_id, screen_pt) {
+            return;
+        }
+
         // Clicking an existing node connects the in-progress way to it.
         // Skipped when a snapping-off modifier is held.
         if !ctrl_held {
@@ -358,6 +365,43 @@ impl MapViewer {
         self.fields_panel.fields_text_subscribed.clear();
         self.fields_panel.fields_open_combo = None;
         self.fields_panel.fields_promoted_more_fields.clear();
+    }
+
+    /// Whether a click at `screen_pt` lands on the last-placed node, or on
+    /// another node of a way that has fewer than three nodes (closing it
+    /// would leave a ring of two distinct nodes). Such a click must not add
+    /// a node to the way, whatever the snapping modifiers.
+    fn add_click_is_degenerate(
+        &self,
+        layer_id: LayerId,
+        screen_pt: gpui::Point<gpui::Pixels>,
+    ) -> bool {
+        let Some(progress) = self.add_progress() else {
+            return false;
+        };
+        let Some(editable) = self
+            .layer_manager
+            .find_layer(layer_id)
+            .and_then(|l| l.as_editable())
+        else {
+            return false;
+        };
+        let near = |id: NodeId| {
+            editable.node_lat_lon(id).is_some_and(|geo| {
+                let p = self.viewport.geo_to_screen(geo);
+                (p.x - screen_pt.x)
+                    .to_f64()
+                    .hypot((p.y - screen_pt.y).to_f64())
+                    <= osm_gpui::layers::node_markers::FULL_HIT_RADIUS as f64
+            })
+        };
+        if near(progress.last_node_id) {
+            return true;
+        }
+        progress
+            .way_id
+            .and_then(|w| editable.way_node_ids(w))
+            .is_some_and(|nodes| nodes.len() < 3 && nodes.iter().copied().any(near))
     }
 
     /// Shared by the "continue clicking" and "connect to existing feature"

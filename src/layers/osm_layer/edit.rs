@@ -342,8 +342,11 @@ impl EditableLayer for OsmLayer {
         key: &str,
         value: &str,
     ) -> Result<(), EditError> {
+        // XML-illegal control characters can never be uploaded or autosaved.
+        let key = crate::osm_upload::strip_xml_illegal(key).into_owned();
+        let value = crate::osm_upload::strip_xml_illegal(value).into_owned();
         self.edit_tags(kind, id, |tags| {
-            tags.insert(key.to_string(), value.to_string());
+            tags.insert(key, value);
         })
     }
 

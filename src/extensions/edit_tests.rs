@@ -6,13 +6,13 @@ use crate::coordinates::LatLon;
 use crate::edit_ops::Recording;
 use crate::extensions::edit::{apply_ops, Handles};
 use crate::extensions::runtime::{
-    EditOp, FeatureKind as K, FeatureRef as R, LatLon as L, NewNode, NewWay, NodeMove, TagEdit,
-    WayNodes,
+    EditOp, FeatureKind as K, FeatureRef as R, LatLon as L, Member, NewNode, NewWay, NodeMove,
+    RelationMembers, TagEdit, WayNodes,
 };
-use crate::ids::{NodeId, WayId};
+use crate::ids::{NodeId, RelationId, WayId};
 use crate::layers::osm_layer::OsmLayer;
 use crate::layers::{EditableLayer, LayerId};
-use crate::osm::{OsmData, OsmNode, OsmWay};
+use crate::osm::{MemberType, OsmData, OsmMember, OsmNode, OsmRelation, OsmWay};
 use crate::tags::Tags;
 
 fn layer() -> OsmLayer {
@@ -191,4 +191,164 @@ fn bad_handles_and_positions_are_refused() {
         apply_ops(&mut rec, &[node(-1, 0.0)], &mut handles).is_err(),
         "a handle may be used once"
     );
+}
+
+fn relation_layer() -> OsmLayer {
+    let mut d = (*layer().get_osm_data().unwrap()).clone();
+    let member = |member_type, reference| OsmMember {
+        member_type,
+        reference,
+        role: String::new(),
+    };
+    d.nodes.insert(
+        NodeId(-7),
+        OsmNode {
+            id: NodeId(-7),
+            lat: 0.0,
+            lon: 0.0,
+            version: 0,
+            tags: Tags::new(),
+        },
+    );
+    for (id, members) in [
+        (20, vec![member(MemberType::Way, 10)]),
+        (21, vec![member(MemberType::Relation, 20)]),
+        (22, vec![]),
+    ] {
+        d.relations.push(OsmRelation {
+            id: RelationId(id),
+            members,
+            version: 1,
+            tags: Tags::new(),
+        });
+    }
+    OsmLayer::new_with_data(LayerId(1), "L", Arc::new(d))
+}
+
+fn set_members(id: i64, members: Vec<(K, i64, &str)>) -> EditOp {
+    EditOp::SetRelationMembers(RelationMembers {
+        id,
+        members: members
+            .into_iter()
+            .map(|(kind, id, role)| Member {
+                kind,
+                id,
+                role: role.to_string(),
+            })
+            .collect(),
+    })
+}
+
+/// Apply `ops` to a fresh relation layer; the error, with nothing applied.
+fn refused(ops: &[EditOp]) -> String {
+    let mut layer = relation_layer();
+    let before = (*layer.get_osm_data().unwrap()).clone();
+    let mut rec = Recording::new(LayerId(1), &mut layer);
+    let mut handles = Handles::new();
+    let err = apply_ops(&mut rec, ops, &mut handles).unwrap_err();
+    rec.roll_back();
+    assert_eq!(*layer.get_osm_data().unwrap(), before);
+    err
+}
+
+#[test]
+fn relation_members_that_exist_are_accepted() {
+    let mut layer = relation_layer();
+    let mut rec = Recording::new(LayerId(1), &mut layer);
+    let mut handles = Handles::new();
+    apply_ops(
+        &mut rec,
+        &[
+            EditOp::CreateNode(NewNode {
+                handle: -1,
+                at: L { lat: 0.0, lon: 0.0 },
+                tags: vec![],
+            }),
+            set_members(
+                22,
+                vec![
+                    (K::Node, -1, "label"),
+                    (K::Way, 10, "outer"),
+                    (K::Way, 10, "outer"),
+                    (K::Relation, 20, ""),
+                ],
+            ),
+        ],
+        &mut handles,
+    )
+    .unwrap();
+    drop(rec);
+    let data = layer.get_osm_data().unwrap();
+    let relation = data.relations.iter().find(|r| r.id.get() == 22).unwrap();
+    assert_eq!(relation.members.len(), 4);
+    assert_eq!(relation.members[0].reference, handles[&-1]);
+}
+
+#[test]
+fn relation_members_must_exist() {
+    assert!(refused(&[set_members(22, vec![(K::Node, 99, "")])]).contains("99"));
+    assert!(refused(&[set_members(22, vec![(K::Way, 99, "")])]).contains("99"));
+    assert!(refused(&[set_members(22, vec![(K::Relation, 99, "")])]).contains("99"));
+    assert!(refused(&[set_members(99, vec![])]).contains("99"));
+}
+
+#[test]
+fn relations_may_not_contain_themselves_or_form_cycles() {
+    assert!(refused(&[set_members(22, vec![(K::Relation, 22, "")])]).contains("itself"));
+    // 21 contains 20, so 20 may not contain 21.
+    assert!(refused(&[set_members(20, vec![(K::Relation, 21, "")])]).contains("contains it"));
+}
+
+#[test]
+fn member_roles_are_at_most_255_characters() {
+    let long = "r".repeat(256);
+    assert!(refused(&[set_members(22, vec![(K::Way, 10, &long)])]).contains("role"));
+    let fits = "r".repeat(255);
+    let mut layer = relation_layer();
+    let mut rec = Recording::new(LayerId(1), &mut layer);
+    apply_ops(
+        &mut rec,
+        &[set_members(22, vec![(K::Way, 10, &fits)])],
+        &mut Handles::new(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn tags_must_have_a_key_and_fit_the_servers_limit() {
+    let long = "v".repeat(256);
+    let set = |tags| {
+        EditOp::SetTags(TagEdit {
+            target: R {
+                kind: K::Way,
+                id: 10,
+            },
+            tags,
+        })
+    };
+    assert!(refused(&[set(vec![tag("", "x")])]).contains("empty"));
+    assert!(refused(&[set(vec![tag("k", &long)])]).contains("too long"));
+    assert!(refused(&[set(vec![tag(&long, "v")])]).contains("too long"));
+    let way = EditOp::CreateWay(NewWay {
+        handle: -1,
+        nodes: vec![1, 2],
+        tags: vec![tag("k", &long)],
+    });
+    assert!(refused(&[way]).contains("too long"));
+    let node = EditOp::CreateNode(NewNode {
+        handle: -1,
+        at: L { lat: 0.0, lon: 0.0 },
+        tags: vec![tag("", "v")],
+    });
+    assert!(refused(&[node]).contains("empty"));
+}
+
+#[test]
+fn a_handle_may_not_be_an_id_already_in_the_layer() {
+    let node = EditOp::CreateNode(NewNode {
+        handle: -7,
+        at: L { lat: 0.0, lon: 0.0 },
+        tags: vec![],
+    });
+    assert!(refused(&[node]).contains("-7"));
 }

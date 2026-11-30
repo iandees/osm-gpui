@@ -112,7 +112,7 @@ An assertion that does not hold fails the run with a message naming the line.
 
 | Op | Description |
 |---|---|
-| `assert_mode select\|add\|building\|extrude\|arc\|improve` | The active edit mode. |
+| `assert_mode select\|add\|building\|extrude\|arc\|circle\|improve` | The active edit mode. |
 | `assert_selected none\|node ID\|way ID\|relation ID` | Exactly that one feature is selected, or nothing is. |
 | `assert_selected_count COUNT` | Exactly COUNT features are selected. |
 | `assert_selected_at LAT LON [tol=METRES]` | Exactly one node is selected, within the tolerance (default 0.5 m) of the point. |

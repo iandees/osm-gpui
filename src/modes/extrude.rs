@@ -245,6 +245,11 @@ impl MapViewer {
         let cursor_geo = self.viewport.screen_to_geo(up_pos);
 
         let (far_a, far_b) = self.rectangle_from_geo_edge(a_geo, b_geo, cursor_geo);
+        // Dropped on the edge's own line (or on a zero-length edge) the new
+        // nodes would sit on top of the old ones: make nothing.
+        if self.too_close_on_screen(a_geo, far_a) || self.too_close_on_screen(b_geo, far_b) {
+            return;
+        }
         let Some(layer) = self.layer_manager.find_layer_mut(drag.layer) else {
             return;
         };

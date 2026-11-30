@@ -16,6 +16,7 @@
 pub(crate) mod add;
 pub(crate) mod arc;
 pub(crate) mod building;
+pub(crate) mod circle;
 #[cfg(test)]
 mod escape_tests;
 pub(crate) mod extrude;
@@ -37,6 +38,7 @@ pub(crate) use add::{AddProgress, AddState};
 pub(crate) use arc::ArcPoint;
 pub(crate) use arc::{ArcProgress, ArcState};
 pub(crate) use building::{BuildingPress, BuildingProgress, BuildingReference, BuildingState};
+pub(crate) use circle::{CircleProgress, CircleState};
 #[cfg(test)]
 pub(crate) use extrude::ExtrudeStyle;
 pub(crate) use extrude::{ExtrudeDrag, ExtrudeState};
@@ -54,6 +56,7 @@ pub(crate) enum ModeState {
     Building(BuildingState),
     Extrude(ExtrudeState),
     Arc(ArcState),
+    Circle(CircleState),
     Improve(ImproveState),
 }
 
@@ -66,6 +69,7 @@ impl ModeState {
             EditMode::Building => ModeState::Building(BuildingState::default()),
             EditMode::Extrude => ModeState::Extrude(ExtrudeState::default()),
             EditMode::Arc => ModeState::Arc(ArcState::default()),
+            EditMode::Circle => ModeState::Circle(CircleState::default()),
             EditMode::Improve => ModeState::Improve(ImproveState),
         }
     }
@@ -77,6 +81,7 @@ impl ModeState {
             ModeState::Building(_) => EditMode::Building,
             ModeState::Extrude(_) => EditMode::Extrude,
             ModeState::Arc(_) => EditMode::Arc,
+            ModeState::Circle(_) => EditMode::Circle,
             ModeState::Improve(_) => EditMode::Improve,
         }
     }
@@ -90,6 +95,7 @@ impl ModeState {
             ModeState::Building(s) => s.reset_progress(),
             ModeState::Extrude(s) => *s = ExtrudeState::default(),
             ModeState::Arc(s) => *s = ArcState::default(),
+            ModeState::Circle(s) => *s = CircleState::default(),
         }
     }
 
@@ -102,6 +108,7 @@ impl ModeState {
             ModeState::Add(s) => s.is_drawing(),
             ModeState::Building(s) => s.is_drawing(),
             ModeState::Arc(s) => s.is_drawing(),
+            ModeState::Circle(s) => s.is_drawing(),
         }
     }
 }
@@ -134,28 +141,35 @@ state_accessors!(
     AddState,
     add,
     add_mut,
-    [Select, Building, Extrude, Arc, Improve]
+    [Select, Building, Extrude, Arc, Circle, Improve]
 );
 state_accessors!(
     Building,
     BuildingState,
     building,
     building_mut,
-    [Select, Add, Extrude, Arc, Improve]
+    [Select, Add, Extrude, Arc, Circle, Improve]
 );
 state_accessors!(
     Arc,
     ArcState,
     arc,
     arc_mut,
-    [Select, Add, Building, Extrude, Improve]
+    [Select, Add, Building, Extrude, Circle, Improve]
 );
 state_accessors!(
     Extrude,
     ExtrudeState,
     extrude,
     extrude_mut,
-    [Select, Add, Building, Arc, Improve]
+    [Select, Add, Building, Arc, Circle, Improve]
+);
+state_accessors!(
+    Circle,
+    CircleState,
+    circle,
+    circle_mut,
+    [Select, Add, Building, Extrude, Arc, Improve]
 );
 
 /// Accessors for one mode's slot on `MapViewer`: `get` reads it, `take`
@@ -201,6 +215,9 @@ mode_slot!(building, building_mut, press, BuildingPress, set set_building_press)
 mode_slot!(arc, arc_mut, progress, ArcProgress, get arc_progress);
 mode_slot!(arc, arc_mut, progress, ArcProgress, take take_arc_progress);
 mode_slot!(arc, arc_mut, progress, ArcProgress, set set_arc_progress);
+mode_slot!(circle, circle_mut, progress, CircleProgress, get circle_progress);
+mode_slot!(circle, circle_mut, progress, CircleProgress, take take_circle_progress);
+mode_slot!(circle, circle_mut, progress, CircleProgress, set set_circle_progress);
 mode_slot!(extrude, extrude_mut, drag, ExtrudeDrag, get extrude_drag);
 mode_slot!(extrude, extrude_mut, drag, ExtrudeDrag, take take_extrude_drag);
 mode_slot!(extrude, extrude_mut, drag, ExtrudeDrag, set set_extrude_drag);
@@ -213,6 +230,7 @@ pub(crate) fn cursor(mode: EditMode, hovering: bool) -> CursorStyle {
         EditMode::Building => building::cursor(),
         EditMode::Extrude => extrude::cursor(),
         EditMode::Arc => arc::cursor(),
+        EditMode::Circle => circle::cursor(),
         EditMode::Improve => improve::cursor(),
     }
 }
@@ -246,6 +264,7 @@ impl crate::MapViewer {
             ModeState::Select(_)
             | ModeState::Add(_)
             | ModeState::Arc(_)
+            | ModeState::Circle(_)
             | ModeState::Improve(_) => false,
         };
         if !took_press {
@@ -263,6 +282,7 @@ impl crate::MapViewer {
             ModeState::Select(_)
             | ModeState::Add(_)
             | ModeState::Arc(_)
+            | ModeState::Circle(_)
             | ModeState::Improve(_) => false,
         }
     }
@@ -275,6 +295,7 @@ impl crate::MapViewer {
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
+            | ModeState::Circle(_)
             | ModeState::Improve(_) => false,
         }
     }
@@ -288,6 +309,7 @@ impl crate::MapViewer {
             | EditMode::Add
             | EditMode::Extrude
             | EditMode::Arc
+            | EditMode::Circle
             | EditMode::Improve => self.enter_mode(mode),
         }
     }
@@ -302,6 +324,7 @@ impl crate::MapViewer {
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
+            | ModeState::Circle(_)
             | ModeState::Improve(_) => false,
         }
     }
@@ -314,6 +337,7 @@ impl crate::MapViewer {
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
+            | ModeState::Circle(_)
             | ModeState::Improve(_) => false,
         }
     }
@@ -330,6 +354,7 @@ impl crate::MapViewer {
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
+            | ModeState::Circle(_)
             | ModeState::Improve(_) => None,
         }
     }
@@ -342,7 +367,8 @@ impl crate::MapViewer {
             | ModeState::Add(_)
             | ModeState::Building(_)
             | ModeState::Extrude(_)
-            | ModeState::Arc(_) => false,
+            | ModeState::Arc(_)
+            | ModeState::Circle(_) => false,
         }
     }
 
@@ -361,6 +387,7 @@ impl crate::MapViewer {
             ModeState::Add(_) => add::click(self, at, click_count, snapping_off),
             ModeState::Building(_) => building::click(self, at),
             ModeState::Arc(_) => arc::click(self, at, snapping_off),
+            ModeState::Circle(_) => circle::click(self, at, snapping_off),
             ModeState::Improve(_) => improve::click(self, at, cx),
             ModeState::Extrude(_) => extrude::click(),
         }
@@ -376,6 +403,7 @@ impl crate::MapViewer {
             ModeState::Building(_) => building::escape(self),
             ModeState::Extrude(_) => extrude::escape(self),
             ModeState::Arc(_) => arc::escape(self),
+            ModeState::Circle(_) => circle::escape(self),
             ModeState::Improve(_) => improve::escape(self),
         }
     }
@@ -410,6 +438,10 @@ impl crate::MapViewer {
                 arc::paint_preview(self, frame, window);
                 paint_snap(window);
             }
+            ModeState::Circle(_) => {
+                circle::paint_preview(self, frame, window);
+                paint_snap(window);
+            }
             ModeState::Improve(_) => {
                 improve::paint_preview(self, frame, window);
                 paint_snap(window);
@@ -418,7 +450,22 @@ impl crate::MapViewer {
     }
 }
 
+/// The shortest side (screen pixels) a rectangle drawn by Building or
+/// Extrude may have. Anything smaller would put corner nodes on top of each
+/// other.
+pub(crate) const MIN_RECTANGLE_SIDE_PX: f64 = 2.0;
+
 impl crate::MapViewer {
+    /// Whether the points `a` and `b` are closer than
+    /// [`MIN_RECTANGLE_SIDE_PX`] on screen.
+    pub(crate) fn too_close_on_screen(&self, a: LatLon, b: LatLon) -> bool {
+        let (pa, pb) = (
+            self.viewport.geo_to_screen(a),
+            self.viewport.geo_to_screen(b),
+        );
+        (pa.x - pb.x).to_f64().hypot((pa.y - pb.y).to_f64()) < MIN_RECTANGLE_SIDE_PX
+    }
+
     /// Compute the far 2 corners of a rectangle whose near edge is
     /// `a`..`b` (geo coordinates), offset by `cursor`'s perpendicular
     /// distance from that edge. The offset math is done in screen-pixel

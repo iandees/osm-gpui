@@ -370,6 +370,9 @@ impl<'a> Recording<'a> {
         key: &str,
         value: &str,
     ) -> Result<(), EditError> {
+        // Record what the layer will actually store.
+        let key = &*crate::osm_upload::strip_xml_illegal(key);
+        let value = &*crate::osm_upload::strip_xml_illegal(value);
         let before = self.tag_of(kind, id, key);
         self.layer.set_tag(kind, id, key, value)?;
         self.ops.push(EditOp::SetTag {

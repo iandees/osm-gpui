@@ -589,11 +589,12 @@ pub fn remove_member_at(
 /// `role`.
 pub fn set_member_role(members: &[OsmMember], index: usize, role: &str) -> Option<Vec<OsmMember>> {
     let current = members.get(index)?;
+    let role = crate::osm_upload::strip_xml_illegal(role);
     if current.role == role {
         return None;
     }
     let mut out = members.to_vec();
-    out[index].role = role.to_string();
+    out[index].role = role.into_owned();
     Some(out)
 }
 
