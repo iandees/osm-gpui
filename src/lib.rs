@@ -17,6 +17,7 @@ pub mod changeset_tags;
 pub mod circle;
 pub mod civil_date;
 pub mod coordinates;
+pub mod crossings;
 pub mod custom_imagery_store;
 pub mod download_bounds;
 pub mod edit_mode;
