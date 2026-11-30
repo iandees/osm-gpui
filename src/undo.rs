@@ -73,6 +73,7 @@ pub(crate) enum EditLabel {
     ExtendedWay,
     CreatedBuilding,
     CreatedArc,
+    CreatedCircle,
     ExtrudedWay,
     InsertedNode,
     SnappedNode,
@@ -111,6 +112,7 @@ impl EditLabel {
             EditLabel::ExtendedWay => osm_gpui::tr!("history.extended_way").to_string(),
             EditLabel::CreatedBuilding => osm_gpui::tr!("history.created_building").to_string(),
             EditLabel::CreatedArc => osm_gpui::tr!("history.created_arc").to_string(),
+            EditLabel::CreatedCircle => osm_gpui::tr!("history.created_circle").to_string(),
             EditLabel::ExtrudedWay => osm_gpui::tr!("history.extruded_way").to_string(),
             EditLabel::InsertedNode => osm_gpui::tr!("history.inserted_node").to_string(),
             EditLabel::SnappedNode => osm_gpui::tr!("history.snapped_node").to_string(),
@@ -1007,6 +1009,7 @@ mod undo_stack_tests {
             (EditLabel::ExtrudedWay, "Extruded a way"),
             (EditLabel::ExtendedWay, "Extended a way"),
             (EditLabel::CreatedArc, "Created an arc"),
+            (EditLabel::CreatedCircle, "Created a circle"),
         ] {
             let action = UndoableAction::edit(LayerId(1), label, vec![put_node(-1)]);
             assert_eq!(action.description(), text);

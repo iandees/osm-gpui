@@ -2,8 +2,8 @@
 //! mode's state can be reached from it.
 
 use super::{
-    AddProgress, ArcPoint, ArcProgress, BuildingProgress, BuildingReference, ExtrudeDrag,
-    ExtrudeStyle, ModeState,
+    AddProgress, ArcPoint, ArcProgress, BuildingProgress, BuildingReference, CircleProgress,
+    ExtrudeDrag, ExtrudeStyle, ModeState,
 };
 use crate::test_support::*;
 use crate::{MapViewer, SetMode};
@@ -14,10 +14,11 @@ use osm_gpui::ids::{NodeId, WayId};
 use osm_gpui::layers::LayerId;
 
 /// The modes that have a gesture to abandon.
-pub(crate) const GESTURE_MODES: [EditMode; 4] = [
+pub(crate) const GESTURE_MODES: [EditMode; 5] = [
     EditMode::Add,
     EditMode::Building,
     EditMode::Arc,
+    EditMode::Circle,
     EditMode::Extrude,
 ];
 
@@ -40,6 +41,9 @@ pub(crate) fn start_gesture(view: &mut MapViewer, layer: LayerId) {
             },
             end: None,
         })),
+        EditMode::Circle => view.set_circle_progress(Some(CircleProgress {
+            center: LatLon::new(LAT, LON),
+        })),
         EditMode::Extrude => view.set_extrude_drag(Some(ExtrudeDrag {
             layer,
             way_id: WayId(1),
@@ -59,6 +63,7 @@ pub(crate) fn has_gesture(view: &MapViewer) -> bool {
         || view.building_progress().is_some()
         || matches!(&view.mode_state, ModeState::Building(s) if s.press.is_some())
         || view.arc_progress().is_some()
+        || view.circle_progress().is_some()
         || view.extrude_drag().is_some()
 }
 
@@ -120,7 +125,10 @@ fn is_drawing_follows_the_placing_modes_progress(cx: &mut TestAppContext) {
         with_osm(cx, empty_data(), mode, move |view, _w, _cx, layer| {
             assert!(!view.mode_state.is_drawing(), "{mode:?} before");
             start_gesture(view, layer);
-            let placing = matches!(mode, EditMode::Add | EditMode::Building | EditMode::Arc);
+            let placing = matches!(
+                mode,
+                EditMode::Add | EditMode::Building | EditMode::Arc | EditMode::Circle
+            );
             assert_eq!(view.mode_state.is_drawing(), placing, "{mode:?} after");
         });
     }

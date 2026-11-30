@@ -21,6 +21,8 @@ pub(crate) enum MapKey {
     /// Enter in Add mode: finish the way being drawn.
     FinishDrawing,
     DeleteSelection,
+    /// `[` or `]` in Circle mode: fewer or more vertices (the step).
+    CircleSides(i32),
     /// A bare key bound to an edit mode.
     Mode(EditMode),
     /// A bare key bound to a selection action (by action id).
@@ -48,6 +50,8 @@ impl MapKey {
             "enter" if rotating => MapKey::FinishTransform,
             "enter" if mode == EditMode::Add => MapKey::FinishDrawing,
             "delete" | "backspace" => MapKey::DeleteSelection,
+            "[" if mode == EditMode::Circle => MapKey::CircleSides(-1),
+            "]" if mode == EditMode::Circle => MapKey::CircleSides(1),
             _ => Self::bound_key(key, settings),
         }
     }
@@ -130,6 +134,10 @@ impl MapViewer {
                 }
             }
             MapKey::DeleteSelection => self.delete_selected_features(cx),
+            MapKey::CircleSides(delta) => {
+                self.step_circle_sides(delta);
+                cx.notify();
+            }
             MapKey::Mode(mode) => self.on_set_mode(&SetMode { mode }, window, cx),
             MapKey::SelectionAction(id) => self.run_selection_action(id, cx),
             MapKey::Ignored | MapKey::Space | MapKey::Other => {}
