@@ -163,17 +163,24 @@ pub(crate) fn click(view: &mut MapViewer, screen_pt: Point<Pixels>) {
             corner_a,
             corner_b: None,
         }) => {
-            view.set_building_progress(Some(BuildingProgress {
-                corner_a,
-                corner_b: Some(at),
-            }));
+            // A second corner on top of the first has no edge: keep waiting.
+            let corner_b = (!view.too_close_on_screen(corner_a, at)).then_some(at);
+            view.set_building_progress(Some(BuildingProgress { corner_a, corner_b }));
         }
         Some(BuildingProgress {
             corner_a,
             corner_b: Some(corner_b),
         }) => {
-            view.commit_building(layer_id, corner_a, corner_b, at);
-            view.set_building_progress(None);
+            // A third click on the first edge's line has no depth: keep
+            // waiting for a better one.
+            if view.commit_building(layer_id, corner_a, corner_b, at) {
+                view.set_building_progress(None);
+            } else {
+                view.set_building_progress(Some(BuildingProgress {
+                    corner_a,
+                    corner_b: Some(corner_b),
+                }));
+            }
         }
     }
 }
@@ -297,16 +304,23 @@ pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: 
 impl MapViewer {
     /// Compute the final rectangle (corner_a, corner_b as one edge, offset
     /// by `cursor`'s perpendicular distance) and commit 4 new nodes + a
-    /// closed `building=yes` way as one undo action.
+    /// closed `building=yes` way as one undo action. Returns false, creating
+    /// nothing, when the rectangle would have a side too short to tell its
+    /// corners apart.
     pub(crate) fn commit_building(
         &mut self,
         layer_id: LayerId,
         corner_a: LatLon,
         corner_b: LatLon,
         cursor: LatLon,
-    ) {
+    ) -> bool {
         let (far_a, far_b) = self.rectangle_from_geo_edge(corner_a, corner_b, cursor);
+        if self.too_close_on_screen(corner_a, corner_b) || self.too_close_on_screen(corner_a, far_a)
+        {
+            return false;
+        }
         self.commit_building_corners(layer_id, [corner_a, corner_b, far_b, far_a]);
+        true
     }
 
     /// Create 4 nodes and a closed `building=yes` way through them (corners

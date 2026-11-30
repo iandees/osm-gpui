@@ -565,3 +565,90 @@ fn first_click_on_an_existing_node_starts_the_way_from_it(cx: &mut TestAppContex
         assert_eq!(data.ways[&WayId(10)].nodes, vec![NodeId(1), NodeId(2)]);
     });
 }
+
+fn building_count(view: &MapViewer, layer: LayerId) -> (usize, usize) {
+    let s = state(view, layer);
+    (s.nodes, s.ways)
+}
+
+// A second Building corner on top of the first has no edge: it is ignored
+// and the first corner stays.
+#[gpui::test]
+fn building_second_corner_on_the_first_is_ignored(cx: &mut TestAppContext) {
+    with_osm(
+        cx,
+        osm_data(),
+        EditMode::Building,
+        |view, _w, _cx, layer| {
+            let a = screen(view, LatLon::new(LAT - 0.0005, LON - 0.0003));
+            crate::modes::building::click(view, a);
+            crate::modes::building::click(view, a);
+            let progress = view.building_progress().copied().unwrap();
+            assert!(progress.corner_b.is_none());
+            let base = building_count(view, layer);
+            // The next click, elsewhere, sets the second corner as usual.
+            crate::modes::building::click(
+                view,
+                screen(view, LatLon::new(LAT - 0.0005, LON + 0.0003)),
+            );
+            assert!(view.building_progress().unwrap().corner_b.is_some());
+            assert_eq!(building_count(view, layer), base);
+        },
+    );
+}
+
+// A third click on the first edge's own line has no depth: no building is made
+// (no coincident nodes), the rectangle stays pending, and a click with depth
+// finishes it.
+#[gpui::test]
+fn building_third_click_on_the_edge_line_makes_nothing(cx: &mut TestAppContext) {
+    with_osm(
+        cx,
+        osm_data(),
+        EditMode::Building,
+        |view, _w, _cx, layer| {
+            let a = LatLon::new(LAT - 0.0005, LON - 0.0003);
+            let b = LatLon::new(LAT - 0.0005, LON + 0.0003);
+            crate::modes::building::click(view, screen(view, a));
+            crate::modes::building::click(view, screen(view, b));
+            let base = state(view, layer);
+            crate::modes::building::click(view, screen(view, LatLon::new(LAT - 0.0005, LON)));
+            assert_eq!(state(view, layer), base);
+            assert!(view
+                .building_progress()
+                .is_some_and(|p| p.corner_b.is_some()));
+            crate::modes::building::click(view, screen(view, LatLon::new(LAT - 0.0009, LON)));
+            let done = state(view, layer);
+            assert_eq!((done.nodes, done.ways), (base.nodes + 4, base.ways + 1));
+            assert!(view.building_progress().is_none());
+        },
+    );
+}
+
+fn extrude_new_way(view: &mut MapViewer, layer: LayerId, up: LatLon) {
+    let drag = ExtrudeDrag {
+        layer,
+        way_id: WayId(10),
+        node_a: NodeId(1),
+        node_b: NodeId(2),
+        segment: 0,
+        style: ExtrudeStyle::NewWay,
+        down: screen(view, LatLon::new(LAT, LON)),
+    };
+    let up = screen(view, up);
+    view.commit_extrude(&drag, up);
+}
+
+// Extruding a new way and dropping it on the edge's own line would stack the
+// new nodes on the old ones: nothing is made. Dropped off the line it works.
+#[gpui::test]
+fn extrude_new_way_dropped_on_the_edge_line_makes_nothing(cx: &mut TestAppContext) {
+    with_osm(cx, osm_data(), EditMode::Extrude, |view, _w, _cx, layer| {
+        let base = state(view, layer);
+        extrude_new_way(view, layer, LatLon::new(LAT, LON + 0.0005));
+        assert_eq!(state(view, layer), base);
+        extrude_new_way(view, layer, LatLon::new(LAT - 0.0005, LON));
+        let done = state(view, layer);
+        assert_eq!((done.nodes, done.ways), (base.nodes + 2, base.ways + 1));
+    });
+}

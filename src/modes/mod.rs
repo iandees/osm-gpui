@@ -418,7 +418,22 @@ impl crate::MapViewer {
     }
 }
 
+/// The shortest side (screen pixels) a rectangle drawn by Building or
+/// Extrude may have. Anything smaller would put corner nodes on top of each
+/// other.
+pub(crate) const MIN_RECTANGLE_SIDE_PX: f64 = 2.0;
+
 impl crate::MapViewer {
+    /// Whether the points `a` and `b` are closer than
+    /// [`MIN_RECTANGLE_SIDE_PX`] on screen.
+    pub(crate) fn too_close_on_screen(&self, a: LatLon, b: LatLon) -> bool {
+        let (pa, pb) = (
+            self.viewport.geo_to_screen(a),
+            self.viewport.geo_to_screen(b),
+        );
+        (pa.x - pb.x).to_f64().hypot((pa.y - pb.y).to_f64()) < MIN_RECTANGLE_SIDE_PX
+    }
+
     /// Compute the far 2 corners of a rectangle whose near edge is
     /// `a`..`b` (geo coordinates), offset by `cursor`'s perpendicular
     /// distance from that edge. The offset math is done in screen-pixel
