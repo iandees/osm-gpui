@@ -1558,6 +1558,7 @@ validator:
     tag_empty_value: "Tag \"%{key}\" has an empty value"
     tag_too_long: "Tag \"%{key}\" has a key or value longer than %{max} characters"
     tag_whitespace: "Tag \"%{key}\" has leading or trailing whitespace"
+    tag_control_chars: "Tag \"%{key}\" contains control characters that cannot be saved or uploaded"
     fixme: "Has a note to fix: %{key}=%{value}"
     deprecated_tag: "Deprecated tag %{old}; use %{new}"
     redundant_area_tag: "area=yes is not needed; the other tags already make this an area"
@@ -1581,6 +1582,7 @@ validator:
     close_way: "Close the way"
     remove_tags: "Remove the empty tags"
     trim_tags: "Trim whitespace from tags"
+    strip_control_chars: "Remove control characters from tags"
     replace_tag: "Replace the deprecated tag"
 # Status-bar messages of PMTiles vector layers.
 pmtiles:

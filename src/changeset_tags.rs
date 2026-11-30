@@ -180,6 +180,9 @@ fn clean_imagery_names(imagery: &[String]) -> Vec<String> {
 pub fn build_changeset_tags(inputs: &TagInputs) -> ChangesetTags {
     let mut pairs: Vec<(String, String)> = vec![("created_by".to_string(), CREATED_BY.to_string())];
     let mut push = |key: &str, value: String| {
+        // XML-illegal control characters (e.g. from a paste) would make the
+        // changeset request unparseable.
+        let value = crate::osm_upload::strip_xml_illegal(&value).into_owned();
         if !value.is_empty() {
             pairs.push((key.to_string(), value));
         }
@@ -514,5 +517,20 @@ mod tests {
         assert_eq!(recent.len(), MAX_RECENT_COMMENTS);
         assert_eq!(recent[0], "c19");
         assert_eq!(recent[9], "c10");
+    }
+
+    #[test]
+    fn control_characters_are_stripped_from_changeset_tags() {
+        let tags = build_changeset_tags(&TagInputs {
+            comment: "Add\u{1} a\u{0} cafe #t\u{2}ag",
+            source: "sur\u{B}vey",
+            ..inputs()
+        });
+        assert_eq!(tags.get("comment"), Some("Add a cafe #tag"));
+        assert_eq!(tags.get("source"), Some("survey"));
+        assert!(tags.pairs().iter().all(|(k, v)| k
+            .chars()
+            .chain(v.chars())
+            .all(crate::osm_upload::is_xml_legal_char)));
     }
 }

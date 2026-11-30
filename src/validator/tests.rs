@@ -974,6 +974,7 @@ fn every_message_is_translated() {
                     ("", "v"),
                     ("k", ""),
                     (" s", "v"),
+                    ("ctl", "a\u{1}b"),
                 ],
             ),
             node(2, 0.0, 0.0, &[("a", "b")]),
@@ -1069,6 +1070,7 @@ fn severities_split_errors_from_warnings() {
             "tag_empty_key",
             "tag_empty_value",
             "tag_too_long",
+            "tag_control_chars",
         ]
     );
 }
@@ -1483,4 +1485,43 @@ fn repeated_relation_members_are_collapsed_and_empty_relations_deleted() {
     assert_eq!(r.members.len(), 2);
     let out = apply_to_layer(&d, &fix_of(&f, Check::RelationEmpty));
     assert!(out.relations.iter().all(|r| r.id != RelationId(21)));
+}
+
+#[test]
+fn control_characters_in_tags_are_an_error_with_a_fix() {
+    let f = tag_findings(&[("name", "Ca\u{1}fe")]);
+    let hits = of(&f, Check::TagControlChars);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].severity, Severity::Error);
+    assert!(hits[0].fix.is_some());
+    assert!(has(
+        &tag_findings(&[("na\u{FFFF}me", "x")]),
+        Check::TagControlChars
+    ));
+    // Tab, newline and ordinary text are not flagged.
+    assert!(!has(
+        &tag_findings(&[("note", "a\tb\nc \u{e9}\u{1F600}")]),
+        Check::TagControlChars
+    ));
+}
+
+#[test]
+fn control_characters_are_stripped_by_the_fix() {
+    let d = data(
+        vec![node(
+            1,
+            0.0,
+            0.0,
+            &[("na\u{1}me", "Ca\u{2}fe"), ("a", "b"), ("junk", "\u{3}")],
+        )],
+        vec![],
+        vec![],
+    );
+    let f = run(&d, &changed(&[1], &[], &[]));
+    let out = apply_to_layer(&d, &fix_of(&f, Check::TagControlChars));
+    let t = &out.nodes[&NodeId(1)].tags;
+    assert_eq!(t.get("name"), Some("Cafe"));
+    assert_eq!(t.get("a"), Some("b"));
+    assert_eq!(t.get("junk"), None);
+    assert_eq!(t.len(), 2);
 }
