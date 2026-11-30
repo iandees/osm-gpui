@@ -913,6 +913,13 @@ action:
     done:
       one: "Created %{count} parallel way"
       other: "Created %{count} parallel ways"
+  terrace:
+    label: "Terrace…"
+    hint: "Select a closed way with exactly four corners (such as a row of houses) to cut it into equal parts"
+    # `%{parts}` is how many parts each way was cut into.
+    done:
+      one: "Cut %{count} way into %{parts} parts"
+      other: "Cut %{count} ways into %{parts} parts each"
   add_to_relation:
     label: "Add to Relation…"
     hint: "Select nodes or ways in a layer that has relations to add them to one"
@@ -1331,6 +1338,13 @@ dialog:
     confirm: "Create"
     error:
       offset: "Enter a distance in metres, not zero and at most %{max} either way."
+  terrace:
+    title: "Terrace"
+    parts: "Number of parts"
+    parts_hint: "Each selected four-cornered area is cut into this many equal strips across its shorter direction."
+    confirm: "Cut"
+    error:
+      parts: "Enter a whole number from 2 to %{max}."
   # The opening-hours editor, opened from the button beside an hours field.
   opening_hours:
     paste_label: "Paste hours from a website"

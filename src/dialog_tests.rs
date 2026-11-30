@@ -103,6 +103,10 @@ fn openers() -> Vec<(&'static str, Opener)> {
                 cx.new(|cx| ui::parallel_dialog::ParallelDialog::new(Default::default(), w, cx)),
             );
         }),
+        ("terrace", |v, w, cx| {
+            v.dialogs.terrace_dialog =
+                Some(cx.new(|cx| ui::terrace_dialog::TerraceDialog::new(4, w, cx)));
+        }),
         ("revert changeset", |v, w, cx| {
             v.dialogs.revert_dialog =
                 Some(cx.new(|cx| ui::revert_changeset_dialog::RevertChangesetDialog::new(w, cx)));
@@ -146,7 +150,7 @@ fn assert_each_opens(names: &[&str], cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn parallel_restore_and_new_note_dialogs_count_as_open(cx: &mut TestAppContext) {
-    assert_each_opens(&["parallel way", "restore", "new note"], cx);
+    assert_each_opens(&["parallel way", "terrace", "restore", "new note"], cx);
 }
 
 #[gpui::test]
@@ -351,6 +355,12 @@ fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
         |w, cx| parallel_dialog::ParallelDialog::new(Default::default(), w, cx),
         parallel_dialog::DialogEvent,
         parallel_dialog::DialogEvent::Cancelled
+    );
+    closes_on_escape!(
+        cx,
+        |w, cx| terrace_dialog::TerraceDialog::new(4, w, cx),
+        terrace_dialog::DialogEvent,
+        terrace_dialog::DialogEvent::Cancelled
     );
     closes_on_escape!(
         cx,

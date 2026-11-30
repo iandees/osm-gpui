@@ -25,6 +25,7 @@ const NOT_STEPS: &[&str] = &[
     // by code with its own tests.
     "add_to_relation",
     "parallel",
+    "terrace",
     "rotate",
     "scale",
     // Change only the to-do list, which has no undo.

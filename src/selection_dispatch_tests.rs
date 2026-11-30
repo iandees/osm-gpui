@@ -22,6 +22,7 @@ fn every_action_has_the_run_kind_its_id_implies() {
             "duplicate_features" => Some(Run::Clipboard(ClipboardOp::Duplicate)),
             "add_to_relation" => Some(Run::Dialog(Dialog::RelationPicker)),
             "parallel" => Some(Run::Dialog(Dialog::ParallelOffset)),
+            "terrace" => Some(Run::Dialog(Dialog::TerraceParts)),
             "rotate" => Some(Run::Interactive(Interactive::Rotate)),
             "scale" => Some(Run::Interactive(Interactive::Scale)),
             "todo_add" => Some(Run::Todo(TodoOp::Add)),

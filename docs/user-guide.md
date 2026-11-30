@@ -78,6 +78,7 @@ Select features, then use the **Tools** menu or the right-click menu. Each actio
 - **Square** (`Q`) and **Circularize** (`O`) fix corners and round shapes.
 - **Reverse Way** (`R`) flips direction (and direction-dependent tags).
 - **Join Ways** (`C`), **Split Way** (`P`), **Merge Nodes** (`M`) and **Straighten Way** (`T`) change how ways connect.
+- **Terrace…** cuts a selected closed way with exactly four corners, such as a row of houses, into 2 to 50 equal strips across its shorter direction. The first strip stays the original way; the others are new ways with a copy of its tags, and neighbouring strips share their dividing nodes.
 - **Separate Node** (`G`) and **Unjoin Node from Way** pull shared nodes apart; **Extend Way** (`E`) continues a way.
 - **Rotate Selection** (hold `⇧⌘`, or `Ctrl+Shift`, and move the pointer; release to apply) and **Scale Selection** (`D`) turn or resize the selected nodes and ways about their centre. Rotate follows the pointer around the centre. For Scale, hold the key and move the pointer, then release it to apply; or tap the key, move the pointer, and click or press Enter. Scale follows its distance from the centre (Shift snaps to 5%). Esc cancels.
 - **Extract Point** moves POI tags from a building onto a new node.
