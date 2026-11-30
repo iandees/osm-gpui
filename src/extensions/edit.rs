@@ -117,12 +117,99 @@ fn check_nodes_exist(rec: &Recording<'_>, ids: &[NodeId]) -> Result<(), String> 
     Ok(())
 }
 
-fn new_handle(handles: &Handles, handle: i64) -> Result<(), String> {
+fn new_handle(rec: &Recording<'_>, handles: &Handles, handle: i64) -> Result<(), String> {
     if handle >= 0 {
         return Err(format!("handle {handle} must be negative"));
     }
+    let layer = rec.layer();
+    if [FeatureKind::Node, FeatureKind::Way, FeatureKind::Relation]
+        .into_iter()
+        .any(|k| layer.has_feature(k, handle))
+    {
+        return Err(format!(
+            "handle {handle} is already the id of a feature in the editing layer"
+        ));
+    }
     if handles.contains_key(&handle) {
         return Err(format!("handle {handle} is used twice"));
+    }
+    Ok(())
+}
+
+const MAX_TAG_CHARS: usize = crate::validator::MAX_TAG_CHARS;
+
+fn check_tags(tags: &[(String, String)]) -> Result<(), String> {
+    for (key, value) in tags {
+        if key.is_empty() {
+            return Err("a tag key may not be empty".into());
+        }
+        if key.chars().count() > MAX_TAG_CHARS || value.chars().count() > MAX_TAG_CHARS {
+            return Err(format!(
+                "tag \"{}\" is too long (keys and values hold at most {MAX_TAG_CHARS} characters)",
+                key.chars().take(40).collect::<String>()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse `members` for relation `relation`: every member must exist (in the
+/// layer, or created earlier in this edit), roles are at most 255 characters,
+/// and a relation may not contain itself, directly or through other
+/// relations. Repeated members are allowed (the validator only warns).
+fn check_relation_members(
+    rec: &Recording<'_>,
+    relation: i64,
+    members: &[OsmMember],
+) -> Result<(), String> {
+    let layer = rec.layer();
+    if !layer.has_feature(FeatureKind::Relation, relation) {
+        return Err(format!("relation {relation} is not in the editing layer"));
+    }
+    for m in members {
+        if m.role.chars().count() > MAX_TAG_CHARS {
+            return Err(format!(
+                "a member role is too long (at most {MAX_TAG_CHARS} characters)"
+            ));
+        }
+        let id = m.reference;
+        let (name, feature_kind) = match m.member_type {
+            MemberType::Node => ("node", FeatureKind::Node),
+            MemberType::Way => ("way", FeatureKind::Way),
+            MemberType::Relation => ("relation", FeatureKind::Relation),
+        };
+        if !layer.has_feature(feature_kind, id) {
+            return Err(format!("{name} {id} is not in the editing layer"));
+        }
+        if m.member_type == MemberType::Relation && id == relation {
+            return Err(format!("relation {relation} may not contain itself"));
+        }
+    }
+    // A cycle: some member relation already contains `relation` further down.
+    let mut seen = std::collections::HashSet::new();
+    let mut stack: Vec<i64> = members
+        .iter()
+        .filter(|m| m.member_type == MemberType::Relation)
+        .map(|m| m.reference)
+        .collect();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(r) = layer.relation(RelationId(id)) else {
+            continue;
+        };
+        for m in &r.members {
+            if m.member_type != MemberType::Relation {
+                continue;
+            }
+            if m.reference == relation {
+                return Err(format!(
+                    "relation {relation} may not contain relation {id}, which contains it"
+                ));
+            }
+            stack.push(m.reference);
+        }
     }
     Ok(())
 }
@@ -143,6 +230,7 @@ pub fn apply_ops(
     for op in ops {
         match op {
             EditOp::SetTags(e) => {
+                check_tags(&e.tags)?;
                 let target = (kind(e.target.kind), resolve(handles, e.target.id));
                 set_tags(rec, target, &e.tags)?;
             }
@@ -156,7 +244,8 @@ pub fn apply_ops(
                 rec.commit_node_moves(&moves).map_err(|e| e.to_string())?;
             }
             EditOp::CreateNode(n) => {
-                new_handle(handles, n.handle)?;
+                new_handle(rec, handles, n.handle)?;
+                check_tags(&n.tags)?;
                 let id = rec.add_node(lat_lon(&n.at)?);
                 handles.insert(n.handle, id.get());
                 for (k, v) in &n.tags {
@@ -165,7 +254,8 @@ pub fn apply_ops(
                 }
             }
             EditOp::CreateWay(w) => {
-                new_handle(handles, w.handle)?;
+                new_handle(rec, handles, w.handle)?;
+                check_tags(&w.tags)?;
                 let ids = nodes(handles, &w.nodes);
                 if ids.len() < 2 {
                     return Err("a way needs at least two nodes".into());
@@ -186,7 +276,7 @@ pub fn apply_ops(
                     .map_err(|e| e.to_string())?;
             }
             EditOp::SetRelationMembers(r) => {
-                let members = r
+                let members: Vec<OsmMember> = r
                     .members
                     .iter()
                     .map(|m: &Member| OsmMember {
@@ -195,7 +285,9 @@ pub fn apply_ops(
                         role: m.role.clone(),
                     })
                     .collect();
-                rec.set_relation_members(RelationId(resolve(handles, r.id)), members)
+                let relation = resolve(handles, r.id);
+                check_relation_members(rec, relation, &members)?;
+                rec.set_relation_members(RelationId(relation), members)
                     .map_err(|e| e.to_string())?;
             }
         }
