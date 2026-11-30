@@ -82,7 +82,7 @@ Select features, then use the **Tools** menu or the right-click menu. Each actio
 - **Rotate Selection** (hold `⇧⌘`, or `Ctrl+Shift`, and move the pointer; release to apply) and **Scale Selection** (`D`) turn or resize the selected nodes and ways about their centre. Rotate follows the pointer around the centre. For Scale, hold the key and move the pointer, then release it to apply; or tap the key, move the pointer, and click or press Enter. Scale follows its distance from the centre (Shift snaps to 5%). Esc cancels.
 - **Extract Point** moves POI tags from a building onto a new node.
 - **Copy Tags** and **Paste Tags** (`⇧⌘C`, `⇧⌘V`) copy tags between features.
-- **Add to Relation** and **New Relation** manage relation membership. Selecting a relation from the side panel highlights its members and lets you edit their roles and order.
+- **Add to Relation** and **New Relation** manage relation membership. Selecting a relation from the side panel highlights its members and lets you edit their roles and order. Right-click a relation in the side panel (or a row in its member list) and choose **Download Missing Members** to fetch members that fall outside the area you downloaded.
 
 Split, Merge, Join and Delete keep relation memberships consistent for you.
 
