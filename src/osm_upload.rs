@@ -470,11 +470,30 @@ fn mark_outcome_unknown(error: UploadError, base_url: &str, changeset_id: u64) -
     }
 }
 
+/// Whether `c` may appear in an XML 1.0 document at all. Tab, line feed and
+/// carriage return are legal; the other C0 controls, U+FFFE and U+FFFF are not.
+pub(crate) fn is_xml_legal_char(c: char) -> bool {
+    !matches!(c, '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}')
+}
+
+/// `s` without the characters XML 1.0 cannot represent (see
+/// [`is_xml_legal_char`]). Borrows when there is nothing to remove.
+pub(crate) fn strip_xml_illegal(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.chars().all(is_xml_legal_char) {
+        std::borrow::Cow::Borrowed(s)
+    } else {
+        std::borrow::Cow::Owned(s.chars().filter(|&c| is_xml_legal_char(c)).collect())
+    }
+}
+
 /// XML-escape text usable in both attribute values and element text content
 /// (the escaped set — `&` `<` `>` `"` `'` — is a safe superset for both
 /// contexts). `&` must be escaped first so we don't double-escape the
 /// entities it introduces.
 pub(crate) fn xml_escape(s: &str) -> String {
+    // Characters XML 1.0 forbids (even as references) are dropped: writing
+    // them would make the whole document unparseable.
+    let s = strip_xml_illegal(s);
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -1773,5 +1792,33 @@ mod tests {
             sent.contains(r#"<node id="12345" lat="1" lon="2" version="3" changeset="42">"#),
             "{sent}"
         );
+    }
+
+    #[test]
+    fn xml_escape_drops_illegal_characters_and_keeps_legal_ones() {
+        assert_eq!(
+            xml_escape("a\u{0}b\u{8}c\u{B}\u{C}\u{E}\u{1F}d\u{FFFE}\u{FFFF}"),
+            "abcd"
+        );
+        assert_eq!(xml_escape("a\tb\nc\rd"), "a&#9;b&#10;c&#13;d");
+        assert_eq!(
+            xml_escape("Caf\u{e9} \u{1F600} & <\"'>"),
+            "Caf\u{e9} \u{1F600} &amp; &lt;&quot;&apos;&gt;"
+        );
+    }
+
+    #[test]
+    fn uploaded_tags_never_contain_illegal_characters() {
+        let mut diff = LayerDiff::default();
+        diff.modified_nodes.push(OsmNode {
+            id: NodeId(1),
+            lat: 0.0,
+            lon: 0.0,
+            version: 1,
+            tags: tags(&[("na\u{1}me", "x\u{2}y")]),
+        });
+        let xml = build_osm_change_xml(1, &[("L", diff)]);
+        assert!(xml.chars().all(is_xml_legal_char), "{xml:?}");
+        assert!(xml.contains("k=\"name\" v=\"xy\""), "{xml}");
     }
 }

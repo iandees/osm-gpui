@@ -1492,6 +1492,7 @@ validator:
     tag_empty_value: "Das Tag „%{key}“ hat einen leeren Wert"
     tag_too_long: "Das Tag „%{key}“ hat einen Schlüssel oder Wert mit mehr als %{max} Zeichen"
     tag_whitespace: "Das Tag „%{key}“ hat führende oder abschließende Leerzeichen"
+    tag_control_chars: "Das Tag „%{key}“ enthält Steuerzeichen, die nicht gespeichert oder hochgeladen werden können"
     fixme: "Enthält einen Korrekturhinweis: %{key}=%{value}"
     deprecated_tag: "Veraltetes Tag %{old}; stattdessen %{new} verwenden"
     redundant_area_tag: "area=yes ist überflüssig; die übrigen Tags machen dies bereits zu einer Fläche"
@@ -1515,6 +1516,7 @@ validator:
     close_way: "Weg schließen"
     remove_tags: "Leere Tags entfernen"
     trim_tags: "Leerzeichen in Tags entfernen"
+    strip_control_chars: "Steuerzeichen aus Tags entfernen"
     replace_tag: "Veraltetes Tag ersetzen"
 pmtiles:
   state:

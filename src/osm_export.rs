@@ -831,4 +831,43 @@ mod tests {
             "{xml}"
         );
     }
+
+    /// A raw control character in an attribute would make the file
+    /// unparseable; the writer must never emit one, and legal text must
+    /// survive the write/parse round trip unchanged.
+    #[test]
+    fn control_characters_never_reach_the_file_and_legal_text_round_trips() {
+        let legal = "Caf\u{e9} \u{1F600} & <b> \"q\" 'a'\nline\ttab\r";
+        let d = data(
+            vec![node(
+                1,
+                1.0,
+                2.0,
+                1,
+                &[
+                    ("name", "a\u{1}b\u{0}c\u{B}\u{1F}\u{FFFE}\u{FFFF}d"),
+                    ("note", legal),
+                ],
+            )],
+            vec![],
+        );
+        let xml = to_osm_xml(&d, &d);
+        assert!(
+            xml.chars().all(crate::osm_upload::is_xml_legal_char),
+            "illegal character written: {xml:?}"
+        );
+        let parsed = OsmParser::parse_str(&xml).expect("output parses");
+        let t = &parsed.nodes[&NodeId(1)].tags;
+        assert_eq!(t.get("name"), Some("abcd"));
+        assert_eq!(t.get("note"), Some(legal));
+    }
+
+    /// A raw control character left by an older build must not panic the
+    /// parser (it may reject the file).
+    #[test]
+    fn parsing_a_raw_control_character_does_not_panic() {
+        let xml = "<?xml version=\"1.0\"?>\n<osm version=\"0.6\">\n  <node id=\"1\" version=\"1\" lat=\"1\" lon=\"2\"><tag k=\"name\" v=\"a\u{1}b\"/></node>\n</osm>\n";
+        let r = OsmParser::parse_str(xml);
+        eprintln!("raw control char parse result ok={}", r.is_ok());
+    }
 }
