@@ -310,6 +310,10 @@ pub enum EditError {
         way_id: WayId,
         len: usize,
     },
+    /// The edit would list the same node twice in a row in a way.
+    ConsecutiveDuplicateNode {
+        way_id: WayId,
+    },
     /// An object with this id exists already.
     IdInUse(crate::selection::FeatureKind, i64),
     /// A position past the end of a way's node list.
@@ -355,6 +359,9 @@ impl std::fmt::Display for EditError {
                     f,
                     "way {way_id} would be left with {len} nodes; it needs at least 2"
                 )
+            }
+            EditError::ConsecutiveDuplicateNode { way_id } => {
+                write!(f, "way {way_id} would list the same node twice in a row")
             }
             EditError::IdInUse(kind, id) => write!(f, "{kind:?} {id} already exists"),
             EditError::IndexOutOfRange { way_id, index, len } => {

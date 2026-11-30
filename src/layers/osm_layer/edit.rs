@@ -23,6 +23,13 @@ impl OsmLayer {
             .ok_or(EditError::UnknownWay(way_id))?;
         let mut nodes = way.nodes.clone();
         let result = edit(&mut nodes)?;
+        // Refuse to introduce a node listed twice in a row (a zero-length
+        // segment). Existing ones may stay, so the validator's fixer, which
+        // removes them, still works. Ring closure (first == last) is fine.
+        let repeats = |n: &[NodeId]| n.windows(2).filter(|w| w[0] == w[1]).count();
+        if repeats(&nodes) > repeats(&way.nodes) {
+            return Err(EditError::ConsecutiveDuplicateNode { way_id });
+        }
         if nodes.len() < 2 && nodes.len() < way.nodes.len() {
             return Err(EditError::WayTooShort {
                 way_id,
