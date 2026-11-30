@@ -14,6 +14,7 @@ pub mod capabilities;
 pub mod catalogue;
 pub mod changeset_revert;
 pub mod changeset_tags;
+pub mod circle;
 pub mod civil_date;
 pub mod coordinates;
 pub mod crossings;
