@@ -915,6 +915,13 @@ action:
     done:
       one: "%{count} parallelen Weg erstellt"
       other: "%{count} parallele Wege erstellt"
+  terrace:
+    label: "Reihenhaus aufteilen …"
+    hint: "Einen geschlossenen Weg mit genau vier Ecken (etwa eine Häuserzeile) wählen, um ihn in gleiche Teile zu schneiden"
+    # `%{parts}` ist die Zahl der Teile je Weg.
+    done:
+      one: "%{count} Weg in %{parts} Teile geschnitten"
+      other: "%{count} Wege in je %{parts} Teile geschnitten"
   add_to_relation:
     label: "Zu Relation hinzufügen …"
     hint: "Knoten oder Wege in einer Ebene mit Relationen wählen, um sie einer Relation hinzuzufügen"
@@ -1299,6 +1306,13 @@ dialog:
     confirm: "Erstellen"
     error:
       offset: "Einen Abstand in Metern eingeben, nicht null und höchstens %{max} in beide Richtungen."
+  terrace:
+    title: "Reihenhaus aufteilen"
+    parts: "Anzahl der Teile"
+    parts_hint: "Jede gewählte vierseitige Fläche wird quer zur kürzeren Richtung in so viele gleiche Streifen geschnitten."
+    confirm: "Schneiden"
+    error:
+      parts: "Eine ganze Zahl von 2 bis %{max} eingeben."
   opening_hours:
     paste_label: "Öffnungszeiten von einer Website einfügen"
     paste_placeholder: "z. B. Monday – Friday: 9 AM – 5 PM, Saturday 10–2"

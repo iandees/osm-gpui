@@ -2392,6 +2392,9 @@ impl MapViewer {
                 selection_actions::Dialog::ParallelOffset => {
                     self.dialogs.pending_parallel_dialog = true
                 }
+                selection_actions::Dialog::TerraceParts => {
+                    self.dialogs.pending_terrace_dialog = true
+                }
             },
             selection_actions::Run::Todo(op) => match op {
                 selection_actions::TodoOp::Add => self.add_selection_to_todo(cx),
@@ -2752,6 +2755,55 @@ impl MapViewer {
         .detach();
         self.dialogs.parallel_dialog = Some(dialog);
         cx.notify();
+    }
+
+    /// Open the "Terrace" dialog if the action asked for it. Called from
+    /// `Render::render`, as the dialog needs the window.
+    fn check_for_pending_terrace_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use osm_gpui::ui::terrace_dialog::{DialogEvent, TerraceDialog};
+
+        if !std::mem::take(&mut self.dialogs.pending_terrace_dialog)
+            || self.dialogs.terrace_dialog.is_some()
+        {
+            return;
+        }
+        let initial = match self.dialogs.terrace_parts {
+            0 => 4,
+            parts => parts,
+        };
+        let dialog = cx.new(|cx| TerraceDialog::new(initial, window, cx));
+        cx.subscribe(
+            &dialog,
+            |this: &mut Self, _entity, event: &DialogEvent, cx| {
+                match event {
+                    DialogEvent::Cancelled => {}
+                    DialogEvent::Submitted(parts) => {
+                        this.dialogs.terrace_parts = *parts;
+                        this.create_terrace(*parts);
+                    }
+                }
+                this.dialogs.terrace_dialog = None;
+                cx.notify();
+            },
+        )
+        .detach();
+        self.dialogs.terrace_dialog = Some(dialog);
+        cx.notify();
+    }
+
+    /// Cut the selected four-cornered areas into `parts` parts as one undo
+    /// step (the dialog's answer).
+    fn create_terrace(&mut self, parts: usize) {
+        if self.refuse_edit_during_upload() {
+            return;
+        }
+        let result = selection_actions::create_terrace(
+            &mut self.layer_manager,
+            &self.selected,
+            self.active_layer,
+            parts,
+        );
+        self.finish_selection_action(result);
     }
 
     /// Create the parallel copies of the selected ways as one undo step (the
@@ -3571,6 +3623,7 @@ impl MapViewer {
             open_modal(&self.dialogs.opening_hours_dialog, cx),
             open_modal(&self.dialogs.relation_picker_dialog, cx),
             open_modal(&self.dialogs.parallel_dialog, cx),
+            open_modal(&self.dialogs.terrace_dialog, cx),
             open_modal(&self.dialogs.revert_dialog, cx),
             open_modal(&self.dialogs.upload_dialog, cx),
             open_modal(&self.dialogs.sign_in_dialog, cx),
@@ -6880,6 +6933,7 @@ impl Render for MapViewer {
         self.check_for_pending_role_edit(window, cx);
         self.check_for_pending_relation_picker(window, cx);
         self.check_for_pending_parallel_dialog(window, cx);
+        self.check_for_pending_terrace_dialog(window, cx);
         self.check_for_pending_revert_dialog(window, cx);
         self.check_for_pending_notice(window, cx);
         self.check_for_pending_restore(window, cx);

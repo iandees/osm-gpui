@@ -8,8 +8,8 @@ use osm_gpui::ui::{
     pmtiles_dialog::PmtilesDialog, preset_picker_dialog::PresetPickerDialog,
     quit_confirm_dialog::QuitConfirmDialog, relation_picker_dialog::RelationPickerDialog,
     restore_dialog::RestoreDialog, revert_changeset_dialog::RevertChangesetDialog,
-    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, update_dialog::UpdateDialog,
-    upload_dialog::UploadDialog,
+    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog,
+    update_dialog::UpdateDialog, upload_dialog::UploadDialog,
 };
 
 /// Each dialog is `Some` while it is open. `MapViewer::open_modals` lists them
@@ -52,6 +52,12 @@ pub(crate) struct Dialogs {
     /// What the parallel-way dialog was last submitted with, offered again
     /// next time (this session only).
     pub(crate) parallel_params: osm_gpui::parallel::ParallelParams,
+    /// Set by "Terrace…"; `render` opens the dialog and clears it.
+    pub(crate) pending_terrace_dialog: bool,
+    /// Active "terrace" dialog, if open.
+    pub(crate) terrace_dialog: Option<gpui::Entity<TerraceDialog>>,
+    /// The part count the terrace dialog was last submitted with.
+    pub(crate) terrace_parts: usize,
     /// Set by File > "Revert Changeset…"; `render` opens the dialog and
     /// clears it.
     pub(crate) pending_revert_dialog: bool,
