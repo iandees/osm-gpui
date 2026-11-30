@@ -67,7 +67,7 @@ Pick a mode from the toolbar, the **Mode** menu, or the keyboard. Each mode show
 | Building | `B` | Three clicks draw a rectangular building. With a squared way selected, it aligns the new building to it. |
 | Extrude | `X` | Drag a way segment to reshape the way: pull out an L or push in a notch. Cmd/Ctrl-drag moves the segment; Alt-drag makes a new way. |
 | Arc | `V` | Click the start, click the end, move the mouse to bend the arc, and click to finish. |
-| Circle | `K` | Click to place the centre, then click again to set the radius; a preview follows the cursor. After placing the centre, scroll the wheel or press `[` and `]` to change how many nodes the circle has (3 to 360, default 24). The first node lands where you click. Cmd/Ctrl-scroll still zooms. |
+| Circle | `I` | Click to place the centre, then click again to set the radius; a preview follows the cursor. After placing the centre, scroll the wheel or press `[` and `]` to change how many nodes the circle has (3 to 360, default 24). The first node lands where you click. Cmd/Ctrl-scroll still zooms. |
 | Improve Way | `W` | With a way selected, click to move the nearest node to the cursor. Cmd/Ctrl/Alt-click inserts a node, and Cmd/Ctrl+Alt-click deletes the nearest node. Holding Shift locks the node being improved (and never picks another way) while you move the cursor. |
 
 Esc cancels what you are drawing or deselects. Delete or Backspace removes the selection.

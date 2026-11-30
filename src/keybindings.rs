@@ -219,7 +219,7 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
     },
     ShortcutDef {
         id: "mode_circle",
-        default_spec: "k",
+        default_spec: "i",
         category: ShortcutCategory::Modes,
     },
     ShortcutDef {
