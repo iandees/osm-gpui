@@ -105,6 +105,7 @@ pub enum Check {
     TagEmptyValue,
     TagTooLong,
     TagWhitespace,
+    TagControlChars,
     Fixme,
     DeprecatedTag,
     RedundantAreaTag,
@@ -114,7 +115,7 @@ pub enum Check {
 
 impl Check {
     /// Every check, in the order findings of equal severity are listed.
-    pub const ALL: [Check; 22] = [
+    pub const ALL: [Check; 23] = [
         Check::UntaggedWay,
         Check::UntaggedNode,
         Check::WayTooShort,
@@ -132,6 +133,7 @@ impl Check {
         Check::TagEmptyValue,
         Check::TagTooLong,
         Check::TagWhitespace,
+        Check::TagControlChars,
         Check::Fixme,
         Check::DeprecatedTag,
         Check::RedundantAreaTag,
@@ -159,6 +161,7 @@ impl Check {
             Check::TagEmptyValue => "tag_empty_value",
             Check::TagTooLong => "tag_too_long",
             Check::TagWhitespace => "tag_whitespace",
+            Check::TagControlChars => "tag_control_chars",
             Check::Fixme => "fixme",
             Check::DeprecatedTag => "deprecated_tag",
             Check::RedundantAreaTag => "redundant_area_tag",
@@ -179,7 +182,8 @@ impl Check {
             | Check::DuplicateWayNode
             | Check::TagEmptyKey
             | Check::TagEmptyValue
-            | Check::TagTooLong => Severity::Error,
+            | Check::TagTooLong
+            | Check::TagControlChars => Severity::Error,
             _ => Severity::Warning,
         }
     }
@@ -859,6 +863,18 @@ fn check_tags(kind: FeatureKind, id: i64, tags: &Tags, out: &mut Vec<Finding>) {
                 tr!("validator.msg.tag_whitespace", key = short(key.trim())).to_string(),
             );
         }
+        if !crate::osm_upload::strip_xml_illegal(key).eq(key)
+            || !crate::osm_upload::strip_xml_illegal(value).eq(value)
+        {
+            add(
+                Check::TagControlChars,
+                tr!(
+                    "validator.msg.tag_control_chars",
+                    key = short(&crate::osm_upload::strip_xml_illegal(key))
+                )
+                .to_string(),
+            );
+        }
         if key == "fixme" || key == "FIXME" {
             add(
                 Check::Fixme,
@@ -909,11 +925,13 @@ fn check_tags(kind: FeatureKind, id: i64, tags: &Tags, out: &mut Vec<Finding>) {
                     .collect(),
             ),
             Check::TagWhitespace => whitespace_fix(kind, id, tags, &entries),
+            Check::TagControlChars => control_chars_fix(kind, id, tags, &entries),
             _ => None,
         };
         if let Some(ops) = ops.filter(|o: &Vec<FixOp>| !o.is_empty()) {
             let label = match f.check {
                 Check::TagWhitespace => tr!("validator.fix.trim_tags"),
+                Check::TagControlChars => tr!("validator.fix.strip_control_chars"),
                 _ => tr!("validator.fix.remove_tags"),
             };
             f.fix = Some(Fix {
@@ -966,6 +984,41 @@ fn whitespace_fix(
         if new_key != key {
             if tags.get(new_key).is_some_and(|v| v != new_value)
                 || sets.iter().any(|(k, v)| k == new_key && v != new_value)
+            {
+                return None;
+            }
+            removals.push(remove_op(kind, id, key));
+        }
+        sets.push((new_key.to_string(), new_value.to_string()));
+    }
+    removals.extend(sets.iter().map(|(k, v)| set_op(kind, id, k, v)));
+    Some(removals)
+}
+
+/// Strip the XML-illegal control characters from every key and value that
+/// has some. A tag that is empty afterwards is removed. `None` when a
+/// stripped key would replace a different, existing tag.
+fn control_chars_fix(
+    kind: FeatureKind,
+    id: i64,
+    tags: &Tags,
+    entries: &[(&String, &String)],
+) -> Option<Vec<FixOp>> {
+    use crate::osm_upload::strip_xml_illegal;
+    let mut removals = Vec::new();
+    let mut sets: Vec<(String, String)> = Vec::new();
+    for &(key, value) in entries {
+        let (new_key, new_value) = (strip_xml_illegal(key), strip_xml_illegal(value));
+        if new_key == key.as_str() && new_value == value.as_str() {
+            continue;
+        }
+        if new_key.is_empty() || new_value.is_empty() {
+            removals.push(remove_op(kind, id, key));
+            continue;
+        }
+        if new_key != key.as_str() {
+            if tags.get(new_key.as_ref()).is_some_and(|v| *v != new_value)
+                || sets.iter().any(|(k, v)| *k == new_key && *v != new_value)
             {
                 return None;
             }

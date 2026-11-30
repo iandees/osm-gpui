@@ -218,6 +218,11 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         category: ShortcutCategory::Modes,
     },
     ShortcutDef {
+        id: "mode_circle",
+        default_spec: "i",
+        category: ShortcutCategory::Modes,
+    },
+    ShortcutDef {
         id: "mode_improve",
         default_spec: "w",
         category: ShortcutCategory::Modes,

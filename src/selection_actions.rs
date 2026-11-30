@@ -466,6 +466,22 @@ pub(crate) const ACTIONS: &[SelectionAction] = &[
         run: Run::Apply(apply_merge),
     },
     SelectionAction {
+        id: "create_junction",
+        shortcut_id: None,
+        fixed_shortcut: None,
+        needs_active_layer: true,
+        menu: MenuSlot::Tools,
+        destructive: false,
+        problem: Some(|editable, layer, selection| junction_plan(editable, layer, selection).err()),
+        is_applicable: |env| {
+            let (Some(layer_id), Some(editable)) = (env.active_layer, env.active_editable()) else {
+                return false;
+            };
+            junction_plan(editable, layer_id, env.selection).is_ok()
+        },
+        run: Run::Apply(apply_create_junction),
+    },
+    SelectionAction {
         id: "straighten",
         shortcut_id: Some("action_straighten"),
         fixed_shortcut: None,
@@ -2774,6 +2790,149 @@ fn merge_nodes_in(
 /// instead (see `relations::merge_node_members`). One undo step: the
 /// survivor's added tags, the rewritten ways, the relations' new member lists,
 /// then the deletion of the other nodes.
+/// One new shared node: where way `a` and way `b` (indices into the plan's
+/// ways) cross.
+struct PlannedJunction {
+    a: usize,
+    seg_a: usize,
+    t_a: f64,
+    b: usize,
+    seg_b: usize,
+    t_b: f64,
+    at: LatLon,
+}
+
+/// Whether two ways pass over or under each other on purpose: a bridge,
+/// tunnel or culvert on either, or different `layer` values.
+fn grade_separated(a: &Tags, b: &Tags) -> bool {
+    let structure = |t: &Tags| {
+        ["bridge", "tunnel", "culvert", "covered"]
+            .iter()
+            .any(|k| t.get(k).is_some_and(|v| v != "no"))
+    };
+    let layer = |t: &Tags| t.get("layer").unwrap_or("0").trim().to_string();
+    structure(a) || structure(b) || layer(a) != layer(b)
+}
+
+/// Where the selected ways cross without sharing a node, or why Create
+/// Junction can't run. Pairs that are bridges, tunnels or on different
+/// layers are left alone, since they cross on purpose.
+fn junction_plan(
+    editable: &dyn EditableLayer,
+    layer_id: LayerId,
+    selection: &[FeatureRef],
+) -> Result<(Vec<WayGeometry>, Vec<PlannedJunction>), String> {
+    let ways = selected_ways_in(editable, layer_id, selection);
+    if ways.len() < 2 {
+        return Err(tr!("action.create_junction.hint").to_string());
+    }
+    let tags: Vec<Tags> = ways
+        .iter()
+        .map(|w| {
+            editable
+                .feature_tags(&FeatureRef {
+                    layer_id,
+                    kind: FeatureKind::Way,
+                    id: w.way_id.get(),
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut junctions = Vec::new();
+    let mut skipped = false;
+    for a in 0..ways.len() {
+        for b in a + 1..ways.len() {
+            let crossings = osm_gpui::crossings::find_crossings(
+                &NodeId::to_raw_vec(&ways[a].node_ids),
+                &ways[a].points,
+                &NodeId::to_raw_vec(&ways[b].node_ids),
+                &ways[b].points,
+            );
+            if crossings.is_empty() {
+                continue;
+            }
+            if grade_separated(&tags[a], &tags[b]) {
+                skipped = true;
+                continue;
+            }
+            junctions.extend(crossings.into_iter().map(|c| PlannedJunction {
+                a,
+                seg_a: c.seg_a,
+                t_a: c.t_a,
+                b,
+                seg_b: c.seg_b,
+                t_b: c.t_b,
+                at: c.at,
+            }));
+        }
+    }
+    if junctions.is_empty() {
+        let key = if skipped {
+            "action.create_junction.error.grade_separated"
+        } else {
+            "action.create_junction.error.none"
+        };
+        return Err(tr!(key).to_string());
+    }
+    Ok((ways, junctions))
+}
+
+/// Create Junction: every place two selected ways cross without sharing a
+/// node gets a new node, spliced into both ways. One undo step.
+fn apply_create_junction(
+    layers: &mut LayerManager,
+    selection: &[FeatureRef],
+    active: Option<LayerId>,
+) -> Result<ActionOutcome, String> {
+    let (layer_id, editable) = active_editable_mut(layers, active)?;
+    let (ways, junctions) = junction_plan(editable, layer_id, selection)?;
+
+    // Refuse before changing anything if a way would outgrow the server limit.
+    for (i, way) in ways.iter().enumerate() {
+        let added = junctions.iter().filter(|j| j.a == i || j.b == i).count();
+        if let Some(message) = osm_gpui::limits::way_over_limit(
+            way.node_ids.len() + added,
+            osm_gpui::limits::way_full_message,
+        ) {
+            if added > 0 {
+                return Err(message);
+            }
+        }
+    }
+
+    let ((), ops) = record_edit(layer_id, editable, |rec| {
+        let mut inserts: Vec<Vec<(usize, f64, i64)>> = vec![Vec::new(); ways.len()];
+        for j in &junctions {
+            let id = rec.add_node(j.at).get();
+            inserts[j.a].push((j.seg_a, j.t_a, id));
+            inserts[j.b].push((j.seg_b, j.t_b, id));
+        }
+        for (way, inserts) in ways.iter().zip(inserts) {
+            if inserts.is_empty() {
+                continue;
+            }
+            let nodes =
+                osm_gpui::crossings::insert_along(&NodeId::to_raw_vec(&way.node_ids), inserts);
+            rec.set_way_nodes(way.way_id, NodeId::from_raw_vec(&nodes))
+                .map_err(refused)?;
+        }
+        Ok(())
+    })?;
+
+    let label = tr_count!("action.create_junction.done", junctions.len()).to_string();
+    Ok(ActionOutcome {
+        undo: Some(UndoableAction::edit(
+            layer_id,
+            EditLabel::Text(label.clone()),
+            ops,
+        )),
+        status: label,
+        clear_selection: false,
+        select: None,
+        continue_way: None,
+    })
+}
+
 pub(crate) fn apply_merge(
     layers: &mut LayerManager,
     selection: &[FeatureRef],
@@ -4931,6 +5090,25 @@ mod tests {
         )
     }
 
+    /// Way 10 runs west to east and way 11 south to north, crossing at
+    /// (LAT, LON); way 12 is a third, far to the north, that crosses neither.
+    fn crossing_roads(a_tags: &[(&str, &str)], b_tags: &[(&str, &str)]) -> Net {
+        let (lat, lon) = (crate::test_support::LAT, crate::test_support::LON);
+        net_over(
+            crate::test_support::Build::new()
+                .node_at(1, lat, lon - 0.001)
+                .node_at(2, lat, lon + 0.001)
+                .node_at(3, lat - 0.001, lon)
+                .node_at(4, lat + 0.001, lon)
+                .node_at(5, lat + 0.01, lon - 0.001)
+                .node_at(6, lat + 0.01, lon + 0.001)
+                .way(10, &[1, 2], a_tags)
+                .way(11, &[3, 4], b_tags)
+                .way(12, &[5, 6], &[])
+                .done(),
+        )
+    }
+
     #[test]
     fn terrace_cuts_a_four_cornered_way_into_equal_tagged_strips() {
         let mut n = terrace_net();
@@ -4986,6 +5164,84 @@ mod tests {
     fn terrace(n: &mut Net, ways: &[i64], parts: usize) -> Result<ActionOutcome, String> {
         let selection = n.ways(ways);
         create_terrace(&mut n.layers, &selection, Some(n.layer_id), parts)
+    }
+
+    #[test]
+    fn create_junction_adds_one_shared_node_to_both_crossing_ways() {
+        let mut n = crossing_roads(&[("highway", "residential")], &[("highway", "service")]);
+        let sel = n.ways(&[10, 11]);
+        assert!(n.applicable(&sel).contains(&"create_junction"));
+        let out = n.run("create_junction", &sel).unwrap();
+        assert_eq!(out.status, "Created 1 junction");
+
+        let a = n.editable().way_node_ids(WayId(10)).unwrap();
+        let b = n.editable().way_node_ids(WayId(11)).unwrap();
+        assert_eq!((a.len(), b.len()), (3, 3));
+        assert_eq!(a[1], b[1], "the middle node is shared");
+        let at = n.editable().node_lat_lon(a[1]).unwrap();
+        assert!((at.lat - crate::test_support::LAT).abs() < 1e-9);
+        assert!((at.lon - crate::test_support::LON).abs() < 1e-9);
+        // One undo step, and a second run finds nothing left to join.
+        let (_, ops) = edit_of(&out);
+        assert_eq!(shape(ops), ["put", "way_nodes", "way_nodes"]);
+        assert!(!n.applicable(&sel).contains(&"create_junction"));
+    }
+
+    #[test]
+    fn create_junction_needs_two_ways_that_cross() {
+        let n = crossing_roads(&[], &[]);
+        assert!(!n.applicable(&n.ways(&[10])).contains(&"create_junction"));
+        assert!(!n
+            .applicable(&n.ways(&[10, 12]))
+            .contains(&"create_junction"));
+        assert!(n
+            .applicable(&n.ways(&[10, 11, 12]))
+            .contains(&"create_junction"));
+        let mut n = crossing_roads(&[], &[]);
+        assert!(n.run("create_junction", &n.ways(&[10, 12])).is_err());
+    }
+
+    #[test]
+    fn create_junction_leaves_bridges_and_other_layers_alone() {
+        for (a, b) in [
+            (&[("bridge", "yes")][..], &[][..]),
+            (&[][..], &[("tunnel", "culvert")][..]),
+            (&[("layer", "1")][..], &[][..]),
+        ] {
+            let mut n = crossing_roads(a, b);
+            let sel = n.ways(&[10, 11]);
+            assert!(
+                !n.applicable(&sel).contains(&"create_junction"),
+                "{a:?} {b:?}"
+            );
+            let message = n.run("create_junction", &sel).err().unwrap();
+            assert!(message.contains("bridges"), "{message}");
+            assert_eq!(n.editable().way_node_ids(WayId(10)).unwrap().len(), 2);
+        }
+    }
+
+    #[test]
+    fn create_junction_joins_a_zig_zag_at_each_crossing_in_order() {
+        let (lat, lon) = (crate::test_support::LAT, crate::test_support::LON);
+        let mut n = net_over(
+            crate::test_support::Build::new()
+                .node_at(1, lat - 0.001, lon)
+                .node_at(2, lat + 0.001, lon + 0.001)
+                .node_at(3, lat - 0.001, lon + 0.002)
+                .node_at(4, lat, lon - 0.001)
+                .node_at(5, lat, lon + 0.003)
+                .way(10, &[1, 2, 3], &[])
+                .way(11, &[4, 5], &[])
+                .done(),
+        );
+        let out = n.run("create_junction", &n.ways(&[10, 11])).unwrap();
+        assert_eq!(out.status, "Created 2 junctions");
+        let a = n.editable().way_node_ids(WayId(10)).unwrap();
+        let b = n.editable().way_node_ids(WayId(11)).unwrap();
+        assert_eq!((a.len(), b.len()), (5, 4));
+        // Along 10 the crossings come before and after its middle node, and
+        // along 11 they run west to east in the same order.
+        assert_eq!((a[1], a[3]), (b[1], b[2]));
     }
 
     #[test]

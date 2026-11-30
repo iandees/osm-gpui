@@ -131,6 +131,36 @@ fn relation_tags_read_edit_and_remove_through_the_layer() {
 }
 
 #[test]
+fn set_tag_strips_xml_illegal_control_characters() {
+    let mut layer = OsmLayer::new_with_data(
+        LayerId(1),
+        "L",
+        std::sync::Arc::new(crate::osm::OsmData {
+            nodes: Default::default(),
+            ways: Default::default(),
+            relations: vec![crate::osm::OsmRelation {
+                id: RelationId(500),
+                version: 1,
+                members: vec![],
+                tags: Tags::from([("type", "route")]),
+            }],
+            bounds: Vec::new(),
+        }),
+    );
+    layer
+        .set_tag(
+            FeatureKind::Relation,
+            500,
+            "na\u{1}me",
+            "Blue\u{0} Line\u{FFFF}\n\t",
+        )
+        .unwrap();
+    let rel = layer.relation(RelationId(500)).unwrap();
+    assert_eq!(rel.tags.get("name"), Some("Blue Line\n\t"));
+    assert_eq!(rel.tags.len(), 2);
+}
+
+#[test]
 fn modified_relation_uploads_with_placeholders_and_is_remapped_afterwards() {
     use crate::osm::{MemberType, OsmMember, OsmRelation};
     let member = |member_type, reference, role: &str| OsmMember {

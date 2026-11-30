@@ -23,6 +23,8 @@ mod add_click_tests;
 #[cfg(test)]
 mod arc_click_tests;
 mod autosave_driver;
+#[cfg(test)]
+mod circle_click_tests;
 mod clipboard_actions;
 #[cfg(test)]
 mod dialog_tests;
@@ -955,6 +957,8 @@ struct MapViewer {
     undo_stack: UndoStack,
     /// The current edit mode and the gesture state only that mode has.
     mode_state: modes::ModeState,
+    /// How many nodes the next Circle-mode circle gets.
+    circle_sides: usize,
     /// Id of the OSM layer that the drawing modes write into, or `None` if
     /// no layer is designated (those modes are disabled then).
     active_layer: Option<LayerId>,
@@ -1186,6 +1190,7 @@ impl MapViewer {
             focus_handle,
             undo_stack: UndoStack::default(),
             mode_state: modes::ModeState::fresh(EditMode::Select),
+            circle_sides: osm_gpui::circle::DEFAULT_SIDES,
             active_layer: None,
             drawn_once: false,
             last_modal_focus: Vec::new(),
@@ -4297,6 +4302,10 @@ impl MapViewer {
     /// other precise-scrolling device (pixel deltas) pans, as in native Mac
     /// apps — unless Cmd or Ctrl is held, which makes it zoom instead.
     fn handle_scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        if self.circle_scroll(event) {
+            cx.notify();
+            return;
+        }
         let position = self.window_to_map(event.position);
         let zoom_modifier = event.modifiers.platform || event.modifiers.control;
         // Read live so the Settings switch applies at once, without a restart.

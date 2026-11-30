@@ -68,6 +68,9 @@ fn data() -> OsmData {
         point(65, 40.0033, -74.0013),
         point(66, 40.0037, -74.0013),
         point(67, 40.0037, -74.0017),
+        // A short street that crosses the path between its first two nodes.
+        point(70, 40.0015, -74.0008),
+        point(71, 40.0025, -74.0008),
         // Loose points, one near the path.
         point(40, 40.0050, -74.0020),
         point(41, 40.0051, -74.0015),
@@ -88,6 +91,7 @@ fn data() -> OsmData {
             &[("building", "yes"), ("shop", "bakery"), ("name", "Joe")],
         )
         .way(13, &[7, 8, 9], &[("highway", "path")])
+        .way(17, &[70, 71], &[("highway", "service")])
         .way(30, &[60, 61, 62, 63, 60], &[])
         .way(31, &[64, 65, 66, 67, 64], &[])
         .relation(
@@ -114,6 +118,7 @@ fn selections() -> Vec<Vec<(FeatureKind, i64)>> {
         vec![(W, 10), (W, 11)],
         vec![(W, 11), (W, 16)],
         vec![(W, 10), (W, 15)],
+        vec![(W, 13), (W, 17)],
         vec![(W, 30)],
         vec![(W, 30), (W, 31)],
         vec![(N, 2)],
