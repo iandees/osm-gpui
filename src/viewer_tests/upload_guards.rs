@@ -120,7 +120,7 @@ fn side_panel_edits_are_refused_while_an_upload_runs(cx: &mut TestAppContext) {
                     "preset",
                     Box::new({
                         let tags = preset_tags.clone();
-                        move |v, _| v.apply_preset(&node1, &tags, &[])
+                        move |v, _| v.apply_preset(&node1, &tags, &[], None)
                     }),
                 ),
                 (
