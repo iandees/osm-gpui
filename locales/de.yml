@@ -266,6 +266,11 @@ status:
   autosave_newer_version: "Eine neuere Version dieser App hat automatisch gesicherte Änderungen hinterlassen, die diese Version nicht wiederherstellen kann. Sie wurden behalten; öffne diese Version, um sie zu retten."
   restore_failed: "„%{layer}“ konnte nicht wiederhergestellt werden: %{error}"
   downloaded: "OSM-Daten heruntergeladen: %{summary}"
+  relation_members:
+    downloading: "Mitglieder der Relation %{id} werden heruntergeladen …"
+    done: "Mitglieder der Relation %{id} heruntergeladen: %{summary}"
+    none: "Alle Mitglieder der Relation %{id} sind bereits heruntergeladen"
+    failed: "Mitglieder der Relation %{id} konnten nicht heruntergeladen werden: %{detail}"
   # Die Teile der obigen Zusammenfassung, verbunden mit `separator`.
   merge:
     nothing_new: "nichts Neues"
@@ -406,6 +411,7 @@ panel:
     title: "Relationen"
     no_role: "(keine Rolle)"
     remove: "Aus dieser Relation entfernen"
+    download_missing: "Fehlende Mitglieder herunterladen"
     # Ein Mitglied der Relation, das nicht in den geladenen Daten liegt.
     not_downloaded: "%{kind} %{id} (nicht heruntergeladen)"
   members:

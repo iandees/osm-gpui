@@ -113,6 +113,27 @@ pub struct MemberLookup<'a> {
     pub relation: &'a dyn Fn(RelationId) -> Option<OsmRelation>,
 }
 
+/// The members of `relation` that are not fully loaded, as `(type, id)` in
+/// member order: a node, way or relation that isn't loaded, or a way whose
+/// nodes aren't all loaded. A member listed twice is reported once.
+pub fn missing_members(relation: &OsmRelation, lookup: &MemberLookup) -> Vec<(MemberType, i64)> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for member in &relation.members {
+        let id = member.reference;
+        let loaded = match member.member_type {
+            MemberType::Node => (lookup.node)(NodeId(id)).is_some(),
+            MemberType::Way => (lookup.way_nodes)(WayId(id))
+                .is_some_and(|nodes| nodes.iter().all(|&n| (lookup.node)(n).is_some())),
+            MemberType::Relation => (lookup.relation)(RelationId(id)).is_some(),
+        };
+        if !loaded && seen.insert((member.member_type, id)) {
+            out.push((member.member_type, id));
+        }
+    }
+    out
+}
+
 /// The bounding box of the members of `relation` that are loaded (nested
 /// relations followed one level), or `None` if none of them is.
 pub fn members_bounds(relation: &OsmRelation, lookup: &MemberLookup) -> Option<GeoBounds> {
@@ -755,6 +776,46 @@ mod tests {
             tags: Tags::from([("type", kind)]),
             members,
         }
+    }
+
+    #[test]
+    fn missing_members_are_the_unloaded_ones_and_ways_with_unloaded_nodes() {
+        let rel = relation(
+            "route",
+            vec![
+                node(1, ""),
+                node(2, ""),
+                way(10, ""),
+                way(11, ""),
+                way(12, ""),
+                way(12, "again"),
+                member(MemberType::Relation, 50, ""),
+                member(MemberType::Relation, 51, ""),
+            ],
+        );
+        // Nodes 1, 20 and 21 are loaded; way 10 is complete, way 11 lacks
+        // node 22, and way 12 isn't loaded at all.
+        let node_fn = |id: NodeId| matches!(id.0, 1 | 20 | 21).then(|| LatLon::new(0.0, 0.0));
+        let way_fn = |id: WayId| match id.0 {
+            10 => Some(vec![NodeId(20), NodeId(21)]),
+            11 => Some(vec![NodeId(21), NodeId(22)]),
+            _ => None,
+        };
+        let relation_fn = |id: RelationId| (id.0 == 50).then(|| relation("route", vec![]));
+        let lookup = MemberLookup {
+            node: &node_fn,
+            way_nodes: &way_fn,
+            relation: &relation_fn,
+        };
+        assert_eq!(
+            missing_members(&rel, &lookup),
+            vec![
+                (MemberType::Node, 2),
+                (MemberType::Way, 11),
+                (MemberType::Way, 12),
+                (MemberType::Relation, 51),
+            ]
+        );
     }
 
     fn refs(members: &[OsmMember]) -> Vec<(i64, &str)> {

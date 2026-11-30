@@ -276,6 +276,11 @@ status:
   # `%{layer}` is the layer's name, `%{error}` the reason.
   restore_failed: "Could not restore \"%{layer}\": %{error}"
   downloaded: "Downloaded OSM data: %{summary}"
+  relation_members:
+    downloading: "Downloading the members of relation %{id}…"
+    done: "Downloaded the members of relation %{id}: %{summary}"
+    none: "Every member of relation %{id} is already downloaded"
+    failed: "Couldn't download the members of relation %{id}: %{detail}"
   # The parts of the download summary above, joined with `separator`.
   merge:
     nothing_new: "nothing new"
@@ -427,6 +432,7 @@ panel:
     title: "Relations"
     no_role: "(no role)"
     remove: "Remove from this relation"
+    download_missing: "Download Missing Members"
     # A member that is in the relation but not in the loaded data.
     not_downloaded: "%{kind} %{id} (not downloaded)"
   members:
