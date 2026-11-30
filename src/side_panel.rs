@@ -545,6 +545,7 @@ impl MapViewer {
         };
 
         let sort_relation_id = relation.id;
+        let has_missing = self.missing_member_count(layer_id, relation.id) > 0;
         let sort_row = div().flex().flex_row().child(
             Button::new("members-sort")
                 .label(tr!("panel.members.sort"))
@@ -760,6 +761,9 @@ impl MapViewer {
                 div()
                     .id(("member-row", i))
                     .group(group_name)
+                    .context_menu(move |menu, _, _| {
+                        download_missing_menu(menu, layer_id, sort_relation_id, has_missing)
+                    })
                     .flex()
                     .flex_col()
                     .flex_shrink_0()
@@ -857,6 +861,7 @@ impl MapViewer {
                         } else {
                             div().child(role)
                         };
+                        let missing = self.missing_member_count(layer_id, relation_id).min(1);
                         // Clicking the row selects the relation.
                         interactive_row(("relation-row", i), false, cx)
                             .gap_2()
@@ -896,6 +901,9 @@ impl MapViewer {
                                         cx.notify();
                                     })),
                             )
+                            .context_menu(move |menu, _, _| {
+                                download_missing_menu(menu, layer_id, relation_id, missing > 0)
+                            })
                     },
                 ))
                 .into_any_element(),
@@ -1895,6 +1903,24 @@ impl MapViewer {
         )
         .into_any_element()
     }
+}
+
+/// The right-click menu of a relation in the side panel: download the members
+/// the loaded data is missing (disabled when there are none).
+fn download_missing_menu(
+    menu: gpui_component::menu::PopupMenu,
+    layer_id: osm_gpui::layers::LayerId,
+    relation_id: osm_gpui::ids::RelationId,
+    has_missing: bool,
+) -> gpui_component::menu::PopupMenu {
+    menu.menu_with_disabled(
+        tr!("panel.relations.download_missing"),
+        Box::new(crate::relation_download::DownloadRelationMembers {
+            layer: layer_id.0,
+            relation: relation_id.get(),
+        }),
+        !has_missing,
+    )
 }
 
 /// The right-click menu of a tag's key or value cell: Find, wiki and taginfo

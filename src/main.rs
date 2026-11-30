@@ -50,6 +50,7 @@ mod mode_panel;
 mod modes;
 mod panel_zoom;
 mod photo_overlay_ui;
+mod relation_download;
 mod road_paint;
 use modes::AddProgress;
 #[cfg(test)]
@@ -7387,6 +7388,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_delete_layer))
             .on_action(cx.listener(Self::on_set_active_layer))
             .on_action(cx.listener(Self::on_find_tag_query))
+            .on_action(cx.listener(Self::on_download_relation_members))
             .on_action(cx.listener(Self::on_open_tag_url))
             .on_action(cx.listener(Self::on_toggle_layer_visibility))
             .on_action(cx.listener(Self::on_adjust_imagery_offset))

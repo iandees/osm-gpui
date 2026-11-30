@@ -252,6 +252,26 @@ pub fn fetch_element_with(
     }
 }
 
+pub(crate) fn relation_full_url(base_url: &str, id: i64) -> String {
+    format!(
+        "{}/api/0.6/relation/{}/full",
+        base_url.trim_end_matches('/'),
+        id
+    )
+}
+
+/// `GET /api/0.6/relation/#id/full`: the relation with its member nodes and
+/// ways, and those ways' nodes. Synchronous: call from a worker thread.
+pub fn fetch_relation_full_with(
+    client: &dyn HttpClient,
+    base_url: &str,
+    token: Option<&str>,
+    id: i64,
+) -> Result<OsmData, OsmApiError> {
+    let body = fetch_map_body(client, &relation_full_url(base_url, id), token, None)?;
+    OsmParser::parse_str(&body).map_err(OsmApiError::Parse)
+}
+
 /// How many objects one multi-fetch asks for; the API allows 725, and this
 /// keeps the URL short.
 const MULTI_FETCH_CHUNK: usize = 100;
@@ -442,6 +462,21 @@ mod tests {
         assert_eq!(
             element_url(base, FeatureKind::Relation, 3, true),
             "https://osm.test/api/0.6/relation/3"
+        );
+    }
+
+    #[test]
+    fn fetch_relation_full_reads_the_relation_and_its_members() {
+        let body = r#"<osm version="0.6"><node id="1" version="1" lat="1.5" lon="2.5"/><node id="2" version="1" lat="1.6" lon="2.6"/><way id="9" version="1"><nd ref="1"/><nd ref="2"/></way><relation id="5" version="1"><member type="way" ref="9" role="outer"/></relation></osm>"#;
+        let client = FakeClient::new(vec![ok(200, body)]);
+        let data = fetch_relation_full_with(&client, "https://osm.test/", None, 5).unwrap();
+        assert_eq!(
+            (data.nodes.len(), data.ways.len(), data.relations.len()),
+            (2, 1, 1)
+        );
+        assert_eq!(
+            client.requests.lock().unwrap()[0].url,
+            "https://osm.test/api/0.6/relation/5/full"
         );
     }
 
