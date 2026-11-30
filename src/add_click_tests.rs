@@ -219,15 +219,17 @@ click_case!(
 );
 
 // First click on an existing standalone OSM node that a reference vertex also
-// sits on: only the second click of a way connects to nodes, so the first
-// click places a new node (here on the same spot).
-click_case!(
-    first_click_on_an_osm_node_with_a_reference_vertex_is_one_node_one_step,
-    all_refs,
-    |v: &MapViewer| screen(v, NODE_3),
-    false,
-    NODE_ONLY
-);
+// sits on: the click reuses the node, so it changes nothing; the way starts
+// from it on the next click.
+#[gpui::test]
+fn first_click_on_an_osm_node_with_a_reference_vertex_changes_nothing(cx: &mut TestAppContext) {
+    with_refs(cx, all_refs, |view, _w, _cx, layer| {
+        let base = state(view, layer);
+        view.handle_add_click(screen(view, NODE_3), false);
+        assert_eq!(state(view, layer), base);
+        assert_eq!(view.add_progress().map(|p| p.last_node_id), Some(NodeId(3)));
+    });
+}
 
 // Click on an OSM way's line: a node is spliced into the way. That is two
 // pending objects (the new node and the modified way) but ONE undo step.
@@ -542,4 +544,24 @@ fn a_three_node_way_still_closes_onto_its_first_node(cx: &mut TestAppContext) {
             assert!(view.add_progress().is_none());
         },
     );
+}
+
+// Starting a way on a vertex that already exists reuses it: no node is
+// spliced in on top of it (that left a zero-length segment in the way).
+#[gpui::test]
+fn first_click_on_an_existing_node_starts_the_way_from_it(cx: &mut TestAppContext) {
+    with_osm(cx, osm_data(), EditMode::Add, |view, _w, _cx, layer| {
+        let base = state(view, layer);
+        view.handle_add_click(screen(view, LatLon::new(LAT, LON - 0.001)), false);
+        assert_eq!(state(view, layer), base);
+        assert_eq!(view.add_progress().map(|p| p.last_node_id), Some(NodeId(1)));
+        view.handle_add_click(far(view), false);
+        let after = state(view, layer);
+        assert_eq!((after.nodes, after.ways), (base.nodes + 1, base.ways + 1));
+        let l = view.layer_manager.find_layer(layer).unwrap();
+        let data = l.as_osm().unwrap().get_osm_data().unwrap();
+        let way = data.ways.values().find(|w| w.id != WayId(10)).unwrap();
+        assert_eq!(way.nodes.first().copied(), Some(NodeId(1)));
+        assert_eq!(data.ways[&WayId(10)].nodes, vec![NodeId(1), NodeId(2)]);
+    });
 }
