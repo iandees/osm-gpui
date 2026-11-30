@@ -3350,7 +3350,7 @@ impl MapViewer {
                         geometry,
                         preset_id,
                     } => {
-                        this.apply_preset(&target, tags, geometry);
+                        this.apply_preset(&target, tags, geometry, Some(preset_id.as_str()));
                         osm_gpui::preset_recents::record(
                             &mut osm_gpui::preset_recents::SettingsRecents,
                             preset_id,
@@ -3375,6 +3375,7 @@ impl MapViewer {
         target: &osm_gpui::selection::FeatureRef,
         preset_tags: &Tags,
         preset_geometry: &[osm_gpui::presets::Geometry],
+        preset_id: Option<&str>,
     ) {
         if self.refuse_edit_during_upload() {
             return;
@@ -3390,8 +3391,19 @@ impl MapViewer {
             return;
         };
         let closed = editable.feature_is_closed_way(target);
-        let entries: Vec<_> = osm_gpui::presets::preset_tag_changes(
-            preset_tags,
+        // The preset the feature matches now: its tags are stripped, as iD does.
+        let index = osm_gpui::presets::preset_index();
+        let old = editable
+            .feature_geometry_candidates(target, osm_gpui::presets::area_keys())
+            .into_iter()
+            .find_map(|g| index.match_feature(&existing, g));
+        let add = preset_id
+            .and_then(|id| index.get(id))
+            .and_then(|p| p.add_tags.as_ref())
+            .unwrap_or(preset_tags);
+        let entries: Vec<_> = osm_gpui::presets::preset_switch_changes_with(
+            old,
+            add,
             preset_geometry,
             &existing,
             closed,

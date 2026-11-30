@@ -81,6 +81,14 @@ pub struct Preset {
     pub icon: Option<String>,
     #[serde(default)]
     pub tags: Tags,
+    /// Tags to set when this preset is applied, when they differ from the
+    /// matching `tags` (iD's `addTags`). `None` means use `tags`.
+    #[serde(default, rename = "addTags", alias = "add_tags")]
+    pub add_tags: Option<Tags>,
+    /// Tags to strip when switching away from this preset (iD's
+    /// `removeTags`). `None` means use `tags`.
+    #[serde(default, rename = "removeTags", alias = "remove_tags")]
+    pub remove_tags: Option<Tags>,
     pub geometry: Vec<Geometry>,
     #[serde(default = "default_match_score")]
     pub match_score: f32,
@@ -654,7 +662,71 @@ pub fn preset_tag_changes(
     closed: bool,
     area_keys: &AreaKeys,
 ) -> Vec<(String, Option<String>)> {
-    let mut merged = existing.clone();
+    tag_changes_over(
+        preset_tags,
+        preset_geometry,
+        existing,
+        existing,
+        closed,
+        area_keys,
+    )
+}
+
+/// The tag edits for switching a feature from `old` (the preset it currently
+/// matches, if any) to `new`, as iD does: the old preset's `removeTags`
+/// (falling back to `tags`) are stripped first, except keys the new preset
+/// sets itself and tags whose value differs from the old preset's (a `*`
+/// value matches any); then the new preset's `addTags` (falling back to
+/// `tags`) are applied as in [`preset_tag_changes`]. Tags outside the old
+/// preset (name, `addr:*`, ...) stay. With no `old` this is
+/// [`preset_tag_changes`].
+pub fn preset_switch_changes(
+    old: Option<&Preset>,
+    new: &Preset,
+    existing: &Tags,
+    closed: bool,
+    area_keys: &AreaKeys,
+) -> Vec<(String, Option<String>)> {
+    let add = new.add_tags.as_ref().unwrap_or(&new.tags);
+    preset_switch_changes_with(old, add, &new.geometry, existing, closed, area_keys)
+}
+
+/// [`preset_switch_changes`] for a new preset given as its resolved add tags
+/// and geometry.
+pub fn preset_switch_changes_with(
+    old: Option<&Preset>,
+    add: &Tags,
+    geometry: &[Geometry],
+    existing: &Tags,
+    closed: bool,
+    area_keys: &AreaKeys,
+) -> Vec<(String, Option<String>)> {
+    let mut base = existing.clone();
+    if let Some(old) = old {
+        let remove = old.remove_tags.as_ref().unwrap_or(&old.tags);
+        for (key, value) in remove {
+            if add.contains_key(key) {
+                continue;
+            }
+            if value == "*" || existing.is(key, value) {
+                base.remove(key);
+            }
+        }
+    }
+    tag_changes_over(add, geometry, &base, existing, closed, area_keys)
+}
+
+/// Merges `preset_tags` over `base` and returns the edits from `existing` to
+/// the result (`base` is `existing` minus anything being stripped).
+fn tag_changes_over(
+    preset_tags: &Tags,
+    preset_geometry: &[Geometry],
+    base: &Tags,
+    existing: &Tags,
+    closed: bool,
+    area_keys: &AreaKeys,
+) -> Vec<(String, Option<String>)> {
+    let mut merged = base.clone();
     for (key, value) in preset_tags {
         if value == "*" {
             if !merged.contains_key(key) {
@@ -1630,6 +1702,122 @@ mod tests {
         // An existing value is kept, so nothing changes.
         let existing = t(&[("building", "house")]);
         assert!(preset_tag_changes(&building, &[Geometry::Area], &existing, true, keys).is_empty());
+    }
+
+    fn switch_preset(id: &str, tags: &[(&str, &str)], geometry: &[Geometry]) -> Preset {
+        Preset {
+            id: id.to_string(),
+            name: id.to_string(),
+            name_source: None,
+            icon: None,
+            tags: t(tags),
+            add_tags: None,
+            remove_tags: None,
+            geometry: geometry.to_vec(),
+            match_score: 1.0,
+            fields: Vec::new(),
+            more_fields: Vec::new(),
+        }
+    }
+
+    fn apply_changes(existing: &Tags, changes: &[(String, Option<String>)]) -> Tags {
+        let mut out = existing.clone();
+        for (k, v) in changes {
+            match v {
+                Some(v) => {
+                    out.insert(k.clone(), v.clone());
+                }
+                None => {
+                    out.remove(k);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn switching_preset_removes_the_old_presets_tags() {
+        let keys = area_keys();
+        let cafe = switch_preset("amenity/cafe", &[("amenity", "cafe")], &[Geometry::Point]);
+        let bakery = switch_preset("shop/bakery", &[("shop", "bakery")], &[Geometry::Point]);
+        let existing = t(&[
+            ("amenity", "cafe"),
+            ("name", "Joe"),
+            ("addr:street", "Main"),
+        ]);
+        let changes = preset_switch_changes(Some(&cafe), &bakery, &existing, false, keys);
+        assert_eq!(
+            apply_changes(&existing, &changes),
+            t(&[("shop", "bakery"), ("name", "Joe"), ("addr:street", "Main")])
+        );
+    }
+
+    #[test]
+    fn switching_preset_with_same_key_overwrites_value() {
+        let keys = area_keys();
+        let cafe = switch_preset("amenity/cafe", &[("amenity", "cafe")], &[Geometry::Point]);
+        let pub_ = switch_preset("amenity/pub", &[("amenity", "pub")], &[Geometry::Point]);
+        let existing = t(&[("amenity", "cafe")]);
+        let changes = preset_switch_changes(Some(&cafe), &pub_, &existing, false, keys);
+        assert_eq!(
+            changes,
+            vec![("amenity".to_string(), Some("pub".to_string()))]
+        );
+    }
+
+    #[test]
+    fn switching_preset_wildcard_old_tag_removed_unless_new_sets_key() {
+        let keys = area_keys();
+        let any_building = switch_preset("building", &[("building", "*")], &[Geometry::Area]);
+        let shop = switch_preset("shop", &[("shop", "*")], &[Geometry::Area]);
+        let house = switch_preset(
+            "building/house",
+            &[("building", "house")],
+            &[Geometry::Area],
+        );
+        let existing = t(&[("building", "retail"), ("name", "X")]);
+        let changes = preset_switch_changes(Some(&any_building), &shop, &existing, false, keys);
+        assert_eq!(
+            apply_changes(&existing, &changes),
+            t(&[("shop", "yes"), ("name", "X")])
+        );
+        // The new preset sets the key itself: it is overwritten, not removed.
+        let changes = preset_switch_changes(Some(&any_building), &house, &existing, false, keys);
+        assert_eq!(
+            apply_changes(&existing, &changes),
+            t(&[("building", "house"), ("name", "X")])
+        );
+    }
+
+    #[test]
+    fn switching_preset_honours_remove_and_add_tags() {
+        let keys = area_keys();
+        let mut old = switch_preset("old", &[("a", "b")], &[Geometry::Point]);
+        old.remove_tags = Some(t(&[("a", "b"), ("legacy", "1")]));
+        let mut new = switch_preset("new", &[("c", "d")], &[Geometry::Point]);
+        new.add_tags = Some(t(&[("c", "d"), ("extra", "1")]));
+        let existing = t(&[("a", "b"), ("legacy", "1"), ("keep", "me")]);
+        let changes = preset_switch_changes(Some(&old), &new, &existing, false, keys);
+        assert_eq!(
+            apply_changes(&existing, &changes),
+            t(&[("c", "d"), ("extra", "1"), ("keep", "me")])
+        );
+    }
+
+    #[test]
+    fn switching_without_an_old_preset_only_merges() {
+        let keys = area_keys();
+        let bakery = switch_preset("shop/bakery", &[("shop", "bakery")], &[Geometry::Point]);
+        let existing = t(&[("amenity", "cafe"), ("name", "Joe")]);
+        let changes = preset_switch_changes(None, &bakery, &existing, false, keys);
+        assert_eq!(
+            changes,
+            preset_tag_changes(&bakery.tags, &bakery.geometry, &existing, false, keys)
+        );
+        assert_eq!(
+            apply_changes(&existing, &changes),
+            t(&[("amenity", "cafe"), ("shop", "bakery"), ("name", "Joe")])
+        );
     }
 
     #[test]
