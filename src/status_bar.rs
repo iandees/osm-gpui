@@ -62,6 +62,8 @@ pub(crate) fn mode_hint(
         (EditMode::Arc, ModeProgress::Idle) => tr!("status.hint.arc_idle"),
         (EditMode::Arc, ModeProgress::Started) => tr!("status.hint.arc_started"),
         (EditMode::Arc, ModeProgress::EdgePlaced) => tr!("status.hint.arc_end_placed"),
+        (EditMode::Circle, ModeProgress::Idle) => tr!("status.hint.circle_idle"),
+        (EditMode::Circle, _) => tr!("status.hint.circle_started", sides = 0),
         (EditMode::Improve, ModeProgress::Idle) => tr!("status.hint.improve_idle"),
         (EditMode::Improve, _) => tr!("status.hint.improve_way_chosen"),
     }
@@ -95,6 +97,13 @@ impl MapViewer {
                 Some(progress) if progress.end.is_none() => ModeProgress::Started,
                 Some(_) => ModeProgress::EdgePlaced,
             },
+            EditMode::Circle => {
+                if self.circle_progress().is_some() {
+                    ModeProgress::Started
+                } else {
+                    ModeProgress::Idle
+                }
+            }
             EditMode::Improve => {
                 if self.improve_target().is_some() {
                     ModeProgress::Started
@@ -204,6 +213,8 @@ impl MapViewer {
             div().child(tr!("status.hint.select_relation"))
         } else if self.mode() == EditMode::Select && self.selected_way_is_relation_member() {
             div().child(tr!("status.hint.select_member_way"))
+        } else if self.mode() == EditMode::Circle && self.circle_progress().is_some() {
+            div().child(tr!("status.hint.circle_started", sides = self.circle_sides))
         } else {
             div().child(mode_hint(
                 self.mode(),

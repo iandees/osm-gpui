@@ -19,17 +19,19 @@ pub enum EditMode {
     Building,
     Extrude,
     Arc,
+    Circle,
     Improve,
 }
 
 impl EditMode {
     /// Every mode in toolbar and menu order.
-    pub const ALL: [EditMode; 6] = [
+    pub const ALL: [EditMode; 7] = [
         EditMode::Select,
         EditMode::Add,
         EditMode::Building,
         EditMode::Extrude,
         EditMode::Arc,
+        EditMode::Circle,
         EditMode::Improve,
     ];
 
@@ -43,6 +45,7 @@ impl EditMode {
             EditMode::Building => "building",
             EditMode::Extrude => "extrude",
             EditMode::Arc => "arc",
+            EditMode::Circle => "circle",
             EditMode::Improve => "improve",
         }
     }
@@ -59,6 +62,7 @@ impl EditMode {
             EditMode::Building => "mode_building",
             EditMode::Extrude => "mode_extrude",
             EditMode::Arc => "mode_arc",
+            EditMode::Circle => "mode_circle",
             EditMode::Improve => "mode_improve",
         }
     }
@@ -70,6 +74,7 @@ impl EditMode {
             EditMode::Building => IconName::Building2,
             EditMode::Extrude => IconName::LayoutDashboard,
             EditMode::Arc => IconName::Redo2,
+            EditMode::Circle => IconName::Globe,
             EditMode::Improve => IconName::Replace,
         }
     }
@@ -83,6 +88,7 @@ impl EditMode {
             | EditMode::Building
             | EditMode::Extrude
             | EditMode::Arc
+            | EditMode::Circle
             | EditMode::Improve => true,
         }
     }
