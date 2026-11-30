@@ -259,6 +259,7 @@ status:
   exported: "Exported to %{path}"
   export_failed: "Export failed: %{error}"
   nothing_to_upload: "Nothing to upload"
+  upload_shared_objects: "Not uploaded: %{kind} %{id} (and %{count} in all) is edited in more than one layer. Undo or discard the edit in all but one layer, then upload again."
   uploaded: "Uploaded changes (changeset %{changeset})"
   upload_blocks_edits: "An upload is in progress. Wait for it to finish before editing."
   upload_blocks_quit: "An upload is in progress. Wait for it to finish before quitting."

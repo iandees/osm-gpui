@@ -5563,6 +5563,24 @@ impl MapViewer {
             return;
         }
 
+        // The same server object edited in two layers would be modified
+        // twice in one changeset (the server answers 409), or one layer's
+        // copy would get the other's new version. Refuse and say why.
+        let shared = {
+            let refs: Vec<&osm_gpui::layers::diff::LayerDiff> = diffs.iter().collect();
+            osm_gpui::layers::diff::LayerDiff::shared_real_ids(&refs)
+        };
+        if let Some(&(kind, id)) = shared.first() {
+            self.set_status(tr!(
+                "status.upload_shared_objects",
+                kind = kind,
+                id = id,
+                count = shared.len()
+            ));
+            cx.notify();
+            return;
+        }
+
         if self.transfer.is_some() {
             self.set_status(tr!("transfer.busy"));
             cx.notify();

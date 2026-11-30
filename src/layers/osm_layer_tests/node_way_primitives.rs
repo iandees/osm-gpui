@@ -58,7 +58,7 @@ fn add_way_creates_closed_building_way_and_is_hit_testable() {
     let n1 = layer.add_node(LatLon::new(40.0, -74.001));
     let n2 = layer.add_node(LatLon::new(40.0, -73.999));
     let way_id = layer.add_way(vec![n1, n2, n1], Tags::from([("building", "yes")]));
-    assert_eq!(way_id, WayId(-1), "first placeholder way id should be -1");
+    assert!(way_id.get() < 0, "a new way gets a placeholder id");
 
     let hits = layer.hit_test(&viewport, point(px(400.0), px(300.0)));
     assert!(hits

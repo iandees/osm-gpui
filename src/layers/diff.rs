@@ -94,6 +94,43 @@ pub struct LayerDiff {
 }
 
 impl LayerDiff {
+    /// Server objects (positive ids) that are modified or deleted in more
+    /// than one of `diffs`, as `(kind, id)`: the same area open in two
+    /// layers with both edited. Uploading both would modify one object
+    /// twice in a changeset, so the caller refuses.
+    pub fn shared_real_ids(diffs: &[&LayerDiff]) -> Vec<(&'static str, i64)> {
+        let mut count: std::collections::BTreeMap<(&'static str, i64), usize> =
+            std::collections::BTreeMap::new();
+        for d in diffs {
+            let mut ids: Vec<(&'static str, i64)> = Vec::new();
+            ids.extend(d.modified_nodes.iter().map(|n| ("node", n.id.get())));
+            ids.extend(d.deleted_node_ids.iter().map(|(i, _)| ("node", i.get())));
+            ids.extend(d.modified_ways.iter().map(|w| ("way", w.id.get())));
+            ids.extend(d.deleted_way_ids.iter().map(|(i, _)| ("way", i.get())));
+            ids.extend(
+                d.modified_relations
+                    .iter()
+                    .map(|r| ("relation", r.id.get())),
+            );
+            ids.extend(
+                d.deleted_relation_ids
+                    .iter()
+                    .map(|(i, _)| ("relation", i.get())),
+            );
+            ids.retain(|&(_, id)| id > 0);
+            ids.sort_unstable();
+            ids.dedup();
+            for key in ids {
+                *count.entry(key).or_default() += 1;
+            }
+        }
+        count
+            .into_iter()
+            .filter(|&(_, n)| n > 1)
+            .map(|(key, _)| key)
+            .collect()
+    }
+
     /// True when there is nothing to upload for this layer.
     pub fn is_empty(&self) -> bool {
         self.created_nodes.is_empty()

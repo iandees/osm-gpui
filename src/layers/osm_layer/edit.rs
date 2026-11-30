@@ -130,6 +130,7 @@ impl OsmLayer {
         if id.get() <= self.store.next_new_id {
             self.store.next_new_id = id.get() - 1;
         }
+        self.note_placeholder_id(id.get());
         let mut change = Change::default();
         if restored {
             change.nodes_restored.push(id);
@@ -366,8 +367,8 @@ impl EditableLayer for OsmLayer {
     }
 
     fn add_node(&mut self, at: LatLon) -> NodeId {
-        let id = NodeId(self.store.next_new_id);
-        self.store.next_new_id -= 1;
+        let id = NodeId(self.take_placeholder_id(self.store.next_new_id));
+        self.store.next_new_id = id.get() - 1;
         self.insert_node(id, at.lat, at.lon, Tags::new(), 0, false);
         id
     }
@@ -453,8 +454,8 @@ impl EditableLayer for OsmLayer {
     }
 
     fn add_way(&mut self, node_ids: Vec<NodeId>, tags: Tags) -> WayId {
-        let id = WayId(self.store.next_placeholder_way_id);
-        self.store.next_placeholder_way_id -= 1;
+        let id = WayId(self.take_placeholder_id(self.store.next_placeholder_way_id));
+        self.store.next_placeholder_way_id = id.get() - 1;
         self.insert_way(OsmWay {
             id,
             nodes: node_ids,
@@ -616,11 +617,12 @@ impl EditableLayer for OsmLayer {
             .map(|r| r.id.get())
             .min()
             .unwrap_or(0);
-        let id = self
-            .store
-            .next_new_id
-            .min(self.store.next_placeholder_way_id)
-            .min(lowest_relation.min(0) - 1);
+        let id = self.take_placeholder_id(
+            self.store
+                .next_new_id
+                .min(self.store.next_placeholder_way_id)
+                .min(lowest_relation.min(0) - 1),
+        );
         self.store.next_new_id = id - 1;
         self.store.next_placeholder_way_id = id - 1;
         let data = Arc::make_mut(self.store.osm_data.as_mut().ok_or(EditError::NoData)?);
@@ -681,6 +683,7 @@ impl EditableLayer for OsmLayer {
         if id.get() <= self.store.next_new_id {
             self.store.next_new_id = id.get() - 1;
         }
+        self.note_placeholder_id(id.get());
         if id.get() <= self.store.next_placeholder_way_id {
             self.store.next_placeholder_way_id = id.get() - 1;
         }

@@ -501,6 +501,7 @@ impl OsmLayer {
         self.render.download_rects = built.download_rects;
         self.store.next_new_id = built.next_new_id;
         self.store.next_placeholder_way_id = built.next_placeholder_way_id;
+        self.publish_held_ids();
     }
 
     /// Recompute everything that depends on the stylesheet or on node
