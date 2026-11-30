@@ -25,6 +25,7 @@ use rstar::{
     RTree, AABB,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 mod change;
@@ -92,6 +93,11 @@ struct Store {
     next_new_id: i64,
     /// Next id for a new way, derived from the way ids the same way.
     next_placeholder_way_id: i64,
+    /// The lowest placeholder (negative) id any layer sharing this counter
+    /// has used. New ids are allocated below it, so layers uploaded
+    /// together never hold the same placeholder. A layer outside a
+    /// `LayerManager` has a private one.
+    id_floor: Arc<AtomicI64>,
     /// Stylesheet used to pick per-feature colors/weights from OSM tags.
     stylesheet: Arc<Stylesheet>,
 }
@@ -282,6 +288,7 @@ impl OsmLayer {
                 revision: 0,
                 next_new_id: -1,
                 next_placeholder_way_id: -1,
+                id_floor: Arc::new(AtomicI64::new(0)),
                 stylesheet,
             },
             derived: Derived {
@@ -366,6 +373,7 @@ impl OsmLayer {
                 revision: 0,
                 next_new_id,
                 next_placeholder_way_id,
+                id_floor: Arc::new(AtomicI64::new(0)),
                 stylesheet,
             },
             derived: Derived {
@@ -557,6 +565,44 @@ impl OsmLayer {
         self.store.revision += 1;
         self.store.next_new_id = -1;
         self.store.next_placeholder_way_id = -1;
+    }
+
+    /// Share `floor` (one per `LayerManager`) as this layer's placeholder-id
+    /// floor, folding in the placeholder ids this layer already holds.
+    pub fn share_id_floor(&mut self, floor: Arc<AtomicI64>) {
+        floor.fetch_min(
+            self.store.id_floor.load(Ordering::Relaxed),
+            Ordering::Relaxed,
+        );
+        self.store.id_floor = floor;
+        self.publish_held_ids();
+    }
+
+    /// Lower the shared floor to the lowest placeholder id the data holds.
+    fn publish_held_ids(&self) {
+        let held = (self.store.next_new_id + 1).min(self.store.next_placeholder_way_id + 1);
+        let lowest_relation = self
+            .store
+            .osm_data
+            .as_ref()
+            .and_then(|d| d.relations.iter().map(|r| r.id.get()).min())
+            .unwrap_or(0);
+        self.store
+            .id_floor
+            .fetch_min(held.min(lowest_relation), Ordering::Relaxed);
+    }
+
+    /// The next placeholder id at or below `local`, and below every id the
+    /// layers sharing the floor have used; records it in the floor.
+    fn take_placeholder_id(&self, local: i64) -> i64 {
+        let id = local.min(self.store.id_floor.load(Ordering::Relaxed) - 1);
+        self.store.id_floor.fetch_min(id, Ordering::Relaxed);
+        id
+    }
+
+    /// Record an explicitly inserted id (a redo) in the shared floor.
+    fn note_placeholder_id(&self, id: i64) {
+        self.store.id_floor.fetch_min(id, Ordering::Relaxed);
     }
 
     /// Check if this layer has data

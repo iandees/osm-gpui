@@ -28,6 +28,7 @@ mod undo_interactions;
 mod undo_sequences;
 mod unjoin_and_segment;
 mod upload_failures;
+mod upload_multi_layer;
 mod upload_order;
 
 // The submodules reach all of this through `use super::*`.

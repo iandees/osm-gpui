@@ -247,6 +247,7 @@ status:
   exported: "Exportiert nach %{path}"
   export_failed: "Export fehlgeschlagen: %{error}"
   nothing_to_upload: "Nichts hochzuladen"
+  upload_shared_objects: "Nicht hochgeladen: %{kind} %{id} (insgesamt %{count}) wird in mehr als einer Ebene bearbeitet. Mache die Änderung in allen Ebenen bis auf eine rückgängig und lade erneut hoch."
   uploaded: "Änderungen hochgeladen (Änderungssatz %{changeset})"
   upload_blocks_edits: "Ein Upload läuft. Warte, bis er abgeschlossen ist, bevor du weiter bearbeitest."
   upload_blocks_quit: "Ein Upload läuft. Warte, bis er abgeschlossen ist, bevor du das Programm beendest."

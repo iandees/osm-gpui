@@ -742,6 +742,10 @@ pub fn compute_layer_stats(layers: &[Box<dyn MapLayer>]) -> LayerStats {
 /// into `layers()`.
 pub struct LayerManager {
     layers: Vec<Box<dyn MapLayer>>,
+    /// Lowest placeholder (negative) id any OSM layer has used; handed to
+    /// every OSM layer added so their new objects never share an id and
+    /// the layers can be uploaded in one changeset.
+    id_floor: std::sync::Arc<std::sync::atomic::AtomicI64>,
     /// Monotonic counter backing `alloc_id`. Starts at 1 (0 is never handed
     /// out, so it's safe to use as a sentinel if ever needed).
     next_id: u64,
@@ -760,6 +764,7 @@ impl LayerManager {
     pub fn new() -> Self {
         Self {
             layers: Vec::new(),
+            id_floor: std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0)),
             next_id: 1,
             label_space: std::sync::Mutex::new(labels::LabelSpace::new(0.0, 0.0)),
         }
@@ -777,7 +782,10 @@ impl LayerManager {
     /// Add a new layer to the stack where its kind belongs (see
     /// `placement`). Layers already in the stack keep their order, however
     /// the user arranged them.
-    pub fn add_layer(&mut self, layer: Box<dyn MapLayer>) {
+    pub fn add_layer(&mut self, mut layer: Box<dyn MapLayer>) {
+        if let Some(osm) = layer.as_osm_mut() {
+            osm.share_id_floor(self.id_floor.clone());
+        }
         let at = self.placement(layer.kind());
         self.layers.insert(at, layer);
     }
