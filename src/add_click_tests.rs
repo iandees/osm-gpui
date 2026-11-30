@@ -481,3 +481,35 @@ fn first_click_on_an_existing_node_starts_the_way_from_it(cx: &mut TestAppContex
         assert_eq!(data.ways[&WayId(10)].nodes, vec![NodeId(1), NodeId(2)]);
     });
 }
+
+// A slow second click of a double-click arrives with click_count 1 on the node
+// just placed. It must not stack that node twice in the way, nor start a way
+// from a node to itself.
+#[gpui::test]
+fn single_click_on_the_last_placed_node_adds_nothing(cx: &mut TestAppContext) {
+    with_refs(
+        cx,
+        |_| vec![],
+        |view, _w, cx, layer| {
+            let b = screen(view, A_V2);
+            view.mode_click(screen(view, A_V1), false, 1, false, cx);
+            // One node in: a repeat click on it must not make a [a, a] way.
+            let first = state(view, layer);
+            view.mode_click(screen(view, A_V1), false, 1, false, cx);
+            assert_eq!(state(view, layer), first);
+            view.mode_click(b, false, 1, false, cx);
+            let two = state(view, layer);
+            // Two nodes in: a repeat click on the last must not extend with it.
+            view.mode_click(b, false, 1, false, cx);
+            assert_eq!(state(view, layer), two);
+            let way = view.add_progress().and_then(|p| p.way_id).unwrap();
+            let nodes = view
+                .layer_manager
+                .find_layer(layer)
+                .and_then(|l| l.as_editable())
+                .and_then(|e| e.way_node_ids(way))
+                .unwrap();
+            assert!(nodes.windows(2).all(|w| w[0] != w[1]), "{nodes:?}");
+        },
+    );
+}

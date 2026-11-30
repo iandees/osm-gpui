@@ -5,7 +5,7 @@ use crate::coordinates::LatLon;
 use crate::ids::{NodeId, RelationId, WayId};
 use crate::layers::osm_layer::OsmLayer;
 use crate::layers::LayerId;
-use crate::layers::{EditableLayer, MapLayer};
+use crate::layers::{EditError, EditableLayer, MapLayer};
 use crate::osm::{OsmNode, OsmWay};
 use crate::selection::FeatureKind;
 use crate::tags::Tags;
@@ -111,6 +111,31 @@ fn extend_way_appends_node_and_updates_bbox() {
     let data = layer.get_osm_data().unwrap();
     let way = data.ways.get(&way_id).unwrap();
     assert_eq!(way.nodes, vec![n1, n2, n3]);
+}
+
+#[test]
+fn way_edits_refuse_a_consecutive_duplicate_but_allow_closing_and_removal() {
+    let mut layer = OsmLayer::new(LayerId(1));
+    let n1 = layer.add_node(LatLon::new(40.0, -74.001));
+    let n2 = layer.add_node(LatLon::new(40.0, -74.0));
+    let n3 = layer.add_node(LatLon::new(40.001, -74.0));
+    let way_id = layer.add_way(vec![n1, n2, n3], Tags::new());
+
+    assert!(matches!(
+        layer.extend_way(way_id, n3),
+        Err(EditError::ConsecutiveDuplicateNode { .. })
+    ));
+    assert!(layer.set_way_nodes(way_id, vec![n1, n2, n2, n3]).is_err());
+    assert_eq!(layer.way_node_ids(way_id), Some(vec![n1, n2, n3]));
+
+    // Closing a ring is fine.
+    layer.extend_way(way_id, n1).unwrap();
+    assert_eq!(layer.way_node_ids(way_id), Some(vec![n1, n2, n3, n1]));
+
+    // A way that already has a duplicate can have it removed.
+    let dup = layer.add_way(vec![n1, n1, n2], Tags::new());
+    layer.set_way_nodes(dup, vec![n1, n2]).unwrap();
+    assert_eq!(layer.way_node_ids(dup), Some(vec![n1, n2]));
 }
 
 #[test]

@@ -194,7 +194,8 @@ fn editable(view: &mut MapViewer) -> &mut dyn osm_gpui::layers::EditableLayer {
 /// Way 100 reshaped to `len` nodes, still from node 1 to node 3.
 fn long_way_nodes(len: usize) -> Vec<i64> {
     let mut nodes = vec![1];
-    nodes.extend(std::iter::repeat_n(2, len - 2));
+    // Alternate so no node is listed twice in a row.
+    nodes.extend((0..len - 2).map(|i| if i % 2 == 0 { 2 } else { 1 }));
     nodes.push(3);
     nodes
 }

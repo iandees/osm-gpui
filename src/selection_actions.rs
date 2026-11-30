@@ -6301,10 +6301,10 @@ mod tests {
     // -- server size limits (default limits: 2,000 way nodes, 32,000 members) --
 
     /// Way 100 reshaped to `len` nodes that start at node 1 and end at node 3
-    /// (the node it shares with way 101), the middle being node 2 repeated.
+    /// (the node it shares with way 101), the middle alternating nodes 2 and 1 (no node twice in a row).
     fn long_way_100(n: &mut Net, len: usize) {
         let mut nodes = vec![1];
-        nodes.extend(std::iter::repeat_n(2, len - 2));
+        nodes.extend((0..len - 2).map(|i| if i % 2 == 0 { 2 } else { 1 }));
         nodes.push(3);
         assert!(n
             .editable_mut()

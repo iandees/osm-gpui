@@ -171,6 +171,13 @@ impl MapViewer {
                             )
                         })
                 });
+            // A slow second click of a double-click lands on the node just
+            // placed: nothing to do (a way cannot run from a node to itself).
+            if let (Some(node_id), Some(progress)) = (hit_node, self.add_progress()) {
+                if progress.last_node_id == node_id {
+                    return;
+                }
+            }
             if let (Some(node_id), None) = (hit_node, self.add_progress()) {
                 // First click on an existing node: start the new way from
                 // that node. Splicing a fresh node in here would stack a
