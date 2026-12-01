@@ -48,6 +48,9 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 
@@ -56,6 +59,7 @@ use crate::ids::{NodeId, RelationId, WayId};
 use crate::osm::{MemberType, OsmData, OsmMember, OsmNode, OsmRelation, OsmWay};
 use crate::selection::FeatureKind;
 pub use crate::style::syntax::FUNCTIONS;
+use crate::style::syntax::MAX_EXPR_DEPTH;
 use crate::style::syntax::{
     compile_regex, find_top, op_matches, parse_expr, parse_selector, read_quoted, tag_test,
     truthy_text, BinOp, Expr, KeyMatch, LinkKind, Op, Pseudo, Selector, Simple, SubjectKind, Test,
@@ -63,6 +67,27 @@ use crate::style::syntax::{
 use crate::tags::Tags;
 
 type Obj = (FeatureKind, i64);
+
+// Limits, so that no rule file (however odd) can use unbounded time or
+// memory. The syntax limits (selector length and parts, expression tokens
+// and depth, regular-expression size) are in [`crate::style::syntax`].
+
+/// Rule files over this many bytes are refused.
+pub const MAX_FILE_BYTES: usize = 4 << 20;
+/// Rules read from one file; the rest of the file is left out.
+pub const MAX_RULES: usize = 5000;
+/// Skipped rules listed for one file; reading stops past this many.
+pub const MAX_SKIPPED: usize = 1000;
+/// Selectors in one rule's list, and statements in one rule's block.
+pub const MAX_PER_RULE: usize = 512;
+/// Longest string an expression builds (characters).
+pub const MAX_STRING: usize = 64 * 1024;
+/// How long [`RuleSet::self_test`] may run.
+pub const SELF_TEST_BUDGET: Duration = Duration::from_secs(2);
+/// How long one rule file may spend on one object, and on one validation
+/// run. A rule that goes over is disabled (see [`RuleSet::disabled`]).
+pub const OBJECT_BUDGET: Duration = Duration::from_millis(250);
+pub const RUN_BUDGET: Duration = Duration::from_secs(5);
 
 /// A rule or selector that was left out and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +119,10 @@ pub struct RuleSet {
     /// Indices into `rules` of those whose subject can be a node, way or
     /// relation.
     by_kind: [Vec<usize>; 3],
+    /// Rules switched off because they went over a time budget:
+    /// `(rule index, line, reason)`. Kept across validation runs.
+    slow: Mutex<Vec<(usize, usize, String)>>,
+    any_slow: AtomicBool,
 }
 
 impl RuleSet {
@@ -119,8 +148,38 @@ impl RuleSet {
     /// as `key=value` words (values with spaces in quotes), and `closed` to
     /// make a way a ring. A test that cannot be built is left out.
     pub fn self_test(&self) -> Vec<TestResult> {
+        self.self_test_within(SELF_TEST_BUDGET).0
+    }
+
+    /// Switch rule `ri` off (once) with a reason, for the rest of the
+    /// session.
+    fn disable(&self, ri: usize, why: String) {
+        let mut slow = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        if !slow.iter().any(|(r, _, _)| *r == ri) {
+            let line = self.rules.get(ri).map_or(0, |r| r.line);
+            eprintln!("validator rules: {}: line {line}: {why}", self.name);
+            slow.push((ri, line, why));
+            self.any_slow.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Rules switched off for going over a time budget, as `(line, why)`.
+    pub fn disabled(&self) -> Vec<(usize, String)> {
+        let slow = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        slow.iter()
+            .map(|(_, line, why)| (*line, why.clone()))
+            .collect()
+    }
+
+    /// [`RuleSet::self_test`] with a time budget; the flag says the budget
+    /// ran out and the remaining tests were not run.
+    pub fn self_test_within(&self, budget: Duration) -> (Vec<TestResult>, bool) {
+        let start = Instant::now();
         let mut out = Vec::new();
         for a in &self.asserts {
+            if start.elapsed() > budget {
+                return (out, true);
+            }
             // A rule about `area` is tested on a ring (`closed` asks for
             // one in any test).
             let ring = self.rules[a.rule]
@@ -146,7 +205,7 @@ impl RuleSet {
                 passed: fired == a.expect_match,
             });
         }
-        out
+        (out, false)
     }
 }
 
@@ -162,6 +221,8 @@ struct Assert {
 
 #[derive(Debug)]
 struct Rule {
+    /// 1-based line in the file.
+    line: usize,
     selectors: Vec<Selector>,
     sets: Vec<SetAction>,
     throws: Vec<(Severity, Expr)>,
@@ -230,7 +291,12 @@ thread_local! {
 fn cached_regex(re: &str, flags: &str) -> Option<Regex> {
     let key = format!("{flags}/{re}");
     REGEX_CACHE.with(|c| {
-        c.borrow_mut()
+        let mut cache = c.borrow_mut();
+        // Patterns built at run time (from tag values) must not pile up.
+        if cache.len() >= 1024 {
+            cache.clear();
+        }
+        cache
             .entry(key)
             .or_insert_with(|| compile_regex(re, flags).ok())
             .clone()
@@ -261,6 +327,12 @@ fn strip_comments(src: &str) -> Vec<char> {
             continue;
         }
         match c {
+            // An escaped character (`\'` in a regular expression) opens
+            // nothing.
+            '\\' => {
+                i += 2;
+                continue;
+            }
             '"' | '\'' => quote = Some(c),
             '[' => depth += 1,
             ']' => depth = (depth - 1).max(0),
@@ -339,20 +411,44 @@ fn snippet(text: &str) -> String {
 /// Parse a rule file. Never fails: what cannot be used is listed in
 /// [`RuleSet::skipped`].
 pub fn parse(name: &str, src: &str) -> RuleSet {
-    let chars = strip_comments(src);
     let mut set = RuleSet {
         name: name.to_string(),
         rules: Vec::new(),
         skipped: Vec::new(),
         asserts: Vec::new(),
         by_kind: Default::default(),
+        slow: Mutex::new(Vec::new()),
+        any_slow: AtomicBool::new(false),
     };
+    if src.len() > MAX_FILE_BYTES {
+        set.skipped.push(Skipped {
+            line: 1,
+            reason: format!(
+                "the file is {} KB; rule files over {} KB are refused",
+                src.len() >> 10,
+                MAX_FILE_BYTES >> 10
+            ),
+            snippet: String::new(),
+        });
+        return set;
+    }
+    let chars = strip_comments(src);
     let mut i = 0;
     while i < chars.len() {
         while i < chars.len() && chars[i].is_whitespace() {
             i += 1;
         }
         if i >= chars.len() {
+            break;
+        }
+        if set.rules.len() >= MAX_RULES || set.skipped.len() >= MAX_SKIPPED {
+            set.skipped.push(Skipped {
+                line: line_of(&chars, i),
+                reason: format!(
+                    "stopped reading here: more than {MAX_RULES} rules or {MAX_SKIPPED} skipped rules"
+                ),
+                snippet: String::new(),
+            });
             break;
         }
         let line = line_of(&chars, i);
@@ -378,7 +474,8 @@ pub fn parse(name: &str, src: &str) -> RuleSet {
         let prelude: String = chars[i..brace].iter().collect();
         let end = find_block_end(&chars, brace + 1);
         let block: String = chars[brace + 1..end.min(chars.len())].iter().collect();
-        i = end + 1;
+        // Always moves forward: the block ends at or after its `{`.
+        i = end.max(brace) + 1;
         match parse_rule(&prelude, &block, line, &mut set) {
             Ok(()) => {}
             Err(reason) => set.skipped.push(Skipped {
@@ -415,6 +512,9 @@ fn parse_rule(prelude: &str, block: &str, line: usize, set: &mut RuleSet) -> Res
     let mut ignored = false;
     let mut start = 0;
     loop {
+        if selectors.len() + errors.len() >= MAX_PER_RULE {
+            return Err(format!("more than {MAX_PER_RULE} selectors in one rule"));
+        }
         let end = find_top(&pre, start, &[',']);
         let text: String = pre[start..end].iter().collect();
         match parse_selector(&text) {
@@ -448,7 +548,7 @@ fn parse_rule(prelude: &str, block: &str, line: usize, set: &mut RuleSet) -> Res
             snippet: snippet(&text),
         });
     }
-    let rule = parse_declarations(block, selectors)?;
+    let rule = parse_declarations(block, selectors, line)?;
     let index = set.rules.len();
     // The tests this rule carries.
     for (expect_match, text) in collect_asserts(block) {
@@ -506,9 +606,16 @@ fn split_prop(stmt: &str) -> Option<(String, String)> {
     Some((prop.trim().to_string(), value.trim().to_string()))
 }
 
-fn parse_declarations(block: &str, selectors: Vec<Selector>) -> Result<Rule, String> {
+fn parse_declarations(block: &str, selectors: Vec<Selector>, line: usize) -> Result<Rule, String> {
     let chars: Vec<char> = block.chars().collect();
+    let statements = split_statements(&chars);
+    if statements.len() > MAX_PER_RULE {
+        return Err(format!(
+            "the rule has more than {MAX_PER_RULE} declarations"
+        ));
+    }
     let mut rule = Rule {
+        line,
         selectors,
         sets: Vec::new(),
         throws: Vec::new(),
@@ -516,7 +623,7 @@ fn parse_declarations(block: &str, selectors: Vec<Selector>) -> Result<Rule, Str
         fixes: Vec::new(),
         suggest: Vec::new(),
     };
-    for stmt in split_statements(&chars) {
+    for stmt in statements {
         if let Some(rest) = stmt
             .strip_prefix("set ")
             .or_else(|| stmt.strip_prefix("set\t"))
@@ -748,7 +855,28 @@ impl<'a> Env<'a> {
             FeatureKind::Way => 1,
             FeatureKind::Relation => 2,
         };
-        for &ri in &self.set.by_kind[kind_ix] {
+        let started = Instant::now();
+        let slow: Vec<usize> = if self.set.any_slow.load(Ordering::Relaxed) {
+            let slow = self.set.slow.lock().unwrap_or_else(|e| e.into_inner());
+            slow.iter().map(|(ri, _, _)| *ri).collect()
+        } else {
+            Vec::new()
+        };
+        for (n, &ri) in self.set.by_kind[kind_ix].iter().enumerate() {
+            // The clock is read every few rules, not every rule.
+            if n % 16 == 15 && started.elapsed() > OBJECT_BUDGET {
+                self.set.disable(
+                    ri,
+                    format!(
+                        "took over {} ms on one object, so the rule is switched off",
+                        OBJECT_BUDGET.as_millis()
+                    ),
+                );
+                return;
+            }
+            if slow.contains(&ri) {
+                continue;
+            }
             let rule = &self.set.rules[ri];
             let tags = self.effective_tags(obj);
             let mut hit = None;
@@ -1221,7 +1349,7 @@ fn eval(e: &Expr, cx: &Cx, env: &Env) -> Val {
                     (Some(p), Some(q), Val::Num(_), _) | (Some(p), Some(q), _, Val::Num(_)) => {
                         Val::Num(p + q)
                     }
-                    _ => Val::Str(format!("{}{}", x.text(), y.text())),
+                    _ => Val::Str(clip(format!("{}{}", x.text(), y.text()))),
                 },
                 BinOp::Sub | BinOp::Mul | BinOp::Div => match (x.num(), y.num()) {
                     (Some(p), Some(q)) => Val::Num(match op {
@@ -1257,6 +1385,20 @@ fn eval(e: &Expr, cx: &Cx, env: &Env) -> Val {
     }
 }
 
+thread_local! {
+    /// How many `eval("...")` strings are being evaluated inside each other.
+    static EVAL_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A string cut to [`MAX_STRING`] characters, so repeated concatenation or
+/// replacement cannot grow without bound.
+fn clip(s: String) -> String {
+    if s.len() <= MAX_STRING {
+        return s;
+    }
+    s.chars().take(MAX_STRING).collect()
+}
+
 /// `{0.key}`, `{1.value}`, `{0.tag}` in a string.
 fn substitute(s: &str, ph: &[(String, String, String)]) -> String {
     if ph.is_empty() || !s.contains('{') {
@@ -1282,21 +1424,30 @@ fn call(name: &str, args: &[Expr], cx: &Cx, env: &Env) -> Val {
             .map_or(Val::Null, |v| Val::Str(v.to_string())),
         "has_tag_key" => Val::Bool(cx.tags.contains_key(&text(0))),
         "number_of_tags" => Val::Num(cx.tags.len() as f64),
-        "concat" => Val::Str((0..args.len()).map(text).collect()),
+        "concat" => Val::Str(clip((0..args.len()).map(text).collect())),
         "tr" => {
             // `tr("... {0} ...", a, b)`: the arguments fill the holes.
             let mut s = text(0);
             for i in 1..args.len() {
-                s = s.replace(&format!("{{{}}}", i - 1), &text(i));
+                s = clip(s.replace(&format!("{{{}}}", i - 1), &text(i)));
             }
             Val::Str(s)
         }
         "eval" => match args.first() {
-            // `eval("expression text")`.
-            Some(Expr::Str(src)) => match parse_expr(src) {
-                Ok(inner) => eval(&inner, cx, env),
-                Err(_) => Val::Str(src.clone()),
-            },
+            // `eval("expression text")`: parsed now, so its nesting is
+            // counted against the same depth limit as written expressions.
+            Some(Expr::Str(src)) => EVAL_DEPTH.with(|d| {
+                if d.get() >= MAX_EXPR_DEPTH {
+                    return Val::Null;
+                }
+                d.set(d.get() + 1);
+                let v = match parse_expr(src) {
+                    Ok(inner) => eval(&inner, cx, env),
+                    Err(_) => Val::Str(src.clone()),
+                };
+                d.set(d.get() - 1);
+                v
+            }),
             _ => a(0),
         },
         "regexp_test" | "regexp_match" => {
@@ -1319,7 +1470,13 @@ fn call(name: &str, args: &[Expr], cx: &Cx, env: &Env) -> Val {
                 .min(s.len());
             Val::Str(s.get(from..to.max(from)).unwrap_or(&[]).iter().collect())
         }
-        "replace" => Val::Str(text(0).replace(&text(1), &text(2))),
+        "replace" => {
+            let (from, to) = (text(1), text(2));
+            if from.is_empty() {
+                return Val::Str(text(0));
+            }
+            Val::Str(clip(text(0).replace(&from, &to)))
+        }
         "osm_id" => Val::Num(cx.obj.1 as f64),
         "is_right_hand_traffic" => Val::Bool(true),
         "mod" => match (a(0).num(), a(1).num()) {
@@ -1532,7 +1689,18 @@ pub fn validate_sets(
             continue;
         }
         let env = Env::new(&shared, set);
-        for &obj in &subjects {
+        let run_start = Instant::now();
+        for (n, &obj) in subjects.iter().enumerate() {
+            if n % 64 == 63 && run_start.elapsed() > RUN_BUDGET {
+                set.disable(
+                    usize::MAX,
+                    format!(
+                        "validation took over {} s; the remaining objects were not checked",
+                        RUN_BUDGET.as_secs()
+                    ),
+                );
+                break;
+            }
             env.ensure(obj);
             if let Some(st) = env.states.borrow().get(&obj) {
                 for alert in &st.alerts {

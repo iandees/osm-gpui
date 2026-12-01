@@ -651,47 +651,157 @@ fn perf_only_changed_objects_are_evaluated() {
     assert!(!f.is_empty());
 }
 
-/// Parse every `*.mapcss` in the directory `RULES_DIR` names and print what
-/// was kept and skipped: `RULES_DIR=/some/dir cargo test --lib real_files --
-/// --ignored --nocapture`. Nothing is read from the repository.
+// ------------------------------------------------------------------ guards
+//
+// Every test here is bounded by the guards themselves; a hostile input is
+// parsed on a thread that is given a few seconds, so a regression fails the
+// test instead of hanging it. Real rule files are checked with the bounded
+// harness in `tests/rules_bounded.rs` (heap and time watchdog), never here.
+
+use crate::style::syntax;
+
+fn within(secs: u64, f: impl FnOnce() -> RuleSet + Send + 'static) -> RuleSet {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(Duration::from_secs(secs))
+        .expect("parsing did not finish in time")
+}
+
 #[test]
-#[ignore]
-fn real_files_parse_with_a_report() {
-    let Ok(dir) = std::env::var("RULES_DIR") else {
-        return;
-    };
-    let mut reasons: HashMap<String, usize> = HashMap::new();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "mapcss") {
-            continue;
+fn a_stray_character_in_a_selector_is_an_error_not_an_endless_loop() {
+    // This used to loop forever, adding an empty part each time round.
+    let e = syntax::parse_selector("way /x").unwrap_err();
+    assert!(e.message.contains("unexpected '/'"), "{}", e.message);
+    assert!(syntax::parse_selector("way >").is_err());
+    assert!(syntax::parse_selector("").is_err());
+}
+
+#[test]
+fn an_escaped_quote_in_a_regular_expression_does_not_swallow_the_file() {
+    // Modelled on a real file: `\'` in a regex, then comments and strings.
+    let src = r#"
+        *[a][a =~ /^x( *(ft)| +\')$/] {
+          throwWarning: tr("use '' for foot and \" for inches");
+          assertMatch: "node a=2 '";
         }
-        let set = parse("f", &std::fs::read_to_string(&path).unwrap());
-        let tests = set.self_test();
-        eprintln!(
-            "{}: {} rules kept, {} skipped, self-tests {}/{} passed",
-            path.file_name().unwrap().to_string_lossy(),
-            set.rule_count(),
-            set.skipped.len(),
-            tests.iter().filter(|t| t.passed).count(),
-            tests.len()
-        );
-        for t in tests.iter().filter(|t| !t.passed).take(6) {
-            eprintln!(
-                "  failed test line {}: {} {}",
-                t.line,
-                if t.expect_match { "match" } else { "no match" },
-                t.description
-            );
+        /*********************
+         * Unit checks *
+         *********************/
+        /* See https://example.org/x */
+        *[b][b =~ /^y$/]!.flag, *[c] {
+          throwWarning: "second";
         }
-        for s in &set.skipped {
-            let key: String = s.reason.chars().take(70).collect();
-            *reasons.entry(key).or_default() += 1;
-        }
-    }
-    let mut v: Vec<_> = reasons.into_iter().collect();
-    v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    for (r, n) in v.iter().take(25) {
-        eprintln!("{n:5}  {r}");
-    }
+    "#
+    .to_string();
+    let set = within(5, move || parse("t", &src));
+    assert_eq!(set.rule_count(), 2, "{:?}", set.skipped);
+    assert!(set.skipped.is_empty());
+}
+
+#[test]
+fn an_oversize_file_is_refused_with_a_reason() {
+    let big = "a".repeat(MAX_FILE_BYTES + 1);
+    let set = within(5, move || parse("t", &big));
+    assert_eq!(set.rule_count(), 0);
+    assert!(
+        set.skipped[0].reason.contains("refused"),
+        "{:?}",
+        set.skipped
+    );
+}
+
+#[test]
+fn more_than_the_rule_limit_stops_reading_with_a_reason() {
+    let src = "node[a] { throwWarning: \"m\"; }\n".repeat(MAX_RULES + 10);
+    let set = within(10, move || parse("t", &src));
+    assert_eq!(set.rule_count(), MAX_RULES);
+    assert!(set
+        .skipped
+        .last()
+        .unwrap()
+        .reason
+        .contains("stopped reading"));
+}
+
+#[test]
+fn a_rule_with_too_many_selectors_or_declarations_is_skipped() {
+    let selectors = vec!["node[a]"; MAX_PER_RULE + 1].join(",");
+    let set = parse("t", &format!("{selectors} {{ throwWarning: \"m\"; }}"));
+    assert_eq!(set.rule_count(), 0);
+    assert!(set.skipped[0].reason.contains("selectors in one rule"));
+    let decls = "set a;".repeat(MAX_PER_RULE + 1);
+    let set = parse("t", &format!("node {{ {decls} }}"));
+    assert_eq!(set.rule_count(), 0);
+    assert!(set.skipped[0].reason.contains("declarations"));
+}
+
+#[test]
+fn over_long_chains_and_over_deep_expressions_are_refused() {
+    let chain = vec!["way"; syntax::MAX_SELECTOR_PARTS + 1].join(" > ");
+    let e = syntax::parse_selector(&chain).unwrap_err();
+    assert!(e.message.contains("chains more than"), "{}", e.message);
+
+    let n = syntax::MAX_EXPR_DEPTH + 10;
+    let nested = format!("{}1{}", "(".repeat(n), ")".repeat(n));
+    let e = syntax::parse_expr(&nested).unwrap_err();
+    assert!(e.message.contains("nested deeper"), "{}", e.message);
+    let e = syntax::parse_expr(&format!("{}1", "!".repeat(n))).unwrap_err();
+    assert!(e.message.contains("nested deeper"), "{}", e.message);
+
+    let many = vec!["1"; syntax::MAX_EXPR_TOKENS].join("+");
+    assert!(syntax::parse_expr(&many)
+        .unwrap_err()
+        .message
+        .contains("tokens"));
+    let long = format!("way[{}]", "a".repeat(syntax::MAX_SELECTOR_CHARS));
+    assert!(syntax::parse_selector(&long)
+        .unwrap_err()
+        .message
+        .contains("longer than"));
+}
+
+#[test]
+fn a_pathological_regular_expression_is_refused_quickly() {
+    let e = syntax::parse_selector("node[a =~ /(((a{100}){100}){100}){100}/]").unwrap_err();
+    assert!(e.unsupported, "{}", e.message);
+    // Through a rule file the rule is skipped and the next one is kept.
+    let src = "node[a =~ /(((a{100}){100}){100}){100}/] { throwWarning: \"x\"; }\n\
+               node[b] { throwWarning: \"y\"; }";
+    let set = within(5, move || parse("t", src));
+    assert_eq!(set.rule_count(), 1);
+    assert!(set.skipped[0].reason.contains("regular expression"));
+}
+
+#[test]
+fn string_building_is_clipped() {
+    let s = clip("x".repeat(MAX_STRING * 2));
+    assert_eq!(s.chars().count(), MAX_STRING);
+}
+
+#[test]
+fn self_tests_stop_when_their_budget_is_spent() {
+    let set = parse(
+        "t",
+        r#"node[a] { throwWarning: "m"; assertMatch: "node a=1"; assertNoMatch: "node b=1"; }"#,
+    );
+    let (results, stopped) = set.self_test_within(Duration::from_secs(5));
+    assert_eq!((results.len(), stopped), (2, false));
+    let (results, stopped) = set.self_test_within(Duration::ZERO);
+    assert!(stopped);
+    assert!(results.is_empty());
+}
+
+#[test]
+fn a_rule_that_goes_over_budget_is_switched_off_with_a_message() {
+    let set = parse(
+        "t",
+        "node[a] { throwWarning: \"one\"; }\nnode[a] { throwWarning: \"two\"; }",
+    );
+    set.disable(0, "too slow".into());
+    assert_eq!(set.disabled(), vec![(1, "too slow".to_string())]);
+    let sets = vec![Arc::new(set)];
+    let f = validate_sets(&one_node(&[("a", "1")]), &changed(&[1], &[], &[]), &sets);
+    assert_eq!(messages(&f), vec!["two"]);
 }

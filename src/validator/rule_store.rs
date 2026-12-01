@@ -267,6 +267,27 @@ pub fn activate(dir: &Path) {
     set_active(load_enabled(dir));
 }
 
+/// What a reload works out: the index and the parsed enabled files. Parsing
+/// can take a moment, so [`prepare`] runs off the UI thread and [`apply`]
+/// (cheap) on it.
+pub struct Prepared {
+    pub index: StoreIndex,
+    pub sets: Vec<Arc<RuleSet>>,
+}
+
+pub fn prepare(dir: &Path) -> Prepared {
+    Prepared {
+        index: load_index(dir),
+        sets: load_enabled(dir),
+    }
+}
+
+/// Make the validator run `prepared`.
+pub fn apply(prepared: &Prepared) {
+    ERRORS_BLOCK.store(prepared.index.imported_errors_block, Ordering::SeqCst);
+    set_active(prepared.sets.clone());
+}
+
 /// Load the user's rules at startup.
 pub fn init() {
     if let Some(dir) = default_dir() {

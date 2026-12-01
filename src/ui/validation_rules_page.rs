@@ -55,13 +55,48 @@ impl ValidationRulesPage {
         }
     }
 
-    fn reload(&mut self) {
-        if let Some(dir) = &self.dir {
-            rule_store::activate(dir);
-            let index = rule_store::load_index(dir);
-            self.files = index.files;
-            self.block = index.imported_errors_block;
-        }
+    /// Run `job` (file and network work, parsing and self-tests) on a
+    /// background thread, then parse the enabled files there too, and only
+    /// apply the result here: a slow or odd rule file cannot freeze the
+    /// window. `job` returns the status line to show, or an error.
+    fn run_job<F>(&mut self, cx: &mut Context<Self>, job: F)
+    where
+        F: FnOnce(&std::path::Path, &dyn HttpClient) -> Result<(SharedString, bool), String>
+            + Send
+            + 'static,
+    {
+        let Some(dir) = self.dir.clone() else {
+            self.status = Some((tr!("settings.validation.no_storage"), true));
+            cx.notify();
+            return;
+        };
+        self.busy = true;
+        self.status = Some((tr!("settings.validation.working"), false));
+        cx.notify();
+        let http = self.http.clone();
+        cx.spawn(async move |this, cx| {
+            let (outcome, prepared) = cx
+                .background_executor()
+                .spawn(async move {
+                    let outcome = job(&dir, http.as_ref());
+                    (outcome, rule_store::prepare(&dir))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                rule_store::apply(&prepared);
+                this.files = prepared.index.files;
+                this.block = prepared.index.imported_errors_block;
+                match outcome {
+                    Ok(status) => this.status = (!status.0.is_empty()).then_some(status),
+                    Err(e) => {
+                        this.status = Some((tr!("settings.validation.error", error = e), true))
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn fail(&mut self, error: impl std::fmt::Display, cx: &mut Context<Self>) {
@@ -82,111 +117,54 @@ impl ValidationRulesPage {
 
     /// Read `location` (a path or a URL) off the UI thread and keep it.
     fn load_location(&mut self, location: String, cx: &mut Context<Self>) {
-        let Some(dir) = self.dir.clone() else {
-            self.status = Some((tr!("settings.validation.no_storage"), true));
-            cx.notify();
-            return;
-        };
-        self.busy = true;
-        self.status = Some((tr!("settings.validation.working"), false));
-        cx.notify();
-        let http = self.http.clone();
-        cx.spawn(async move |this, cx| {
-            let loc = location.clone();
-            let text = cx
-                .background_executor()
-                .spawn(async move { rule_store::read_source(&loc, http.as_ref()) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                let fetched = crate::style::custom::is_url(&location).then(rule_store::now);
-                let name = rule_store::name_for(&location);
-                match text.and_then(|t| rule_store::add(&dir, &name, &location, &t, fetched)) {
-                    Ok(_) => {
-                        this.status =
-                            Some((tr!("settings.validation.added", name = name.clone()), false));
-                        this.reload();
-                        cx.notify();
-                    }
-                    Err(e) => this.fail(e, cx),
-                }
-            });
-        })
-        .detach();
+        self.run_job(cx, move |dir, http| {
+            let text = rule_store::read_source(&location, http)?;
+            let fetched = crate::style::custom::is_url(&location).then(rule_store::now);
+            let name = rule_store::name_for(&location);
+            rule_store::add(dir, &name, &location, &text, fetched)?;
+            Ok((tr!("settings.validation.added", name = name), false))
+        });
     }
 
     /// Download JOSM's rule files from its public repository.
     fn get_josm(&mut self, cx: &mut Context<Self>) {
-        let Some(dir) = self.dir.clone() else {
-            self.status = Some((tr!("settings.validation.no_storage"), true));
-            cx.notify();
-            return;
-        };
-        self.busy = true;
-        self.status = Some((tr!("settings.validation.working"), false));
-        cx.notify();
-        let http = self.http.clone();
-        cx.spawn(async move |this, cx| {
-            let fetched = cx
-                .background_executor()
-                .spawn(async move {
-                    rule_store::josm_files(http.as_ref())
-                        .into_iter()
-                        .map(|(name, url)| {
-                            let text = rule_store::read_source(&url, http.as_ref());
-                            (name, url, text)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                let mut added = 0usize;
-                let mut failed = Vec::new();
-                for (name, url, text) in fetched {
-                    match text.and_then(|t| {
-                        rule_store::add(&dir, &name, &url, &t, Some(rule_store::now()))
-                    }) {
-                        Ok(_) => added += 1,
-                        Err(_) => failed.push(name),
-                    }
+        self.run_job(cx, move |dir, http| {
+            let mut added = 0usize;
+            let mut failed = Vec::new();
+            for (name, url) in rule_store::josm_files(http) {
+                let added_one = rule_store::read_source(&url, http)
+                    .and_then(|t| rule_store::add(dir, &name, &url, &t, Some(rule_store::now())));
+                match added_one {
+                    Ok(_) => added += 1,
+                    Err(_) => failed.push(name),
                 }
-                this.reload();
-                let mut message = tr_count!("settings.validation.josm_done", added).to_string();
-                if !failed.is_empty() {
-                    message.push(' ');
-                    message.push_str(&tr!(
-                        "settings.validation.josm_failed",
-                        names = failed.join(", ")
-                    ));
-                }
-                this.status = Some((message.into(), added == 0));
-                cx.notify();
-            });
-        })
-        .detach();
+            }
+            let mut message = tr_count!("settings.validation.josm_done", added).to_string();
+            if !failed.is_empty() {
+                message.push(' ');
+                message.push_str(&tr!(
+                    "settings.validation.josm_failed",
+                    names = failed.join(", ")
+                ));
+            }
+            Ok((message.into(), added == 0))
+        });
     }
 
     fn set_enabled(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
-        if let Some(dir) = &self.dir {
-            if let Err(e) = rule_store::set_enabled(dir, id, on) {
-                self.fail(e, cx);
-                return;
-            }
-        }
-        self.reload();
-        cx.notify();
+        let id = id.to_string();
+        self.run_job(cx, move |dir, _| {
+            rule_store::set_enabled(dir, &id, on)?;
+            Ok((SharedString::default(), false))
+        });
     }
 
     fn remove(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(dir) = &self.dir {
-            if let Err(e) = rule_store::remove(dir, id) {
-                self.fail(e, cx);
-                return;
-            }
-        }
-        self.reload();
-        cx.notify();
+        let id = id.to_string();
+        self.run_job(cx, move |dir, _| {
+            rule_store::remove(dir, &id)?;
+            Ok((SharedString::default(), false))
+        });
     }
 
     fn set_block(&mut self, on: bool, cx: &mut Context<Self>) {

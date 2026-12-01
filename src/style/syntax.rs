@@ -60,6 +60,21 @@ impl From<SelErr> for String {
 
 type Res<T> = Result<T, SelErr>;
 
+/// The longest selector text parsed (characters).
+pub const MAX_SELECTOR_CHARS: usize = 8 * 1024;
+/// The most parts (`a > b > c ...`) one selector may chain.
+pub const MAX_SELECTOR_PARTS: usize = 16;
+/// The most tokens in one expression.
+pub const MAX_EXPR_TOKENS: usize = 4096;
+/// The deepest nesting of parentheses, calls and prefix operators in an
+/// expression.
+pub const MAX_EXPR_DEPTH: usize = 48;
+/// Compiled-regex size limits, in bytes (the engine's own defaults are far
+/// larger).
+pub const REGEX_SIZE_LIMIT: usize = 1 << 20;
+pub const REGEX_DFA_LIMIT: usize = 2 << 20;
+pub const REGEX_NEST_LIMIT: u32 = 64;
+
 // ------------------------------------------------------------ the tree
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,7 +387,14 @@ pub fn compile_regex(re: &str, flags: &str) -> Res<Regex> {
         pattern.push_str("(?i)");
     }
     pattern.push_str(re);
-    Regex::new(&pattern)
+    if pattern.len() > MAX_SELECTOR_CHARS {
+        return Err(SelErr::unsupported("regular expression is too long"));
+    }
+    regex::RegexBuilder::new(&pattern)
+        .size_limit(REGEX_SIZE_LIMIT)
+        .dfa_size_limit(REGEX_DFA_LIMIT)
+        .nest_limit(REGEX_NEST_LIMIT)
+        .build()
         .map_err(|_| SelErr::unsupported(format!("regular expression /{re}/ is not supported")))
 }
 
@@ -434,12 +456,21 @@ fn tokenize(src: &str) -> Res<Vec<Tok>> {
 struct ExprParser {
     toks: Vec<Tok>,
     pos: usize,
+    /// Current nesting, capped at [`MAX_EXPR_DEPTH`].
+    depth: usize,
 }
 
 pub fn parse_expr(src: &str) -> Res<Expr> {
+    let toks = tokenize(src)?;
+    if toks.len() > MAX_EXPR_TOKENS {
+        return Err(SelErr::unsupported(format!(
+            "expression has more than {MAX_EXPR_TOKENS} tokens"
+        )));
+    }
     let mut p = ExprParser {
-        toks: tokenize(src)?,
+        toks,
         pos: 0,
+        depth: 0,
     };
     let e = p.cond()?;
     if p.pos != p.toks.len() {
@@ -468,7 +499,24 @@ impl ExprParser {
         }
     }
 
+    /// Enter one nesting level, or fail past [`MAX_EXPR_DEPTH`].
+    fn descend<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        if self.depth >= MAX_EXPR_DEPTH {
+            return Err(SelErr::unsupported(format!(
+                "expression nested deeper than {MAX_EXPR_DEPTH}"
+            )));
+        }
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        r
+    }
+
     fn cond(&mut self) -> Res<Expr> {
+        self.descend(Self::cond_inner)
+    }
+
+    fn cond_inner(&mut self) -> Res<Expr> {
         let c = self.binary(0)?;
         if self.eat("?") {
             let a = self.cond()?;
@@ -517,10 +565,10 @@ impl ExprParser {
 
     fn unary(&mut self) -> Res<Expr> {
         if self.eat("!") {
-            return Ok(Expr::Not(Box::new(self.unary()?)));
+            return Ok(Expr::Not(Box::new(self.descend(Self::unary)?)));
         }
         if self.eat("-") {
-            return Ok(Expr::Neg(Box::new(self.unary()?)));
+            return Ok(Expr::Neg(Box::new(self.descend(Self::unary)?)));
         }
         self.primary()
     }
@@ -593,12 +641,30 @@ fn check_call(name: &str, args: &[Expr]) -> Res<()> {
 /// consumer (`meta`, `setting`).
 pub fn parse_selector(text: &str) -> Res<Option<Selector>> {
     let chars: Vec<char> = text.trim().chars().collect();
+    if chars.len() > MAX_SELECTOR_CHARS {
+        return Err(SelErr::unsupported(format!(
+            "selector longer than {MAX_SELECTOR_CHARS} characters"
+        )));
+    }
     let mut pos = 0;
     let mut parts = Vec::new();
     let mut links = Vec::new();
     let mut ignored = false;
     loop {
+        if parts.len() >= MAX_SELECTOR_PARTS {
+            return Err(SelErr::unsupported(format!(
+                "selector chains more than {MAX_SELECTOR_PARTS} parts"
+            )));
+        }
         let (simple, next) = parse_simple(&chars, pos)?;
+        // Every part must consume input: a character that cannot start one
+        // (a stray quote or slash) is an error, never an empty part.
+        if next == pos {
+            let c = chars
+                .get(pos)
+                .map_or("end of text".to_string(), |c| format!("'{c}'"));
+            return Err(SelErr::invalid(format!("unexpected {c} in selector")));
+        }
         match simple {
             Some(s) => parts.push(s),
             None => ignored = true,
