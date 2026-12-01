@@ -1,25 +1,22 @@
-//! Offline tag suggestions from a bundled snapshot of taginfo's most used
-//! keys and their most used values (`assets/tagdata.json`), an idea and data
-//! format from Matt (watmildon) in TagDuelling, MIT licensed:
-//! <https://github.com/watmildon/TagDuelling> (format: `docs/tagtrie-api.md`,
-//! data: `js/tagdata.json`).
+//! Offline tag suggestions from a bundled snapshot of the most used OSM keys
+//! and their most used values (`assets/tagdata.json`), curated by Matt
+//! (watmildon) in <https://github.com/watmildon/osm-tag-trie> (MIT licensed;
+//! the data is derived from OpenStreetMap via taginfo, ODbL).
 //!
-//! To refresh the snapshot, replace `assets/tagdata.json` with a newer copy
-//! of that file; nothing else needs to change.
+//! Parsing and lookup of the file are done by that project's `osm-tag-trie`
+//! crate, pinned to a data release tag in `Cargo.toml`. To update, bump the tag
+//! there and replace `assets/tagdata.json` with the same release's
+//! `tagdata-curated.json`; nothing else needs to change.
 //!
-//! The file is a compressed trie of key names (each key's node carries its
-//! popularity rank `e` and its values as indices `v` into the shared value
-//! list `V`). It is flattened once, on first use, into a list of keys in rank
-//! order, which is small enough (a few thousand entries) to scan linearly
-//! with a substring match, the same matching taginfo's `query=` does.
+//! The crate matches by prefix. The suggestion dropdowns match anywhere in the
+//! name, like taginfo's `query=`, so the keys are listed once, in rank order,
+//! and scanned linearly (a couple of thousand entries) with a substring match.
 //!
 //! This answers the key, value and popular-key lookups without any network
 //! request, so nothing typed leaves the machine. The snapshot has ranks but no
 //! counts, so every item's `count` is 0 (the dropdown shows no count for it).
 
 use crate::taginfo::{TaginfoItem, TaginfoQuery};
-use serde::Deserialize;
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const DATA: &str = include_str!("../assets/tagdata.json");
@@ -29,61 +26,28 @@ const LIMIT: usize = 20;
 /// Most keys the popular-keys lookup returns.
 const POPULAR_LIMIT: usize = 100;
 
-#[derive(Deserialize)]
-struct Raw {
-    #[serde(rename = "V")]
-    values: Vec<String>,
-    #[serde(rename = "T")]
-    trie: Node,
-}
-
-#[derive(Deserialize, Default)]
-struct Node {
-    /// Rank, present when a key ends here.
-    #[serde(default)]
-    e: Option<u32>,
-    #[serde(default)]
-    v: Vec<usize>,
-    #[serde(default)]
-    c: HashMap<String, Node>,
-}
-
-/// The flattened snapshot.
+/// The snapshot, with its keys listed in rank order.
 pub struct TagTrie {
-    /// `(key, indices into values)`, most popular key first.
-    keys: Vec<(String, Vec<usize>)>,
-    values: Vec<String>,
-}
-
-fn flatten(node: &Node, prefix: &str, out: &mut Vec<(u32, String, Vec<usize>)>) {
-    if let Some(rank) = node.e {
-        out.push((rank, prefix.to_string(), node.v.clone()));
-    }
-    for (edge, child) in &node.c {
-        flatten(child, &format!("{prefix}{edge}"), out);
-    }
+    trie: osm_tag_trie::TagTrie,
+    /// Every key, most popular first.
+    keys: Vec<String>,
 }
 
 impl TagTrie {
-    /// Parse the JSON format described in the module docs. `None` if it is not that.
+    /// Parse the JSON format of `tagdata.json`. `None` if it is not that.
     pub fn from_json(json: &str) -> Option<TagTrie> {
-        let raw: Raw = serde_json::from_str(json).ok()?;
-        let mut flat = Vec::new();
-        flatten(&raw.trie, "", &mut flat);
-        flat.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        Some(TagTrie {
-            keys: flat.into_iter().map(|(_, k, v)| (k, v)).collect(),
-            values: raw.values,
-        })
+        let trie = osm_tag_trie::TagTrie::from_json_str(json).ok()?;
+        let keys = trie.all_keys(usize::MAX);
+        Some(TagTrie { trie, keys })
     }
 
     /// The bundled snapshot (empty if it somehow fails to parse).
     pub fn bundled() -> &'static TagTrie {
         static TRIE: OnceLock<TagTrie> = OnceLock::new();
         TRIE.get_or_init(|| {
-            TagTrie::from_json(DATA).unwrap_or(TagTrie {
-                keys: Vec::new(),
-                values: Vec::new(),
+            TagTrie::from_json(DATA).unwrap_or_else(|| {
+                let empty = r#"{"m":{"k":0,"v":0,"t":""},"V":[],"T":{}}"#;
+                TagTrie::from_json(empty).expect("empty snapshot parses")
             })
         })
     }
@@ -91,31 +55,19 @@ impl TagTrie {
     /// Keys containing `typed` (case-insensitively), those that start with it
     /// first, each group most popular first.
     pub fn match_keys(&self, typed: &str, limit: usize) -> Vec<String> {
-        let names = self.keys.iter().map(|(k, _)| k.as_str());
-        match_text(names, typed, limit)
+        match_text(self.keys.iter().map(String::as_str), typed, limit)
     }
 
     /// Values of `key` containing `typed` (case-insensitively), those that
     /// start with it first, each group most popular first. Empty for a key
     /// the snapshot does not have.
     pub fn match_values(&self, key: &str, typed: &str, limit: usize) -> Vec<String> {
-        let Some((_, indices)) = self.keys.iter().find(|(k, _)| k == key) else {
-            return Vec::new();
-        };
-        let names = indices
-            .iter()
-            .filter_map(|&i| self.values.get(i))
-            .map(String::as_str);
-        match_text(names, typed, limit)
+        match_text(self.trie.values(key, usize::MAX).into_iter(), typed, limit)
     }
 
     /// The `limit` most popular keys.
     pub fn popular_keys(&self, limit: usize) -> Vec<String> {
-        self.keys
-            .iter()
-            .take(limit)
-            .map(|(k, _)| k.clone())
-            .collect()
+        self.keys.iter().take(limit).cloned().collect()
     }
 
     /// Answer a taginfo query from the snapshot. `None` for the kinds it
@@ -159,7 +111,7 @@ fn match_text<'a>(names: impl Iterator<Item = &'a str>, typed: &str, limit: usiz
 mod tests {
     use super::*;
 
-    const SMALL: &str = r#"{"m":{},"V":["yes","residential","service","no"],
+    const SMALL: &str = r#"{"m":{"k":3,"v":4,"t":"test"},"V":["yes","residential","service","no"],
         "T":{"c":{"high":{"c":{"way":{"e":2,"v":[1,2]}}},
                   "building":{"e":1,"v":[0,3]},
                   "bridge":{"e":3,"v":[0]}}}}"#;
