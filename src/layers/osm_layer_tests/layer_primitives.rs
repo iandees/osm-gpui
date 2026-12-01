@@ -696,3 +696,74 @@ fn successive_chunks_add_up_to_the_whole_upload() {
         vec![way_member(2000)]
     );
 }
+
+#[test]
+fn a_loaded_file_without_edits_shares_one_dataset_until_the_first_edit() {
+    let data = Arc::new(server_data());
+    let mut l = OsmLayer::new_with_edits(
+        LayerId(1),
+        "L",
+        data.clone(),
+        &crate::osm::FileEdits::default(),
+    );
+    let current = l.store.osm_data.as_ref().unwrap();
+    let original = l.store.original_data.as_ref().unwrap();
+    assert!(Arc::ptr_eq(current, original), "no separate baseline yet");
+    assert!(
+        Arc::ptr_eq(current, &data),
+        "and no copy of the file's data"
+    );
+    assert!(!l.is_modified());
+    assert!(l.diff_for_upload().is_empty());
+    assert!(l.edit_revision() > 0);
+
+    l.commit_node_moves(&[(NodeId(1), LatLon::new(40.5, -74.5))])
+        .unwrap();
+    assert!(
+        !Arc::ptr_eq(
+            l.store.osm_data.as_ref().unwrap(),
+            l.store.original_data.as_ref().unwrap()
+        ),
+        "the first edit copies the data and leaves the baseline alone"
+    );
+    assert_eq!(*data, server_data(), "the file's own data is untouched");
+    assert_eq!(l.store.original_data.as_deref(), Some(&*data));
+    assert_eq!(counts(&l), (0, 1, 0));
+    assert!(l.is_modified());
+
+    l.commit_node_moves(&[(NodeId(1), LatLon::new(40.000, -74.000))])
+        .unwrap();
+    l.refresh_modified();
+    assert!(!l.is_modified(), "moved back to the baseline");
+    assert!(l.diff_for_upload().is_empty());
+}
+
+#[test]
+fn a_loaded_file_with_a_local_element_still_gets_a_baseline_without_it() {
+    let mut data = server_data();
+    data.nodes.insert(NodeId(-1), node(-1, 40.5, -74.5, 0));
+    let l = OsmLayer::new_with_edits(
+        LayerId(1),
+        "L",
+        Arc::new(data),
+        &crate::osm::FileEdits::default(),
+    );
+    assert!(l.is_modified(), "the new node is a pending edit");
+    assert_eq!(counts(&l), (1, 0, 0));
+    assert!(!l
+        .store
+        .original_data
+        .as_ref()
+        .unwrap()
+        .nodes
+        .contains_key(&NodeId(-1)));
+}
+
+#[test]
+fn a_loaded_file_with_recorded_edits_gets_its_own_baseline() {
+    let mut edits = crate::osm::FileEdits::default();
+    edits.modified_nodes.insert(NodeId(2));
+    let l = OsmLayer::new_with_edits(LayerId(1), "L", Arc::new(server_data()), &edits);
+    assert!(l.is_modified());
+    assert_eq!(counts(&l), (0, 1, 0));
+}

@@ -4839,12 +4839,12 @@ impl MapViewer {
             name
         };
         let candidate = self.layer_manager.unique_name(&file_name);
-        let data_arc = Arc::new(data.clone());
+        let data = Arc::new(data);
         let layer_id = self.layer_manager.alloc_id();
         let layer = OsmLayer::new_with_edits_styled(
             layer_id,
             candidate,
-            data_arc,
+            data.clone(),
             edits,
             osm_gpui::style::custom::active_stylesheet(),
         );

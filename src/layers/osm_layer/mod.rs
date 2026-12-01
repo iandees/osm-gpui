@@ -267,6 +267,14 @@ fn compute_next_way_id(data: &OsmData) -> i64 {
         - 1
 }
 
+/// Whether `data` holds an element created locally (negative id), which a
+/// loaded file's baseline leaves out.
+fn has_new_elements(data: &OsmData) -> bool {
+    data.nodes.keys().any(|id| id.is_new())
+        || data.ways.keys().any(|id| id.is_new())
+        || data.relations.iter().any(|r| r.id.is_new())
+}
+
 impl OsmLayer {
     /// An empty layer using the built-in default stylesheet. For tests,
     /// examples and benches; the app builds layers with `new_styled` and the
@@ -428,6 +436,15 @@ impl OsmLayer {
         edits: &FileEdits,
         stylesheet: Arc<Stylesheet>,
     ) -> Self {
+        // A file with no recorded edits and no locally created (negative id)
+        // elements has a baseline identical to its data. Leave the layer
+        // sharing one `Arc` for both: the first edit's `Arc::make_mut` then
+        // copies the dataset, which is when the separate baseline appears.
+        if edits.is_empty() && !has_new_elements(&osm_data) {
+            let mut layer = Self::new_with_data_styled(id, name, osm_data, stylesheet);
+            layer.store.revision += 1;
+            return layer;
+        }
         let baseline = baseline_for_loaded_file(&osm_data, edits);
         let mut layer = Self::new_with_data_styled(id, name, osm_data.clone(), stylesheet);
         layer.store.modified = !diff_osm_data(&baseline, &osm_data).is_empty();
