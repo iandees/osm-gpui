@@ -34,6 +34,7 @@ menu:
     deselect_all: "Deselect All"
     find: "Find…"
     show_history: "Show Object History"
+    add_tag: "Add Tag"
     change_feature_type: "Change Feature Type…"
     apply_nsi_preset: "Apply NSI Preset…"
   tools:
@@ -231,6 +232,7 @@ status:
   opening: "Opening %{name}…"
   open_data_first: "Open or download OSM data before drawing"
   tag_needs_key: "A tag needs a key; the edit was discarded"
+  tag_exists: "%{key} already exists; editing its current value"
   # Removing a member from a relation was refused.
   member_remove:
     last: "Can't remove the last member of relation %{relation}"
@@ -703,6 +705,7 @@ shortcut:
   select_all: "Select All"
   find: "Find…"
   show_history: "Show Object History"
+  add_tag: "Add Tag"
   change_feature_type: "Change Feature Type…"
   copy_features: "Copy"
   paste_features: "Paste"

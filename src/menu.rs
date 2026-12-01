@@ -18,7 +18,7 @@ use crate::pmtiles_ui::AddPmtilesLayer;
 use crate::selection_actions;
 use crate::{
     with_map_viewer, with_map_viewer_in, AddCustomImagery, AddEsriImagery, AddImageryLayer,
-    AddOsmCarto, AddSavedCustomImagery, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
+    AddOsmCarto, AddSavedCustomImagery, AddTag, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
     DeselectAll, DownloadFromOsm, EditMode, ExportOsmFile, Find, HideApp, HideOtherApps,
     ImageryLoadState, LayerRequest, MinimizeWindow, OpenOsmFile, OpenSettings, Quit, Redo,
     RevertChangeset, RunSelectionAction, ScriptSeedCustomImagery, SelectAll, SetMode, ShowAllApps,
@@ -920,6 +920,7 @@ fn build_menus(
                     MenuItem::action(tr!("menu.edit.find"), Find),
                     MenuItem::action(tr!("menu.edit.show_history"), ShowObjectHistory),
                     MenuItem::separator(),
+                    MenuItem::action(tr!("menu.edit.add_tag"), AddTag),
                     MenuItem::action(tr!("menu.edit.change_feature_type"), ChangeFeatureType),
                     MenuItem::action(tr!("menu.edit.apply_nsi_preset"), ApplyNsiPreset),
                 ])

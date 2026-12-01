@@ -34,6 +34,7 @@ menu:
     deselect_all: "Auswahl aufheben"
     find: "Suchen…"
     show_history: "Objektverlauf anzeigen"
+    add_tag: "Tag hinzufügen"
     change_feature_type: "Objekttyp ändern …"
     apply_nsi_preset: "NSI-Vorlage anwenden …"
   tools:
@@ -225,6 +226,7 @@ status:
   opening: "%{name} wird geöffnet…"
   open_data_first: "Zum Zeichnen zuerst OSM-Daten öffnen oder herunterladen"
   tag_needs_key: "Ein Tag braucht einen Schlüssel; die Änderung wurde verworfen"
+  tag_exists: "%{key} existiert bereits; der aktuelle Wert wird bearbeitet"
   # Das Entfernen eines Mitglieds aus einer Relation wurde abgelehnt.
   member_remove:
     last: "Das letzte Mitglied der Relation %{relation} kann nicht entfernt werden"
@@ -682,6 +684,7 @@ shortcut:
   select_all: "Alles auswählen"
   find: "Suchen…"
   show_history: "Objektverlauf anzeigen"
+  add_tag: "Tag hinzufügen"
   change_feature_type: "Objekttyp ändern …"
   copy_features: "Kopieren"
   paste_features: "Einsetzen"
