@@ -620,6 +620,40 @@ impl MapViewer {
         }
     }
 
+    /// Drop from the window's sprite atlas the viewer and panel pictures that
+    /// are no longer shown. Forgetting a picture frees its pixels, but gpui
+    /// keeps the atlas copy until `Window::drop_image`, so browsing photos
+    /// would otherwise grow the process without bound. Called every render:
+    /// it only compares pointers.
+    pub(crate) fn sweep_retired_images(&mut self, window: &mut Window) {
+        let mut live: Vec<Arc<gpui::RenderImage>> = Vec::new();
+        if let Some(open) = &self.image_viewer {
+            live.push(open.image().clone());
+        }
+        for picture in self.extensions.images.values() {
+            if let Picture::Ready(image) = picture {
+                live.push(image.clone());
+            }
+        }
+        let shown = &mut self.shown_images;
+        let mut retired = Vec::new();
+        shown.retain(|s| {
+            let keep = live.iter().any(|l| Arc::ptr_eq(l, s));
+            if !keep {
+                retired.push(s.clone());
+            }
+            keep
+        });
+        for image in live {
+            if !shown.iter().any(|s| Arc::ptr_eq(s, &image)) {
+                shown.push(image);
+            }
+        }
+        for image in retired {
+            let _ = window.drop_image(image);
+        }
+    }
+
     /// Forget the calls waiting for extension `id`.
     fn drop_extension_queue(&mut self, id: &str) {
         if let Some(queue) = self.extensions.queue.remove(id) {
