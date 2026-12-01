@@ -491,10 +491,11 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         self.commit(|s| {
-            s.remote_control_allowed.retain(|k| k != permission.key());
-            if on {
-                s.remote_control_allowed.push(permission.key().to_string());
-            }
+            crate::remote_control::consent::set_allowed(
+                &mut s.remote_control_allowed,
+                permission,
+                on,
+            )
         });
         cx.notify();
     }

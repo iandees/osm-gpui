@@ -6,21 +6,21 @@
 //!
 //! - A node is the node at that version.
 //! - A way's nodes are each taken at the newest version that was not newer
-//!   than the way version (compared by timestamp, from the node's history).
-//!   That is two requests per node, so for a way with more than
-//!   [`MAX_HISTORIC_NODES`] nodes, or when one lookup fails, the nodes are
-//!   the *current* ones and the result carries a warning.
+//!   than the way version (by timestamp, from the node's history). That is two
+//!   requests per node, so for a way with more than [`MAX_HISTORIC_NODES`]
+//!   nodes, or when one lookup fails, the nodes are the *current* ones and the
+//!   result carries a warning.
 //! - A relation is loaded alone, without its members (a warning).
 
+use crate::http::HttpClient;
 use crate::ids::{NodeId, WayId};
-use crate::osm::{OsmData, OsmParser};
-use crate::osm_api::{fetch_api_body, OsmApiError};
+use crate::object_history::{history_url, parse_history, HistoryVersion};
+use crate::osm::{OsmData, OsmNode, OsmParser};
+use crate::osm_api::{element_url, fetch_api_body, OsmApiError};
 use crate::selection::FeatureKind;
 
 /// Most nodes of a way looked up one by one in their history.
 pub const MAX_HISTORIC_NODES: usize = 40;
-/// Nodes asked for per request when the current ones are used.
-const NODES_PER_REQUEST: usize = 100;
 
 /// What was loaded and how exact it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,151 +33,88 @@ pub struct Historic {
     pub members_missing: bool,
 }
 
-/// `(version, timestamp)` of every `<node>`, `<way>` or `<relation>` element
-/// in `xml` that has both, in document order.
-pub fn versions_in(xml: &str) -> Vec<(u32, String)> {
-    use quick_xml::events::Event;
-    let mut reader = quick_xml::Reader::from_str(xml);
-    let mut out = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
-                if !matches!(e.name().as_ref(), "node" | "way" | "relation") {
-                    continue;
-                }
-                let (mut version, mut timestamp) = (None, None);
-                for attr in e.attributes().flatten() {
-                    let value = attr.value.to_string();
-                    match attr.key.as_ref() {
-                        "version" => version = value.parse::<u32>().ok(),
-                        "timestamp" => timestamp = Some(value),
-                        _ => {}
-                    }
-                }
-                if let (Some(v), Some(t)) = (version, timestamp) {
-                    out.push((v, t));
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
-        }
-    }
-    out
-}
-
-/// The newest version in `history` whose timestamp is not after `at`. The
-/// API's timestamps are all UTC in one format, so they order as text. When
-/// every version is newer (clock skew), the oldest one.
-pub fn version_at(history: &[(u32, String)], at: &str) -> Option<u32> {
+/// The newest version not after `at` (Unix seconds); when every version is
+/// newer, the oldest one.
+pub fn version_at(history: &[HistoryVersion], at: i64) -> Option<u32> {
     history
         .iter()
-        .filter(|(_, t)| t.as_str() <= at)
-        .max_by_key(|(v, _)| *v)
-        .or_else(|| history.iter().min_by_key(|(v, _)| *v))
-        .map(|(v, _)| *v)
+        .filter(|v| v.timestamp.is_some_and(|t| t <= at))
+        .max_by_key(|v| v.version)
+        .or_else(|| history.iter().min_by_key(|v| v.version))
+        .map(|v| v.version)
 }
 
-fn noun(kind: FeatureKind) -> &'static str {
-    match kind {
-        FeatureKind::Node => "node",
-        FeatureKind::Way => "way",
-        FeatureKind::Relation => "relation",
-    }
-}
-
-fn url(base: &str, kind: FeatureKind, id: i64, tail: &str) -> String {
-    format!(
-        "{}/api/0.6/{}/{}{}",
-        base.trim_end_matches('/'),
-        noun(kind),
-        id,
-        tail
-    )
-}
-
-/// The node `id` as it was at `timestamp`, or `None` if that cannot be found.
+/// Node `id` as it was at `at`, or `None` when that cannot be found.
 fn node_at(
-    http: &dyn crate::http::HttpClient,
+    http: &dyn HttpClient,
     base: &str,
     token: Option<&str>,
     id: NodeId,
-    timestamp: &str,
-) -> Option<crate::osm::OsmNode> {
-    let history = fetch_api_body(
-        http,
-        &url(base, FeatureKind::Node, id.get(), "/history"),
-        token,
-    )
-    .ok()?;
-    let version = version_at(&versions_in(&history), timestamp)?;
-    let body = fetch_api_body(
-        http,
-        &url(base, FeatureKind::Node, id.get(), &format!("/{version}")),
-        token,
-    )
-    .ok()?;
+    at: i64,
+) -> Option<OsmNode> {
+    let history =
+        fetch_api_body(http, &history_url(base, FeatureKind::Node, id.get()), token).ok()?;
+    let history = parse_history(&history, FeatureKind::Node, id.get()).ok()?;
+    let version = version_at(&history.versions, at)?;
+    let url = format!(
+        "{}/{version}",
+        element_url(base, FeatureKind::Node, id.get(), false)
+    );
+    let body = fetch_api_body(http, &url, token).ok()?;
     OsmParser::parse_str(&body).ok()?.nodes.remove(&id)
 }
 
 /// Fetch version `version` of object `(kind, id)` with what it refers to.
 /// Blocking: call from a worker thread.
 pub fn fetch_version(
-    http: &dyn crate::http::HttpClient,
+    http: &dyn HttpClient,
     base: &str,
     token: Option<&str>,
     kind: FeatureKind,
     id: i64,
     version: u32,
 ) -> Result<Historic, OsmApiError> {
-    let body = fetch_api_body(http, &url(base, kind, id, &format!("/{version}")), token)?;
+    let url = format!("{}/{version}", element_url(base, kind, id, false));
+    let body = fetch_api_body(http, &url, token)?;
     let mut data = OsmParser::parse_str(&body).map_err(OsmApiError::Parse)?;
     let mut out = Historic {
         data: OsmData::default(),
         nodes_are_current: false,
         members_missing: kind == FeatureKind::Relation,
     };
-    if kind == FeatureKind::Way {
-        let timestamp = versions_in(&body)
-            .into_iter()
-            .find(|(v, _)| *v == version)
-            .map(|(_, t)| t);
-        let node_ids = data
-            .ways
-            .get(&WayId(id))
-            .map(|w| {
-                let mut ids = w.nodes.clone();
-                ids.sort();
-                ids.dedup();
-                ids
-            })
-            .unwrap_or_default();
-        let mut missing: Vec<NodeId> = Vec::new();
-        match timestamp {
-            Some(ts) if node_ids.len() <= MAX_HISTORIC_NODES => {
-                for node_id in node_ids {
-                    match node_at(http, base, token, node_id, &ts) {
-                        Some(node) => {
-                            data.nodes.insert(node_id, node);
-                        }
-                        None => missing.push(node_id),
-                    }
+    if let Some(way) = (kind == FeatureKind::Way)
+        .then(|| data.ways.get(&WayId(id)))
+        .flatten()
+    {
+        let mut ids = way.nodes.clone();
+        ids.sort();
+        ids.dedup();
+        let at = parse_history(&body, kind, id)
+            .ok()
+            .and_then(|h| h.versions.first().and_then(|v| v.timestamp))
+            .filter(|_| ids.len() <= MAX_HISTORIC_NODES);
+        let mut missing = Vec::new();
+        for node_id in ids {
+            let node = at.and_then(|at| node_at(http, base, token, node_id, at));
+            match node {
+                Some(node) => {
+                    data.nodes.insert(node_id, node);
                 }
+                None => missing.push(node_id),
             }
-            _ => missing = node_ids,
         }
-        if !missing.is_empty() {
-            out.nodes_are_current = true;
-            for chunk in missing.chunks(NODES_PER_REQUEST) {
-                let ids: Vec<String> = chunk.iter().map(|n| n.get().to_string()).collect();
-                let url = format!(
-                    "{}/api/0.6/nodes?nodes={}",
-                    base.trim_end_matches('/'),
-                    ids.join(",")
-                );
-                let nodes = fetch_api_body(http, &url, token)?;
-                let current = OsmParser::parse_str(&nodes).map_err(OsmApiError::Parse)?;
-                data.nodes.extend(current.nodes);
-            }
+        // The rest are the current nodes, many to a request.
+        out.nodes_are_current = !missing.is_empty();
+        for chunk in missing.chunks(100) {
+            let ids: Vec<String> = chunk.iter().map(|n| n.get().to_string()).collect();
+            let url = format!(
+                "{}/api/0.6/nodes?nodes={}",
+                base.trim_end_matches('/'),
+                ids.join(",")
+            );
+            let current = OsmParser::parse_str(&fetch_api_body(http, &url, token)?)
+                .map_err(OsmApiError::Parse)?;
+            data.nodes.extend(current.nodes);
         }
     }
     out.data = data;
@@ -189,29 +126,24 @@ mod tests {
     use super::*;
     use std::prelude::v1::test;
 
-    const HISTORY: &str = r#"<osm>
-      <node id="1" version="1" timestamp="2020-01-01T00:00:00Z" lat="1" lon="1"/>
-      <node id="1" version="2" timestamp="2021-06-01T12:00:00Z" lat="2" lon="2"/>
-      <node id="1" version="3" timestamp="2023-03-03T03:03:03Z" lat="3" lon="3"/>
-    </osm>"#;
-
-    #[test]
-    fn versions_and_timestamps_are_read_in_order() {
-        let v = versions_in(HISTORY);
-        assert_eq!(v.len(), 3);
-        assert_eq!(v[1], (2, "2021-06-01T12:00:00Z".to_string()));
-        assert!(versions_in("<osm><node id=\"1\" lat=\"1\" lon=\"1\"/></osm>").is_empty());
-        assert!(versions_in("not xml").is_empty());
+    fn v(version: u32, timestamp: i64) -> HistoryVersion {
+        let xml = format!(r#"<osm><node id="1" version="{version}" lat="0" lon="0"/></osm>"#);
+        let mut entry = parse_history(&xml, FeatureKind::Node, 1)
+            .unwrap()
+            .versions
+            .remove(0);
+        entry.timestamp = Some(timestamp);
+        entry
     }
 
     #[test]
     fn the_version_at_a_time_is_the_newest_not_after_it() {
-        let v = versions_in(HISTORY);
-        assert_eq!(version_at(&v, "2021-06-01T12:00:00Z"), Some(2));
-        assert_eq!(version_at(&v, "2022-01-01T00:00:00Z"), Some(2));
-        assert_eq!(version_at(&v, "2030-01-01T00:00:00Z"), Some(3));
+        let h = [v(1, 100), v(2, 200), v(3, 300)];
+        assert_eq!(version_at(&h, 200), Some(2));
+        assert_eq!(version_at(&h, 250), Some(2));
+        assert_eq!(version_at(&h, 999), Some(3));
         // Older than everything: the oldest version.
-        assert_eq!(version_at(&v, "2019-01-01T00:00:00Z"), Some(1));
-        assert_eq!(version_at(&[], "2022-01-01T00:00:00Z"), None);
+        assert_eq!(version_at(&h, 50), Some(1));
+        assert_eq!(version_at(&[], 50), None);
     }
 }

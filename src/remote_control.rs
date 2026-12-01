@@ -127,15 +127,24 @@ impl LayerOpts {
     /// The protection these parameters ask for on a new layer. The user can
     /// override it with an explicit confirmation.
     pub fn protection(&self) -> crate::layers::osm_layer::LayerProtection {
-        let protection = crate::layers::osm_layer::LayerProtection {
+        let mut p = crate::layers::osm_layer::LayerProtection {
             locked: self.locked,
             no_upload: self.no_upload,
             no_download: self.no_download,
             reason: None,
         };
-        crate::layers::osm_layer::LayerProtection {
-            reason: protection.is_any().then_some("remote"),
-            ..protection
+        p.reason = p.is_any().then_some("remote");
+        p
+    }
+
+    /// What `new_layer` and `layer_name` ask for. `default_new` is the
+    /// command's choice when the request does not say: downloads go into the
+    /// active layer, documents opened from elsewhere into a new one.
+    pub fn target(&self, default_new: bool) -> LayerTarget {
+        if self.new_layer.unwrap_or(default_new) {
+            LayerTarget::New(self.layer_name.clone())
+        } else {
+            LayerTarget::Active
         }
     }
 }
@@ -164,19 +173,6 @@ pub enum LayerTarget {
     Active,
     /// A new layer with this name (the default name when `None`).
     New(Option<String>),
-}
-
-impl LayerOpts {
-    /// What `new_layer` and `layer_name` ask for. `default_new` is the
-    /// command's choice when the request does not say: downloads go into the
-    /// active layer, documents opened from elsewhere into a new one.
-    pub fn target(&self, default_new: bool) -> LayerTarget {
-        if self.new_layer.unwrap_or(default_new) {
-            LayerTarget::New(self.layer_name.clone())
-        } else {
-            LayerTarget::Active
-        }
-    }
 }
 
 /// The parameters most commands share.
@@ -259,105 +255,107 @@ impl Command {
         }
     }
 
+    /// The parameters shared by the commands that have them.
+    pub fn extras(&self) -> Option<&Extras> {
+        match self {
+            Command::LoadAndZoom { extras, .. }
+            | Command::LoadObject { extras, .. }
+            | Command::Zoom { extras, .. }
+            | Command::Import { extras, .. }
+            | Command::OpenFile { extras, .. }
+            | Command::LoadData { extras, .. } => Some(extras),
+            _ => None,
+        }
+    }
+
     /// The kinds of request this one is, each of which the user can allow for
     /// good.
     pub fn permissions(&self) -> Vec<Permission> {
-        let mut out = Vec::new();
-        let need_edit = |extras: &Extras| !extras.addtags.is_empty();
-        match self {
-            Command::LoadAndZoom { select, extras, .. } => {
-                out.push(Permission::LoadApi);
-                if !select.is_empty() || extras.search.is_some() {
-                    out.push(Permission::ChangeSelection);
-                }
-                if need_edit(extras) {
-                    out.push(Permission::EditData);
-                }
-            }
+        let (base, selects, edits) = match self {
+            Command::LoadAndZoom { select, extras, .. } => (
+                Permission::LoadApi,
+                !select.is_empty() || extras.search.is_some(),
+                !extras.addtags.is_empty(),
+            ),
+            Command::Zoom { select, extras, .. } => (
+                Permission::ChangeViewport,
+                !select.is_empty() || extras.search.is_some(),
+                !extras.addtags.is_empty(),
+            ),
             Command::LoadObject { extras, .. } => {
-                out.push(Permission::LoadApi);
-                if need_edit(extras) {
-                    out.push(Permission::EditData);
-                }
+                (Permission::LoadApi, false, !extras.addtags.is_empty())
             }
-            Command::Zoom { select, extras, .. } => {
-                out.push(Permission::ChangeViewport);
-                if !select.is_empty() || extras.search.is_some() {
-                    out.push(Permission::ChangeSelection);
-                }
-                if need_edit(extras) {
-                    out.push(Permission::EditData);
-                }
-            }
-            Command::Import { url, extras } => {
-                out.push(Permission::ImportUrl);
-                if need_edit(extras) || files::is_change_file_name(&files::name_hint_from_url(url))
-                {
-                    out.push(Permission::EditData);
-                }
-            }
+            // A change file is edits, whatever the request says.
+            Command::Import { url, extras } => (
+                Permission::ImportUrl,
+                false,
+                !extras.addtags.is_empty()
+                    || files::is_change_file_name(&files::name_hint_from_url(url)),
+            ),
             Command::OpenFile { path, extras } => {
-                out.push(Permission::OpenFile);
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if need_edit(extras) || files::is_change_file_name(name) {
-                    out.push(Permission::EditData);
-                }
+                (
+                    Permission::OpenFile,
+                    false,
+                    !extras.addtags.is_empty() || files::is_change_file_name(name),
+                )
             }
-            Command::LoadData { data, extras } => {
-                out.push(Permission::LoadData);
-                if need_edit(extras) || files::looks_like_change_file(data.as_bytes()) {
-                    out.push(Permission::EditData);
-                }
+            Command::LoadData { data, extras } => (
+                Permission::LoadData,
+                false,
+                !extras.addtags.is_empty() || files::looks_like_change_file(data.as_bytes()),
+            ),
+            Command::Imagery(_) => (Permission::Imagery, false, false),
+            Command::AddNode { .. } | Command::AddWay { .. } => {
+                (Permission::EditData, false, false)
             }
-            Command::Imagery(_) => out.push(Permission::Imagery),
-            Command::AddNode { .. } | Command::AddWay { .. } => out.push(Permission::EditData),
+        };
+        let mut out = vec![base];
+        if selects {
+            out.push(Permission::ChangeSelection);
+        }
+        if edits && base != Permission::EditData {
+            out.push(Permission::EditData);
         }
         out
     }
 
     /// What the consent dialog shows of the request.
     pub fn details(&self) -> Vec<(DetailKind, String)> {
-        let mut out: Vec<(DetailKind, String)> = Vec::new();
-        let tags = |out: &mut Vec<(DetailKind, String)>, changes: &[TagChange]| {
-            if !changes.is_empty() {
-                out.push((DetailKind::Tags, format_tag_changes(changes)));
-            }
-        };
+        let mut out = Vec::new();
+        let mut tags: &[TagChange] = &[];
         match self {
             Command::LoadAndZoom { extras, .. }
             | Command::LoadObject { extras, .. }
-            | Command::Zoom { extras, .. } => tags(&mut out, &extras.addtags),
+            | Command::Zoom { extras, .. } => tags = &extras.addtags,
             Command::Import { url, extras } => {
                 out.push((DetailKind::Url, url.clone()));
-                tags(&mut out, &extras.addtags);
+                tags = &extras.addtags;
             }
             Command::OpenFile { path, extras } => {
                 out.push((DetailKind::File, path.display().to_string()));
-                tags(&mut out, &extras.addtags);
+                tags = &extras.addtags;
             }
             Command::LoadData { data, extras } => {
                 out.push((DetailKind::Data, summarize_data(data)));
-                tags(&mut out, &extras.addtags);
+                tags = &extras.addtags;
             }
             Command::Imagery(spec) => {
-                if let Some(title) = &spec.title {
-                    out.push((DetailKind::Name, title.clone()));
-                }
-                if let Some(url) = &spec.url {
-                    out.push((DetailKind::Url, url.clone()));
-                }
-                if let Some(id) = &spec.id {
-                    out.push((DetailKind::Name, id.clone()));
-                }
+                out.extend(spec.title.iter().map(|t| (DetailKind::Name, t.clone())));
+                out.extend(spec.url.iter().map(|u| (DetailKind::Url, u.clone())));
+                out.extend(spec.id.iter().map(|i| (DetailKind::Name, i.clone())));
             }
             Command::AddNode { lat, lon, tags: t } => {
                 out.push((DetailKind::Position, format!("{lat:.7}, {lon:.7}")));
-                tags(&mut out, t);
+                tags = t;
             }
             Command::AddWay { points, tags: t } => {
                 out.push((DetailKind::Position, format!("{} points", points.len())));
-                tags(&mut out, t);
+                tags = t;
             }
+        }
+        if !tags.is_empty() {
+            out.push((DetailKind::Tags, format_tag_changes(tags)));
         }
         out
     }
@@ -467,20 +465,17 @@ fn param<'a>(params: &'a [(String, String)], key: &str) -> Option<&'a str> {
 }
 
 /// `left`, `right`, `top` and `bottom` as a bounding box.
+fn number_param(params: &[(String, String)], name: &str) -> Result<f64, String> {
+    let raw = param(params, name).ok_or_else(|| format!("Mandatory parameter '{name}' missing"))?;
+    raw.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| format!("Parameter '{name}' is not a number"))
+}
+
 fn parse_bounds(params: &[(String, String)]) -> Result<GeoBounds, String> {
-    let get = |name: &str| -> Result<f64, String> {
-        let raw =
-            param(params, name).ok_or_else(|| format!("Mandatory parameter '{name}' missing"))?;
-        let v: f64 = raw
-            .trim()
-            .parse()
-            .map_err(|_| format!("Parameter '{name}' is not a number"))?;
-        if v.is_finite() {
-            Ok(v)
-        } else {
-            Err(format!("Parameter '{name}' is not a number"))
-        }
-    };
+    let get = |name: &str| number_param(params, name);
     let (left, right, top, bottom) = (get("left")?, get("right")?, get("top")?, get("bottom")?);
     if !(-90.0..=90.0).contains(&top) || !(-90.0..=90.0).contains(&bottom) {
         return Err("Latitude out of range".into());
@@ -562,20 +557,13 @@ fn is_true(value: Option<&str>) -> bool {
     params::parse_bool(value) == Some(true)
 }
 
-/// `new_layer`, `layer_name`, `addtags`, the `changeset_*` parameters and
-/// `search`.
+/// The parameters of `load_and_zoom`, `load_object` and `zoom`: those of
+/// [`parse_layer_extras`] and `search`, but not `select`, which they read
+/// themselves.
 fn parse_extras(p: &[(String, String)]) -> Result<Extras, String> {
-    let addtags = param(p, "addtags")
-        .map(params::parse_addtags)
-        .transpose()?
-        .unwrap_or_default();
-    let changeset = params::parse_changeset_hints(
-        param(p, "changeset_comment"),
-        param(p, "changeset_source"),
-        param(p, "changeset_hashtags"),
-        param(p, "changeset_tags"),
-    )?;
-    let search = match param(p, "search")
+    let mut extras = parse_layer_extras(p)?;
+    extras.select = Select::default();
+    extras.search = match param(p, "search")
         .or_else(|| param(p, "searchquery"))
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -589,13 +577,7 @@ fn parse_extras(p: &[(String, String)]) -> Result<Extras, String> {
         }
         None => None,
     };
-    Ok(Extras {
-        layer: parse_layer_opts(p),
-        addtags,
-        changeset,
-        search,
-        select: Select::default(),
-    })
+    Ok(extras)
 }
 
 /// The parameters of the commands that open a new document (`import`,
@@ -610,12 +592,7 @@ fn parse_layer_extras(p: &[(String, String)]) -> Result<Extras, String> {
             .map(parse_select)
             .transpose()?
             .unwrap_or_default(),
-        changeset: params::parse_changeset_hints(
-            param(p, "changeset_comment"),
-            param(p, "changeset_source"),
-            param(p, "changeset_hashtags"),
-            param(p, "changeset_tags"),
-        )?,
+        changeset: params::parse_changeset_hints(|key| param(p, key))?,
         search: None,
     })
 }
@@ -800,19 +777,7 @@ fn route_command(
         }
         "imagery" => Routed::command(Command::Imagery(ImagerySpec::parse(p, last_url)?)),
         "add_node" => {
-            let number = |name: &str| -> Result<f64, String> {
-                let v: f64 = param(p, name)
-                    .ok_or_else(|| format!("Mandatory parameter '{name}' missing"))?
-                    .trim()
-                    .parse()
-                    .map_err(|_| format!("Parameter '{name}' is not a number"))?;
-                if v.is_finite() {
-                    Ok(v)
-                } else {
-                    Err(format!("Parameter '{name}' is not a number"))
-                }
-            };
-            let (lat, lon) = (number("lat")?, number("lon")?);
+            let (lat, lon) = (number_param(p, "lat")?, number_param(p, "lon")?);
             params::check_lat_lon(lat, lon)?;
             Routed::command(Command::AddNode {
                 lat,
@@ -985,11 +950,13 @@ fn handle(request: tiny_http::Request, submit: &Submit, gate: &Gate) {
     let (reply, head_only) = if method.eq_ignore_ascii_case("OPTIONS") {
         // The browser's preflight (including for Private Network Access).
         // Only loopback hosts are answered.
-        if host.as_deref().is_some_and(|h| !host_is_loopback(h)) {
-            (Reply::text(403, "Forbidden"), false)
+        let refused = host.as_deref().is_some_and(|h| !host_is_loopback(h));
+        let reply = if refused {
+            Reply::text(403, "Forbidden")
         } else {
-            (Reply::text(204, ""), false)
-        }
+            Reply::text(204, "")
+        };
+        (reply, false)
     } else {
         let head_only = method.eq_ignore_ascii_case("HEAD");
         let routed = route(&method, &url, host.as_deref());
@@ -1027,6 +994,25 @@ fn handle(request: tiny_http::Request, submit: &Submit, gate: &Gate) {
 
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
+/// One request being worked on; leaves the count when dropped.
+struct InFlight {
+    over_limit: bool,
+}
+
+impl InFlight {
+    fn enter() -> Self {
+        Self {
+            over_limit: IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT,
+        }
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Takes one request off `server` (waiting up to `wait`) and answers it on a
 /// thread of its own, since answering may wait for the user. Used by the tests;
 /// [`spawn`] interleaves the same call with checking the setting.
@@ -1038,8 +1024,9 @@ fn serve_once(
 ) -> Result<(), ()> {
     match server.recv_timeout(wait) {
         Ok(Some(request)) => {
-            if IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {
-                IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+            // Counted until the request is answered (or never got a thread).
+            let slot = InFlight::enter();
+            if slot.over_limit {
                 let _ = request.respond(
                     tiny_http::Response::from_string("Busy, try again\r\n")
                         .with_status_code(503)
@@ -1048,15 +1035,12 @@ fn serve_once(
                 return Ok(());
             }
             let (submit, gate) = (submit.clone(), gate.clone());
-            let spawned = std::thread::Builder::new()
+            let _ = std::thread::Builder::new()
                 .name("remote-control-request".into())
                 .spawn(move || {
+                    let _slot = slot;
                     handle(request, submit.as_ref(), &gate);
-                    IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
                 });
-            if spawned.is_err() {
-                IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-            }
             Ok(())
         }
         Ok(None) => Ok(()),

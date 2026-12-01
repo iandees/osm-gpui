@@ -201,10 +201,15 @@ pub fn parse_bool(value: Option<&str>) -> Option<bool> {
 /// A layer name from a request: no control characters, not too long, `None`
 /// when nothing is left.
 pub fn clean_layer_name(name: &str) -> Option<String> {
-    let cleaned: String = name.chars().filter(|c| !c.is_control()).collect();
-    let cleaned = cleaned.trim();
-    let cleaned: String = cleaned.chars().take(MAX_LAYER_NAME_CHARS).collect();
-    (!cleaned.is_empty()).then_some(cleaned)
+    clean_text(name, MAX_LAYER_NAME_CHARS)
+}
+
+/// `text` without control characters, trimmed and cut at `max` characters;
+/// `None` when nothing is left.
+fn clean_text(text: &str, max: usize) -> Option<String> {
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(max).collect())
 }
 
 /// What a request suggests for the changeset an upload of its data makes.
@@ -259,43 +264,31 @@ fn hashtags_from(text: &str) -> Vec<String> {
 }
 
 /// The `changeset_comment`, `changeset_source`, `changeset_hashtags` and
-/// `changeset_tags` parameters. As in JOSM the first two win over `comment`
-/// and `source` inside `changeset_tags`. Other keys of `changeset_tags` are
-/// not carried over: the upload dialog writes the changeset's other tags
-/// itself.
-pub fn parse_changeset_hints(
-    comment: Option<&str>,
-    source: Option<&str>,
-    hashtags: Option<&str>,
-    tags: Option<&str>,
+/// `changeset_tags` parameters, read through `get`. As in JOSM the first two
+/// win over `comment` and `source` inside `changeset_tags`. Other keys of
+/// `changeset_tags` are not carried over: the upload dialog writes the
+/// changeset's other tags itself.
+pub fn parse_changeset_hints<'a>(
+    get: impl Fn(&str) -> Option<&'a str>,
 ) -> Result<ChangesetHints, String> {
     let mut hints = ChangesetHints::default();
-    if let Some(tags) = tags {
+    if let Some(tags) = get("changeset_tags") {
         for (key, value) in parse_addtags(tags)? {
-            match (key.as_str(), value) {
-                ("comment", Some(v)) => hints.comment = Some(v),
-                ("source", Some(v)) => hints.source = Some(v),
-                ("hashtags", Some(v)) => hints.hashtags = hashtags_from(&v),
+            let value = value.unwrap_or_default();
+            match key.as_str() {
+                "comment" => hints.comment = clean_text(&value, MAX_TAG_CHARS),
+                "source" => hints.source = clean_text(&value, MAX_TAG_CHARS),
+                "hashtags" => hints.hashtags = hashtags_from(&value),
                 _ => {}
             }
         }
     }
-    let clean = |s: &str| {
-        let s: String = s.chars().filter(|c| !c.is_control()).collect();
-        let s = s.trim().to_string();
-        (!s.is_empty()).then(|| s.chars().take(MAX_TAG_CHARS).collect::<String>())
-    };
-    if let Some(c) = comment.and_then(clean) {
-        hints.comment = Some(c);
-    }
-    if let Some(s) = source.and_then(clean) {
-        hints.source = Some(s);
-    }
-    if let Some(h) = hashtags {
+    let clean = |name| get(name).and_then(|s| clean_text(s, MAX_TAG_CHARS));
+    hints.comment = clean("changeset_comment").or(hints.comment);
+    hints.source = clean("changeset_source").or(hints.source);
+    if let Some(h) = get("changeset_hashtags") {
         hints.hashtags = hashtags_from(h);
     }
-    hints.comment = hints.comment.and_then(|c| clean(&c));
-    hints.source = hints.source.and_then(|s| clean(&s));
     Ok(hints)
 }
 
@@ -607,40 +600,46 @@ mod tests {
         assert_eq!(clean_layer_name(&"x".repeat(500)).unwrap().len(), 200);
     }
 
+    fn hints(params: &[(&str, &str)]) -> Result<ChangesetHints, String> {
+        parse_changeset_hints(|key| params.iter().find(|(k, _)| *k == key).map(|(_, v)| *v))
+    }
+
     #[test]
     fn changeset_hints_follow_josm_precedence() {
-        let h = parse_changeset_hints(
-            Some("From param"),
-            None,
-            Some("#hotosm-project-1;#tm"),
-            Some("comment=From tags|source=Bing|created_by=x"),
-        )
+        let h = hints(&[
+            ("changeset_comment", "From param"),
+            ("changeset_hashtags", "#hotosm-project-1;#tm"),
+            (
+                "changeset_tags",
+                "comment=From tags|source=Bing|created_by=x",
+            ),
+        ])
         .unwrap();
         assert_eq!(h.comment.as_deref(), Some("From param"));
         assert_eq!(h.source.as_deref(), Some("Bing"));
         assert_eq!(h.hashtags, vec!["#hotosm-project-1", "#tm"]);
-        assert!(!h.is_empty());
-        let h = parse_changeset_hints(Some("  "), Some(""), None, None).unwrap();
-        assert!(h.is_empty());
-        assert!(parse_changeset_hints(None, None, None, Some("broken")).is_err());
-        let h = parse_changeset_hints(None, None, Some("a b,#a;bad!"), None).unwrap();
+        assert!(
+            hints(&[("changeset_comment", "  "), ("changeset_source", "")])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(hints(&[("changeset_tags", "broken")]).is_err());
+        let h = hints(&[("changeset_hashtags", "a b,#a;bad!")]).unwrap();
         assert_eq!(h.hashtags, vec!["#a", "#b"]);
     }
 
     #[test]
     fn the_comment_carries_the_hashtags() {
-        let h = parse_changeset_hints(
-            Some("Roads #hotosm-project-1"),
-            None,
-            Some("#hotosm-project-1;#Tm"),
-            None,
-        )
+        let h = hints(&[
+            ("changeset_comment", "Roads #hotosm-project-1"),
+            ("changeset_hashtags", "#hotosm-project-1;#Tm"),
+        ])
         .unwrap();
         assert_eq!(
             h.comment_with_hashtags().as_deref(),
             Some("Roads #hotosm-project-1 #Tm")
         );
-        let only_tags = parse_changeset_hints(None, None, Some("#a"), None).unwrap();
+        let only_tags = hints(&[("changeset_hashtags", "#a")]).unwrap();
         assert_eq!(only_tags.comment_with_hashtags().as_deref(), Some("#a"));
         assert_eq!(ChangesetHints::default().comment_with_hashtags(), None);
     }

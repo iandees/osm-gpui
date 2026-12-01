@@ -431,11 +431,8 @@ pub fn set_remote_permissions(
     persist: bool,
 ) {
     update(persist, |s| {
-        for p in permissions {
-            s.remote_control_allowed.retain(|k| k != p.key());
-            if allowed {
-                s.remote_control_allowed.push(p.key().to_string());
-            }
+        for &p in permissions {
+            crate::remote_control::consent::set_allowed(&mut s.remote_control_allowed, p, allowed);
         }
     });
 }

@@ -37,18 +37,12 @@ impl std::fmt::Display for PathError {
 /// `.osm.pbf` (or any `.pbf`), `.osm.bz2` and `.osm.gz`, `.gpx`, `.geojson`.
 pub fn is_openable_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    let stem_is_osm = |ext: &str| {
-        lower
-            .strip_suffix(ext)
-            .is_some_and(|stem| stem.ends_with(".osm") && stem.len() > 4)
-    };
-    (lower.ends_with(".osm") && lower.len() > 4)
-        || is_change_file_name(name)
-        || (lower.ends_with(".pbf") && lower.len() > 4)
-        || (lower.ends_with(".gpx") && lower.len() > 4)
-        || (lower.ends_with(".geojson") && lower.len() > 8)
-        || stem_is_osm(".bz2")
-        || stem_is_osm(".gz")
+    let named = |ext: &str| lower.strip_suffix(ext).is_some_and(|stem| !stem.is_empty());
+    [
+        ".osm", ".osc", ".pbf", ".gpx", ".geojson", ".osm.bz2", ".osm.gz",
+    ]
+    .into_iter()
+    .any(named)
 }
 
 /// The check made before the user is asked: an absolute path of a kind of
@@ -123,6 +117,15 @@ impl std::fmt::Display for ImportError {
 
 impl std::error::Error for ImportError {}
 
+impl From<OpenError> for ImportError {
+    fn from(e: OpenError) -> Self {
+        match e {
+            OpenError::Cancelled => ImportError::Cancelled,
+            other => ImportError::Format(other.to_string()),
+        }
+    }
+}
+
 /// Download `url` (checked by the caller to be an http(s) address) into
 /// memory, giving up when it exceeds `max` bytes. `progress` shows the bytes
 /// received and can cancel.
@@ -196,94 +199,63 @@ pub fn osc_to_osm(bytes: &[u8]) -> Result<(Vec<u8>, ChangeCounts), String> {
     use quick_xml::events::{BytesEnd, BytesStart, Event};
     use quick_xml::{Reader, Writer};
 
-    #[derive(Clone, Copy, PartialEq)]
-    enum Section {
-        Create,
-        Modify,
-        Delete,
-    }
     let mut reader = Reader::from_reader(bytes);
     let mut writer = Writer::new(Vec::new());
-    let mut section: Option<Section> = None;
+    // The section being read: its name, which is the `action` to write.
+    let mut section: Option<&'static str> = None;
     let mut counts = ChangeCounts::default();
-    let bad = |e: quick_xml::Error| format!("Invalid osmChange document: {e}");
+    let mut write = |event: Event| writer.write_event(event).map_err(|e| e.to_string());
     loop {
-        let event = reader.read_event().map_err(bad)?;
-        match event {
+        let event = reader
+            .read_event()
+            .map_err(|e| format!("Invalid osmChange document: {e}"))?;
+        match &event {
             Event::Eof => break,
-            Event::Start(ref e) | Event::Empty(ref e) => {
-                let is_empty = matches!(event, Event::Empty(_));
-                match e.name().as_ref() {
-                    "osmChange" => {
-                        writer
-                            .write_event(Event::Start(BytesStart::from_content(
-                                "osm version=\"0.6\"",
-                                3,
-                            )))
-                            .map_err(|e| e.to_string())?;
-                    }
-                    "create" => section = Some(Section::Create),
-                    "modify" => section = Some(Section::Modify),
-                    "delete" => section = Some(Section::Delete),
-                    name @ ("node" | "way" | "relation") => {
-                        let Some(current) = section else {
-                            return Err("An object outside create, modify and delete".into());
-                        };
-                        let mut copy = BytesStart::new(name.to_string());
-                        for attr in e.attributes() {
-                            let attr = attr.map_err(|e| e.to_string())?;
-                            match attr.key.as_ref() {
-                                "action" => {}
-                                "id" if current == Section::Create => {
-                                    let id = attr.value.clone();
-                                    if !id.trim().starts_with('-') {
-                                        return Err(
-                                            "A created object must have a negative id".into()
-                                        );
-                                    }
-                                    copy.push_attribute(attr);
-                                }
-                                _ => copy.push_attribute(attr),
+            Event::Start(e) | Event::Empty(e) => match e.name().as_ref() {
+                "osmChange" => write(Event::Start(BytesStart::from_content(
+                    "osm version=\"0.6\"",
+                    3,
+                )))?,
+                "create" => section = Some("create"),
+                "modify" => section = Some("modify"),
+                "delete" => section = Some("delete"),
+                name @ ("node" | "way" | "relation") => {
+                    let Some(current) = section else {
+                        return Err("An object outside create, modify and delete".into());
+                    };
+                    let mut copy = BytesStart::new(name.to_string());
+                    for attr in e.attributes() {
+                        let attr = attr.map_err(|e| e.to_string())?;
+                        match attr.key.as_ref() {
+                            "action" => {}
+                            // A created object would overwrite a server one.
+                            "id" if current == "create" && !attr.value.trim().starts_with('-') => {
+                                return Err("A created object must have a negative id".into());
                             }
+                            _ => copy.push_attribute(attr),
                         }
-                        match current {
-                            Section::Create => counts.created += 1,
-                            Section::Modify => {
-                                counts.modified += 1;
-                                copy.push_attribute(("action", "modify"));
-                            }
-                            Section::Delete => {
-                                counts.deleted += 1;
-                                copy.push_attribute(("action", "delete"));
-                            }
-                        }
-                        let out = if is_empty {
-                            Event::Empty(copy)
-                        } else {
-                            Event::Start(copy)
-                        };
-                        writer.write_event(out).map_err(|e| e.to_string())?;
                     }
-                    _ if section.is_some() => {
-                        writer
-                            .write_event(event.clone())
-                            .map_err(|e| e.to_string())?;
+                    match current {
+                        "create" => counts.created += 1,
+                        "modify" => counts.modified += 1,
+                        _ => counts.deleted += 1,
                     }
-                    _ => {}
+                    if current != "create" {
+                        copy.push_attribute(("action", current));
+                    }
+                    write(if matches!(event, Event::Empty(_)) {
+                        Event::Empty(copy)
+                    } else {
+                        Event::Start(copy)
+                    })?;
                 }
-            }
-            Event::End(ref e) => match e.name().as_ref() {
-                "osmChange" => {
-                    writer
-                        .write_event(Event::End(BytesEnd::new("osm")))
-                        .map_err(|e| e.to_string())?;
-                }
+                _ if section.is_some() => write(event.clone())?,
+                _ => {}
+            },
+            Event::End(e) => match e.name().as_ref() {
+                "osmChange" => write(Event::End(BytesEnd::new("osm")))?,
                 "create" | "modify" | "delete" => section = None,
-                _ if section.is_some() => {
-                    writer
-                        .write_event(event.clone())
-                        .map_err(|e| e.to_string())?;
-                }
+                _ if section.is_some() => write(event.clone())?,
                 _ => {}
             },
             _ => {}
@@ -316,29 +288,19 @@ pub fn parse_bytes(
         if looks_like_change_file(head) {
             let (converted, counts) = osc_to_osm(&bytes).map_err(ImportError::Format)?;
             let total = converted.len() as u64;
-            return match osm_file::load_reader(Cursor::new(converted), Some(total), progress) {
-                Ok(loaded) => Ok(Imported::Changes(Box::new(loaded), counts)),
-                Err(OpenError::Cancelled) => Err(ImportError::Cancelled),
-                Err(e) => Err(ImportError::Format(e.to_string())),
-            };
+            let loaded = osm_file::load_reader(Cursor::new(converted), Some(total), progress)?;
+            return Ok(Imported::Changes(Box::new(loaded), counts));
         }
     }
     let total = bytes.len() as u64;
-    match osm_file::load_reader(Cursor::new(bytes), Some(total), progress) {
-        Ok(loaded) => Ok(Imported::Osm(Box::new(loaded))),
-        Err(OpenError::Cancelled) => Err(ImportError::Cancelled),
-        Err(e) => Err(ImportError::Format(e.to_string())),
-    }
+    let loaded = osm_file::load_reader(Cursor::new(bytes), Some(total), progress)?;
+    Ok(Imported::Osm(Box::new(loaded)))
 }
 
 /// A layer name from an address: the last part of its path without its
 /// extension, else the host.
 pub fn layer_name_from_url(url: &str) -> String {
-    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
-    let no_query = rest.split(['?', '#']).next().unwrap_or(rest);
-    let (host, path) = no_query.split_once('/').unwrap_or((no_query, ""));
-    let host = host.rsplit('@').next().unwrap_or(host);
-    let last = path.split('/').rfind(|s| !s.is_empty()).unwrap_or("");
+    let (host, last) = host_and_last_segment(url);
     let decoded = urlencoding::decode(last)
         .map(|c| c.into_owned())
         .unwrap_or_else(|_| last.to_string());
@@ -360,47 +322,53 @@ pub fn layer_name_from_url(url: &str) -> String {
 
 /// The last path segment of an address, for [`parse_bytes`]'s `name_hint`.
 pub fn name_hint_from_url(url: &str) -> String {
-    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    host_and_last_segment(url).1.to_string()
+}
+
+/// The host (without credentials) and the last non-empty path segment of an
+/// address, leaving out its query and fragment.
+fn host_and_last_segment(url: &str) -> (&str, &str) {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let no_query = rest.split(['?', '#']).next().unwrap_or(rest);
-    no_query
-        .split_once('/')
-        .map(|(_, p)| p)
-        .and_then(|p| p.split('/').rfind(|s| !s.is_empty()))
-        .unwrap_or("")
-        .to_string()
+    let (host, path) = no_query.split_once('/').unwrap_or((no_query, ""));
+    let host = host.rsplit('@').next().unwrap_or(host);
+    (host, path.split('/').rfind(|s| !s.is_empty()).unwrap_or(""))
+}
+
+/// A scratch directory for tests, removed when dropped.
+#[cfg(test)]
+pub(super) struct TestDir(PathBuf);
+
+#[cfg(test)]
+impl TestDir {
+    pub(super) fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "osm-gpui-remote-files-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        TestDir(dir)
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::prelude::v1::test;
-
-    /// A scratch directory, removed when dropped.
-    struct TestDir(PathBuf);
-
-    impl TestDir {
-        fn new() -> Self {
-            use std::sync::atomic::{AtomicUsize, Ordering};
-            static COUNT: AtomicUsize = AtomicUsize::new(0);
-            let dir = std::env::temp_dir().join(format!(
-                "osm-gpui-remote-files-{}-{}",
-                std::process::id(),
-                COUNT.fetch_add(1, Ordering::SeqCst)
-            ));
-            std::fs::create_dir_all(&dir).unwrap();
-            TestDir(dir)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn openable_names() {
