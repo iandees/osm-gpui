@@ -56,6 +56,11 @@ pub(crate) struct FieldsState {
     >,
     /// The date field whose calendar popover is open, if any.
     pub(crate) fields_calendar_open: Option<(osm_gpui::selection::FeatureRef, String)>,
+    /// Colour picker state for each colour field, keyed like `fields_calendars`.
+    pub(crate) fields_colour_pickers: std::collections::HashMap<
+        (osm_gpui::selection::FeatureRef, String),
+        gpui::Entity<gpui_component::color_picker::ColorPickerState>,
+    >,
 }
 
 /// In-place editing in the Tags table and the Members list.

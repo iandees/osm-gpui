@@ -84,7 +84,7 @@ menu:
   open_dialog:
     title: "Datei zum Öffnen auswählen"
     map_files: "OSM-, GPX- und GeoJSON-Dateien"
-    osm_files: "OSM-Dateien"
+    osm_files: "OSM-Dateien (.osm, .osm.pbf, .osm.bz2, .osm.gz)"
     image_files: "Fotos und Scans"
     all_files: "Alle Dateien"
   export_dialog:
@@ -137,6 +137,10 @@ transfer:
     reading: "OSM-Daten werden eingelesen …"
     cancel: "Abbrechen"
     cancelled: "Herunterladen abgebrochen"
+  open:
+    reading: "Datei wird geöffnet… %{size}"
+    reading_total: "Datei wird geöffnet… %{size} von %{total}"
+    building: "Karte wird aufgebaut…"
   upload:
     opening: "Änderungssatz wird geöffnet …"
     uploading:
@@ -296,8 +300,16 @@ status:
 
 # Größenlimits des OSM-Servers (Knoten pro Weg, Mitglieder pro Relation,
 # Elemente pro Änderungssatz). Zahlen kommen bereits mit Tausendertrennung an.
+open_file:
+  too_large: "Diese Datei enthält %{nodes} Knoten; der Editor öffnet höchstens %{max}. Öffne einen kleineren Auszug (eine Stadt oder Region statt eines Landes)."
+  cancelled: "Öffnen abgebrochen"
+  history: "Dateien mit vollständiger Historie (.osh.pbf) können nicht geöffnet werden; nimm einen normalen Auszug."
+  opened: "%{name} geöffnet: %{nodes} Knoten, %{ways} Wege, %{relations} Relationen"
+  unversioned: "%{count} Objekte haben keine Versionsnummer; Änderungen daran sind möglich, lassen sich aber nicht hochladen."
+
 limits:
   upload:
+    unversioned: "%{kind} %{id} hat keine Versionsnummer (die Datei enthielt keine Metadaten); Änderungen daran können nicht hochgeladen werden. Lade es von OSM herunter oder öffne einen Auszug mit Metadaten."
     way: "Weg %{id} hat %{nodes} Knoten; der Server erlaubt %{max}. Vor dem Hochladen aufteilen."
     relation: "Relation %{id} hat %{members} Mitglieder; der Server erlaubt %{max}. Vor dem Hochladen einige Mitglieder entfernen."
   edit:

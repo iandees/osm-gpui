@@ -48,6 +48,7 @@ mod menu;
 mod menu_sync;
 mod mode_panel;
 mod modes;
+mod open_file_ui;
 mod panel_zoom;
 mod photo_overlay_ui;
 mod relation_download;
@@ -5636,6 +5637,7 @@ impl MapViewer {
             LimitViolation::RelationTooLarge { layer, id, .. } => {
                 Some((layer, FeatureKind::Relation, id.get()))
             }
+            LimitViolation::Unversioned { layer, kind, id } => Some((layer, kind, id)),
         };
         if let Some((layer, kind, id)) = target {
             if let Some(&layer_id) = layers.get(layer) {

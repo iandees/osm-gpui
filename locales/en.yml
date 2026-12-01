@@ -87,7 +87,7 @@ menu:
   open_dialog:
     title: "Select a file to open"
     map_files: "OSM, GPX and GeoJSON files"
-    osm_files: "OSM files"
+    osm_files: "OSM files (.osm, .osm.pbf, .osm.bz2, .osm.gz)"
     image_files: "Photos and scans"
     all_files: "All files"
   export_dialog:
@@ -140,6 +140,11 @@ transfer:
     reading: "Reading OSM data…"
     cancel: "Cancel"
     cancelled: "Download cancelled"
+  # Opening a file from disk; `%{size}`/`%{total}` as above.
+  open:
+    reading: "Opening file… %{size}"
+    reading_total: "Opening file… %{size} of %{total}"
+    building: "Building the map…"
   upload:
     opening: "Opening changeset…"
     uploading:
@@ -309,8 +314,18 @@ status:
 
 # The OSM server's size limits (way nodes, relation members, elements per
 # changeset). Counts arrive already formatted with digit grouping.
+# Opening .osm / .osm.pbf / .osm.bz2 / .osm.gz files.
+open_file:
+  too_large: "This file holds %{nodes} nodes; the editor opens at most %{max}. Open a smaller extract (a city or region instead of a country)."
+  cancelled: "Opening cancelled"
+  history: "Full-history files (.osh.pbf) can't be opened; use a regular extract."
+  opened: "Opened %{name}: %{nodes} nodes, %{ways} ways, %{relations} relations"
+  # Appended when the file has no version numbers (PBF made without metadata).
+  unversioned: "%{count} objects have no version number, so edits to them can be made but not uploaded."
+
 limits:
   upload:
+    unversioned: "%{kind} %{id} has no version number (its file carried no metadata), so changes to it can't be uploaded. Download it from OSM, or open an extract that includes metadata."
     way: "Way %{id} has %{nodes} nodes; the server allows %{max}. Split it before uploading."
     relation: "Relation %{id} has %{members} members; the server allows %{max}. Remove some members before uploading."
   edit:

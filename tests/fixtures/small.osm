@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm version="0.6" generator="osm-gpui test fixture">
+  <bounds minlat="49.6100000" minlon="6.1200000" maxlat="49.6200000" maxlon="6.1400000"/>
+  <node id="1" version="3" lat="49.6110000" lon="6.1250000"/>
+  <node id="2" version="1" lat="49.6115000" lon="6.1260000">
+    <tag k="amenity" v="cafe"/>
+    <tag k="name" v="Caf&#233; &amp; Bar"/>
+  </node>
+  <node id="3" version="2" lat="49.6120000" lon="6.1275000"/>
+  <node id="4" version="1" lat="49.6125000" lon="6.1290000"/>
+  <node id="5" version="5" lat="-33.8567844" lon="151.2152967"/>
+  <node id="6" version="1" lat="49.6112345" lon="-6.1262345"/>
+  <way id="10" version="4">
+    <nd ref="1"/>
+    <nd ref="3"/>
+    <nd ref="4"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Rue de l'Exemple"/>
+  </way>
+  <way id="11" version="1">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <nd ref="1"/>
+    <tag k="building" v="yes"/>
+  </way>
+  <relation id="20" version="2">
+    <member type="way" ref="11" role="outer"/>
+    <member type="node" ref="2" role="label"/>
+    <member type="relation" ref="21" role=""/>
+    <tag k="type" v="multipolygon"/>
+  </relation>
+  <relation id="21" version="1">
+    <member type="way" ref="10" role="route"/>
+    <tag k="type" v="route"/>
+  </relation>
+</osm>
