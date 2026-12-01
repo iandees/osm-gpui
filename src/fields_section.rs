@@ -339,6 +339,68 @@ impl MapViewer {
         .into_any_element()
     }
 
+    /// The swatch button beside a colour field: it shows the field's colour
+    /// and opens a colour picker whose choice is written as `#rrggbb`.
+    fn colour_picker_button(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        current: &str,
+        feature: osm_gpui::selection::FeatureRef,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use gpui_component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
+        let key = (feature, field.id.clone());
+        let picker = match self.fields_panel.fields_colour_pickers.get(&key) {
+            Some(p) => p.clone(),
+            None => {
+                let state = cx.new(|cx| ColorPickerState::new(window, cx));
+                let (field_id, field_key) = (field.id.clone(), field.key.clone());
+                cx.subscribe_in(
+                    &state,
+                    window,
+                    move |this: &mut Self, _, event: &ColorPickerEvent, window, cx| {
+                        let ColorPickerEvent::Change(Some(colour)) = event else {
+                            return;
+                        };
+                        let rgba: gpui::Rgba = (*colour).into();
+                        let channel = |c: f32| (c * 255.0).round().clamp(0.0, 255.0) as u8;
+                        let value = osm_gpui::colour::format_hex([
+                            channel(rgba.r),
+                            channel(rgba.g),
+                            channel(rgba.b),
+                        ]);
+                        if let Some(input) = this.fields_panel.fields_text_inputs.get(&field_id) {
+                            input
+                                .update(cx, |state, cx| state.set_value(value.clone(), window, cx));
+                        }
+                        this.apply_field_values(
+                            &feature,
+                            std::collections::HashMap::from([(field_key.clone(), value)]),
+                        );
+                        cx.notify();
+                    },
+                )
+                .detach();
+                self.fields_panel
+                    .fields_colour_pickers
+                    .insert(key, state.clone());
+                state
+            }
+        };
+        // Show the field's current value as the swatch.
+        if let Some([r, g, b]) = osm_gpui::colour::parse_colour(current) {
+            let colour: gpui::Hsla = gpui::rgb(u32::from_be_bytes([0, r, g, b])).into();
+            if picker.read(cx).value() != Some(colour) {
+                picker.update(cx, |state, cx| state.set_value(colour, window, cx));
+            }
+        }
+        ColorPicker::new(&picker)
+            .small()
+            .anchor(gpui::Anchor::TopRight)
+            .into_any_element()
+    }
+
     /// Get or create the `InputState` entity for a text field, seeded from
     /// `current_value` only on creation (an existing entity keeps whatever
     /// the user has typed, even if `current_value` hasn't changed — it's
@@ -551,6 +613,11 @@ impl MapViewer {
                             let _ = open::that(url);
                         }
                     });
+                    field_with_trailing(text_input, trailing)
+                } else if field.field_type == osm_gpui::fields::FieldType::Colour
+                    || osm_gpui::colour::is_colour_key(&field.key)
+                {
+                    let trailing = self.colour_picker_button(field, &current, feature, window, cx);
                     field_with_trailing(text_input, trailing)
                 } else if field.field_type == osm_gpui::fields::FieldType::Date {
                     let trailing = self.date_picker_button(field, &current, feature, window, cx);
