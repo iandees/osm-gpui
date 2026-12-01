@@ -738,7 +738,8 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
         /// Whether the arm runs toward higher vertex indices.
         forward: bool,
         u: V,
-        len: f32,
+        /// How far a corner may reach along the arm.
+        room: f32,
         hw: f32,
     }
     let cums: Vec<Vec<f32>> = ways.iter().map(|w| cumulative(&w.centre)).collect();
@@ -773,22 +774,50 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                 if len < 1.0 {
                     continue;
                 }
-                // Its direction: toward a point a little way along it, not
-                // just the next vertex.
-                let ahead = len.min(CORNER_RADIUS_M * 2.0 * px_per_m);
+                // Its direction: toward a point a little way along it (about
+                // a road-width), not just the next vertex.
+                let hw = half_px[wi];
+                let ahead = len.min(2.0 * hw);
                 let s = cum[vi] + if forward { ahead } else { -ahead };
                 let d = point_at(c, cum, s).sub(node);
                 let dl = d.0.hypot(d.1);
                 if dl < 1e-3 {
                     continue;
                 }
+                let u = d.mul(1.0 / dl);
+                // The corner is built on a straight arm, so it may only reach
+                // as far as the road really is straight: past a bend its
+                // tangent points would land off the road.
+                let tol = (0.12 * hw).max(1.5);
+                let mut straight = len;
+                let (mut prev_s, mut prev_dev) = (0.0f32, 0.0f32);
+                let mut k = vi;
+                while k != j {
+                    k = if forward { k + 1 } else { k - 1 };
+                    let sd = (cum[k] - cum[vi]).abs();
+                    let off = c[k].sub(node);
+                    let dev = (u.0 * off.1 - u.1 * off.0).abs();
+                    if dev > tol {
+                        let t = (tol - prev_dev) / (dev - prev_dev).max(1e-6);
+                        straight = prev_s + t.clamp(0.0, 1.0) * (sd - prev_s);
+                        break;
+                    }
+                    prev_s = sd;
+                    prev_dev = dev;
+                }
                 arms.push(Arm {
                     way: wi,
                     s_node: cum[vi],
                     forward,
-                    u: d.mul(1.0 / dl),
-                    len,
-                    hw: half_px[wi],
+                    u,
+                    // Next to another junction the stretch is shared with
+                    // its corners (half each); up to a bend it is all ours.
+                    room: if straight < len {
+                        straight * 0.95
+                    } else {
+                        len * 0.5
+                    },
+                    hw,
                 });
             }
         }
@@ -822,7 +851,7 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
             // curve are far out and it would fill the whole gap. Keep the
             // rounding near the tip, in proportion to the roads' width.
             let near_tip = MAX_TANGENT_PER_WIDTH * (a.hw + b.hw);
-            let d = want.min(near_tip).min(a.len * 0.5 - x).min(b.len * 0.5 - y);
+            let d = want.min(near_tip).min(a.room - x).min(b.room - y);
             if d < 2.0 {
                 continue;
             }
@@ -848,13 +877,16 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                     V(c.0 + rho * t.cos(), c.1 + rho * t.sin())
                 })
                 .collect();
-            // The notch fill reaches 1.5 px into both roads, so its straight
-            // sides don't show as a seam along the roads' edges.
-            let (ta_in, tb_in) = (ta.sub(na.mul(1.5)), tb.sub(nb.mul(1.5)));
+            // The notch fill reaches well into both roads (half their
+            // half-width, at least 1.5 px), so neither a seam along the
+            // edges nor a road that is a little off its straight arm leaves
+            // a sliver of gap.
+            let (ka, kb) = ((a.hw * 0.5).max(1.5), (b.hw * 0.5).max(1.5));
+            let (ta_in, tb_in) = (ta.sub(na.mul(ka)), tb.sub(nb.mul(kb)));
             let mut poly = vec![ta_in];
             poly.extend(arc.iter().copied());
             poly.push(tb_in);
-            poly.push(p.sub(na.mul(1.5)).sub(nb.mul(1.5)));
+            poly.push(p.sub(na.mul(ka)).sub(nb.mul(kb)));
             out.push(Fillet { poly, arc });
             // The straight edge from the node out to the tangent point goes.
             for (arm, dist, normal) in [(a, x + d, na), (b, y + d, nb)] {
@@ -1399,6 +1431,21 @@ mod tests {
             // roads further out.
             let far = fl.poly.iter().map(|p| p.0).fold(f32::MIN, f32::max);
             assert!(far < 4.0 * 20.0 + 400.0, "fillet reaches {far} px out");
+        }
+    }
+
+    #[test]
+    fn a_corner_does_not_reach_past_a_bend_in_its_arm() {
+        // A side road leaves the main road northwards for 60 px, then turns
+        // sharply east. A 75 px radius corner must not put its tangent point
+        // north of that bend, out in the open.
+        let main = way(&[1, 2, 3], &[(-400.0, 0.0), (0.0, 0.0), (400.0, 0.0)]);
+        let side = way(&[2, 8, 9], &[(0.0, 0.0), (0.0, -60.0), (400.0, -70.0)]);
+        let (f, _) = fillets(&[main, side], &[10.0, 10.0], 15.0);
+        assert!(!f.is_empty());
+        for fl in &f {
+            let top = fl.poly.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+            assert!(top >= -61.0, "fillet reaches y={top}, past the bend at -60");
         }
     }
 
