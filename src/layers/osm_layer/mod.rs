@@ -37,6 +37,7 @@ mod hit_test;
 #[cfg(test)]
 mod label_order_tests;
 mod label_pass;
+mod map_lanes;
 mod markers;
 mod multipolygon;
 mod node_grid;
@@ -697,6 +698,7 @@ impl MapLayer for OsmLayer {
         // Fills, route overlays, casing and strokes: recorded, then painted.
         self.build_way_scene(viewport, bounds).paint(window);
         let zoom = viewport.zoom_level();
+        self.paint_map_lanes(viewport, bounds, window);
 
         // Nodes: iterate the flat cache (contiguous Vec) for better locality,
         // reject offscreen ones with a mercator-space AABB test, and paint

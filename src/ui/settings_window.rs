@@ -957,10 +957,10 @@ impl SettingsWindow {
         let value_view = view.clone();
         let welcome_view = view.clone();
         let invert_view = view.clone();
-        let label_views: [Entity<Self>; 4] = std::array::from_fn(|_| view.clone());
+        let label_views: [Entity<Self>; 5] = std::array::from_fn(|_| view.clone());
         let updates_view = view.clone();
         let set_value_view = view;
-        let [labels_view, icons_view, streets_view, areas_view] = label_views;
+        let [labels_view, icons_view, streets_view, areas_view, lanes_view] = label_views;
         let labels_item = SettingItem::new(
             tr!("settings.appearance.show_labels"),
             SettingField::switch(
@@ -1009,6 +1009,18 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.appearance.show_area_labels_description"));
+        let lanes_item = SettingItem::new(
+            tr!("settings.appearance.show_lanes_on_map"),
+            SettingField::switch(
+                |_cx: &App| settings_store::snapshot().show_lanes_on_map,
+                move |on: bool, cx: &mut App| {
+                    lanes_view.update(cx, |this, cx| {
+                        this.set_label_toggle(|s| s.show_lanes_on_map = on, cx)
+                    });
+                },
+            ),
+        )
+        .description(tr!("settings.appearance.show_lanes_on_map_description"));
         let invert_item = SettingItem::new(
             tr!("settings.appearance.invert_scroll_zoom"),
             SettingField::switch(
@@ -1094,7 +1106,8 @@ impl SettingsWindow {
                     .item(labels_item)
                     .item(icons_item)
                     .item(streets_item)
-                    .item(areas_item),
+                    .item(areas_item)
+                    .item(lanes_item),
                 SettingGroup::new()
                     .title(tr!("settings.appearance.scroll_group"))
                     .item(invert_item),

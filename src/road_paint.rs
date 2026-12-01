@@ -2,41 +2,42 @@
 //! sections): asphalt, lane markings and `turn:lanes` arrow glyphs, in
 //! canvas pixels relative to an origin.
 
+use crate::lanes::Arrow;
 use gpui::{point, px, rgb, PathBuilder, Pixels, Point, Window};
-use osm_gpui::lanes::Arrow;
 
-pub(crate) const ASPHALT: u32 = 0x5B6168;
+pub const ASPHALT: u32 = 0x5B6168;
 /// A road whose lane count isn't known.
-pub(crate) const ASPHALT_UNKNOWN: u32 = 0x8A9097;
-pub(crate) const LANE_LINE: u32 = 0xF4F4F4;
-pub(crate) const CENTRE_LINE: u32 = 0xF2C200;
-pub(crate) const ARROW: u32 = 0xFFFFFF;
+pub const ASPHALT_UNKNOWN: u32 = 0x8A9097;
+pub const LANE_LINE: u32 = 0xF4F4F4;
+pub const CENTRE_LINE: u32 = 0xF2C200;
+pub const ARROW: u32 = 0xFFFFFF;
 
 /// 2-D vector helpers in canvas pixels (y down).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct V(pub(crate) f32, pub(crate) f32);
+pub struct V(pub f32, pub f32);
 
+#[allow(clippy::should_implement_trait)]
 impl V {
-    pub(crate) fn add(self, o: V) -> V {
+    pub fn add(self, o: V) -> V {
         V(self.0 + o.0, self.1 + o.1)
     }
-    pub(crate) fn sub(self, o: V) -> V {
+    pub fn sub(self, o: V) -> V {
         V(self.0 - o.0, self.1 - o.1)
     }
-    pub(crate) fn mul(self, k: f32) -> V {
+    pub fn mul(self, k: f32) -> V {
         V(self.0 * k, self.1 * k)
     }
     /// Rotate clockwise on screen by `deg`.
-    pub(crate) fn rot(self, deg: f32) -> V {
+    pub fn rot(self, deg: f32) -> V {
         let (s, c) = deg.to_radians().sin_cos();
         V(self.0 * c - self.1 * s, self.0 * s + self.1 * c)
     }
-    pub(crate) fn pt(self, origin: Point<Pixels>) -> Point<Pixels> {
+    pub fn pt(self, origin: Point<Pixels>) -> Point<Pixels> {
         point(origin.x + px(self.0), origin.y + px(self.1))
     }
 }
 
-pub(crate) fn fill(window: &mut Window, o: Point<Pixels>, pts: &[V], colour: u32) {
+pub fn fill(window: &mut Window, o: Point<Pixels>, pts: &[V], colour: u32) {
     let mut b = PathBuilder::fill();
     for (i, p) in pts.iter().enumerate() {
         if i == 0 {
@@ -51,7 +52,7 @@ pub(crate) fn fill(window: &mut Window, o: Point<Pixels>, pts: &[V], colour: u32
     }
 }
 
-pub(crate) fn stroke(window: &mut Window, o: Point<Pixels>, pts: &[V], width: f32, colour: u32) {
+pub fn stroke(window: &mut Window, o: Point<Pixels>, pts: &[V], width: f32, colour: u32) {
     if pts.len() < 2 {
         return;
     }
@@ -66,7 +67,7 @@ pub(crate) fn stroke(window: &mut Window, o: Point<Pixels>, pts: &[V], width: f3
 }
 
 /// A dashed lane divider from `a` to `b`.
-pub(crate) fn lane_divider(window: &mut Window, o: Point<Pixels>, a: V, b: V) {
+pub fn lane_divider(window: &mut Window, o: Point<Pixels>, a: V, b: V) {
     let (dash, gap) = (6.0, 5.0);
     let d = b.sub(a);
     let total = d.0.hypot(d.1);
@@ -87,21 +88,14 @@ pub(crate) fn lane_divider(window: &mut Window, o: Point<Pixels>, a: V, b: V) {
     }
 }
 
-pub(crate) fn arrow_head(
-    window: &mut Window,
-    o: Point<Pixels>,
-    tip: V,
-    dir: V,
-    size: f32,
-    colour: u32,
-) {
+pub fn arrow_head(window: &mut Window, o: Point<Pixels>, tip: V, dir: V, size: f32, colour: u32) {
     let back = tip.sub(dir.mul(size));
     let side = V(-dir.1, dir.0).mul(size * 0.6);
     fill(window, o, &[tip, back.add(side), back.sub(side)], colour);
 }
 
 /// A `turn:lanes` glyph: a shaft along `h` from `base`, branching per arrow.
-pub(crate) fn lane_glyph(
+pub fn lane_glyph(
     window: &mut Window,
     o: Point<Pixels>,
     base: V,

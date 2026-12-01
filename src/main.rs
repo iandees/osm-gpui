@@ -53,10 +53,10 @@ mod panel_zoom;
 mod photo_overlay_ui;
 mod relation_download;
 mod remote_control_ui;
-mod road_paint;
 use modes::AddProgress;
 #[cfg(test)]
 use modes::{BuildingReference, ExtrudeDrag, ExtrudeStyle};
+use osm_gpui::road_paint;
 mod app_update;
 mod extensions_canvas;
 mod extensions_data;

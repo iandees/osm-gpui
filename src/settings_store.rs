@@ -141,6 +141,9 @@ pub struct AppSettings {
     pub show_street_names: bool,
     /// Draw labels centred in areas. On by default.
     pub show_area_labels: bool,
+    /// Draw road lanes on the map when zoomed in far enough, from the lane
+    /// tags. Off by default: it adds work to the render path.
+    pub show_lanes_on_map: bool,
     /// The `source` text of the last upload, prefilled in the next upload
     /// dialog.
     pub last_source: String,
@@ -296,6 +299,7 @@ impl Default for AppSettings {
             show_poi_icons: true,
             show_street_names: true,
             show_area_labels: true,
+            show_lanes_on_map: false,
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: default_suggest_from_taginfo(),
@@ -778,6 +782,7 @@ mod tests {
             show_poi_icons: false,
             show_street_names: false,
             show_area_labels: false,
+            show_lanes_on_map: true,
             last_source: "survey; GPS".into(),
             recent_comments: vec!["Add a cafe".into(), "Fix \"quotes\" #tag".into()],
             suggest_from_taginfo: false,
@@ -1015,6 +1020,7 @@ mod tests {
             show_poi_icons: true,
             show_street_names: true,
             show_area_labels: true,
+            show_lanes_on_map: false,
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: true,
