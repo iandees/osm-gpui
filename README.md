@@ -6,7 +6,7 @@ This is early software. It can upload edits to the live OpenStreetMap database, 
 
 ## Features
 
-- Download from the OSM API or open `.osm` files, and edit in layers over raster imagery.
+- Download from the OSM API or open `.osm`, `.osm.pbf`, `.osm.bz2` and `.osm.gz` files (city and region extracts), and edit in layers over raster imagery.
 - Select, Add, Building, Extrude, Arc, Circle and Improve Way modes, plus Square, Circularize, Split, Join, Merge and other selection actions.
 - Tag editing driven by the [iD tagging schema](https://github.com/openstreetmap/id-tagging-schema) presets, with Name Suggestion Index support.
 - Relation editing, with multipolygon, route and turn restriction rendering.

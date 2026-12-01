@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use osm_gpui::idle_tracker::IdleTracker;
 use osm_gpui::layers::tile_layer::TileLayer;
-use osm_gpui::osm::{OsmData, OsmParser};
+use osm_gpui::osm::OsmData;
 use osm_gpui::script::{self, runner::AppHandle};
 use osm_gpui::settings_store;
 use osm_gpui::ui::upload_dialog::Phase;
@@ -1771,8 +1771,9 @@ impl AppHandle for LiveApp {
             });
             return Ok(());
         }
-        let path_str = path.to_string_lossy().to_string();
-        let loaded = OsmParser::parse_file_with_edits(&path_str).map_err(|e| e.to_string())?;
+        // `.osm`, `.osm.pbf` and the bz2/gz wrappers, as File > Open reads them.
+        let file = osm_gpui::osm_file::load(path, None).map_err(|e| e.to_string())?;
+        let loaded = (file.data, file.edits);
         let stem = path
             .file_stem()
             .and_then(|s| s.to_str())

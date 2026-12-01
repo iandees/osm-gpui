@@ -7,7 +7,6 @@ use gpui_component::{GlobalState, ThemeMode};
 use osm_gpui::coordinates::LatLon;
 use osm_gpui::custom_imagery_store::{self, CustomImageryEntry};
 use osm_gpui::imagery;
-use osm_gpui::osm::OsmParser;
 use osm_gpui::tr;
 use osm_gpui::ui::settings_window::SettingsPage;
 
@@ -40,9 +39,12 @@ pub(crate) fn open_osm_file(_: &OpenOsmFile, cx: &mut App) {
         let Some(file_path) = rfd::AsyncFileDialog::new()
             .add_filter(
                 tr!("menu.open_dialog.map_files").as_ref(),
-                &["osm", "xml", "gpx", "geojson", "json"],
+                &["osm", "xml", "pbf", "bz2", "gz", "gpx", "geojson", "json"],
             )
-            .add_filter(tr!("menu.open_dialog.osm_files").as_ref(), &["osm", "xml"])
+            .add_filter(
+                tr!("menu.open_dialog.osm_files").as_ref(),
+                &["osm", "xml", "pbf", "bz2", "gz"],
+            )
             .add_filter(tr!("menu.open_dialog.all_files").as_ref(), &["*"])
             .set_title(tr!("menu.open_dialog.title").as_ref())
             .pick_file()
@@ -66,7 +68,6 @@ pub(crate) fn open_osm_path(path: std::path::PathBuf, cx: &mut App) {
 
 /// What a background load of a file produced.
 enum Loaded {
-    Osm(Box<Result<(osm_gpui::osm::OsmData, osm_gpui::osm::FileEdits), String>>),
     Reference(Result<osm_gpui::reference::ReferenceData, String>),
 }
 
@@ -92,34 +93,40 @@ async fn load_osm_path(path: std::path::PathBuf, cx: &mut gpui::AsyncApp) {
         });
     });
 
+    // GPX/GeoJSON are recognised by name or first bytes; the OSM containers
+    // (`.pbf`, `.bz2`, `.gz`) never are.
+    let bg_path = path.clone();
+    let reference_format = cx
+        .background_executor()
+        .spawn(async move {
+            if osm_gpui::osm_file::is_osm_container_name(&bg_path) {
+                None
+            } else {
+                osm_gpui::reference::sniff_path(&bg_path)
+            }
+        })
+        .await;
+
+    let Some(format) = reference_format else {
+        // OSM data: tracked in the status bar, cancellable, built off the
+        // UI thread (see `open_file_ui`).
+        crate::open_file_ui::open_osm_data(path, file_name, cx).await;
+        return;
+    };
+
     let bg_path = path.clone();
     let result = cx
         .background_executor()
         .spawn(async move {
-            if let Some(format) = osm_gpui::reference::sniff_path(&bg_path) {
-                return Loaded::Reference(
-                    osm_gpui::reference::load_file(&bg_path, format).map_err(|e| e.to_string()),
-                );
-            }
-            // With edits: a file saved by File > Export… (or JOSM) may
-            // carry pending local changes, which must stay pending.
-            Loaded::Osm(Box::new(
-                OsmParser::parse_file_with_edits(&path_str).map_err(|e| e.to_string()),
-            ))
+            Loaded::Reference(
+                osm_gpui::reference::load_file(&bg_path, format).map_err(|e| e.to_string()),
+            )
         })
         .await;
 
     cx.update(|cx| {
         with_map_viewer(cx, |v, cx| {
             let failure = match result {
-                Loaded::Osm(loaded) => match *loaded {
-                    Ok((osm_data, edits)) => {
-                        v.add_osm_dataset(stem, osm_data, &edits, cx);
-                        v.note_last_layer_source(&path);
-                        return;
-                    }
-                    Err(e) => e,
-                },
                 Loaded::Reference(Ok(data)) => {
                     v.add_reference_dataset(stem, data, cx);
                     return;

@@ -76,12 +76,30 @@ pub enum LimitViolation {
         members: usize,
         max: usize,
     },
+    /// A modified or deleted server object has no known version (it came
+    /// from a file without metadata, see `osm_file`), so the server could
+    /// not accept the change.
+    Unversioned {
+        layer: usize,
+        kind: crate::selection::FeatureKind,
+        id: i64,
+    },
 }
 
 impl LimitViolation {
     /// The status-bar text for this refusal.
     pub fn message(&self) -> String {
         match *self {
+            Self::Unversioned { kind, id, .. } => tr!(
+                "limits.upload.unversioned",
+                kind = match kind {
+                    crate::selection::FeatureKind::Node => "Node",
+                    crate::selection::FeatureKind::Way => "Way",
+                    crate::selection::FeatureKind::Relation => "Relation",
+                },
+                id = id
+            )
+            .to_string(),
             Self::WayTooLong { id, nodes, max, .. } => tr!(
                 "limits.upload.way",
                 id = id,
@@ -109,6 +127,9 @@ impl LimitViolation {
 /// several (see `upload_chunks`).
 pub fn check_upload(diffs: &[&LayerDiff], limits: &Limits) -> Result<(), LimitViolation> {
     for (layer, diff) in diffs.iter().enumerate() {
+        if let Some((kind, id)) = unversioned_change(diff) {
+            return Err(LimitViolation::Unversioned { layer, kind, id });
+        }
         for way in diff.created_ways.iter().chain(&diff.modified_ways) {
             if way.nodes.len() > limits.way_nodes {
                 return Err(LimitViolation::WayTooLong {
@@ -135,6 +156,47 @@ pub fn check_upload(diffs: &[&LayerDiff], limits: &Limits) -> Result<(), LimitVi
         }
     }
     Ok(())
+}
+
+/// The first modified or deleted server object (positive id) in `diff` whose
+/// version is unknown (0): it was opened from a file without metadata.
+fn unversioned_change(diff: &LayerDiff) -> Option<(crate::selection::FeatureKind, i64)> {
+    use crate::selection::FeatureKind::{Node, Relation, Way};
+    let unknown = |id: i64, version: i32| id > 0 && version <= 0;
+    diff.modified_nodes
+        .iter()
+        .find(|n| unknown(n.id.get(), n.version))
+        .map(|n| (Node, n.id.get()))
+        .or_else(|| {
+            diff.deleted_node_ids
+                .iter()
+                .find(|(id, v)| unknown(id.get(), *v))
+                .map(|(id, _)| (Node, id.get()))
+        })
+        .or_else(|| {
+            diff.modified_ways
+                .iter()
+                .find(|w| unknown(w.id.get(), w.version))
+                .map(|w| (Way, w.id.get()))
+        })
+        .or_else(|| {
+            diff.deleted_way_ids
+                .iter()
+                .find(|(id, v)| unknown(id.get(), *v))
+                .map(|(id, _)| (Way, id.get()))
+        })
+        .or_else(|| {
+            diff.modified_relations
+                .iter()
+                .find(|r| unknown(r.id.get(), r.version))
+                .map(|r| (Relation, r.id.get()))
+        })
+        .or_else(|| {
+            diff.deleted_relation_ids
+                .iter()
+                .find(|(id, v)| unknown(id.get(), *v))
+                .map(|(id, _)| (Relation, id.get()))
+        })
 }
 
 /// Edit-time: the refusal text if a way of `new_len` nodes would exceed the
@@ -252,6 +314,43 @@ mod tests {
         assert_eq!(capped_changeset_elements(10_000, Some("abc")), 10_000);
         assert_eq!(capped_changeset_elements(10_000, Some("0")), 10_000);
         assert_eq!(capped_changeset_elements(10_000, Some("-3")), 10_000);
+    }
+
+    #[test]
+    fn upload_refuses_changes_to_objects_of_unknown_version() {
+        let mut known = way(7, 3);
+        let mut unknown = way(8, 3);
+        unknown.version = 0;
+        let diff = |ways: Vec<OsmWay>| LayerDiff {
+            modified_ways: ways,
+            ..Default::default()
+        };
+        let l = limits(2000, 32000, 10_000);
+        let ok = diff(vec![known.clone()]);
+        assert_eq!(check_upload(&[&ok], &l), Ok(()));
+        let bad = diff(vec![known.clone(), unknown.clone()]);
+        assert_eq!(
+            check_upload(&[&ok, &bad], &l),
+            Err(LimitViolation::Unversioned {
+                layer: 1,
+                kind: crate::selection::FeatureKind::Way,
+                id: 8
+            })
+        );
+        // A deletion needs the version too; a locally created object
+        // (negative id) does not have one to know.
+        let deleted = LayerDiff {
+            deleted_way_ids: vec![(WayId(9), 0)],
+            ..Default::default()
+        };
+        assert!(check_upload(&[&deleted], &l).is_err());
+        known.id = WayId(-1);
+        unknown.id = WayId(-2);
+        let created = LayerDiff {
+            created_ways: vec![known, unknown],
+            ..Default::default()
+        };
+        assert_eq!(check_upload(&[&created], &l), Ok(()));
     }
 
     #[cfg(not(debug_assertions))]
