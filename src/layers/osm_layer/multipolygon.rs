@@ -203,8 +203,16 @@ impl MpCache {
         let version = self.version + 1;
         *self = MpCache::default();
         self.version = version;
-        for relation in &data.relations {
-            self.install(relation, build_mp(data, node_cache, stylesheet, relation));
+        // Assembling and triangulating is per relation and independent; the
+        // results are installed in relation order, as a serial build would.
+        use rayon::prelude::*;
+        let built: Vec<_> = data
+            .relations
+            .par_iter()
+            .map(|relation| build_mp(data, node_cache, stylesheet, relation))
+            .collect();
+        for (relation, built) in data.relations.iter().zip(built) {
+            self.install(relation, built);
             self.install_overlay(relation, data, node_cache);
         }
     }

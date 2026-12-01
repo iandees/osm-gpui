@@ -145,29 +145,37 @@ impl StylePalette {
 }
 
 pub(super) fn compute_node_cache(data: &OsmData, stylesheet: &Stylesheet) -> NodeCache {
+    use rayon::prelude::*;
     let mut cache = NodeCache::new();
-    cache.index_by_id.reserve(data.nodes.len());
-    cache.flat.reserve(data.nodes.len());
-    cache.styles.reserve(data.nodes.len());
     // Every untagged node (most nodes of an extract: plain way vertices)
     // resolves to the same style, so the stylesheet runs once for all of them.
     let untagged = cache
         .palette
         .intern(stylesheet.node_style_cached(&Tags::new()));
-    for node in data.nodes.values() {
-        if let Some(at) = validate_coords(node.lat_lon()) {
+    let nodes: Vec<&OsmNode> = data.nodes.values().collect();
+    // Projection, and the stylesheet for the tagged nodes, run on every core.
+    let placed: Vec<(&OsmNode, f64, f64)> = nodes
+        .par_iter()
+        .filter_map(|&node| {
+            let at = validate_coords(node.lat_lon())?;
             let Mercator { x, y } = lat_lon_to_mercator(at);
-            cache.index_by_id.insert(node.id, cache.flat.len());
-            cache.flat.push((node.id, x, y));
-            let style = if node.tags.is_empty() {
-                untagged
-            } else {
-                cache
-                    .palette
-                    .intern(stylesheet.node_style_cached(&node.tags))
-            };
-            cache.styles.push(style);
-        }
+            Some((node, x, y))
+        })
+        .collect();
+    let tagged: Vec<(usize, NodeStyle)> = placed
+        .par_iter()
+        .enumerate()
+        .filter(|(_, (node, _, _))| !node.tags.is_empty())
+        .map(|(i, (node, _, _))| (i, stylesheet.node_style_cached(&node.tags)))
+        .collect();
+    cache.flat = placed.iter().map(|&(n, x, y)| (n.id, x, y)).collect();
+    cache.styles = vec![untagged; placed.len()];
+    for (i, style) in tagged {
+        cache.styles[i] = cache.palette.intern(style);
+    }
+    cache.index_by_id.reserve(placed.len());
+    for (i, &(id, _, _)) in cache.flat.iter().enumerate() {
+        cache.index_by_id.insert(id, i);
     }
     cache
 }
@@ -384,20 +392,31 @@ pub(super) fn compute_way_tables(
     stylesheet: &Stylesheet,
     members: &HashSet<WayId>,
 ) -> WayTables {
-    let mut ids = Vec::with_capacity(data.ways.len());
-    let mut bboxes = Vec::with_capacity(data.ways.len());
-    let mut vertices = Vec::with_capacity(data.ways.len());
-    let mut styles = Vec::with_capacity(data.ways.len());
-    let mut fill_tris = Vec::with_capacity(data.ways.len());
-    for way in sorted_ways(data) {
-        let (verts, bbox) = project_way_vertices(way, node_cache);
-        let style =
-            stylesheet.way_style_cached(&way.tags, way.is_closed(), members.contains(&way.id));
-        fill_tris.push(compute_fill_tris(&verts, &style));
-        ids.push(way.id);
+    use rayon::prelude::*;
+    let ways = sorted_ways(data);
+    // Each way is independent of the others, so they are built on every core;
+    // the collect keeps the sorted-by-id order the tables are aligned to.
+    let rows: Vec<_> = ways
+        .par_iter()
+        .map(|&way| {
+            let (verts, bbox) = project_way_vertices(way, node_cache);
+            let style =
+                stylesheet.way_style_cached(&way.tags, way.is_closed(), members.contains(&way.id));
+            let fill = compute_fill_tris(&verts, &style);
+            (way.id, bbox, verts, style, fill)
+        })
+        .collect();
+    let mut ids = Vec::with_capacity(rows.len());
+    let mut bboxes = Vec::with_capacity(rows.len());
+    let mut vertices = Vec::with_capacity(rows.len());
+    let mut styles = Vec::with_capacity(rows.len());
+    let mut fill_tris = Vec::with_capacity(rows.len());
+    for (id, bbox, verts, style, fill) in rows {
+        ids.push(id);
         bboxes.push(bbox);
         vertices.push(verts);
         styles.push(style);
+        fill_tris.push(fill);
     }
     (ids, bboxes, vertices, styles, fill_tris)
 }
