@@ -59,6 +59,7 @@ pub mod osm_export;
 pub mod osm_upload;
 pub mod parallel;
 pub mod persist;
+pub mod phone;
 pub mod pmtiles;
 pub mod polygon_union;
 pub mod polylabel;

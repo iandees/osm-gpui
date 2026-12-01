@@ -1337,6 +1337,10 @@ dialog:
       time: "„%{time}“ ist keine Uhrzeit — z. B. 09:00 oder 17:00 verwenden."
       range: "%{start}–%{end} ist kein Zeitraum."
     open: "Öffnungszeiten bearbeiten…"
+  field:
+    open_url: "Im Browser öffnen"
+    pick_date: "Datum auswählen…"
+    today: "Heute"
   nsi:
     title: "NSI-Vorlage anwenden"
     search_placeholder: "Marken suchen …"

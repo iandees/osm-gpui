@@ -1396,6 +1396,11 @@ dialog:
       range: "%{start}–%{end} isn't a time range."
     # Tooltip of the button beside an hours field.
     open: "Edit hours…"
+  # Icon buttons beside URL and date fields in the Fields section.
+  field:
+    open_url: "Open in browser"
+    pick_date: "Pick a date…"
+    today: "Today"
   nsi:
     title: "Apply NSI Preset"
     search_placeholder: "Search brands…"
