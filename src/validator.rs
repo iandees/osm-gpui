@@ -226,6 +226,11 @@ pub struct Finding {
     pub features: Vec<Feature>,
     /// The edits that resolve the problem, when there is an unambiguous way.
     pub fix: Option<Fix>,
+    /// Which rule produced an imported finding (a hash of its file, its
+    /// place in the file and its message), `0` for the built-in checks. Part
+    /// of a finding's identity, so two rules firing on one object stay two
+    /// findings and the same one keeps its identity across re-runs.
+    pub origin: u64,
 }
 
 /// One edit of a [`Fix`].
@@ -411,6 +416,7 @@ fn finding(check: Check, message: String, features: Vec<Feature>) -> Finding {
         message,
         features,
         fix: None,
+        origin: 0,
     }
 }
 

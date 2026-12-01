@@ -420,6 +420,45 @@ fn a_fix_applies_through_a_recording_as_one_undoable_step() {
 }
 
 #[test]
+fn two_rules_on_one_object_have_different_keys_and_fixes_stay_apart() {
+    use crate::ui::validation_list::finding_key;
+    let src = r#"
+        node[a] { throwWarning: "first"; fixAdd: "x=1"; }
+        node[a] { throwWarning: "second"; fixAdd: "y=2"; }
+        node[a] { throwWarning: "same text"; }
+        node[a] { throwWarning: "same text"; }
+    "#;
+    let make = |pairs: &[(&str, &str)]| {
+        let f = run(src, &one_node(pairs), &changed(&[1], &[], &[]));
+        f.into_iter()
+            .map(|finding| crate::validator::Entry {
+                layer: crate::layers::LayerId(1),
+                finding,
+                label: String::new(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = make(&[("a", "1")]);
+    assert_eq!(before.len(), 4);
+    let keys: Vec<_> = before.iter().map(finding_key).collect();
+    for i in 0..keys.len() {
+        for j in i + 1..keys.len() {
+            assert_ne!(keys[i], keys[j]);
+        }
+    }
+    // Selecting one key picks exactly one finding, with only its own fix.
+    let pick = keys[0].clone();
+    let chosen: Vec<_> = before.iter().filter(|e| finding_key(e) == pick).collect();
+    assert_eq!(chosen.len(), 1);
+    let ops = &chosen[0].finding.fix.as_ref().unwrap().ops;
+    assert_eq!(ops.len(), 1);
+    assert!(matches!(&ops[0], FixOp::SetTag { key, .. } if key == "x"));
+    // After an edit changes the quoted tag value, the same rules keep their keys.
+    let after = make(&[("a", "2")]);
+    assert_eq!(keys, after.iter().map(finding_key).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_fix_that_changes_nothing_is_not_offered() {
     let src = r#"node[a] { throwWarning: "x"; fixAdd: "a=1"; }"#;
     let f = run(src, &one_node(&[("a", "1")]), &changed(&[1], &[], &[]));
@@ -531,6 +570,7 @@ fn imported_errors_block_only_when_asked() {
         message: String::new(),
         features: vec![(FeatureKind::Node, 1)],
         fix: None,
+        origin: 0,
     };
     let builtin = Finding {
         check: super::super::Check::TagEmptyKey,

@@ -6,6 +6,7 @@
 
 pub mod custom;
 pub mod mapcss;
+pub mod syntax;
 
 pub use mapcss::{
     Direction, DirectionStyle, Fill, NodeStyle, ParseError, Stylesheet, TextPosition, TextStyle,
