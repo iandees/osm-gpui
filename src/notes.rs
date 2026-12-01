@@ -247,13 +247,19 @@ pub fn parse_notes(xml: &str) -> Result<Vec<Note>, NotesError> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                let name = e.name().as_ref().to_owned();
                 if name == "note" {
                     let attr = |key: &str| -> Option<f64> {
                         e.attributes()
                             .flatten()
-                            .find(|a| a.key.as_ref() == key.as_bytes())
-                            .and_then(|a| a.unescape_value().ok()?.trim().parse::<f64>().ok())
+                            .find(|a| a.key.as_ref() == key)
+                            .and_then(|a| {
+                                a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                    .ok()?
+                                    .trim()
+                                    .parse::<f64>()
+                                    .ok()
+                            })
                     };
                     let (Some(lat), Some(lon)) = (attr("lat"), attr("lon")) else {
                         return Err(NotesError::Parse("a note has no position".into()));
@@ -278,10 +284,9 @@ pub fn parse_notes(xml: &str) -> Result<Vec<Note>, NotesError> {
                 text.clear();
                 path.push(name);
             }
-            Ok(Event::Text(t)) => {
-                text.push_str(&t.unescape().map_err(|e| NotesError::Parse(e.to_string()))?)
-            }
-            Ok(Event::CData(c)) => text.push_str(&String::from_utf8_lossy(&c)),
+            Ok(Event::Text(t)) => text.push_str(&t.xml10_content()),
+            Ok(Event::CData(c)) => text.push_str(&c.xml10_content()),
+            Ok(Event::GeneralRef(r)) => crate::gpx::push_general_ref(&mut text, &r),
             Ok(Event::End(_)) => {
                 let Some(name) = path.pop() else { continue };
                 match (name.as_str(), comment.as_mut(), note.as_mut()) {

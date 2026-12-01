@@ -732,15 +732,15 @@ fn parse_diff_result(xml: &str) -> Result<UploadResult, UploadError> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                let is_node = e.name().as_ref() == b"node";
-                let is_way = e.name().as_ref() == b"way";
-                let is_relation = e.name().as_ref() == b"relation";
+                let is_node = e.name().as_ref() == "node";
+                let is_way = e.name().as_ref() == "way";
+                let is_relation = e.name().as_ref() == "relation";
                 if !is_node && !is_way && !is_relation {
                     buf.clear();
                     continue;
                 }
 
-                let kind = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                let kind = e.name().as_ref().to_owned();
                 let unreadable = |what: &str| {
                     UploadError::Parse(format!(
                         "the server's diffResult has an unreadable {what} on a <{kind}>"
@@ -754,9 +754,9 @@ fn parse_diff_result(xml: &str) -> Result<UploadResult, UploadError> {
                     .collect::<Result<_, _>>()
                     .map_err(|e| UploadError::Parse(e.to_string()))?;
                 for attr in &attrs {
-                    let key = std::str::from_utf8(attr.key.as_ref())
+                    let key = Ok::<&str, std::str::Utf8Error>(attr.key.as_ref())
                         .map_err(|e| UploadError::Parse(e.to_string()))?;
-                    let value = std::str::from_utf8(&attr.value)
+                    let value = Ok::<&str, std::str::Utf8Error>(&attr.value)
                         .map_err(|e| UploadError::Parse(e.to_string()))?;
                     match key {
                         "old_id" => old_id = Some(value),

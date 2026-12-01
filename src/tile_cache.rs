@@ -330,7 +330,13 @@ fn cache_filename(url: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(url.as_bytes());
     let digest = hasher.finalize();
-    format!("tile_{:x}.png", digest)
+    format!(
+        "tile_{}.png",
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// Derive a stable, human-legible cache subdirectory name from an imagery
@@ -377,7 +383,11 @@ pub(crate) fn source_key_for_template(template: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(template.as_bytes());
     let digest = hasher.finalize();
-    let hash_suffix = format!("{:x}", digest)[..8].to_string();
+    let hash_suffix = digest
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
 
     if slug.is_empty() {
         hash_suffix

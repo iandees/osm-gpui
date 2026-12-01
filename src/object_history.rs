@@ -127,9 +127,9 @@ fn attr_map(e: &BytesStart) -> Result<Vec<(String, String)>, HistoryParseError> 
     let mut out = Vec::new();
     for attr in e.attributes() {
         let attr = attr.map_err(|e| HistoryParseError(e.to_string()))?;
-        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+        let key = attr.key.as_ref().to_owned();
         let value = attr
-            .unescape_value()
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|e| HistoryParseError(e.to_string()))?
             .into_owned();
         out.push((key, value));
@@ -144,11 +144,11 @@ fn get<'a>(attrs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-fn element_kind(name: &[u8]) -> Option<FeatureKind> {
+fn element_kind(name: &str) -> Option<FeatureKind> {
     match name {
-        b"node" => Some(FeatureKind::Node),
-        b"way" => Some(FeatureKind::Way),
-        b"relation" => Some(FeatureKind::Relation),
+        "node" => Some(FeatureKind::Node),
+        "way" => Some(FeatureKind::Way),
+        "relation" => Some(FeatureKind::Relation),
         _ => None,
     }
 }
@@ -184,9 +184,9 @@ fn start_version(attrs: &[(String, String)], kind: FeatureKind) -> HistoryVersio
     }
 }
 
-fn add_child(version: &mut HistoryVersion, name: &[u8], attrs: &[(String, String)]) {
+fn add_child(version: &mut HistoryVersion, name: &str, attrs: &[(String, String)]) {
     match name {
-        b"tag" => {
+        "tag" => {
             if let Some(k) = get(attrs, "k") {
                 version
                     .state
@@ -194,12 +194,12 @@ fn add_child(version: &mut HistoryVersion, name: &[u8], attrs: &[(String, String
                     .insert(k.to_string(), get(attrs, "v").unwrap_or("").to_string());
             }
         }
-        b"nd" => {
+        "nd" => {
             if let Some(r) = get(attrs, "ref").and_then(|v| v.parse().ok()) {
                 version.state.nodes.push(r);
             }
         }
-        b"member" => {
+        "member" => {
             let member_type = get(attrs, "type").and_then(|t| t.parse::<MemberType>().ok());
             let reference = get(attrs, "ref").and_then(|v| v.parse().ok());
             if let (Some(member_type), Some(reference)) = (member_type, reference) {
@@ -232,7 +232,7 @@ pub fn parse_history(
         match reader.read_event() {
             Ok(Event::Start(e)) => {
                 let name = e.name();
-                if name.as_ref() == b"osm" {
+                if name.as_ref() == "osm" {
                     saw_osm = true;
                 } else if element_kind(name.as_ref()) == Some(kind) {
                     current = Some(start_version(&attr_map(&e)?, kind));
@@ -242,7 +242,7 @@ pub fn parse_history(
             }
             Ok(Event::Empty(e)) => {
                 let name = e.name();
-                if name.as_ref() == b"osm" {
+                if name.as_ref() == "osm" {
                     saw_osm = true;
                 } else if element_kind(name.as_ref()) == Some(kind) {
                     versions.push(start_version(&attr_map(&e)?, kind));

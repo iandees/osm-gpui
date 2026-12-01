@@ -78,8 +78,11 @@ fn attributes(e: &BytesStart) -> Result<Vec<(String, String)>, ParseError> {
     e.attributes()
         .map(|attr| {
             let attr = attr.map_err(bad)?;
-            let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-            let value = attr.unescape_value().map_err(bad)?.into_owned();
+            let key = attr.key.as_ref().to_owned();
+            let value = attr
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .map_err(bad)?
+                .into_owned();
             Ok((key, value))
         })
         .collect()
@@ -146,19 +149,19 @@ impl Open {
         })
     }
 
-    fn child(&mut self, name: &[u8], e: &BytesStart) -> Result<(), ParseError> {
+    fn child(&mut self, name: &str, e: &BytesStart) -> Result<(), ParseError> {
         let attrs = attributes(e)?;
         match name {
-            b"tag" => {
+            "tag" => {
                 if let (Some(k), Some(v)) = (attr(&attrs, "k"), attr(&attrs, "v")) {
                     self.tags.insert(k.to_string(), v.to_string());
                 }
             }
-            b"nd" => {
+            "nd" => {
                 let on = format!("way {}", self.id);
                 self.nodes.push(NodeId(number(&attrs, "ref", &on)?));
             }
-            b"member" => {
+            "member" => {
                 let on = format!("relation {}", self.id);
                 let member_type = attr(&attrs, "type")
                     .ok_or_else(|| bad(format!("{on} has a member without a type")))?
@@ -225,20 +228,20 @@ impl Open {
     }
 }
 
-fn element_kind(name: &[u8]) -> Option<FeatureKind> {
+fn element_kind(name: &str) -> Option<FeatureKind> {
     match name {
-        b"node" => Some(FeatureKind::Node),
-        b"way" => Some(FeatureKind::Way),
-        b"relation" => Some(FeatureKind::Relation),
+        "node" => Some(FeatureKind::Node),
+        "way" => Some(FeatureKind::Way),
+        "relation" => Some(FeatureKind::Relation),
         _ => None,
     }
 }
 
-fn section_of(name: &[u8]) -> Option<Section> {
+fn section_of(name: &str) -> Option<Section> {
     match name {
-        b"create" => Some(Section::Create),
-        b"modify" => Some(Section::Modify),
-        b"delete" => Some(Section::Delete),
+        "create" => Some(Section::Create),
+        "modify" => Some(Section::Modify),
+        "delete" => Some(Section::Delete),
         _ => None,
     }
 }

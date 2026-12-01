@@ -217,9 +217,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 fn ureq_agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout_connect(CONNECT_TIMEOUT)
+        ureq::Agent::config_builder()
+            .timeout_connect(Some(CONNECT_TIMEOUT))
+            // Hand 4xx/5xx back as ordinary responses so `request_with_progress`
+            // can turn them into `HttpError::Status` with the body attached.
+            .http_status_as_error(false)
             .build()
+            .into()
     })
 }
 
@@ -243,37 +247,65 @@ impl HttpClient for UreqClient {
         use std::io::Read;
 
         let agent = ureq_agent();
-        let mut builder = match req.method {
-            Method::Get => agent.get(&req.url),
-            Method::Post => agent.post(&req.url),
-            Method::Put => agent.put(&req.url),
+        let method = match req.method {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
         };
-        builder = builder.set("User-Agent", crate::USER_AGENT);
+        let mut builder = ureq::http::Request::builder()
+            .method(method)
+            .uri(&req.url)
+            .header("User-Agent", crate::USER_AGENT);
         for (name, value) in &req.headers {
-            builder = builder.set(name, value);
+            builder = builder.header(name.as_str(), value.as_str());
         }
-        builder = builder.timeout(req.timeout);
 
-        let result = match &req.body {
+        let body_text = match &req.body {
             Some(Body::Form(pairs)) => {
-                let pairs: Vec<(&str, &str)> = pairs
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v.as_str()))
-                    .collect();
-                builder.send_form(&pairs)
+                builder = builder.header("Content-Type", "application/x-www-form-urlencoded");
+                Some(
+                    pairs
+                        .iter()
+                        .map(|(k, v)| {
+                            format!("{}={}", urlencoding::encode(k), urlencoding::encode(v))
+                        })
+                        .collect::<Vec<_>>()
+                        .join("&"),
+                )
             }
-            Some(Body::Text(text)) => builder.send_string(text),
-            None => builder.call(),
+            Some(Body::Text(text)) => Some(text.clone()),
+            None => None,
         };
+        let http_req = match builder.body(body_text.unwrap_or_default()) {
+            Ok(r) => r,
+            Err(e) => return Err(HttpError::Transport(e.to_string())),
+        };
+        let http_req = agent
+            .configure_request(http_req)
+            .timeout_global(Some(req.timeout))
+            .build();
+
+        let result = agent.run(http_req);
 
         match result {
-            Ok(resp) => {
-                let status = resp.status();
+            Ok(mut resp) => {
+                let status = resp.status().as_u16();
+                if status >= 400 {
+                    let mut body = Vec::new();
+                    let _ = resp
+                        .body_mut()
+                        .as_reader()
+                        .take(MAX_ERROR_BODY_BYTES)
+                        .read_to_end(&mut body);
+                    return Err(HttpError::Status { status, body });
+                }
                 let total = resp
-                    .header("Content-Length")
+                    .headers()
+                    .get("content-length")
+                    .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.trim().parse::<u64>().ok());
                 let mut body = Vec::new();
-                CountingReader::new(resp.into_reader(), |n| on_progress(n, total))
+                CountingReader::new(resp.body_mut().as_reader(), |n| on_progress(n, total))
                     .read_to_end(&mut body)
                     .map_err(|e| {
                         if is_read_cancelled(&e) {
@@ -284,15 +316,7 @@ impl HttpClient for UreqClient {
                     })?;
                 Ok(HttpResponse { status, body })
             }
-            Err(ureq::Error::Status(status, resp)) => {
-                let mut body = Vec::new();
-                let _ = resp
-                    .into_reader()
-                    .take(MAX_ERROR_BODY_BYTES)
-                    .read_to_end(&mut body);
-                Err(HttpError::Status { status, body })
-            }
-            Err(ureq::Error::Transport(t)) => Err(HttpError::Transport(t.to_string())),
+            Err(e) => Err(HttpError::Transport(e.to_string())),
         }
     }
 }

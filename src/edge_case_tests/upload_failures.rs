@@ -99,9 +99,9 @@ struct Op {
 }
 
 fn attr(e: &quick_xml::events::BytesStart<'_>, name: &str) -> Option<String> {
-    e.attributes().flatten().find_map(|a| {
-        (a.key.as_ref() == name.as_bytes()).then(|| String::from_utf8_lossy(&a.value).into_owned())
-    })
+    e.attributes()
+        .flatten()
+        .find_map(|a| (a.key.as_ref() == name).then(|| a.value.to_string()))
 }
 
 fn parse_ops(xml: &str) -> Vec<Op> {
@@ -112,26 +112,26 @@ fn parse_ops(xml: &str) -> Vec<Op> {
     loop {
         match reader.read_event().expect("the client sent valid xml") {
             Event::Start(e) | Event::Empty(e) => match e.name().as_ref() {
-                b"create" => section = 'c',
-                b"modify" => section = 'm',
-                b"delete" => section = 'd',
-                b"node" | b"way" | b"relation" => ops.push(Op {
+                "create" => section = 'c',
+                "modify" => section = 'm',
+                "delete" => section = 'd',
+                "node" | "way" | "relation" => ops.push(Op {
                     section,
                     kind: match e.name().as_ref() {
-                        b"node" => 'n',
-                        b"way" => 'w',
+                        "node" => 'n',
+                        "way" => 'w',
                         _ => 'r',
                     },
                     id: attr(&e, "id").unwrap().parse().unwrap(),
                     version: attr(&e, "version").map_or(0, |v| v.parse().unwrap()),
                     refs: Vec::new(),
                 }),
-                b"nd" => ops
+                "nd" => ops
                     .last_mut()
                     .unwrap()
                     .refs
                     .push(('n', attr(&e, "ref").unwrap().parse().unwrap())),
-                b"member" => {
+                "member" => {
                     let kind = match attr(&e, "type").unwrap().as_str() {
                         "node" => 'n',
                         "way" => 'w',

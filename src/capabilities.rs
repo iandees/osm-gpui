@@ -130,8 +130,12 @@ impl Capabilities {
         let attr = |name: &str| -> Option<String> {
             e.attributes()
                 .flatten()
-                .find(|a| a.key.as_ref() == name.as_bytes())
-                .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
+                .find(|a| a.key.as_ref() == name)
+                .and_then(|a| {
+                    a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .ok()
+                        .map(|v| v.into_owned())
+                })
         };
         let uint = |v: Option<String>, slot: &mut u32| {
             if let Some(n) = v.and_then(|v| v.trim().parse::<u32>().ok()) {
@@ -139,28 +143,28 @@ impl Capabilities {
             }
         };
         match e.name().as_ref() {
-            b"area" => {
+            "area" => {
                 if let Some(a) = attr("maximum").and_then(|v| v.trim().parse::<f64>().ok()) {
                     if a.is_finite() && a > 0.0 {
                         self.area_maximum = a;
                     }
                 }
             }
-            b"note_area" => {
+            "note_area" => {
                 if let Some(a) = attr("maximum").and_then(|v| v.trim().parse::<f64>().ok()) {
                     if a.is_finite() && a > 0.0 {
                         self.note_area_maximum = a;
                     }
                 }
             }
-            b"waynodes" => uint(attr("maximum"), &mut self.waynodes_maximum),
-            b"relationmembers" => uint(attr("maximum"), &mut self.relationmembers_maximum),
-            b"changesets" => uint(
+            "waynodes" => uint(attr("maximum"), &mut self.waynodes_maximum),
+            "relationmembers" => uint(attr("maximum"), &mut self.relationmembers_maximum),
+            "changesets" => uint(
                 attr("maximum_elements"),
                 &mut self.changeset_maximum_elements,
             ),
-            b"timeout" => uint(attr("seconds"), &mut self.timeout_seconds),
-            b"status" => {
+            "timeout" => uint(attr("seconds"), &mut self.timeout_seconds),
+            "status" => {
                 if let Some(s) = attr("api") {
                     self.api_status = ServiceStatus::parse(&s);
                 }
