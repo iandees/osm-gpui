@@ -1987,6 +1987,52 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// Move from the key input to the value input of the inline edit. In
+    /// the add row, a key the selection already has is an overwrite: say so,
+    /// and when every feature that has it agrees on the value, load that
+    /// value (selected) so the existing tag can be edited from the keyboard.
+    fn move_add_row_to_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_component::input::SelectAll;
+
+        let Some(edit) = &self.tag_edit.tag_inline_edit else {
+            return;
+        };
+        let (key_input, value_input) = (edit.key.clone(), edit.value.clone());
+        let is_add = edit.ctx.is_add;
+        let features = edit.ctx.features.clone();
+        self.close_tag_suggestions();
+
+        let key = key_input.read(cx).value().trim().to_string();
+        let mut prefill = None;
+        if is_add && !key.is_empty() {
+            let existing: Vec<String> = self
+                .feature_tag_snapshots(&features)
+                .iter()
+                .filter_map(|(_, tags)| tags.get(&key).map(str::to_string))
+                .collect();
+            if let Some(first) = existing.first() {
+                self.set_status(tr!("status.tag_exists", key = key.as_str()));
+                if existing.iter().all(|v| v == first) {
+                    prefill = Some(first.clone());
+                }
+            }
+        }
+
+        let has_prefill = prefill.is_some();
+        value_input.update(cx, |state, cx| {
+            if let Some(text) = prefill {
+                state.set_value(text, window, cx);
+            }
+            state.focus(window, cx);
+        });
+        if has_prefill {
+            window.on_next_frame(|window, cx| {
+                window.dispatch_action(Box::new(SelectAll), cx);
+            });
+        }
+        cx.notify();
+    }
+
     /// Tab (`forward`) or Shift-Tab pressed in the inline tag edit's `from`
     /// input: Tab moves from the key to the value and, from the value,
     /// finishes the edit; Shift-Tab moves from the value back to the key.
@@ -2004,9 +2050,7 @@ impl MapViewer {
         };
         match (from, forward) {
             (TagEditField::Key, true) => {
-                let value = edit.value.clone();
-                self.close_tag_suggestions();
-                value.update(cx, |state, cx| state.focus(window, cx));
+                self.move_add_row_to_value(window, cx);
             }
             (TagEditField::Value, false) => {
                 let key = edit.key.clone();
@@ -2070,9 +2114,7 @@ impl MapViewer {
                 return;
             }
             InputEvent::PressEnter { .. } if add_row_key => {
-                let value = edit.value.clone();
-                self.close_tag_suggestions();
-                value.update(cx, |state, cx| state.focus(window, cx));
+                self.move_add_row_to_value(window, cx);
             }
             InputEvent::PressEnter { .. } => {
                 self.close_tag_suggestions();
