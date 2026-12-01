@@ -108,6 +108,57 @@ pub fn lane_tint(d: &DirLanes, lane: usize) -> Option<u32> {
 /// `line` shifted `offset` px to its right. Vertices use the mitred normal,
 /// clamped so a sharp turn doesn't spike.
 pub fn offset_polyline(line: &[V], offset: f32) -> Vec<V> {
+    let mut out = offset_polyline_raw(line, offset);
+    defold(line, &mut out);
+    out
+}
+
+/// Where the infinite lines through `a0..a1` and `b0..b1` cross.
+fn line_cross(a0: V, a1: V, b0: V, b1: V) -> Option<V> {
+    let (d, e) = (a1.sub(a0), b1.sub(b0));
+    let det = d.0 * e.1 - d.1 * e.0;
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let w = b0.sub(a0);
+    let t = (w.0 * e.1 - w.1 * e.0) / det;
+    Some(a0.add(d.mul(t)))
+}
+
+/// Undo the loops an offset line makes on the inside of a bend tighter than
+/// the offset: a segment that now runs against its original direction is
+/// collapsed to where its neighbours cross, so the line stays one smooth
+/// curve and the road's inside edge no longer folds back on itself. The
+/// vertex count is unchanged.
+fn defold(line: &[V], off: &mut [V]) {
+    let n = line.len();
+    if n < 4 || off.len() != n {
+        return;
+    }
+    let reversed = |off: &[V], j: usize| {
+        let (d, e) = (line[j + 1].sub(line[j]), off[j + 1].sub(off[j]));
+        d.0 * e.0 + d.1 * e.1 < -1e-4
+    };
+    for _ in 0..n {
+        let Some(j) = (1..n - 2).find(|&j| reversed(off, j)) else {
+            return;
+        };
+        // The whole run of reversed segments j..=k collapses to where the
+        // segments around it cross.
+        let mut k = j;
+        while k + 1 < n - 2 && reversed(off, k + 1) {
+            k += 1;
+        }
+        let p = line_cross(off[j - 1], off[j], off[k + 1], off[k + 2])
+            .filter(|p| p.0.is_finite() && p.1.is_finite())
+            .unwrap_or_else(|| off[j].add(off[k + 1]).mul(0.5));
+        for v in &mut off[j..=k + 1] {
+            *v = p;
+        }
+    }
+}
+
+fn offset_polyline_raw(line: &[V], offset: f32) -> Vec<V> {
     let n = line.len();
     let seg_normal = |a: V, b: V| {
         let d = b.sub(a);
@@ -536,11 +587,14 @@ fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> Vec<V> {
             h.max(t.hw_narrow + (t.hw_wide - t.hw_narrow) * k)
         })
     };
-    pts.iter()
+    let mut edge: Vec<V> = pts
+        .iter()
         .zip(&unit)
         .zip(&stops)
         .map(|((p, u), &s)| p.add(u.sub(*p).mul(sign * hw_at(s))))
-        .collect()
+        .collect();
+    defold(&pts, &mut edge);
+    edge
 }
 
 /// A road's asphalt outline, with its bounding box, that markings of other
@@ -1274,6 +1328,31 @@ mod tests {
         ];
         smooth_bends(&mut ways, &[10.0, 10.0], 2.0);
         assert_eq!(ways[0].centre.len(), 3);
+    }
+
+    #[test]
+    fn the_inside_of_a_tight_bend_does_not_fold_back() {
+        // A quarter turn of radius 8 with a road half-width of 14 around it.
+        let arc: Vec<V> = (0..=8)
+            .map(|k| {
+                let t = k as f32 / 8.0 * std::f32::consts::FRAC_PI_2;
+                V(100.0 + 8.0 * t.sin(), 100.0 - 8.0 * t.cos())
+            })
+            .collect();
+        let mut line = vec![V(40.0, 92.0)];
+        line.extend(arc);
+        line.push(V(108.0, 160.0));
+        for off in [14.0f32, -14.0] {
+            let o = offset_polyline(&line, off);
+            assert_eq!(o.len(), line.len());
+            for j in 0..line.len() - 1 {
+                let (d, e) = (line[j + 1].sub(line[j]), o[j + 1].sub(o[j]));
+                assert!(
+                    d.0 * e.0 + d.1 * e.1 >= -1e-3,
+                    "segment {j} reversed at offset {off}"
+                );
+            }
+        }
     }
 
     #[test]
