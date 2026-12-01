@@ -217,6 +217,7 @@ fn arrow_site(line: &[V], cum: &[f32], need: f32) -> Option<(V, V, f32)> {
 
 /// A road to draw: its node ids (for finding junctions), its centre line in
 /// screen px relative to the paint origin, and its lane layout.
+#[derive(Clone)]
 pub struct LaneWay {
     pub nodes: Vec<NodeId>,
     pub centre: Vec<V>,
@@ -292,10 +293,143 @@ fn node_index(ways: &[LaneWay]) -> HashMap<NodeId, Vec<(usize, usize)>> {
             continue;
         }
         for (vi, &n) in w.nodes.iter().enumerate() {
-            at_node.entry(n).or_default().push((wi, vi));
+            if n != NO_NODE {
+                at_node.entry(n).or_default().push((wi, vi));
+            }
         }
     }
     at_node
+}
+
+/// Stands in for the points a smoothed bend adds: they belong to no node.
+const NO_NODE: NodeId = NodeId(i64::MIN);
+
+/// Whether two layouts draw the same lanes (parking and contraflow are not
+/// drawn on the map).
+fn same_lanes(a: &LaneConfig, b: &LaneConfig) -> bool {
+    a.forward == b.forward && a.backward == b.backward && a.both_ways == b.both_ways
+}
+
+/// Join ways that continue into each other end to end, with the same lanes,
+/// into one way, so a bend between them is drawn as one road (mitred strips,
+/// unbroken markings) rather than two butted ones.
+fn merge_continuations(ways: &[LaneWay]) -> Vec<LaneWay> {
+    let mut ways: Vec<Option<LaneWay>> = ways.iter().cloned().map(Some).collect();
+    loop {
+        let flat: Vec<LaneWay> = ways
+            .iter()
+            .map(|w| {
+                w.clone().unwrap_or(LaneWay {
+                    nodes: Vec::new(),
+                    centre: Vec::new(),
+                    cfg: LaneConfig::read(&Tags::default()),
+                    circles: Vec::new(),
+                })
+            })
+            .collect();
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for entries in node_index(&flat).values() {
+            let [(p, vp), (q, vq)] = entries[..] else {
+                continue;
+            };
+            let last = |w: usize| flat[w].centre.len() - 1;
+            let pair = if vp == last(p) && vq == 0 {
+                (p, q)
+            } else if vq == last(q) && vp == 0 {
+                (q, p)
+            } else {
+                continue;
+            };
+            if pair.0 != pair.1 && same_lanes(&flat[pair.0].cfg, &flat[pair.1].cfg) {
+                pairs.push(pair);
+            }
+        }
+        pairs.sort_unstable();
+        let mut used = std::collections::HashSet::new();
+        let mut merged = false;
+        for (a, b) in pairs {
+            if used.contains(&a) || used.contains(&b) {
+                continue;
+            }
+            used.insert(a);
+            used.insert(b);
+            let (Some(mut wa), Some(wb)) = (ways[a].take(), ways[b].take()) else {
+                continue;
+            };
+            let shift = wa.centre.len() - 1;
+            wa.nodes.extend(wb.nodes.iter().skip(1));
+            wa.centre.extend(wb.centre.iter().skip(1));
+            wa.circles.extend(wb.circles.iter().map(|i| i + shift));
+            ways[a] = Some(wa);
+            merged = true;
+        }
+        if !merged {
+            return ways.into_iter().flatten().collect();
+        }
+    }
+}
+
+/// Round the sharp bends of a way's centre line (those at nodes no other way
+/// uses) with a smooth curve, wide enough that the road's edges curve too.
+fn smooth_bends(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
+    let mut uses: HashMap<NodeId, u32> = HashMap::new();
+    for w in ways.iter() {
+        for &n in &w.nodes {
+            *uses.entry(n).or_default() += 1;
+        }
+    }
+    for (wi, w) in ways.iter_mut().enumerate() {
+        if w.centre.len() < 3 || w.centre.len() != w.nodes.len() {
+            continue;
+        }
+        let r = (half_px[wi] * 2.2).max(6.0 * px_per_m);
+        let (mut nodes, mut centre, mut circles) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..w.centre.len() {
+            let v = w.centre[i];
+            let smooth = i > 0 && i + 1 < w.centre.len() && uses[&w.nodes[i]] == 1;
+            let (a, b) = (
+                w.centre[i.saturating_sub(1)],
+                w.centre[(i + 1).min(w.centre.len() - 1)],
+            );
+            let (din, dout) = (v.sub(a), b.sub(v));
+            let (lin, lout) = (din.0.hypot(din.1), dout.0.hypot(dout.1));
+            let turn = if smooth && lin > 1e-3 && lout > 1e-3 {
+                let (u, t) = (din.mul(1.0 / lin), dout.mul(1.0 / lout));
+                (u.0 * t.1 - u.1 * t.0).atan2(u.0 * t.0 + u.1 * t.1).abs()
+            } else {
+                0.0
+            };
+            if turn < 0.12 {
+                if w.circles.contains(&i) {
+                    circles.push(centre.len());
+                }
+                nodes.push(w.nodes[i]);
+                centre.push(v);
+                continue;
+            }
+            let t = (r * (turn / 2.0).tan()).min(lin * 0.45).min(lout * 0.45);
+            let p0 = v.sub(din.mul(t / lin));
+            let p2 = v.add(dout.mul(t / lout));
+            // A quadratic curve from p0 to p2 pulled toward the node.
+            for k in 0..=8 {
+                let s = k as f32 / 8.0;
+                let pt = p0
+                    .mul((1.0 - s) * (1.0 - s))
+                    .add(v.mul(2.0 * s * (1.0 - s)))
+                    .add(p2.mul(s * s));
+                // The node itself stays on one point of the curve.
+                let is_mid = k == 4;
+                if is_mid && w.circles.contains(&i) {
+                    circles.push(centre.len());
+                }
+                nodes.push(if is_mid { w.nodes[i] } else { NO_NODE });
+                centre.push(pt);
+            }
+        }
+        w.nodes = nodes;
+        w.centre = centre;
+        w.circles = circles;
+    }
 }
 
 /// Length of the flare where the lane layout changes, in pixels: long enough
@@ -687,6 +821,8 @@ pub fn paint_all(
     if LANE_WIDTH_M * px_per_m < MIN_LANE_PX {
         return 0;
     }
+    let mut ways = merge_continuations(ways);
+    let ways = &mut ways[..];
     let all_bands: Vec<Vec<Band>> = ways.iter().map(|w| bands(&w.cfg, left_hand)).collect();
     let half_px: Vec<f32> = all_bands
         .iter()
@@ -695,6 +831,8 @@ pub fn paint_all(
             _ => 0.0,
         })
         .collect();
+    smooth_bends(ways, &half_px, px_per_m);
+    let ways = &*ways;
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
         paint_asphalt(window, o, &w.centre, &w.cfg, &all_bands[i], px_per_m);
@@ -1077,6 +1215,65 @@ mod tests {
         assert!(((min + max) / 2.0 - 100.0).abs() < 0.5);
         // At least TURNING_CIRCLE_M across from the centre.
         assert!((max - min) / 2.0 >= TURNING_CIRCLE_M * 2.0 - 0.5);
+    }
+
+    #[test]
+    fn a_bend_between_two_ways_with_the_same_lanes_becomes_one_way() {
+        let ways = [
+            way(&[1, 2], &[(0.0, 0.0), (50.0, 0.0)]),
+            way(&[2, 3], &[(50.0, 0.0), (50.0, 50.0)]),
+        ];
+        let m = merge_continuations(&ways);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].nodes, [NodeId(1), NodeId(2), NodeId(3)]);
+        assert_eq!(m[0].centre.len(), 3);
+        // A different lane count keeps them apart (that is a taper).
+        let mut other = way(&[2, 3], &[(50.0, 0.0), (50.0, 50.0)]);
+        other.cfg = cfg(&[("highway", "primary"), ("lanes", "4")]);
+        assert_eq!(merge_continuations(&[ways[0].clone(), other]).len(), 2);
+        // Parking is not drawn, so it does not keep them apart.
+        let mut parked = ways[1].clone();
+        parked.cfg = cfg(&[
+            ("highway", "primary"),
+            ("lanes", "2"),
+            ("parking:left", "lane"),
+        ]);
+        assert_eq!(merge_continuations(&[ways[0].clone(), parked]).len(), 1);
+    }
+
+    #[test]
+    fn ways_meeting_head_on_are_not_merged() {
+        // Both end at node 2: one would have to be reversed.
+        let ways = [
+            way(&[1, 2], &[(0.0, 0.0), (50.0, 0.0)]),
+            way(&[3, 2], &[(50.0, 50.0), (50.0, 0.0)]),
+        ];
+        assert_eq!(merge_continuations(&ways).len(), 2);
+    }
+
+    #[test]
+    fn a_sharp_bend_is_replaced_by_a_curve_through_the_node() {
+        let mut ways = [way(&[1, 2, 3], &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)])];
+        smooth_bends(&mut ways, &[10.0], 2.0);
+        let w = &ways[0];
+        assert!(w.centre.len() > 3);
+        assert_eq!(w.centre.len(), w.nodes.len());
+        // Starts and ends where it did, and no point sticks out past the
+        // original corner.
+        assert_eq!(w.centre[0].0, 0.0);
+        assert!(w.centre.iter().all(|p| p.0 <= 100.0 + 1e-3 && p.1 >= -1e-3));
+        // The corner itself is cut off.
+        assert!(w.centre.iter().all(|p| (p.0 - 100.0).hypot(p.1) > 1.0));
+    }
+
+    #[test]
+    fn junction_nodes_keep_their_sharp_corners() {
+        let mut ways = [
+            way(&[1, 2, 3], &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]),
+            way(&[2, 4], &[(100.0, 0.0), (200.0, 0.0)]),
+        ];
+        smooth_bends(&mut ways, &[10.0, 10.0], 2.0);
+        assert_eq!(ways[0].centre.len(), 3);
     }
 
     #[test]
