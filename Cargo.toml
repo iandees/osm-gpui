@@ -48,8 +48,8 @@ mvt-reader = "2.5.0"
 geo-types = "0.7"
 flate2 = "1"
 # Extensions: WebAssembly components run in wasmtime (see `src/extensions`).
-wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
-wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
+wasmtime = { version = "50", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "50", default-features = false, features = ["p2"] }
 toml = "1"
 tar = { version = "0.4", default-features = false }
 # In-place update: unpacks the Windows release zip (macOS uses ditto, Linux a tarball).
@@ -72,12 +72,6 @@ objc = "0.2.7"
 security-framework = "3.7"
 
 [dev-dependencies]
-
-# xattr 0.2.3 (via async-tar, via gpui's http_client) uses `libc::ENOATTR`, which
-# libc 0.2.187+ removed on Linux (and wasmtime 51 needs a newer libc). Remove once
-# async-tar moves to a fixed xattr.
-[patch.crates-io]
-xattr = { path = "patches/xattr" }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
