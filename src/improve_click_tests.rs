@@ -1,6 +1,6 @@
-//! Improve Way mode: with a way selected, a click moves the nearest node to
-//! the cursor, a modifier-click inserts a node at the cursor into the way, and a
-//! Cmd/Ctrl+Alt-click deletes the nearest node; Shift locks the node. Each is one undo step.
+//! Improve Way mode: with a way selected, a click moves the nearest node to the
+//! cursor, a modifier-click inserts a node at the cursor, and Cmd/Ctrl+Alt-click
+//! deletes the nearest node; Shift locks the node. Each is one undo step.
 
 use super::*;
 use crate::test_support::*;

@@ -55,14 +55,11 @@ pub const MIN_ZOOM: f64 = crate::layers::labels::LABEL_MIN_ZOOM;
 pub struct LabelStyle {
     /// Size, colours and halo (thickness outside the glyph outline, pixels).
     pub look: TextLook,
-    /// Perpendicular shift of the text from the way, in pixels. Convention:
-    /// measured in the text's own frame, positive = toward the top of the
-    /// glyphs ("above" the text), so it stays on the same side of the text
-    /// when the reading direction flips and the label is turned half a turn.
-    /// 0 centres the x-height on the way; negative puts the text below the
-    /// line. MapCSS `text-offset` maps onto this field (the stylesheet
-    /// default is half the x-height plus about a 2 px road half-width, so
-    /// the text clears the line; see [`clear_offset`] for wide roads).
+    /// Perpendicular shift of the text from the way, in pixels, measured in
+    /// the text's own frame: positive is toward the top of the glyphs, so it
+    /// stays "above" the text when the reading direction flips. 0 centres the
+    /// x-height on the way. MapCSS `text-offset` maps onto this (see
+    /// [`clear_offset`] for wide roads).
     pub offset_px: f32,
 }
 
@@ -1036,14 +1033,11 @@ impl LineLabelCache {
     }
 
     /// Choose the labels to show (the expensive half; run when the camera
-    /// settles). Lays out (or reuses) every candidate, then ranks the slots
-    /// against `obstacles` only; [`Self::prepare`] and [`Self::finish`] are
-    /// the halves for a caller that ranks them against other labels itself. `to_screen` maps mercator meters to screen pixels; `view`
-    /// is the canvas size. `obstacles` are screen rectangles already taken
-    /// (point labels, icons): line labels yield to all of them. `prev` holds
-    /// the `(way, slot)` pairs placed last time: they get a priority bonus
-    /// so a small camera change does not swap which of two overlapping
-    /// labels wins.
+    /// settles), ranking slots against `obstacles` only; [`Self::prepare`] and
+    /// [`Self::finish`] are the halves for a caller that ranks them itself.
+    /// `to_screen` maps mercator meters to screen pixels; `view` is the canvas
+    /// size. Line labels yield to every obstacle. `prev` holds the
+    /// `(way, slot)` pairs placed last time, which get a hysteresis bonus.
     #[allow(clippy::too_many_arguments)]
     pub fn place(
         &mut self,

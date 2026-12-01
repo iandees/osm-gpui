@@ -14,11 +14,9 @@
 //!    must not be glued on by accident, so a feature only snaps to a way of a
 //!    compatible kind (a building to a building, a waterway to a waterway,
 //!    ...). The whole table is [`COMPAT`] below.
-//! 3. **A modifier that turns snapping off**: [`snapping_disabled`]. `Alt` /
-//!    `Option` is the documented key (it is free in Select and Add mode;
-//!    Extrude uses it for a different purpose and never snaps). `Ctrl` keeps
-//!    working for Add mode, although on macOS Ctrl-click is a secondary
-//!    click, which is why `Alt` is the one the UI hints name.
+//! 3. **A modifier that turns snapping off**: [`snapping_disabled`]. `Alt` / `Option` is the
+//!    documented key (Extrude uses it otherwise and never snaps). `Ctrl` also works in Add
+//!    mode, but on macOS Ctrl-click is a secondary click, so the UI hints name `Alt`.
 //! 4. **Feedback**: while snapping would apply, the target segment (or node)
 //!    and the snap point are highlighted; the click / release then does
 //!    exactly what the highlight showed.

@@ -4,12 +4,9 @@
 //! strings (HTTP `User-Agent`, changeset `created_by`) and are deliberately not
 //! localized.
 
-/// The crate version from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Shared User-Agent string sent on all outgoing HTTP requests, so the OSM API,
-/// tile servers, and other services see a single consistent, identifying
-/// string regardless of which module made the request.
+/// User-Agent sent on every outgoing HTTP request.
 pub const USER_AGENT: &str = concat!(
     "osm-gpui/",
     env!("CARGO_PKG_VERSION"),

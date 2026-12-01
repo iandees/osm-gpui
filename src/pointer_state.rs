@@ -7,10 +7,8 @@ pub(crate) struct PointerState {
     /// Whether Space is currently held with the map focused; a left-drag
     /// then pans instead of selecting.
     pub(crate) space_held: bool,
-    /// Current mouse interaction: idle, a pending press, an in-progress
-    /// box-select, or an in-progress move-drag of the selection. See
-    /// `osm_gpui::interaction` for the pure click/drag/box-select decision
-    /// tree this drives.
+    /// Current mouse interaction; see `osm_gpui::interaction` for the
+    /// click/drag/box-select decision tree this drives.
     pub(crate) interaction: Interaction,
     /// What the pointer would snap onto right now (Add mode hover, or a
     /// single node being dragged), drawn as a highlight. See `SnapTarget`.
@@ -18,17 +16,15 @@ pub(crate) struct PointerState {
     /// The modifier keys as of the last mouse move, click or modifier change;
     /// Improve Way mode reads it to preview and pick its operation.
     pub(crate) last_modifiers: gpui::Modifiers,
-    /// Last known mouse position within the map area, updated on every
-    /// mouse-move; used to drive the live Building-mode preview (which
-    /// needs a cursor position outside of a drag) during `render()`.
+    /// Last known mouse position within the map area; drives live previews
+    /// (e.g. Building mode) that need the cursor outside of a drag.
     pub(crate) last_mouse_pos: Option<gpui::Point<gpui::Pixels>>,
     /// The feature under the cursor that a click would select, if any
     /// (Select mode only). Drawn with the hover highlight.
     pub(crate) hovered: Option<osm_gpui::selection::FeatureRef>,
-    /// A visible vertex (previewed, or on a selected way) that was pressed
-    /// without being selected: the move-drag it started moves just this node,
-    /// and the node becomes the selection once the drag passes the threshold
-    /// (a release without moving is a plain click and selects it that way).
+    /// A visible vertex that was pressed without being selected: the move-drag
+    /// it started moves just this node, which becomes the selection once the
+    /// drag passes the threshold.
     pub(crate) vertex_grab: Option<osm_gpui::selection::FeatureRef>,
     /// A midpoint handle pressed on a selected way (see `modes::midpoint`).
     pub(crate) midpoint_drag: Option<crate::modes::midpoint::MidpointDrag>,

@@ -5,12 +5,9 @@
 //! wiki. No rule files ship with this program: they are loaded from disk or
 //! fetched on request (see [`super::rule_store`]).
 //!
-//! Selectors, tag tests and expressions are parsed by
-//! [`crate::style::syntax`], the front end shared with the drawing
-//! stylesheet ([`crate::style::mapcss`]). That stylesheet lowers a single
-//! selector into its compiled, signature-cached matcher; this module
-//! evaluates the full tree (classes, parent/child links, `eval`) and parses
-//! the alert declarations.
+//! Selectors, tag tests and expressions are parsed by [`crate::style::syntax`], shared with the
+//! drawing stylesheet ([`crate::style::mapcss`]); this module evaluates the full tree (classes,
+//! parent/child links, `eval`) and parses the alert declarations.
 //!
 //! # Supported
 //!

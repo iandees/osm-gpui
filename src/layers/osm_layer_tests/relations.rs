@@ -483,8 +483,7 @@ fn apply_upload_result_confirms_delete_with_no_remap_entry() {
     let data = data_with(vec![n1, n2], vec![]);
     let mut layer = OsmLayer::new_with_data(LayerId(1), "L", data);
 
-    // Simulate a delete by directly removing node 2 from osm_data (the
-    // real delete_feature API doesn't exist yet).
+    // Simulate a delete by directly removing node 2 from osm_data.
     let current = layer.get_osm_data().unwrap();
     let mut new_data = (*current).clone();
     new_data.nodes.remove(&NodeId(2));

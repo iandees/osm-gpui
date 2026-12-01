@@ -58,10 +58,8 @@ pub struct OsmRelation {
     pub tags: Tags,
 }
 
-/// The kind of element an `OsmMember` (a relation member) refers to. Parsed
-/// from a relation's `<member type="...">` attribute, which per the OSM XML
-/// schema is always one of these three lowercase strings; anything else is a
-/// parse error rather than being stored verbatim.
+/// The kind of element an `OsmMember` (a relation member) refers to, from
+/// `<member type="...">`. Any other value is a parse error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemberType {
     Node,
@@ -828,9 +826,7 @@ mod tests {
 
     #[test]
     fn invalid_utf8_attribute_value_returns_err_not_panic() {
-        // Build XML bytes with an invalid UTF-8 byte (0xFF) inside a tag value,
-        // where valid UTF-8 is expected. Feeding this through the byte-oriented
-        // parse path must return an Err rather than panicking.
+        // An invalid UTF-8 byte (0xFF) in a tag value must be an Err, not a panic.
         let mut xml = Vec::new();
         xml.extend_from_slice(
             br#"<?xml version="1.0" encoding="UTF-8"?><osm version="0.6"><node id="1" lat="40.0" lon="-74.0"><tag k="name" v=""#,

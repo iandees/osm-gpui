@@ -73,12 +73,9 @@ pub(crate) enum MpState {
 
 /// Assembled multipolygon relations, kept in step with the data.
 ///
-/// Built from scratch with the rest of the layer's caches, and then patched
-/// per relation: every edit that can change a relation's rings (a member
-/// node moved, a member way reshaped, split, joined, added or removed, the
-/// member list or the relation's tags changed, and the undo/redo of each)
-/// calls [`OsmLayer::mp_refresh_relations`] or [`OsmLayer::mp_refresh_ways`]
-/// for just the relations involved. `version` counts those refreshes so a
+/// Built with the rest of the layer's caches, then patched per relation: every edit (and undo/redo)
+/// that can change a relation's rings calls [`OsmLayer::mp_refresh_relations`] or
+/// [`OsmLayer::mp_refresh_ways`] for just the relations involved. `version` counts refreshes so a
 /// test can tell a rebuild happened.
 #[derive(Debug, Clone, Default)]
 pub(super) struct MpCache {

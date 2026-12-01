@@ -13,22 +13,17 @@ pub(crate) enum OptionDescriptions {
 /// The Fields section.
 #[derive(Default)]
 pub(crate) struct FieldsState {
-    /// The feature whose Fields section has its "Add field" list expanded.
-    /// Keyed by feature so the list is closed again for any other selection
-    /// without every selection-changing path having to reset it.
+    /// The feature whose "Add field" list is expanded. Keyed by feature so any other selection
+    /// closes it without every selection path resetting it.
     pub(crate) fields_more_open_for: Option<osm_gpui::selection::FeatureRef>,
-    /// Live `InputState` entities for the Fields section's text widgets,
-    /// keyed by field id. Rebuilt whenever the selected feature changes so
-    /// stale entities from a previous feature never leak into a new one.
+    /// `InputState` entities for the Fields section's text widgets, by field id. Rebuilt when the
+    /// selected feature changes.
     pub(crate) fields_text_inputs:
         std::collections::HashMap<String, gpui::Entity<gpui_component::input::InputState>>,
-    /// Field ids that already have a `cx.subscribe` registered on their
-    /// `fields_text_inputs` entity, so `text_field_input` never subscribes
-    /// twice for the same field across re-renders. Cleared alongside
-    /// `fields_text_inputs`.
+    /// Field ids already subscribed to in `fields_text_inputs`, so `text_field_input` never
+    /// subscribes twice. Cleared alongside it.
     pub(crate) fields_text_subscribed: std::collections::HashSet<String>,
-    /// Which field's combo/multiCombo option list is currently expanded,
-    /// if any (`None` = all collapsed). Only one at a time.
+    /// The one field whose combo/multiCombo option list is expanded, if any.
     pub(crate) fields_open_combo: Option<String>,
     /// Wiki descriptions of a key's values from taginfo, by (key, language),
     /// fetched the first time a combo for that key is opened and kept for the

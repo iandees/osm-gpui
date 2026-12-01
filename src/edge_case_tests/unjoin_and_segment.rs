@@ -1,5 +1,4 @@
-//! Further situations (batch L): "Unjoin Node from Way" and "Delete Way
-//! Segment".
+//! "Unjoin Node from Way" and "Delete Way Segment".
 
 use super::*;
 

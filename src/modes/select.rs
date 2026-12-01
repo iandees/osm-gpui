@@ -57,10 +57,8 @@ pub(super) fn hover_enabled(view: &MapViewer, button_down: bool) -> bool {
     !button_down && !view.pointer.space_held && view.offset_adjust.is_none()
 }
 
-/// Resolve a plain click into a selection change. `shift_held` toggles the
-/// hit feature in/out of the existing selection (add if absent, remove if
-/// already selected) instead of replacing it; a shift-click that hits nothing
-/// is a no-op, leaving the existing selection intact.
+/// Resolve a plain click into a selection change. `shift_held` toggles the hit feature in the
+/// selection instead of replacing it; a shift-click that hits nothing is a no-op.
 pub(crate) fn click(
     view: &mut MapViewer,
     screen_pt: Point<Pixels>,

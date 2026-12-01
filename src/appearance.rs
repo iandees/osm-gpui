@@ -123,17 +123,12 @@ fn set_native_appearance(mode: Option<ThemeMode>) {
 
 /// The OS appearance.
 ///
-/// On macOS this asks the application, never a window. A window's appearance
-/// is a value gpui caches and refreshes only when AppKit notifies it, and that
-/// notification can arrive (and be dropped) while we are still inside the
-/// update that cleared our forced appearance. Reading the cache then returned
-/// the appearance we had just stopped forcing, so going from Dark to System on
-/// a light system changed the title bar but left the UI dark. The app-level
-/// value is computed by AppKit on demand and is already the system's once the
-/// override is cleared.
+/// On macOS this asks the application, never a window: gpui caches a window's appearance and
+/// the AppKit notification refreshing it can be dropped inside the update that cleared our
+/// forced appearance, leaving the UI dark after switching Dark to System. The app-level value
+/// is computed on demand.
 ///
-/// Elsewhere an open window is preferred (more reliable than the app-level
-/// query on Linux).
+/// Elsewhere an open window is preferred (more reliable than the app-level query on Linux).
 fn system_mode(cx: &mut App) -> ThemeMode {
     if cfg!(target_os = "macos") {
         return ThemeMode::from(cx.window_appearance());
@@ -188,12 +183,10 @@ pub fn set_preference(preference: ThemePreference, persist: bool, cx: &mut App) 
 /// System and no per-run override is set. While a mode is forced, the window
 /// reports the forced appearance, so the notification is ignored then.
 ///
-/// The theme is applied from a spawned task, not inside the notification. On
-/// Linux gpui delivers the notification while its Wayland/X11 client state is
-/// mutably borrowed, and applying the theme asks the platform a question
-/// (`should_auto_hide_scrollbars`) that borrows the same state again, which
-/// panicked with "RefCell already borrowed". Deferring within the same
-/// update is not enough: the borrow is held until the notification returns.
+/// The theme is applied from a spawned task, not inside the notification: on Linux gpui
+/// delivers it while the Wayland/X11 client state is mutably borrowed, and applying the theme
+/// (`should_auto_hide_scrollbars`) borrows it again ("RefCell already borrowed"). Deferring
+/// within the same update is not enough.
 pub fn observe_system_appearance(window: &mut gpui::Window) {
     window
         .observe_window_appearance(|window, cx| {

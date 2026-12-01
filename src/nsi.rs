@@ -1,11 +1,10 @@
 //! Name Suggestion Index (NSI) brand-preset support.
 //!
 //! Downloads, caches, and parses the upstream `dist/nsi.json` build of
-//! <https://github.com/osmlab/name-suggestion-index>, fetched via jsDelivr's
-//! npm CDN (the built `dist/` artifacts are published to npm but are not
-//! committed to the git repo itself) into a searchable list of brand name ->
-//! tag-set entries ("presets"). No `locationSet` (country) filtering is
-//! applied — every entry is offered regardless of location.
+//! <https://github.com/osmlab/name-suggestion-index> into a searchable list of
+//! brand name -> tag-set presets. It is fetched via jsDelivr's npm CDN because
+//! the built `dist/` artifacts are published to npm, not committed to git.
+//! `locationSet` is ignored: every entry is offered everywhere.
 
 use crate::tags::Tags;
 
@@ -206,13 +205,9 @@ fn fetch_and_cache_at(client: &dyn HttpClient, cache_path: &PathBuf) -> Result<S
     }
 }
 
-/// Write `body` to `path` atomically: write to a `.tmp` sibling first, then
-/// `rename` it into place (atomic on the same filesystem). This avoids
-/// leaving a truncated-but-fresh-mtime cache file behind if the process is
-/// killed mid-write, which `read_fresh_cache` would otherwise treat as valid
-/// for the full TTL. Errors are ignored:
-/// the in-memory `body` is still returned to the caller even if disk-caching
-/// fails.
+/// Write `body` to `path` via a `.tmp` sibling and `rename`, so a killed
+/// process never leaves a truncated cache file with a fresh mtime (which
+/// `read_fresh_cache` would trust for the full TTL). Errors are ignored.
 fn write_cache_atomically(path: &Path, body: &str) {
     let tmp = path.with_extension("json.tmp");
     if fs::write(&tmp, body).is_ok() {

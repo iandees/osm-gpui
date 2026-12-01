@@ -30,11 +30,9 @@ const METADATA_URL: &str = "https://dev.virtualearth.net/REST/v1/Imagery/Metadat
 const MISSING_TILE_PARAM: &str = "n=z";
 
 /// The deepest zoom Bing has imagery at, whatever its metadata advertises.
-/// `AerialOSM` reports `zoomMax: 21` but answers every zoom 21 tile with an
-/// empty body (checked over Chicago, London, Sydney, Nairobi and rural Kansas;
-/// 20 is the deepest that ever has pictures). The layer asks one zoom deeper on
-/// Hi-DPI displays whenever the source has tiles that deep, so advertising 21
-/// made the whole layer go blank as soon as the map reached zoom 20.
+/// `AerialOSM` reports `zoomMax: 21` but answers every zoom 21 tile with an empty body.
+/// Since the layer asks one zoom deeper on Hi-DPI displays, advertising 21 blanked the layer
+/// at zoom 20.
 const MAX_TILE_ZOOM: u32 = 20;
 
 /// Language Bing's tile URLs may ask for through `{culture}`.

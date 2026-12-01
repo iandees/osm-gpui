@@ -102,10 +102,8 @@ fn apply_upload_result_updates_version_for_modified_node() {
 
 #[test]
 fn apply_upload_result_remaps_created_node_id_in_referencing_way() {
-    // A way that references a newly-created (negative local id) node.
-    // After upload, that node gets a real server id — the way's `nodes`
-    // list must be updated to point at the new id, or its geometry
-    // would silently corrupt from then on.
+    // After upload a created node gets a real id; a way referencing it must be remapped too, or
+    // its geometry silently breaks.
     let n1 = OsmNode {
         id: NodeId(1),
         lat: 40.0,
@@ -116,9 +114,7 @@ fn apply_upload_result_remaps_created_node_id_in_referencing_way() {
     let data = data_with(vec![n1], vec![]);
     let mut layer = OsmLayer::new_with_data(LayerId(1), "L", data);
 
-    // Simulate a locally-created node (-1) and a way referencing both
-    // the pre-existing node 1 and the new node -1, by mutating the
-    // layer's data directly (create_node/append_way don't exist yet).
+    // A locally-created node -1 and a way through nodes 1 and -1, set on the layer's data directly.
     let current = layer.get_osm_data().unwrap();
     let mut new_data = (*current).clone();
     new_data.nodes.insert(

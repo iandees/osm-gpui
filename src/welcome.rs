@@ -193,9 +193,8 @@ impl MapViewer {
                     .child(with_shortcut(open, shortcut("open_osm_file"))),
             );
 
-        // A full-width, non-interactive row centres the card without
-        // covering the map: it has no handlers, so pointer events pass
-        // through to the map area behind it.
+        // A full-width row with no handlers centres the card while pointer
+        // events pass through to the map behind it.
         Some(
             div()
                 .absolute()

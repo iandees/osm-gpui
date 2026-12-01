@@ -16,20 +16,13 @@
 //!   `color`) or `fill-opacity` (for `fill-color`).
 //! - Stroke styling: `casing-width`, `casing-color`, `z-index`, `dashes`
 //!   (`dash,gap` in pixels, or `none`) and `opacity`.
-//! - Label properties: `text` (a tag key,
-//!   e.g. `name`, or `none`), `font-size`, `text-color`, `text-halo-color`,
-//!   `text-halo-radius`, `text-offset` (pixels; line labels only: perpendicular
-//!   shift from the way, positive above the text, negative below it),
-//!   `label-priority` (a number; bigger wins when labels and icons collide,
-//!   replacing the built-in rank; street names compete with icons too),
-//!   `text-position` (`center` | `line` | `right` | `left` | `above` | `below`), `icon-image`
-//!   and `icon-width`. They are parsed and resolved into [`TextStyle`] (see
+//! - Label properties: `text` (tag keys such as `name, ref`, first present wins, or `none`),
+//!   `font-size`, `text-color`, `text-halo-color`, `text-halo-radius`, `text-offset` (pixels;
+//!   line labels only, positive above the text), `label-priority` (bigger wins when labels and
+//!   icons collide, replacing the built-in rank), `text-position` (`center` | `line` | `right`
+//!   | `left` | `above` | `below`), `icon-image` (`preset`, an embedded icon name such as
+//!   `maki-cafe`, or `none`) and `icon-width`. They resolve into [`TextStyle`] (see
 //!   [`Stylesheet::way_text_style`] / [`Stylesheet::node_text_style`]).
-//!   Node labels and POI icons render them; `text-position` for nodes is
-//!   `right` (default) | `left` | `above` | `below`. `text` may list several
-//!   tag keys (`name, ref`): the first present wins. `icon-image` is `preset`
-//!   (the node's preset icon), an embedded icon name such as `maki-cafe`, or
-//!   `none`.
 //! - Node markers: `symbol-shape` (`circle`, the default round marker, or
 //!   `square` / `cross`, hollow shapes the stylesheet asks to have drawn for
 //!   every node it matches, way vertices included).
@@ -1386,7 +1379,6 @@ impl<'a> Parser<'a> {
             }
             self.skip_ws();
             let value = self.read_value();
-            // Consume trailing ';' if present.
             self.skip_ws();
             self.eat(';');
 
@@ -1849,7 +1841,6 @@ mod tests {
                 .color,
             0xFFA500
         );
-        // No tag => default way color.
         assert_eq!(s.way_style(&tags(&[]), false, Z).color, DEFAULT_WAY_COLOR);
     }
 

@@ -1,6 +1,5 @@
-//! Further situations (batch C): the server's size limits (2,000 nodes per
-//! way, 32,000 members per relation), geometry at the antimeridian and near
-//! the poles, and Reverse on tag keys and values with unusual content.
+//! The server's size limits (2,000 nodes per way, 32,000 members per relation), geometry at the
+//! antimeridian and near the poles, and Reverse on tag keys and values with unusual content.
 
 use super::*;
 use crate::{ExtrudeDrag, ExtrudeStyle};

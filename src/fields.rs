@@ -220,17 +220,14 @@ impl Field {
         }
     }
 
-    /// Whether the app can edit the field at all: it needs a key. (The one
-    /// keyless field is `restrictions`, which edits a relation's members.)
+    /// Whether the app can edit the field at all: it needs a key (only `restrictions` has none).
     pub fn is_editable(&self) -> bool {
         self.field_type != FieldType::Restrictions
             && (!self.key.is_empty() || !self.keys.is_empty())
     }
 
-    /// The control to edit the field with. Anything without a dedicated
-    /// control (and any combo with no static options to pick from) falls back
-    /// to a plain text input for the field's main key, so no field is
-    /// dropped for lacking a renderer.
+    /// The control to edit the field with. Anything without a dedicated control (or a combo with
+    /// no static options) falls back to a text input for the main key.
     pub fn widget(&self) -> Widget {
         let has_options = !self.options.is_empty();
         let text_unless = |has: bool, widget: Widget| if has { widget } else { Widget::Text };
@@ -290,11 +287,8 @@ impl Field {
                 .is_none_or(|p| p.is_met(tags))
     }
 
-    /// The single-key fields a [`Widget::MultiKey`] field is edited as, one
-    /// row per key. Not elaborate: `access` becomes a select per key,
-    /// `structureRadio` a checkbox per key, `address` a text input per common
-    /// key (plus any other `addr:*` key already set), a directional combo a
-    /// select per side.
+    /// The single-key fields a [`Widget::MultiKey`] field is edited as, one row per key (e.g.
+    /// `access` a select per key, `address` a text input per common `addr:*` key).
     pub fn sub_fields(&self, tags: &Tags, translations: Option<&PresetTranslations>) -> Vec<Field> {
         let keys: Vec<&String> = if self.field_type == FieldType::Address {
             self.keys
@@ -418,9 +412,8 @@ pub struct FieldIndex {
 }
 
 impl FieldIndex {
-    /// Parse a JSON array of `Field` (the vendored `assets/presets/fields.json`
-    /// shape, or a small fixture array in tests) and resolve the references
-    /// between fields' strings.
+    /// Parse a JSON array of `Field` (the `assets/presets/fields.json` shape) and resolve the
+    /// references between fields' strings.
     pub fn from_json(body: &str) -> Result<Self, serde_json::Error> {
         let list: Vec<Field> = serde_json::from_str(body)?;
         let order: Vec<String> = list.iter().map(|f| f.id.clone()).collect();

@@ -21,13 +21,10 @@ pub(super) fn circle_bounds(center: Point<Pixels>, diameter: f32) -> Bounds<Pixe
     }
 }
 
-/// Paint a single round node marker at `screen_point` (already including
-/// the canvas origin offset) using `style`: a dot of the style's color and
-/// size inside a 1px dark outline, so it reads against any imagery. Shared
-/// by the per-frame node-marker pass in `render_canvas` and by
-/// `render_highlight`'s `FeatureKind::Way` arm, which repaints a
-/// highlighted way's vertex markers on top of the highlight stroke so they
-/// aren't hidden underneath it.
+/// Paint a round node marker at `screen_point` (already including the canvas
+/// origin offset): a dot of the style's color and size inside a 1px dark
+/// outline, so it reads against any imagery. Also used by `render_highlight`
+/// to repaint a highlighted way's vertices on top of the highlight stroke.
 pub(super) fn paint_node_marker(
     window: &mut Window,
     screen_point: Point<Pixels>,

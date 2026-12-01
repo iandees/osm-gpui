@@ -267,17 +267,11 @@ pub struct UploadResult {
 
 /// Send a single changeset-lifecycle request under `policy`.
 ///
-/// Only the idempotent close is retried (`RetryPolicy::standard`: 3
-/// attempts). A transport error or 5xx does not say whether the server acted
-/// on the request: it may have committed and then lost the response. For the
-/// diff upload a retry would then apply the same osmChange twice, creating
-/// every new node/way/relation again on OpenStreetMap (modifies and deletes
-/// would only fail on a version conflict). Creating a changeset is not
-/// idempotent either (a retry leaves an extra open changeset), and the HTTP
-/// layer cannot tell "request never sent" from "response lost", so create and
-/// upload are single attempts (`RetryPolicy::none`). Closing twice is
-/// harmless (409 "already closed"). 409/410/412 are never retried: the
-/// same payload would fail again.
+/// Only the idempotent close is retried (`RetryPolicy::standard`). A transport error or 5xx does
+/// not say whether the server committed the request, so retrying the diff upload could create
+/// every new element twice, and retrying create could leave an extra open changeset; both are
+/// single attempts (`RetryPolicy::none`). Closing twice is harmless (409 "already closed").
+/// 409/410/412 are never retried: the same payload would fail again.
 fn call_with_retries(
     client: &dyn HttpClient,
     policy: &RetryPolicy,
@@ -399,11 +393,9 @@ pub fn close_changeset_with(
 /// `on_phase` is told each stage as it starts (opening is the caller's
 /// initial state).
 ///
-/// Whatever goes wrong after the changeset is open — the diff refused,
-/// the connection lost — the changeset is closed (best effort, a failure to
-/// close is ignored: the report is about the upload) before this returns, so
-/// a failed upload never leaves one dangling on the server. The refusal is
-/// the error that matters, so it is what comes back.
+/// Whatever goes wrong after the changeset is open, it is closed (best effort, close errors
+/// ignored) before this returns, so a failed upload never leaves one dangling. The upload's error
+/// is what comes back.
 pub fn run_upload(
     client: &dyn HttpClient,
     base_url: &str,
@@ -486,10 +478,8 @@ pub(crate) fn strip_xml_illegal(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// XML-escape text usable in both attribute values and element text content
-/// (the escaped set — `&` `<` `>` `"` `'` — is a safe superset for both
-/// contexts). `&` must be escaped first so we don't double-escape the
-/// entities it introduces.
+/// XML-escape text for both attribute values and element content. `&` must be escaped first so
+/// the entities it introduces are not double-escaped.
 pub(crate) fn xml_escape(s: &str) -> String {
     // Characters XML 1.0 forbids (even as references) are dropped: writing
     // them would make the whole document unparseable.
@@ -499,34 +489,23 @@ pub(crate) fn xml_escape(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
-        // A literal line break or tab inside an attribute value is turned
-        // into a plain space by any conforming XML reader (the OSM server,
-        // JOSM), so a multi-line `note=*` would change in transit. As
-        // character references they arrive intact.
+        // XML readers normalize a literal line break or tab in an attribute value to a space;
+        // as character references they arrive intact.
         .replace('\n', "&#10;")
         .replace('\r', "&#13;")
         .replace('\t', "&#9;")
 }
 
-/// Serialize the combined diff from every modified layer into one osmChange
-/// document. Created nodes/ways use their local (possibly negative) id as
-/// the `id` attribute, per the OSM API's convention for referencing
-/// not-yet-created elements within the same changeset upload.
+/// Serialize the combined diff from every modified layer into one osmChange document. Created
+/// elements use their local negative placeholder id, which the API resolves within the changeset.
 ///
-/// The API applies a changeset's elements in document order and checks
-/// references as it goes, so the order matters:
+/// The API applies elements in document order and checks references as it goes, so:
 ///
-/// - `create`: nodes, ways, then relations (a way's `nd` may name a node
-///   created here; a relation member may name any of them). Created relations
-///   are in dependency order: a relation that is a member of another created
-///   relation comes first (a cycle falls back to id order and is left for the
-///   API to reject);
-/// - `modify`: nodes, then ways, then relations, so a relation member that
-///   names a created or modified way/node (by placeholder id when new) finds
-///   it already in place;
-/// - `delete`: relations, then ways, then nodes (a way still in a relation, or
-///   a node still used by a way, can't go first). Relations that lose a
-///   deleted element as a member are modified earlier.
+/// - `create`: nodes, ways, then relations; created relations in dependency order (members first,
+///   a cycle falls back to id order and is left for the API to reject);
+/// - `modify`: nodes, then ways, then relations;
+/// - `delete`: relations, then ways, then nodes. Relations that lose a deleted member are
+///   modified earlier.
 pub fn build_osm_change_xml(changeset_id: u64, layers: &[(&str, LayerDiff)]) -> String {
     let mut create_nodes = String::new();
     let mut create_ways = String::new();
@@ -715,11 +694,9 @@ fn delete_way_xml(id: WayId, version: i32, changeset_id: u64) -> String {
     )
 }
 
-/// Parse a `<diffResult>` response from `.../changeset/{id}/upload`. Each
-/// `<node>`/`<way>`/`<relation>` child carries `old_id` always, and `new_id`/
-/// `new_version` when the element was created or modified (both present
-/// together); a deleted element is confirmed with just `old_id` and no
-/// `new_id`/`new_version`, which we skip since there's nothing to remap.
+/// Parse a `<diffResult>` response from `.../changeset/{id}/upload`. Each child carries `old_id`,
+/// plus `new_id`/`new_version` for creates and modifies; deletes have only `old_id` and are
+/// skipped.
 fn parse_diff_result(xml: &str) -> Result<UploadResult, UploadError> {
     use quick_xml::events::Event;
     use quick_xml::Reader;

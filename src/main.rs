@@ -165,12 +165,9 @@ actions!(
     ]
 );
 
-/// Key context set on `MapViewer`'s root element. Bindings scoped to it lose
-/// to bindings scoped to a deeper context, which is what lets `cmd-a` mean
-/// "select all text" inside a focused text input and "select all features"
-/// everywhere else in the window — and likewise `cmd-z` undo typing in an
-/// input rather than the last map edit. (A binding with no context at all
-/// would outrank the input's own.)
+/// Key context set on `MapViewer`'s root element. Bindings scoped to it lose to bindings in a
+/// deeper context, so `cmd-a`/`cmd-z` act on a focused text input rather than the map. A binding
+/// with no context at all would outrank the input's own.
 const MAP_VIEWER_KEY_CONTEXT: &str = "MapViewer";
 
 /// Most selected features whose highlight is drawn each frame.
@@ -652,21 +649,13 @@ enum ImageryLoadState {
     Failed,
 }
 
-/// Weak handle to the live `MapViewer` view, set once when the main window is
-/// created. This is the one bridge that lets free functions/global handlers
-/// which only have `&mut App` (menu action handlers, and app-level window
-/// callbacks like the `on_window_should_close` hook) reach the *real* view
-/// and either query its live state or call ordinary `MapViewer` methods on
-/// it directly.
+/// Weak handle to the live `MapViewer`, set once when the main window is created. Lets code that
+/// only has `&mut App` (menu handlers, `on_window_should_close`) reach the real view.
 ///
-/// Note: actions that fire via keybinding/menu while `MapViewer`'s own
-/// window is dispatching (e.g. `Quit`) should NOT be routed through this
-/// handle — the window is checked out of `App` for the duration of that
-/// dispatch, so `with_map_viewer`/`with_map_viewer_in` silently no-op (see
-/// `MapViewer::on_quit`). Prefer a window/entity-scoped `.on_action`
-/// listener (`cx.listener(Self::on_x)`) registered on the render tree for
-/// those; reserve this handle for callbacks that genuinely originate
-/// outside that window's own dispatch (background tasks, other windows).
+/// Don't route actions dispatched from `MapViewer`'s own window (e.g. `Quit`) through this: the
+/// window is checked out of `App` during that dispatch, so `with_map_viewer`/`with_map_viewer_in`
+/// silently no-op (see `MapViewer::on_quit`). Use a window-scoped `.on_action` listener for those;
+/// reserve this handle for callbacks from outside that dispatch (background tasks, other windows).
 pub(crate) static MAP_VIEWER_HANDLE: OnceLock<gpui::WeakEntity<MapViewer>> = OnceLock::new();
 
 /// Messages for saves of the user's state that failed, waiting for the
@@ -697,14 +686,9 @@ pub(crate) fn may_persist_settings() -> bool {
     !cfg!(test) && !script_harness::script_mode()
 }
 
-/// Ask the live `MapViewer` (via `MAP_VIEWER_HANDLE`) whether any layer
-/// currently has unsaved changes. This performs a fresh per-layer
-/// `is_modified()` query against the real view every time it's called — no
-/// value is cached or pre-aggregated across frames. Only safe to call from
-/// contexts where `MapViewer`'s window isn't already checked out for
-/// dispatch (e.g. the `on_window_should_close` hook, which is a separate
-/// top-level callback, not nested inside `MapViewer`'s own dispatch) — see
-/// the note on `MAP_VIEWER_HANDLE`.
+/// Whether any layer of the live `MapViewer` has unsaved changes (queried fresh, not cached). Only
+/// call it where `MapViewer`'s window isn't checked out for dispatch, e.g. the
+/// `on_window_should_close` hook; see `MAP_VIEWER_HANDLE`.
 pub(crate) fn has_unsaved_changes(cx: &App) -> bool {
     MAP_VIEWER_HANDLE
         .get()
@@ -936,7 +920,6 @@ struct MapViewer {
     /// What Copy and Copy Tags set aside, for Paste and Paste Tags.
     clipboards: clipboard_actions::Clipboards,
     frame_times: VecDeque<Instant>,
-    /// Whether the debug info overlay is currently visible.
     show_debug_overlay: bool,
     /// Whether the downloaded-area wash (everything outside the downloaded
     /// bounds dimmed) is drawn. View > Show Downloaded Area; on by default and
@@ -1082,12 +1065,9 @@ struct InlineTagEdit {
     suggest: tag_suggest_ui::Dropdown,
 }
 
-/// Recorded by a tag cell click or the "Add tag" button; consumed by
-/// `check_for_pending_tag_edit` (called from `Render::render`) to actually
-/// build the inline inputs. This indirection exists so the inputs are
-/// always built from inside a render pass — never directly inside a click
-/// handler — which the deferred select-all-on-open depends on (see
-/// `check_for_pending_tag_edit`).
+/// Recorded by a tag cell click or the "Add tag" button; `check_for_pending_tag_edit` builds the
+/// inputs from inside a render pass, never a click handler, which the deferred select-all-on-open
+/// depends on.
 struct PendingTagEditOpen {
     features: Vec<osm_gpui::selection::FeatureRef>,
     original_key: String,
@@ -1267,11 +1247,8 @@ impl MapViewer {
         }
     }
 
-    /// The view centre and `ImageryLoadState` that `rebuild_menus`
-    /// needs, as currently known to this viewer. Exposed so callers outside
-    /// the per-frame `maybe_rebuild_imagery_menu` loop (e.g. the Settings
-    /// window's keybindings-changed handler in `menu.rs`) can trigger an
-    /// immediate menu rebuild without duplicating this lookup.
+    /// The view centre and `ImageryLoadState` that `rebuild_menus` needs, for callers outside
+    /// `maybe_rebuild_imagery_menu` (e.g. the keybindings-changed handler in `menu.rs`).
     pub(crate) fn imagery_menu_context(&self) -> (LatLon, ImageryLoadState) {
         (self.viewport.center(), self.menu_sync.imagery_load_state)
     }
@@ -1398,7 +1375,6 @@ impl MapViewer {
         }
     }
 
-    /// Fit view to show OSM data
     fn fit_to_osm_data(&mut self, osm_data: &OsmData) {
         if osm_data.nodes.is_empty() {
             return;
@@ -1510,7 +1486,6 @@ impl MapViewer {
         osm_gpui::frame_stats::lap("layers.canvas", fs_layers);
     }
 
-    /// Handle the `MoveLayer` context-menu action.
     fn on_move_layer(&mut self, action: &MoveLayer, _: &mut Window, cx: &mut Context<Self>) {
         let total = self.layer_manager.layers().len();
         let target = action.index as i32 + action.delta;
@@ -1700,8 +1675,6 @@ impl MapViewer {
         removed
     }
 
-    /// Handle the `SetActiveLayer` context-menu action: makes the OSM layer
-    /// at `index` the active (editable) layer, which the drawing modes need.
     /// Handle `FindTagQuery`: select every feature in the active layer that
     /// matches the query.
     fn on_find_tag_query(&mut self, action: &FindTagQuery, _: &mut Window, cx: &mut Context<Self>) {
@@ -1709,7 +1682,6 @@ impl MapViewer {
         cx.notify();
     }
 
-    /// Handle `OpenTagUrl`: open the link in the browser.
     fn on_open_tag_url(&mut self, action: &OpenTagUrl, _: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = open::that(&action.url) {
             self.set_status(tr!(
@@ -1721,6 +1693,7 @@ impl MapViewer {
         }
     }
 
+    /// Make the OSM layer at `index` the active (editable) layer, which the drawing modes need.
     fn on_set_active_layer(
         &mut self,
         action: &SetActiveLayer,
@@ -1786,13 +1759,10 @@ impl MapViewer {
         self.mode_state.reset_progress();
     }
 
-    /// Convert a window-space mouse position (as every gpui mouse event
-    /// delivers it) into map-area-local coordinates, relative to the map
-    /// div's top-left corner. `Viewport`'s hit-testing and projection assume
-    /// (0,0) is that corner; the mode-selector toolbar (`render_mode_panel`,
-    /// `Self::MODE_PANEL_WIDTH`) sits left of the map and the in-window menu
-    /// bar (Windows/Linux, see `menu::in_window_menu_enabled`) above it.
-    /// Painting adds `bounds.origin` back; this is the input-side counterpart.
+    /// Convert a window-space mouse position into map-area-local coordinates, which `Viewport`'s
+    /// hit-testing and projection assume. The mode toolbar (`Self::MODE_PANEL_WIDTH`) sits left of
+    /// the map and the in-window menu bar (`menu::in_window_menu_enabled`) above it. Painting adds
+    /// `bounds.origin` back; this is the input-side counterpart.
     fn window_to_map(&self, position: gpui::Point<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
         window_to_map_origin(
             position,
@@ -1918,8 +1888,7 @@ impl MapViewer {
         }
     }
 
-    /// Snapshot each of `features`' tags from its owning layer, as
-    /// `(FeatureRef, Tags)` — the shape
+    /// Snapshot each of `features`' tags from its owning layer, in the shape
     /// `compute_tag_edit_entries` expects.
     fn feature_tag_snapshots(
         &self,
@@ -3377,11 +3346,9 @@ impl MapViewer {
         true
     }
 
-    /// The same check for code paths without a `cx` (the edit primitives the
-    /// side panel and map gestures end in): true, with the status message
-    /// set, while an upload runs. Every way of changing the layers checks
-    /// this, so a field typed into, a preset picked or a member reordered
-    /// during an upload is refused as well as undo and delete.
+    /// The same check for code paths without a `cx` (the edit primitives the side panel and map
+    /// gestures end in): true, with the status message set, while an upload runs. Every way of
+    /// changing the layers checks this.
     fn refuse_edit_during_upload(&mut self) -> bool {
         if !osm_gpui::transfer::blocks_edits(self.transfer.as_ref()) {
             // A locked layer asks for an explicit override first.
@@ -5299,13 +5266,10 @@ impl MapViewer {
         cx.notify();
     }
 
-    /// Handle the `Quit` action (Cmd+Q / File > Quit menu item). Registered
-    /// as a window-scoped `.on_action` listener, not through
-    /// `MAP_VIEWER_HANDLE`: GPUI checks the window out of `App` while it
-    /// dispatches an action to it, so `with_map_viewer_in`'s
-    /// `WeakEntity::update_in` (which looks the window up again by id)
-    /// silently fails. A listener on the render tree is handed `&mut Window`
-    /// by the dispatch itself, which the unsaved-changes dialog needs.
+    /// Handle the `Quit` action. Registered as a window-scoped `.on_action` listener, not through
+    /// `MAP_VIEWER_HANDLE`: GPUI checks the window out of `App` during dispatch, so
+    /// `with_map_viewer_in` silently fails. The listener is handed the `&mut Window` the
+    /// unsaved-changes dialog needs.
     fn on_quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
         use osm_gpui::transfer::{quit_decision, QuitDecision};
         let unsaved = self
@@ -5837,9 +5801,8 @@ impl MapViewer {
             cx.notify();
             return;
         }
-        // Layers are looked up by `LayerId`, not name (names aren't unique
-        // identity — see `LayerId`'s doc comment). The name is captured only
-        // for the outgoing changeset XML.
+        // Layers are looked up by `LayerId`, not name (names aren't unique); the name is
+        // captured only for the changeset XML.
         let modified: Vec<(LayerId, String)> = self
             .layer_manager
             .layers()
@@ -6331,11 +6294,8 @@ impl MapViewer {
     /// - Use theirs replaces the object (and, for a way, its nodes) with the
     ///   server's copy, or removes it if the server deleted it. History steps
     ///   that name the object (for a way, also its old and new nodes) refer
-    ///   to data that was rewritten (a move of nodes the way now has
-    ///   different, a delete snapshot of an object that is back with another
-    ///   version) and are removed, whole batches included. Steps that name
-    ///   only other features don't depend on the removed ones and stay; the
-    ///   note says when steps were removed.
+    ///   to rewritten data and are removed, whole batches included; other
+    ///   steps stay. The note says when steps were removed.
     /// - Drop my change forgets a local delete the server already did; the
     ///   steps naming the object go the same way (undoing the delete would
     ///   bring back an object the server no longer has).
@@ -7589,11 +7549,9 @@ impl Render for MapViewer {
                             .children(self.render_gps_traces_legend(cx))
                             .children(self.render_lane_end_markers())
                             .child({
-                                // Legally-required tile/imagery attribution for
-                                // every currently-visible layer that has one,
-                                // deduplicated (e.g. shared OSM Carto credit).
-                                // Entries with a link are clickable and open
-                                // it in the system browser.
+                                // Legally-required attribution for every visible
+                                // layer that has one, deduplicated. Linked
+                                // entries open in the system browser.
                                 let raw_credits =
                                     self.layer_manager.layers().iter().filter_map(|layer| {
                                         if !layer.is_visible() {
@@ -7610,10 +7568,8 @@ impl Render for MapViewer {
                                 } else {
                                     let n = credits.len();
                                     let link_hover = cx.theme().link_hover;
-                                    // Tucked into the map's bottom-right corner with
-                                    // no margin and small text, so it covers as
-                                    // little of the map as it can while staying
-                                    // readable.
+                                    // Small and in the corner, so it covers as
+                                    // little of the map as it can.
                                     div()
                                         .absolute()
                                         .bottom_0()
@@ -8135,13 +8091,10 @@ fn main() {
                     // this handle and reads its state live at decision time.
                     let _ = MAP_VIEWER_HANDLE.set(view.downgrade());
 
-                    // Intercept the OS window-close button via gpui's
-                    // cancelable pre-close hook; unlike `on_window_closed`
-                    // below (which fires after the window is gone), returning
-                    // `false` vetoes the close. With unsaved changes the close
-                    // is cancelled and the same confirmation dialog as Cmd+Q
-                    // is shown, using this closure's own `Window`; otherwise
-                    // the close proceeds and `on_window_closed` quits.
+                    // The OS close button: returning `false` vetoes the close
+                    // (unlike `on_window_closed`, which fires after). With
+                    // unsaved changes, show the same confirmation as Cmd+Q;
+                    // otherwise let it close and `on_window_closed` quits.
                     window.on_window_should_close(cx, |window, cx| {
                         if let Some(view) = MAP_VIEWER_HANDLE.get().and_then(|h| h.upgrade()) {
                             if osm_gpui::transfer::blocks_edits(view.read(cx).transfer.as_ref()) {

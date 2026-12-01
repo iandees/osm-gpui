@@ -1,14 +1,11 @@
 //! OSM notes in the window: View > Show Notes, fetching, the pins, the Note
 //! section of the side panel, writes, and the New Note flow.
 //!
-//! The model, the API calls and the layer live in the library
-//! (`osm_gpui::notes`, `osm_gpui::layers::notes_layer`); this is the part that
-//! needs the window. Notes are fetched in the background (anonymously unless a
-//! login is already in memory, so it never raises the keychain prompt), never
-//! block editing, and report failures in the status bar. A write (comment,
-//! close, reopen, create) needs a signed-in user, runs in the background, is
-//! never retried, and shows its failure inline in the note panel (or the New
-//! Note dialog) with the typed text kept.
+//! The model, API calls and layer live in `osm_gpui::notes` and
+//! `osm_gpui::layers::notes_layer`. Notes are fetched in the background
+//! (anonymously unless a login is already in memory, so no keychain prompt)
+//! and report failures in the status bar. Writes need a signed-in user, are
+//! never retried, and show failures inline with the typed text kept.
 
 use std::time::{Duration, Instant};
 
@@ -241,9 +238,8 @@ impl MapViewer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // Reading notes works anonymously, so it never waits on the
-                    // system keychain: a token is used only if it is already in
-                    // memory, as with the map download.
+                    // Never wait on the system keychain: use a token only if it
+                    // is already in memory.
                     let token = auth::fresh_token_if_loaded(
                         http.as_ref(),
                         &auth::oauth_base_for(&base_url),
@@ -293,9 +289,7 @@ impl MapViewer {
 
     /// Per-frame upkeep, called from `render`: follows the layer being
     /// deleted from the Layers list, closes the note panel when a feature is
-    /// selected, and does what the last click asked for. (The layer is added
-    /// on top and new data layers go under it, see
-    /// `LayerManager::placement`; where the user moves it, it stays.)
+    /// selected, and does what the last click asked for.
     pub(crate) fn notes_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.notes.layer {
             if self.layer_manager.find_layer(id).is_none() {

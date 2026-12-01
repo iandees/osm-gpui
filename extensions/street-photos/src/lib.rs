@@ -104,8 +104,6 @@ impl Photo {
     }
 }
 
-// --- Neighbours ---
-
 /// Photos farther than this (metres) from the one shown are not neighbours.
 const NEIGHBOR_RANGE_M: f64 = 60.0;
 /// Closer than this, a photo is the same spot (or the photo itself).
@@ -140,14 +138,11 @@ fn quarter(bearing: f64, facing: f64) -> usize {
 }
 
 /// The photos to go to from `photo`, with the compass bearing to each. The
-/// provider's own links to the photos before and after it come first: the
-/// bearing is that of the linked photo's position when the provider gives
-/// it, else the way the camera faces (next) or the opposite (previous), a
-/// camera being taken to face along its sequence. Then, of the photos in
-/// `others`, the nearest one in each quarter around the camera (a photo with
-/// no known heading is taken to face north). A photo taken on another day
-/// counts as three times as far, so a walk along the street stays on its own
-/// pass.
+/// provider's links to the previous and next photos come first, bearing toward
+/// the linked position, else along (next) or against (previous) the camera
+/// heading. Then the nearest photo of `others` in each quarter around the
+/// camera (no heading means north). A photo taken on another day counts as
+/// three times as far, so a walk along the street stays on its own pass.
 pub fn neighbors(photo: &Photo, others: &[&Photo]) -> Vec<Neighbor> {
     let facing = f64::from(photo.heading.unwrap_or(0.0));
     let mut out: Vec<Neighbor> = Vec::new();
@@ -197,8 +192,6 @@ pub fn neighbors(photo: &Photo, others: &[&Photo]) -> Vec<Neighbor> {
     }));
     out
 }
-
-// --- Map tiles ---
 
 /// A Web Mercator map tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -285,8 +278,6 @@ pub fn expand(b: &Bounds, factor: f64) -> Bounds {
     }
 }
 
-// --- Dates ---
-
 /// `YYYY-MM-DD` (UTC) from Unix milliseconds, rounding toward the earlier day.
 pub fn date_from_millis(ms: i64) -> String {
     // Howard Hinnant's civil-from-days.
@@ -302,8 +293,6 @@ pub fn date_from_millis(ms: i64) -> String {
     let y = if m <= 2 { y + 1 } else { y };
     format!("{y:04}-{m:02}-{d:02}")
 }
-
-// --- Providers ---
 
 /// One provider of street-level photos.
 pub trait Source {
@@ -389,7 +378,6 @@ impl<S: Source> Photos<S> {
         self.shown
     }
 
-    /// Show Photos.
     pub fn show(&mut self) -> osm::Result<()> {
         self.shown = true;
         osm::set_command_checked(TOGGLE_COMMAND, true);

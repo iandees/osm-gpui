@@ -245,12 +245,10 @@ impl RestoreDialog {
         &self.items
     }
 
-    /// Press Restore.
     pub fn press_restore(&mut self, cx: &mut Context<Self>) {
         cx.emit(DialogEvent::Restore);
     }
 
-    /// Press Discard.
     pub fn press_discard(&mut self, cx: &mut Context<Self>) {
         cx.emit(DialogEvent::Discard);
     }

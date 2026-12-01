@@ -2,15 +2,10 @@
 //! carriageways, sidewalks, fences). Pure geometry; the selection action and
 //! its dialog live in the binary crate.
 //!
-//! The work is done in a local metric plane around the way (see
-//! [`LocalProjection`]), so "5 m" means 5 m on the ground. Each segment is
-//! shifted sideways; consecutive shifted segments are joined where their
-//! lines meet (a miter). On the outside of a bend, a miter whose tip would
-//! stick out further than [`MITER_LIMIT`] times the offset is replaced by a
-//! bevel (two points, one per shifted segment), so a sharp turn never makes
-//! the line shoot off. On the inside of a bend the shifted segments cross;
-//! the crossing is the join, or, when a segment is too short for that, the
-//! small loop it leaves behind is cut out afterwards (see [`remove_loops`]).
+//! The work is done in a local metric plane ([`LocalProjection`]), so "5 m" means 5 m on the
+//! ground. Shifted segments are joined with a miter; on the outside of a bend, a miter longer
+//! than [`MITER_LIMIT`] times the offset becomes a bevel. On the inside the shifted segments
+//! cross, and any loop left by a too-short segment is cut out by [`remove_loops`].
 
 use crate::geometry::{mean_point, LatLon, LocalProjection};
 

@@ -176,14 +176,10 @@ impl OsmLayer {
                     }
                 }
 
-                // Re-paint the way's vertex markers on top of the highlight
-                // strokes above — otherwise they fully cover the node-marker
-                // quads painted earlier in `render_canvas`, hiding the way's
-                // vertices. This also shows a highlighted way's vertices at
-                // zooms where plain vertices are otherwise hidden.
-                // Hover and relation members repaint only the markers the
-                // zoom rule shows (the ones that can be targeted); a
-                // selected way shows all of its vertices.
+                // Re-paint the way's vertex markers, which the highlight
+                // strokes above cover. Hover and relation members repaint
+                // only the markers the zoom rule shows (the targetable ones);
+                // a selected way shows all of its vertices.
                 let zoom = viewport.zoom_level();
                 // The hovered way is the preview way: its vertices that are
                 // not otherwise shown get the small preview dot (the

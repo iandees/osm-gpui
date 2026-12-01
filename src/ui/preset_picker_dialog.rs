@@ -1,7 +1,5 @@
-//! Modal dialog to search vendored iD tagging schema presets and apply the
-//! matched tags to the single currently-selected feature — lets a user
-//! deliberately change a feature's type, not just accept whatever
-//! `PresetIndex::match_feature` auto-matched.
+//! Modal dialog to search vendored iD tagging schema presets and apply one to
+//! the single selected feature, deliberately changing its type.
 
 use crate::tags::Tags;
 use gpui::{
@@ -32,11 +30,9 @@ fn icon_for_preset(icon_name: Option<&str>, geometry: Geometry) -> Option<gpui::
     crate::presets::icon_path_or_fallback(icon_name, geometry)
 }
 
-/// Build the compact tag preview shown in a result row, e.g.
-/// "amenity=cafe, cuisine=coffee_shop" — up to `PREVIEW_TAG_COUNT` tags,
-/// sorted by key for determinism. Same as
-/// `crate::ui::nsi_dialog::format_tag_preview`, which takes an `NsiEntry`
-/// rather than a tag map.
+/// The compact tag preview shown in a result row, e.g.
+/// "amenity=cafe, cuisine=coffee_shop": up to `PREVIEW_TAG_COUNT` tags,
+/// sorted by key. (`nsi_dialog::format_tag_preview` is the `NsiEntry` twin.)
 pub fn format_tag_preview(tags: &Tags) -> String {
     let mut kv: Vec<(&String, &String)> = tags.iter().collect();
     kv.sort_by(|a, b| a.0.cmp(b.0));

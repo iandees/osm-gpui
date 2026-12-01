@@ -1,18 +1,12 @@
 //! The tags of one OSM element: a set of key/value pairs with unique keys and
 //! no inherent order.
 //!
-//! The data model has always held tags in a hash map, and everything that
-//! needs an order (XML and osmChange output, the tag table, undo snapshots,
-//! the clipboard) sorts by key at the point of use. `Tags` keeps exactly that
-//! contract: [`Tags::iter`] visits pairs in unspecified order, and
-//! [`Tags::sorted`] / [`Tags::to_sorted_vec`] give the deterministic key order.
-//! Two `Tags` are equal when they hold the same pairs, whatever order they
-//! were built in.
+//! [`Tags::iter`] visits pairs in unspecified order; anything that needs an order (XML output,
+//! the tag table, undo snapshots, the clipboard) uses [`Tags::sorted`] / [`Tags::to_sorted_vec`].
+//! Two `Tags` are equal when they hold the same pairs, whatever order they were built in.
 //!
-//! Keys and values stay plain `String`s. Rows being edited in the tag table
-//! (ordered, possibly with duplicate or empty keys) and lists of tag changes
-//! are not an element's tags and keep their own pair-vector shape; convert at
-//! the boundary with [`Tags::from_pairs`] and [`Tags::to_sorted_vec`].
+//! Tag-table rows (ordered, possibly duplicate or empty keys) and lists of tag changes keep their
+//! own pair-vector shape; convert with [`Tags::from_pairs`] and [`Tags::to_sorted_vec`].
 
 use serde::de::{Deserialize, Deserializer};
 use serde::ser::{Serialize, SerializeMap, Serializer};

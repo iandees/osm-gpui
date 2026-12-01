@@ -17,11 +17,9 @@ use crate::{tr, tr_count};
 /// The most rows drawn; the rest are summarised as "and N more".
 pub const MAX_ROWS: usize = 200;
 
-/// What identifies a finding across re-runs of the validator: its check and
-/// the objects it concerns, and for an imported rule's finding which rule it
-/// is (`Finding::origin`; `0` for built-in checks). (Not the message of a
-/// built-in check, which can change as the object does, and not the row
-/// position, which shifts as other problems are fixed.)
+/// What identifies a finding across re-runs of the validator: its check, its objects and
+/// `Finding::origin` (`0` for built-in checks). Not the message or row position, which change as
+/// objects are edited and problems fixed.
 pub type FindingKey = (&'static str, Vec<FeatureRef>, u64);
 
 /// The objects of `entry` as references into its layer.

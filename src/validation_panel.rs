@@ -102,9 +102,8 @@ impl MapViewer {
     }
 
     /// Tools > Validate: run the checks and show the section, whatever the
-    /// result. It is collapsed (its header carries the counts) until the user
-    /// expands it, and stays as the user left it for the rest of the session
-    /// (a later Validate does not change it).
+    /// result. It starts collapsed (its header carries the counts) and a later
+    /// Validate keeps whatever state the user left it in.
     pub(crate) fn show_validation(&mut self, cx: &mut Context<Self>) {
         let report = self.validation_report();
         self.set_status(if report.checked_changes {
@@ -151,8 +150,7 @@ impl MapViewer {
 
     /// Called every frame: when the edited data changed since the section was
     /// last filled, schedule one refresh [`REFRESH_DELAY`] after the last
-    /// change. A burst of edits keeps pushing that back, and the work is
-    /// skipped if the data is back where the last run saw it.
+    /// change (debounced).
     pub(crate) fn watch_validation(&mut self, cx: &mut Context<Self>) {
         let signal = self.validation_signal();
         let Some(panel) = self.validation.as_mut() else {

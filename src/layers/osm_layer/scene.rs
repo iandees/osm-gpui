@@ -26,13 +26,9 @@ pub(super) const ARROW_HALF_LENGTH: f32 = 4.5;
 /// stroke, in pixels.
 pub(super) const ARROW_OVERHANG: f32 = 3.0;
 
-/// Minimum on-screen length (in pixels) a way segment must accumulate before
-/// it's emitted as its own quad. Segments shorter than this while zoomed out
-/// are skipped (their span just gets absorbed into the next emitted
-/// segment), cutting emitted vertices with no visible geometry change. The
-/// way's final vertex is always emitted exactly regardless of this
-/// threshold, so endpoints/junctions and hit-testing (which reads the
-/// undecimated cached geometry, not this render-only path) are unaffected.
+/// Minimum on-screen length (in pixels) a way segment must accumulate before it's emitted as its
+/// own quad; shorter spans are absorbed into the next segment. The way's final vertex is always
+/// emitted, and hit-testing reads the undecimated geometry, so neither is affected.
 pub(super) const MIN_SEGMENT_PX: f32 = 1.0;
 
 /// Below this zoom the way pass draws coarser (see `WayLod`): a longer
@@ -73,15 +69,9 @@ pub(super) const SKIP_BELOW_PX: f32 = 0.75;
 /// fill (its outline covers it).
 pub(super) const TINY_FILL_BELOW_PX: f32 = 2.0;
 
-/// Decide which segments of an already-projected screen-space polyline to
-/// actually emit: skip interior vertices until the pending segment (measured
-/// from the last emitted "anchor" point) has accumulated at least `min_px`
-/// screen pixels, but always emit a final segment ending at the last point
-/// so way endpoints are never rounded away. Returns `(anchor_idx, end_idx)`
-/// pairs indexing into `pts`.
-///
-/// Pure/allocation-light and independent of `Window`/`Path` so it can be
-/// unit-tested directly.
+/// Decide which segments of a projected screen-space polyline to emit: skip interior vertices
+/// until the segment from the last emitted anchor reaches `min_px`, but always emit a final
+/// segment ending at the last point. Returns `(anchor_idx, end_idx)` pairs indexing into `pts`.
 #[cfg(test)]
 pub(super) fn decimate_segments(pts: &[Point<Pixels>], min_px: f32) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
@@ -608,24 +598,16 @@ impl OsmLayer {
         }
         crate::frame_stats::lap("osm.way_fill_build", fs_phase);
 
-        // Ways: bbox-cull in Mercator space, then batch visible ways by
-        // stroke colour. Vertex lookup is a single contiguous slice per way
-        // (`way_vertices[i]`) — no HashMap indirection.
+        // Ways: bbox-cull in Mercator space, then batch visible ways by stroke colour.
         //
-        // Each segment is emitted as two raw triangles (an oriented quad)
-        // pushed directly into the group's `Path`, bypassing
-        // `PathBuilder::stroke`'s Lyon tessellation pass entirely — that
-        // tessellator dominated frame time, since it reruns from scratch
-        // every repaint (e.g. every mouse-move while panning). Joins and end
-        // caps are built by hand in `way_stroke` (mitered where possible,
-        // which costs no extra vertices) for strokes wide enough to show
-        // them, at the editing zooms only.
+        // Each segment is emitted as two raw triangles pushed directly into the batch's `Path`,
+        // bypassing `PathBuilder::stroke`'s Lyon tessellation, which dominated frame time since it
+        // reruns every repaint. Joins and caps are built by hand in `way_stroke`, at the editing
+        // zooms only.
         //
-        // One path per stroke *colour*, whatever the width: every extra path
-        // is rasterised and composited over its whole bounding box by the
-        // GPU (a dozen near-screen-sized paths cost more than a million
-        // vertices), and a width is only the half-width of each segment's
-        // quad.
+        // One path per stroke *colour*, whatever the width: every extra path is rasterised and
+        // composited over its whole bounding box by the GPU (a dozen near-screen-sized paths cost
+        // more than a million vertices).
         let mut stroke_index: HashMap<(i32, u32), usize> = HashMap::new();
         let mut strokes: Vec<Batch> = Vec::new();
         // Consecutive ways mostly share a style, so remember the last lookup.
@@ -687,10 +669,7 @@ impl OsmLayer {
                 continue;
             }
 
-            // Style is resolved when the way is loaded or edited
-            // (`compute_way_tables`/`reproject_way`/`set_stylesheet`), not
-            // here — no stylesheet lookup or tags HashMap access in this
-            // per-frame loop.
+            // Style is resolved when the way is loaded or edited, never in this per-frame loop.
             let style = at_zoom(self.render.way_styles[i]);
             if !dragging && !lod.strokes(style.width) {
                 ways_skipped += 1;
@@ -802,20 +781,11 @@ impl OsmLayer {
                 continue;
             }
 
-            // Decimate: skip segments under the minimum screen length while
-            // zoomed out, but always emit a segment ending at the way's
-            // final projected vertex so junctions/endpoints are never
-            // rounded away. This is purely a rendering optimization —
-            // `way_vertices` (read by hit-testing and selection highlight)
-            // is untouched.
             decimate_into(&scratch_pts, min_segment_px, &mut segs);
 
-            // The merged polyline (the anchors of `segs`, in order), stroked
-            // as one: with joins at its bends and caps at its ends when the
-            // stroke is wide enough to show them (see `way_stroke`), never
-            // in the coarse zoom path or for a collapsed way.
-            // Ways a few pixels across (most buildings at zoom 16) are too
-            // small for a bend to show, and are the bulk of the cost.
+            // The merged polyline is stroked with joins and caps only when wide enough to show
+            // them, never when coarse or collapsed. Ways a few pixels across (most buildings at
+            // zoom 16) are too small for a bend to show, and are the bulk of the cost.
             let shaped_lod = !lod.coarse
                 && detail == WayDetail::Full
                 && (dragging

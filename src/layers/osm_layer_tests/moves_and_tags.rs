@@ -322,15 +322,9 @@ fn drag_preview_does_not_mutate_data() {
     );
 }
 
-/// Mutations now go through `Arc::make_mut` instead of always deep-
-/// cloning `OsmData` — but that must not change observable data-sharing
-/// semantics. A snapshot `Arc<OsmData>` taken *before* an edit (e.g. via
-/// `get_osm_data`, exactly like an in-flight background save/export
-/// would hold) still sees the pre-edit state afterward: `make_mut`
-/// clones once, transparently, the moment it discovers a second live
-/// `Arc` reference, so old snapshots are never mutated out from under
-/// their holder. This is the same snapshot isolation the old
-/// always-clone code gave by construction.
+/// Mutations go through `Arc::make_mut`, so a snapshot `Arc<OsmData>` taken
+/// before an edit (as an in-flight save/export holds) must still see the
+/// pre-edit state: `make_mut` clones when it finds a second live reference.
 #[test]
 fn snapshot_taken_before_edit_is_unaffected_by_make_mut() {
     let n1 = OsmNode {
@@ -343,9 +337,7 @@ fn snapshot_taken_before_edit_is_unaffected_by_make_mut() {
     let data = data_with(vec![n1], vec![]);
     let mut layer = OsmLayer::new_with_data(LayerId(1), "L", data);
 
-    // Take a snapshot Arc *before* the edit — a second live reference to
-    // the same underlying OsmData, exactly the case make_mut must clone
-    // for rather than mutate in place.
+    // A second live reference, taken before the edit.
     let snapshot = layer.get_osm_data().unwrap();
     assert_eq!(
         snapshot.nodes.get(&NodeId(1)).map(|n| (n.lat, n.lon)),
@@ -362,8 +354,7 @@ fn snapshot_taken_before_edit_is_unaffected_by_make_mut() {
         updated.nodes.get(&NodeId(1)).map(|n| (n.lat, n.lon)),
         Some((41.0, -75.0))
     );
-    // ...but the old snapshot, held separately, still sees the original
-    // position: it was never mutated in place.
+    // ...but the old snapshot still sees the original position.
     assert_eq!(
         snapshot.nodes.get(&NodeId(1)).map(|n| (n.lat, n.lon)),
         Some((40.0, -74.0))
@@ -464,9 +455,7 @@ fn commit_node_moves_updates_both_referencing_ways_and_indices() {
         assert!((my - new_my).abs() < 1e-6);
     }
 
-    // hit_test at the NEW location finds node 1 (and, via node priority,
-    // stops there — but the way-vertex assertions above already prove
-    // the way geometry moved too).
+    // hit_test at the NEW location finds node 1.
     layer.set_highlight(&[FeatureRef {
         layer_id: LayerId(1),
         kind: FeatureKind::Way,
@@ -494,13 +483,9 @@ fn commit_node_moves_updates_both_referencing_ways_and_indices() {
 
 #[test]
 fn adjacent_closed_ways_sharing_two_nodes_keep_node_to_ways_consistent() {
-    // Two closed ways (rings) sharing an edge (nodes 1 and 2), mimicking
-    // two adjacent building/parcel polygons. Each way's node list closes
-    // the ring by repeating its first node id as its last id, so node 1
-    // appears twice in way_a's own node list and node 2 appears twice in
-    // way_b's — this is exactly the shape that exposed a duplicate/
-    // dropped `node_to_ways` entry bug when one of the two ways is
-    // dragged and the move is committed.
+    // Two closed rings sharing the edge 1-2, like adjacent buildings. Each
+    // ring repeats its first node as its last, the shape that once produced
+    // duplicate/dropped `node_to_ways` entries after a committed drag.
     let n1 = OsmNode {
         id: NodeId(1),
         lat: 40.0,
@@ -567,9 +552,7 @@ fn adjacent_closed_ways_sharing_two_nodes_keep_node_to_ways_consistent() {
         "way B's bbox should update"
     );
 
-    // Every node id must map to exactly the way indices that actually
-    // reference it, with no duplicates and none dropped, despite each
-    // way listing its ring-closing node twice.
+    // Every node maps to exactly the ways that reference it, once each.
     let ways_of = |id: i64| -> Vec<usize> {
         let mut v: Vec<usize> = layer.derived.node_to_ways.ways(NodeId(id)).collect();
         v.sort_unstable();

@@ -331,8 +331,6 @@ impl MapViewer {
         cx.notify();
     }
 
-    // ------------------------------------------------------ script ops
-
     pub(crate) fn script_history(
         &mut self,
         cmd: osm_gpui::script::HistoryCmd,

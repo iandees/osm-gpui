@@ -50,10 +50,9 @@ fn empty_tags() -> Tags {
 }
 
 /// A single 2-node way `10 = [1, 2]`, both nodes at `center_lat`, lon
-/// `center_lon - 0.001` / `+ 0.001` — a flat horizontal line through the
-/// viewport's center at zoom 18 (matches the convention used by
-/// `OsmLayer`'s own tests in `src/layers/osm_layer/`). Everything has
-/// version 1, unlike `test_support::Build`'s version 3.
+/// `center_lon -/+ 0.001`: a horizontal line through the viewport's center (as
+/// in `OsmLayer`'s own tests). Everything has version 1, unlike
+/// `test_support::Build`'s version 3.
 fn way_fixture(center_lat: f64, center_lon: f64) -> OsmData {
     let n1 = OsmNode {
         id: NodeId(1),
@@ -88,10 +87,9 @@ fn way_fixture(center_lat: f64, center_lon: f64) -> OsmData {
     }
 }
 
-/// Builds a `MapViewer` in a headless test window, viewport centered on
-/// `way_fixture`'s line (so screen `(400, 300)` lands exactly on it, per
-/// the same convention as `OsmLayer`'s own tests), with one active OSM
-/// layer containing that fixture, in Add mode.
+/// A `MapViewer` in a headless test window, in Add mode, with one active OSM
+/// layer holding `way_fixture`, centered so screen `(400, 300)` lands on the
+/// line.
 fn setup(cx: &mut TestAppContext) -> gpui::WindowHandle<MapViewer> {
     osm_window(cx, "L", way_fixture(CENTER_LAT, CENTER_LON), EditMode::Add)
 }

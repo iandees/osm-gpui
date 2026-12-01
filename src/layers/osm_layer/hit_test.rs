@@ -111,11 +111,9 @@ impl OsmLayer {
         best.map(|(_, id)| id)
     }
 
-    /// Find the way segment nearest `screen_pt`, within `tol_px`, returning
-    /// `(way_id, node_id_a, node_id_b, segment_index)` for its two endpoints
-    /// (in the way's node-list order) if within tolerance. Used by Extrude
-    /// mode, which needs the segment's endpoints rather than just a
-    /// `FeatureRef` to the whole way (unlike `hit_test`).
+    /// Find the way segment nearest `screen_pt` within `tol_px`, as
+    /// `(way_id, node_id_a, node_id_b, segment_index)` with the endpoints in
+    /// node-list order. Used by Extrude mode, which needs the segment.
     pub fn hit_test_segment(
         &self,
         viewport: &Viewport,
@@ -179,9 +177,7 @@ impl OsmLayer {
     }
 
     /// Like `hit_test_segment`, but also returns the nearest point on the
-    /// winning segment as a position — the coordinates a snapped node
-    /// should adopt. Shares the same rtree query and per-segment loop; see
-    /// `hit_test_segment`'s doc comment for the shared parameters.
+    /// winning segment: the coordinates a snapped node should adopt.
     pub fn snap_to_way(
         &self,
         viewport: &Viewport,
@@ -252,11 +248,9 @@ impl OsmLayer {
     ) -> Vec<HitCandidate> {
         const NODE_TOL: f32 = node_markers::FULL_HIT_RADIUS;
         const WAY_TOL: f32 = WAY_HIT_TOL;
-        // Generous multiplier on the query envelope vs. the exact pixel
-        // tolerance above: the R-tree query is only a coarse candidate
-        // filter, the refinement loops below do the exact distance check,
-        // so over-including candidates costs a little extra refinement work
-        // but never causes a missed hit.
+        // The R-tree query is only a coarse candidate filter (the loops below
+        // check exact distance), so a generous envelope costs a little extra
+        // work but never misses a hit.
         const ENVELOPE_PAD_FACTOR: f32 = 4.0;
 
         if self.store.osm_data.is_none() {
@@ -343,13 +337,10 @@ impl OsmLayer {
             return node_hits;
         }
 
-        // Phase 2: ways within WAY_TOL. Candidates come from the way-bbox
-        // R-tree, queried with `locate_in_envelope_intersecting`, not
-        // `locate_in_envelope` (which wants the bbox fully CONTAINED in the
-        // envelope: right for box-select, wrong here, since a long way's bbox
-        // is much bigger than the click envelope even when the click lands on
-        // the way). An intersection is guaranteed whenever the closest point
-        // on the way is within `pad` of the click, since pad >= WAY_TOL.
+        // Phase 2: ways within WAY_TOL, from the way-bbox R-tree. This uses
+        // `locate_in_envelope_intersecting`, not `locate_in_envelope` (bbox
+        // fully contained: right for box-select, wrong for a long way's bbox
+        // around a click). Since pad >= WAY_TOL, any hit way intersects.
         let mut way_hits: Vec<HitCandidate> = Vec::new();
         for item in self
             .derived

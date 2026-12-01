@@ -185,12 +185,10 @@ impl MapLayer for ExtensionLayer {
         let (w, h) = frame.view_size();
         self.store.with(|markers| {
             let dense = markers.len() > DENSE_MARKERS;
-            // The many unselected markers are batched into a few raw-triangle
-            // paths (one white halo path, one fill path per colour) instead
-            // of up to four tessellated paths each; with thousands of photos
-            // in view that was the frame's whole budget. Halos go below all
-            // fills. The selected markers are few: they are drawn one by one
-            // afterwards, on top.
+            // Unselected markers are batched into a few raw-triangle paths (one
+            // halo path, one fill path per colour): tessellated paths per marker
+            // ate the whole frame budget with thousands in view. Halos go below
+            // all fills; the few selected markers are drawn afterwards, on top.
             let mut halos = PathBatch::new();
             let mut fills: Vec<(u32, PathBatch)> = Vec::new();
             let mut selected: Vec<(&Marker, f32, f32)> = Vec::new();

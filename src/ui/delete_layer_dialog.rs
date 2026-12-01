@@ -61,7 +61,6 @@ impl DeleteLayerDialog {
         self.pending
     }
 
-    /// The message text.
     pub fn message(&self) -> String {
         tr_count!(
             "dialog.delete_layer.body",
@@ -76,7 +75,6 @@ impl DeleteLayerDialog {
         cx.emit(DialogEvent::Confirmed(self.layer));
     }
 
-    /// Press Cancel.
     pub fn press_cancel(&mut self, cx: &mut Context<Self>) {
         cx.emit(DialogEvent::Cancelled);
     }

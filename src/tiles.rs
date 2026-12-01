@@ -54,9 +54,8 @@ impl TileCoord {
         })
     }
 
-    /// Position of this tile within its parent's 2×2 grid.
-    /// Returns (column, row) where each is 0 or 1:
-    /// (0, 0) = top-left, (1, 0) = top-right, (0, 1) = bottom-left, (1, 1) = bottom-right.
+    /// Position of this tile within its parent's 2×2 grid as (column, row), each 0 or 1;
+    /// (0, 0) is top-left.
     pub fn quadrant_in_parent(&self) -> (u32, u32) {
         (self.x % 2, self.y % 2)
     }
@@ -114,11 +113,9 @@ pub fn quadkey(tile: &TileCoord) -> String {
 
 /// Substitute tile placeholders in a URL template.
 ///
-/// Supports `{z}` / `{zoom}`, `{x}`, `{y}`, the TMS-flipped `{-y}`, `{quadkey}`
-/// (Bing's tile addressing), and
-/// `{switch:a,b,c}` / `{s}` subdomain placeholders. A `{s}` placeholder is
-/// only substituted when a `{switch:...}` list also appears in the template
-/// (that list becomes the subdomain pool); otherwise `{s}` is left as-is.
+/// Supports `{z}` / `{zoom}`, `{x}`, `{y}`, the TMS-flipped `{-y}`, `{quadkey}` (Bing), and
+/// `{switch:a,b,c}` / `{s}` subdomain placeholders. `{s}` is only substituted when a
+/// `{switch:...}` list also appears in the template; otherwise it is left as-is.
 /// `{bbox-epsg-3857}` becomes the tile's Web Mercator box as
 /// `min_x,min_y,max_x,max_y` in metres, for servers that render an image of
 /// any box asked for (WMS, ArcGIS `export`).

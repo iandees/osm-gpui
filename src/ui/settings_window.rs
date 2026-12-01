@@ -33,11 +33,9 @@ enum LoginState {
     Error(SharedString),
 }
 
-/// Emitted by `SettingsWindow` when a change needs to propagate outside
-/// this window — e.g. rebinding the live `gpui` keymap and refreshing the
-/// native menu's shortcut labels, both of which require the concrete
-/// `Action` types that only the binary crate (`src/main.rs`/`src/menu.rs`)
-/// has access to.
+/// Emitted by `SettingsWindow` when a change must propagate outside this
+/// window, e.g. rebinding the keymap, which needs the concrete `Action` types
+/// only the binary crate has.
 pub enum SettingsEvent {
     /// The close button or Escape.
     Closed,
@@ -517,10 +515,9 @@ impl SettingsWindow {
     }
 
     /// Load the style at `location` (`None` is the built-in style) off the UI
-    /// thread and, if it parses, make it the active one. A style that cannot
-    /// be read or parsed is reported and the current style stays in use.
-    /// When `add` is set a successfully loaded style is also remembered in
-    /// the list.
+    /// thread and, if it parses, make it active (and, with `add`, remember it
+    /// in the list). On failure the error is reported and the current style
+    /// stays.
     fn activate_map_style(&mut self, location: Option<String>, add: bool, cx: &mut Context<Self>) {
         self.map_style_error = None;
         let Some(loc) = location else {
@@ -1999,8 +1996,6 @@ fn render_shortcut_row(
 /// How many characters of a tile URL a row shows before eliding the middle.
 const URL_PREVIEW_CHARS: usize = 34;
 
-/// `text` shortened to at most `max` characters by replacing its middle with
-/// an ellipsis, so both the host and the placeholders at the end stay visible.
 /// Whether a shortcut row matches the lowercase filter `query`: any of its
 /// label, category heading or key combination contains it.
 fn shortcut_matches(query: &str, label: &str, category: &str, spec: &str) -> bool {
@@ -2009,6 +2004,8 @@ fn shortcut_matches(query: &str, label: &str, category: &str, spec: &str) -> boo
         .any(|text| text.to_lowercase().contains(query))
 }
 
+/// `text` shortened to at most `max` characters by replacing its middle with
+/// an ellipsis, so both the host and the placeholders at the end stay visible.
 fn truncate_middle(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max || max < 3 {

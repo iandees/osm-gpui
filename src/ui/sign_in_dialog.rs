@@ -1,6 +1,6 @@
 //! Modal dialog shown when the user needs to be signed in (to upload, write
-//! notes) and is not. The primary button asks the
-//! host to open Settings (where sign-in lives); Escape cancels.
+//! notes) and is not. The primary button asks the host to open Settings (where
+//! sign-in lives); Escape cancels.
 
 use crate::tr;
 use crate::ui::modal;

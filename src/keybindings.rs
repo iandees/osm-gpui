@@ -1,17 +1,12 @@
 //! Canonical table of user-customizable keyboard shortcuts, and helpers to
 //! resolve a shortcut's effective (possibly user-overridden) key spec.
 //!
-//! The entries here split into two groups, both driven by the same
-//! `AppSettings.keybindings` override map, but consumed differently:
-//! - The non-`Modes` entries correspond to gpui `Action` structs
-//!   defined in the binary crate (`src/main.rs`) and are turned into real
-//!   `gpui::KeyBinding`s there (this module can't reference those `Action`
-//!   types — they live in a different crate).
+//! Both groups of entries use the `AppSettings.keybindings` override map:
+//! - Most correspond to gpui `Action`s in the binary crate (`src/main.rs`),
+//!   which turns them into `gpui::KeyBinding`s.
 //! - The `Modes` and `Actions` entries are unmodified single letters, matched
-//!   directly against `KeyDownEvent.keystroke.key` in the map canvas's
-//!   `on_key_down` handler (`src/main.rs`), never registered as
-//!   `KeyBinding`s (an unmodified-letter `KeyBinding` would fire even while
-//!   a text input elsewhere in the app has focus).
+//!   in the map canvas's `on_key_down` handler instead: an unmodified-letter
+//!   `KeyBinding` would fire even while a text input has focus.
 
 use crate::settings_store::AppSettings;
 use gpui::SharedString;
@@ -48,11 +43,10 @@ impl ShortcutCategory {
     }
 }
 
-/// One customizable shortcut: a stable id (used as the
-/// `AppSettings.keybindings` key), its built-in default keystroke spec, and
-/// which category it's grouped under in the Settings UI. Its display name is
-/// looked up by id in the message catalog (`shortcut.<id>`, see [`label`]);
-/// the id itself never changes with the language.
+/// One customizable shortcut: a stable id (the `AppSettings.keybindings`
+/// key), its default keystroke spec, and its Settings category. Its display
+/// name is looked up by id in the message catalog (`shortcut.<id>`, see
+/// [`label`]).
 ///
 /// [`label`]: ShortcutDef::label
 #[derive(Clone, Copy, Debug)]
@@ -296,8 +290,7 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
 ];
 
 /// Look up a shortcut's definition by id. Panics if `id` isn't in
-/// `SHORTCUTS` — a programmer error, since callers only ever pass ids
-/// sourced from `SHORTCUTS` itself.
+/// `SHORTCUTS`.
 pub fn def(id: &str) -> &'static ShortcutDef {
     SHORTCUTS
         .iter()
@@ -351,8 +344,7 @@ pub fn is_bare_key(spec: &str) -> bool {
 }
 
 /// If `spec` is already used by a *different* shortcut's effective
-/// binding, return that shortcut's label. Used to block duplicate
-/// assignments when recording a new shortcut.
+/// binding, return that shortcut's label.
 pub fn conflict(settings: &AppSettings, id: &str, spec: &str) -> Option<SharedString> {
     effective_bindings(settings)
         .into_iter()
@@ -566,10 +558,8 @@ mod tests {
         assert_eq!(conflict(&s, "undo", "cmd-alt-shift-z"), None);
     }
 
-    /// Resetting `mode_add` back to its default ("a") must be refused once
-    /// `mode_building` has been rebound onto "a", even though that rebind was
-    /// legal when it was made (mode_add had already vacated "a" by moving to
-    /// "c").
+    /// Resetting `mode_add` to "a" must be refused once `mode_building` has
+    /// been legally rebound onto it (after mode_add moved to "c").
     #[test]
     fn reset_would_collide_with_another_shortcuts_current_binding() {
         let s = settings_with(&[("mode_add", "c"), ("mode_building", "a")]);

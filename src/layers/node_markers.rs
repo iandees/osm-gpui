@@ -6,14 +6,12 @@
 //!
 //! * Untagged nodes that belong to a way (plain vertices) are never drawn,
 //!   at any zoom, unless they are selected or on a selected way.
-//! * Individually tagged nodes are not shown below `TAGGED_MIN_ZOOM`: at
-//!   that scale a point of interest cannot be picked out or edited, and in a
-//!   dense city their dots dominate the map. From `TAGGED_MIN_ZOOM` up to
+//! * Individually tagged nodes are not shown below `TAGGED_MIN_ZOOM`, where they
+//!   cannot be picked out and dominate a dense city. From `TAGGED_MIN_ZOOM` up to
 //!   `FULL_MIN_ZOOM` they are a tiny empty square (outline only); from
 //!   `FULL_MIN_ZOOM` they are drawn in full.
-//! * An untagged node that belongs to no way ("standalone", e.g. one just
-//!   added in Add mode) would otherwise be invisible and unselectable for
-//!   good, so it follows the tagged rule.
+//! * An untagged node that belongs to no way ("standalone") follows the
+//!   tagged rule, or it would be invisible and unselectable for good.
 //!
 //! The vertices of the way under the pointer (the "preview way") are shown,
 //! small and light, from `PREVIEW_MIN_ZOOM`, and are hover/click/drag

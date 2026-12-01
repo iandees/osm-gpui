@@ -155,9 +155,7 @@ pub trait MapLayer: Send + Sync {
 /// The type of a layer: one variant per `MapLayer` implementation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LayerKind {
-    /// Tile imagery.
     Tile,
-    /// OSM data.
     Osm,
     Notes,
     /// GPX, GeoJSON and downloaded GPS traces.
@@ -380,9 +378,7 @@ impl std::error::Error for EditError {}
 /// The vector-editing surface a layer may support: hit-testing, selection
 /// highlight, tag read/write, node moves, and create/delete. Reached from a
 /// `&dyn MapLayer`/`&mut dyn MapLayer` via `as_editable`/`as_editable_mut`.
-/// `OsmLayer` is the only implementation; layers with no editable feature
-/// data (tiles) simply don't implement this trait
-/// rather than carrying a pile of no-op overrides.
+/// `OsmLayer` is the only implementation.
 pub trait EditableLayer {
     /// Return hit candidates near a screen-space point. Implementations
     /// should only return candidates within their own tolerance.
@@ -753,8 +749,7 @@ pub struct LayerManager {
     /// every OSM layer added so their new objects never share an id and
     /// the layers can be uploaded in one changeset.
     id_floor: std::sync::Arc<std::sync::atomic::AtomicI64>,
-    /// Monotonic counter backing `alloc_id`. Starts at 1 (0 is never handed
-    /// out, so it's safe to use as a sentinel if ever needed).
+    /// Monotonic counter backing `alloc_id`. Starts at 1; 0 is never handed out.
     next_id: u64,
     /// Screen space the layers' labels share, refilled in layer order by
     /// every `render_all_labels` so labels of different layers never overlap.
@@ -903,9 +898,8 @@ impl LayerManager {
         }
     }
 
-    /// Find a layer by its exact display name. Only for the "does a singleton
-    /// layer like OSM Carto exists" checks at creation
-    /// time, when there is no id yet; everything else goes through `LayerId`.
+    /// Find a layer by its exact display name. Only for singleton checks (e.g. OSM Carto) at
+    /// creation time, when there is no id yet; everything else goes through `LayerId`.
     pub fn layer_named(&self, name: &str) -> Option<&dyn MapLayer> {
         self.layers
             .iter()
@@ -1317,14 +1311,9 @@ impl LayerManager {
 mod tests {
     use super::*;
     use crate::coordinates::LatLon;
-    // `use super::*` above also re-imports `gpui::test` (this file's
-    // top-level `use gpui::*` brings it in, and gpui re-exports
-    // `gpui_macros::test` — its own `#[gpui::test]` async-test attribute —
-    // under the plain name `test`). Left alone, every `#[test]` below
-    // silently resolves to *that* proc macro instead of the real one,
-    // which doesn't understand a plain sync fn and blows the expansion
-    // recursion limit once enough tests accumulate in this file. Shadow it
-    // back to the real one explicitly.
+    // `use super::*` re-imports gpui's `test` macro (via the top-level `use gpui::*`), so every
+    // `#[test]` below would resolve to it and blow the expansion recursion limit. Shadow it back
+    // to the real one.
     use std::prelude::v1::test;
 
     /// A `LayerManager` with one empty-data `OsmLayer` per name, in order.

@@ -592,13 +592,11 @@ pub fn place(
     place_with_lines(items, &[], fixed, prev, cfg).0
 }
 
-/// Line labels (street names) with a score of at least this are placed in the
-/// icon pass, competing with icons by priority and beating any text. The rest
-/// are placed in the text pass, competing with text by priority. The default
-/// street tiers (20..=90) are below text (400) and icons (500), so a street
-/// name yields to both unless the stylesheet gives it a `label-priority`; one
-/// between a text-only label (400) and an icon (500) beats the text but not
-/// the icon. A tie with an icon goes to the icon.
+/// Line labels (street names) scoring at least this are placed in the icon
+/// pass, competing with icons and beating any text; the rest compete with
+/// text in the text pass. Default street tiers (20..=90) are below text (400)
+/// and icons (500), so a street name yields to both unless the stylesheet
+/// sets `label-priority`. A tie with an icon goes to the icon.
 pub const LINE_ICON_PASS_SCORE: i32 = 450;
 
 /// [`place`] with line labels ranked in the same pass. `lines` are the
@@ -1555,9 +1553,9 @@ impl LabelTuning {
             })
     }
 
-    /// The knobs street names are placed and painted with. Street names do
-    /// not follow `halo_override` or `outline_max_labels` (their halo is a
-    /// cached mesh, see [`crate::layers::line_labels::MeshHalo`]); to make them follow, map those here.
+    /// The knobs street names are placed and painted with. Street names ignore
+    /// `halo_override` and `outline_max_labels`: their halo is a cached mesh
+    /// ([`crate::layers::line_labels::MeshHalo`]).
     pub fn line_knobs(&self) -> BenchKnobs {
         BenchKnobs {
             labels: self.bench.labels && self.vis.street_names,

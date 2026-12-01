@@ -57,11 +57,8 @@ fn a_way_wholly_outside_the_view_trims_to_nothing() {
 
 #[test]
 fn decimate_segments_skips_short_interior_but_keeps_endpoints() {
-    // Interior points are within 1px of each other (well under the 1.0
-    // threshold); the last point is far away. Decimation should collapse
-    // the tightly-clustered interior points but the emitted segments
-    // must still start at the true first point and end at the true
-    // last point.
+    // Interior points are within 1px of each other; the last is far away.
+    // Decimation collapses the interior but must keep the true endpoints.
     let pts = vec![
         point(px(0.0), px(0.0)),
         point(px(0.2), px(0.0)),
@@ -86,9 +83,7 @@ fn decimate_segments_skips_short_interior_but_keeps_endpoints() {
         segments
     );
 
-    // The endpoint screen positions among the emitted segments must
-    // exactly match the undecimated (raw) projected positions — no
-    // rounding/averaging, decimation only skips emitting some segments.
+    // Decimation only skips segments; it never moves the endpoints.
     let (first_anchor, _) = segments[0];
     assert_eq!(pts[first_anchor], pts[0]);
     let (_, last_end) = *segments.last().unwrap();

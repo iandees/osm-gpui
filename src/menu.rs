@@ -180,21 +180,11 @@ pub(crate) fn validate(_: &Validate, cx: &mut App) {
 }
 
 // Global fallback for the `Quit` action, registered at app startup.
-// `MapViewer::on_quit` is only reachable via the window/entity-scoped
-// `.on_action(cx.listener(...))` listener installed during `MapViewer::render`,
-// which doesn't exist until the first render pass completes -- so at cold
-// launch, before that first paint, GPUI's `App::is_action_available` (which
-// macOS's menu validation queries directly) sees no listener at all for `Quit`
-// and greys out the menu item / disables Cmd+Q. This global handler is
-// available immediately.
-//
-// This only actually runs pre-first-render (afterwards, `on_quit`'s
-// window-scoped listener handles the dispatch first and stops propagation
-// before this Bubble-phase global listener is reached). Deferred because
-// global action listeners fire while `MapViewer`'s window is still checked
-// out for its own dispatch -- the same hazard `with_map_viewer_in` exists to
-// avoid (see its note above `on_quit`); `cx.defer` waits until the window is
-// checked back in before touching it.
+// `MapViewer::on_quit` is a window-scoped listener installed during the first render, so before
+// that GPUI's `App::is_action_available` (queried by macOS menu validation) would grey out Quit
+// and Cmd+Q. After the first render `on_quit` handles the dispatch first and this never runs.
+// Deferred because global listeners fire while the map window is still checked out (see
+// `with_map_viewer_in`).
 pub(crate) fn quit(_: &Quit, cx: &mut App) {
     cx.defer(|cx| {
         if crate::has_unsaved_changes(cx) {
@@ -541,13 +531,10 @@ fn with_bare_key_hints(items: Vec<gpui::OwnedMenuItem>, cx: &App) -> Vec<gpui::O
 /// Most entries (separators and submenu rows included) a menu of the
 /// in-window bar may have for its submenus to work.
 ///
-/// gpui-component's popup menu draws a submenu inside its parent's element
-/// tree, and makes a parent scrollable once it has MORE than 20 entries
-/// (`PopupMenu::with_menu_items`); a scrollable parent clips the submenu away
-/// (documented on `PopupMenuItem::Submenu`: only supported when the parent is
-/// not `scrollable`). A long menu is therefore kept at or under the limit by
-/// moving its longest run of plain items into a submenu; that submenu is
-/// itself the scrollable leaf. The native macOS menu is not touched.
+/// gpui-component's popup menu makes a parent scrollable once it has more than 20 entries
+/// (`PopupMenu::with_menu_items`), and a scrollable parent clips its submenus away (see
+/// `PopupMenuItem::Submenu`). A long menu is therefore kept under the limit by moving its
+/// longest run of plain items into a submenu, which becomes the scrollable leaf.
 pub(crate) const IN_WINDOW_MENU_MAX_ITEMS: usize = 20;
 
 /// [`fit_owned_items`] for a top-level menu. The Imagery menu's long list gets
@@ -564,12 +551,9 @@ fn fit_owned_menu(mut menu: gpui::OwnedMenu) -> gpui::OwnedMenu {
 
 /// Make `items` work as a menu of the in-window bar: at most `limit` entries,
 /// by moving the longest run of consecutive action items into a submenu named
-/// `label` (further groups are named "More") until it fits. Submenus already in
-/// the list are fitted the same way, and one that still ends up over the limit
-/// (so it scrolls) has any submenu inside it flattened away, since a scrolling
-/// menu cannot show those. If no run of two or more actions is left to group,
-/// the submenus of the list are flattened instead: a menu that scrolls never
-/// keeps a submenu that cannot open.
+/// `label` (further groups are named "More") until it fits. Submenus are fitted the same way.
+/// A menu that still scrolls has its submenus flattened, since a scrolling menu cannot open
+/// them.
 fn fit_owned_items(
     items: Vec<gpui::OwnedMenuItem>,
     limit: usize,
@@ -769,15 +753,6 @@ pub(crate) fn in_window_menu_bar(cx: &App) -> Option<gpui::Entity<AppMenuBar>> {
     cx.try_global::<InWindowMenuBar>().map(|g| g.0.clone())
 }
 
-/// The app's menus: the single definition behind both the native macOS menu
-/// bar and the in-window bar.
-///
-/// `is_macos` selects the platform's layout. macOS gets the app-name menu with
-/// About, Settings, Services, Hide, Hide Others, Show All and Quit. Elsewhere
-/// that menu is dropped, because Hide/Hide Others/Show All/Services do nothing
-/// off macOS, and the rest moves to where Windows and Linux users look for it:
-/// Quit at the end of File, Settings at the end of Edit, About at the end of
-/// Help.
 /// The running extensions' commands for menu location `location` (see
 /// `osm_gpui::extensions::manifest::MENU_LOCATIONS`), with a separator
 /// before them when there are any.
@@ -807,6 +782,13 @@ fn extension_commands(location: &str) -> Vec<MenuItem> {
     items
 }
 
+/// The app's menus: the single definition behind both the native macOS menu
+/// bar and the in-window bar.
+///
+/// `is_macos` selects the platform's layout. macOS gets the app-name menu (About, Settings,
+/// Services, Hide..., Quit). Elsewhere that menu is dropped, since Hide/Services do nothing
+/// off macOS: Quit goes at the end of File, Settings at the end of Edit, About at the end of
+/// Help.
 fn build_menus(
     is_macos: bool,
     center: LatLon,

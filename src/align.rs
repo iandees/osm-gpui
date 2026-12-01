@@ -117,8 +117,7 @@ pub fn align_in_line(points: &[LatLon]) -> Option<Vec<LatLon>> {
 
 /// New positions for `points` (same length and order) spaced evenly on the
 /// line between the two extreme nodes, which stay where they are. The nodes
-/// keep their order along the line (ties keep input order), so the result
-/// never reorders them. Nodes off the line end up on it. `None` as for
+/// keep their order along the line (ties keep input order). `None` as for
 /// [`align_in_line`].
 pub fn distribute(points: &[LatLon]) -> Option<Vec<LatLon>> {
     let axis = axis(points)?;

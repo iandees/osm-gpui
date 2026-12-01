@@ -16,18 +16,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// What the process may do with the user's real saved state (settings, custom
-/// imagery, imagery offsets, OAuth logins, autosaves: everything under the
-/// app's config and data directories).
+/// What the process may do with the user's real saved state (everything under
+/// the app's config and data directories). Caches are not governed by it.
 ///
 /// The policy is process-wide and starts as [`Policy::Disabled`]. Only the real
 /// binary's `main()` raises it (to `Normal`, or `ReadOnly` for a scripted run),
-/// so every test binary, whether it is the library's or the binary crate's,
-/// stays at the safe default without any `cfg(test)` in the library (which
-/// would not be active when the binary's tests link the library).
-///
-/// Caches (tiles, imagery indexes) are regenerable and are not governed by the
-/// policy.
+/// so every test binary stays safe without a library `cfg(test)` (which would
+/// not be active when the binary's tests link the library).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
     /// The real saved state is neither read nor written.
@@ -149,16 +144,11 @@ impl WriteOpts {
     }
 }
 
-/// Atomically write `bytes` to `path`: write to a unique sibling temp file
-/// first, then `rename` into place. `rename` is atomic on POSIX filesystems
-/// (macOS/Linux), so concurrent writers/readers of the same path can never
-/// observe a torn/truncated file, and two concurrent writers can't stomp on
-/// each other's temp files (the temp name is uniquified by pid + thread id).
+/// Atomically write `bytes` to `path`: write a sibling temp file (named by pid +
+/// thread id, so concurrent writers don't collide), then `rename` into place,
+/// which POSIX makes atomic. Creates the parent directory if needed.
 ///
-/// Creates `path`'s parent directory if it doesn't already exist.
-///
-/// Subject to the [`Policy`]: a write to the user's real saved state that the
-/// policy forbids is skipped (and reported as `Ok`).
+/// A write the [`Policy`] forbids is skipped (and reported as `Ok`).
 pub fn write_atomic(path: &Path, bytes: &[u8], opts: WriteOpts) -> std::io::Result<()> {
     try_write_atomic(path, bytes, opts).map(|_| ())
 }
@@ -348,11 +338,8 @@ pub fn save_reporting(
     }
 }
 
-/// A process-wide, lazily-initialized, mutex-guarded in-memory cache of a
-/// value of type `T` — the pattern shared by every JSON-backed store in this
-/// app (settings, custom imagery, OAuth token bookkeeping). Callers own
-/// persistence (deciding when/where to load and save); `JsonStore` only
-/// manages the shared in-memory copy.
+/// A process-wide, lazily-initialized, mutex-guarded in-memory copy of a
+/// JSON-backed store's value. Callers decide when and where to load and save.
 pub struct JsonStore<T> {
     cell: OnceLock<Arc<Mutex<T>>>,
     /// Orders [`JsonStore::update_and_save`] calls; see there.
@@ -367,9 +354,8 @@ impl<T> JsonStore<T> {
         }
     }
 
-    /// Initialize the store with `value`. Call this once at startup; later
-    /// calls are no-ops (the first value set wins), matching `OnceLock`
-    /// semantics.
+    /// Initialize the store with `value`. Later calls are no-ops (the first
+    /// value wins).
     pub fn init(&self, value: T) {
         let _ = self.cell.set(Arc::new(Mutex::new(value)));
     }
@@ -397,17 +383,14 @@ impl<T> JsonStore<T> {
 
     /// [`JsonStore::update`], then `save` with the value as it stands after
     /// `f`, with concurrent calls serialised so the last `save` to run always
-    /// writes the latest state. Without that, two threads could each apply
-    /// their change, release the store, and write their snapshots in the
-    /// opposite order, leaving the older one on disk.
+    /// writes the latest state (otherwise two threads could write their
+    /// snapshots in the opposite order, leaving the older one on disk).
     ///
-    /// The snapshot is taken after `save_lock` is acquired, so a `save` always
-    /// sees every change applied before it, including ones from callers still
-    /// queued behind it. The store's own mutex is deliberately not held while
-    /// `save` runs: readers (the UI reads settings every frame) must not wait
-    /// on disk or keychain I/O. Lock order is `save_lock` then the store
-    /// mutex; nothing takes them the other way round, and `f` and `save` must
-    /// not call back into `update_and_save` on the same store.
+    /// The snapshot is taken after `save_lock` is acquired, so a `save` sees
+    /// every change applied before it. The store's mutex is not held during
+    /// `save`: the UI reads settings every frame and must not wait on disk or
+    /// keychain I/O. Lock order is `save_lock` then the store mutex, and `f`
+    /// and `save` must not call back into `update_and_save` on the same store.
     pub fn update_and_save<F, S>(&self, label: &str, f: F, save: S) -> Option<T>
     where
         T: Clone,
@@ -449,10 +432,9 @@ impl<T> JsonStore<T> {
         }
     }
 
-    /// Read a derived value out of the store without cloning the whole
-    /// value (useful when `T` is large, e.g. a map, and the caller only
-    /// needs one entry). Returns `None` if the store hasn't been
-    /// initialized or its mutex is poisoned (logged via `label`).
+    /// Read a derived value out of the store without cloning the whole value.
+    /// Returns `None` if the store hasn't been initialized or its mutex is
+    /// poisoned (logged via `label`).
     pub fn read<R>(&self, label: &str, f: impl FnOnce(&T) -> R) -> Option<R> {
         let store = self.cell.get()?;
         match store.lock() {
@@ -680,9 +662,8 @@ mod tests {
         assert_eq!(mode, 0o600);
     }
 
-    /// Concurrent writers to the same target path must never produce a torn
-    /// file and must never collide on each other's temp file names (the temp
-    /// name is uniquified by pid + thread id).
+    /// Concurrent writers to the same path must never produce a torn file or
+    /// collide on temp file names.
     #[test]
     fn write_atomic_concurrent_writers_never_tear() {
         let dir = tmp_dir("collision");

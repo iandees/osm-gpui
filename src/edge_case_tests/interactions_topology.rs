@@ -1,6 +1,5 @@
-//! Further situations (batch B): merge of non-neighbouring nodes, disconnect
-//! and the upload order, join with odd selections, and deleting a way that a
-//! relation lists twice.
+//! Merge of non-neighbouring nodes, disconnect and the upload order, join with odd selections,
+//! and deleting a way that a relation lists twice.
 
 use super::*;
 use osm_gpui::ids::WayId;

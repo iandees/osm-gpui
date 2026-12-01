@@ -454,7 +454,6 @@ impl UploadDialog {
         cx.notify();
     }
 
-    /// Whether this is the script-only preview.
     pub fn is_preview(&self) -> bool {
         self.preview
     }
@@ -464,7 +463,6 @@ impl UploadDialog {
         self.source.read(cx).value().to_string()
     }
 
-    /// Replace the sources text.
     pub fn set_draft_source(&self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.source
             .update(cx, |state, cx| state.set_value(text, window, cx));
@@ -806,10 +804,8 @@ impl Focusable for UploadDialog {
 }
 
 impl UploadDialog {
-    /// The validator's verdict: nothing at all when it has nothing to say
-    /// about the changes, a discreet line when it found no problems, and
-    /// otherwise the counts, a note on what blocks and a button that opens
-    /// the list in the side panel (the list itself is not shown here).
+    /// The validator's verdict: nothing when it did not check, a discreet line when it found no
+    /// problems, otherwise the counts and a button that opens the list in the side panel.
     fn render_validation(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let muted = cx.theme().muted_foreground;
         let report = &self.validation;

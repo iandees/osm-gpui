@@ -344,11 +344,8 @@ impl UndoableAction {
         self
     }
 
-    /// The features this step touched, whichever direction it is applied in.
-    /// After an undo or redo the caller selects the ones that still exist
-    /// (an undone create or a redone delete names features that are gone, so
-    /// those drop out when the caller prunes). Pure: it only reads the
-    /// recorded ids, never the layer. The result has no duplicates.
+    /// The features this step touched, whichever direction it is applied in, without duplicates.
+    /// Reads only the recorded ids, so some may no longer exist; the caller prunes those.
     pub(crate) fn affected_features(&self) -> Vec<osm_gpui::selection::FeatureRef> {
         use osm_gpui::selection::FeatureRef;
         let mut out: Vec<FeatureRef> = Vec::new();
@@ -375,10 +372,8 @@ impl UndoableAction {
         seen
     }
 
-    /// Every layer this step touches (a `MoveNodes` or `Batch` can span
-    /// several). Pure, like `affected_features`, but it also reports layers
-    /// whose part of the step names no features (an empty `per_layer` entry).
-    /// The result has no duplicates.
+    /// Every layer this step touches, without duplicates, including layers whose part names no
+    /// features.
     pub(crate) fn layers(&self) -> Vec<LayerId> {
         let mut out: Vec<LayerId> = Vec::new();
         self.collect_layers(&mut out);
@@ -486,15 +481,12 @@ impl UndoStack {
         self.cursor = self.actions.len();
     }
 
-    /// Remove every step (undoable or redoable) that touches one of
-    /// `tainted`, keeping the rest in order with the cursor still pointing
-    /// at the same place in it. Returns how many steps were removed.
+    /// Remove every step (undoable or redoable) that touches one of `tainted`, keeping the cursor
+    /// at the same place among the rest. Returns how many steps were removed.
     ///
-    /// Used when the data behind some features was replaced from outside the
-    /// history. Steps that name none of them operate on other features only
-    /// and don't depend on the removed steps, so they stay valid; any step
-    /// that does name one (a `Batch` counts if any part of it does) could
-    /// resurrect a stale version or content, so it goes.
+    /// Used when the data behind some features was replaced from outside the history: a step
+    /// naming one (a `Batch` if any part does) could resurrect stale content; the others stay
+    /// valid.
     pub(crate) fn remove_touching(&mut self, tainted: &[osm_gpui::selection::FeatureRef]) -> usize {
         let touches = |a: &UndoableAction| {
             a.affected_features()
@@ -512,21 +504,13 @@ impl UndoStack {
         before - self.actions.len()
     }
 
-    /// Remove every step (undoable or redoable) that belongs to `layer`,
-    /// keeping the rest in order with the cursor still pointing at the same
-    /// place among them. Returns how many steps were removed. Bumps the
-    /// revision.
+    /// Remove every step (undoable or redoable) that belongs to `layer`, keeping the cursor at the
+    /// same place among the rest. Returns how many steps were removed. Used when the layer is
+    /// deleted.
     ///
-    /// Used when the layer is deleted: its steps can never be applied again,
-    /// and applying one to a later layer would be worse than a no-op.
-    ///
-    /// Rule for steps spanning layers (a `MoveNodes` with several `per_layer`
-    /// lists, a `Batch` with parts in several layers): the whole step goes if
-    /// any part belongs to `layer`. Trimming only that part would leave a
-    /// step whose label, ordering assumptions (a `Batch` orders its parts so
-    /// each is valid after the previous one) and selection afterwards no
-    /// longer match what was recorded. The surviving layers' edits stay in
-    /// place; they just can't be undone from the history any more.
+    /// A step spanning layers goes whole if any part belongs to `layer`: trimming only that part
+    /// would break its label, a `Batch`'s part ordering and its selection. The other layers' edits
+    /// stay in place but can no longer be undone.
     pub(crate) fn remove_layer(&mut self, layer: LayerId) -> usize {
         let belongs = |a: &UndoableAction| a.layers().contains(&layer);
         let before = self.actions.len();

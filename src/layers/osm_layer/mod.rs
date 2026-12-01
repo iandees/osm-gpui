@@ -105,27 +105,21 @@ pub struct OsmLayer {
 /// Authoritative state: the data, its baseline and the counters edits allocate from.
 struct Store {
     osm_data: Option<Arc<OsmData>>,
-    /// The data as it was when this layer was last loaded/downloaded (or
-    /// last reconciled with a successful upload) — the stable "before"
-    /// state `diff_for_upload` compares `osm_data` against. In-place edits
-    /// only mutate `osm_data` and leave this alone.
+    /// The data as last loaded, downloaded or uploaded: the "before" state `diff_for_upload`
+    /// compares `osm_data` against. Edits leave it alone.
     original_data: Option<Arc<OsmData>>,
     /// Whether this layer has had a committed move since it was loaded.
     modified: bool,
-    /// Bumped by every change to the layer's data or to its baseline (every
-    /// edit, an undo or redo of one, a download merged in, an upload applied):
-    /// the autosave compares it with the value it last saved to tell, without
-    /// looking at the data, whether there is anything new to write.
+    /// Bumped by every change to the data or its baseline, so autosave can tell whether there is
+    /// anything new to write without looking at the data.
     revision: u64,
     /// Next id for a new node: negative (not yet uploaded) and below every
     /// node id in the data, so a reloaded file's local ids cannot collide.
     next_new_id: i64,
     /// Next id for a new way, derived from the way ids the same way.
     next_placeholder_way_id: i64,
-    /// The lowest placeholder (negative) id any layer sharing this counter
-    /// has used. New ids are allocated below it, so layers uploaded
-    /// together never hold the same placeholder. A layer outside a
-    /// `LayerManager` has a private one.
+    /// The lowest placeholder (negative) id any layer sharing this counter has used, so layers
+    /// uploaded together never share a placeholder. Private outside a `LayerManager`.
     id_floor: Arc<AtomicI64>,
     /// Stylesheet used to pick per-feature colors/weights from OSM tags.
     stylesheet: Arc<Stylesheet>,
@@ -133,43 +127,27 @@ struct Store {
 
 /// Tables derived from `Store`, read by both rendering and hit testing; the edit primitives patch them in place.
 struct Derived {
-    /// OSM way id for each entry of `way_bboxes`/`way_vertices`/`way_styles`,
-    /// aligned by index. `osm_data.ways` is a `HashMap` keyed by id (not
-    /// positionally ordered), so this is what lets index-aligned code
-    /// recover a way's id from a position in those parallel arrays.
+    /// OSM way id for each entry of `way_bboxes`/`way_vertices`/`way_styles`, aligned by index
+    /// (`osm_data.ways` is an unordered `HashMap`).
     way_ids: Vec<WayId>,
     /// Cached bboxes aligned with `osm_data.ways` by index. `None` means the
     /// way had no valid nodes and should be skipped.
     way_bboxes: Vec<Option<WayBbox>>,
-    /// Pre-projected way vertex lists (node id + Web Mercator meters),
-    /// aligned with `osm_data.ways` by index. Lets the render loop walk a
-    /// contiguous slice per way instead of doing a `HashMap::get` per node
-    /// id. The node id is carried alongside the position so the render loop
-    /// can match vertices against an active `drag_preview` set.
+    /// Pre-projected way vertex lists (node id + Web Mercator meters), aligned by index, so the
+    /// render loop avoids a `HashMap::get` per node. The id is kept to match `drag_preview`.
     way_vertices: Vec<WayGeom>,
     /// Precomputed mercator positions (+ resolved style) for every node.
     node_cache: NodeCache,
-    /// Spatial index of all nodes (mercator x/y -> node id), rebuilt whenever
-    /// data changes. Used by box-select (`hit_test_rect`) and indexed
-    /// point-click hit-testing (`hit_test`).
+    /// Spatial index of all nodes (mercator x/y -> node id), for `hit_test_rect` and `hit_test`.
     node_index: NodeGrid,
-    /// Spatial index of all way bounding boxes (mercator meters -> way id),
-    /// rebuilt whenever data changes. `locate_in_envelope` on this index
-    /// returns ways whose bbox is fully contained in the query rect, which is
-    /// exactly the "fully enclosed" box-select rule for ways. Also used as a
-    /// coarse candidate filter for indexed point-click hit-testing.
+    /// Spatial index of way bboxes (mercator meters -> way id). `locate_in_envelope` gives
+    /// exactly the "fully enclosed" box-select rule; also a candidate filter for `hit_test`.
     way_index: RTree<GeomWithData<Rectangle<[f64; 2]>, WayId>>,
     /// OSM way id -> index into `way_vertices`/`way_bboxes`/`way_styles`.
-    /// Lets `hit_test` go from an R-tree candidate (way id) straight to its
-    /// cached geometry without a linear scan of `osm_data.ways`.
     way_id_to_index: HashMap<WayId, usize>,
-    /// node id -> indices of ways (into `way_vertices`/`way_bboxes`) that
-    /// reference it; lets an edit recompute only the affected ways' caches
-    /// instead of every way.
+    /// node id -> indices of ways that reference it, so an edit recomputes only those ways.
     node_to_ways: NodeWays,
-    /// Union AABB (mercator) of every node in this layer. Used as a cheap
-    /// early-out in `render_canvas` so off-screen datasets do zero
-    /// per-vertex work. `None` when there's no data.
+    /// Union AABB (mercator) of every node, for `render_canvas`'s off-screen early-out.
     layer_bbox: Option<WayBbox>,
     /// Assembled and triangulated multipolygon relations; see [`MpCache`].
     mp: MpCache,
@@ -177,9 +155,7 @@ struct Derived {
 
 /// Caches only the render path reads.
 struct RenderCaches {
-    /// Resolved per-way style, aligned with `osm_data.ways`/`way_vertices` by
-    /// index. Resolved once (here) instead of every frame in the render
-    /// loop.
+    /// Resolved per-way style, aligned with `way_vertices` by index.
     way_styles: Vec<WayStyle>,
     /// Cached earcut triangle indices per way (into `way_vertices[i]` minus
     /// the closing duplicate), `Some` only for closed ways whose resolved
@@ -190,10 +166,8 @@ struct RenderCaches {
     /// the stylesheet has `way:in-relation` rules (see
     /// [`relation_member_ways`]) and kept current by relation edits.
     member_ways: HashSet<WayId>,
-    /// The downloaded rectangles (`OsmData::bounds`) projected to mercator,
-    /// so a frame does no trig for them. Rebuilt wherever `osm_data`'s bounds
-    /// can change: construction, `set_osm_data` (which `merge_download` ends
-    /// in) and `clear_osm_data`.
+    /// `OsmData::bounds` projected to mercator. Rebuilt wherever the bounds can change:
+    /// construction, `set_osm_data` and `clear_osm_data`.
     download_rects: Vec<crate::download_bounds::MercRect>,
     /// Sizes of last frame's way-pass batches (see `VertexHints`).
     vertex_hints: VertexHints,
@@ -305,9 +279,8 @@ fn has_new_elements(data: &OsmData) -> bool {
 }
 
 impl OsmLayer {
-    /// An empty layer using the built-in default stylesheet. For tests,
-    /// examples and benches; the app builds layers with `new_styled` and the
-    /// currently selected style.
+    /// An empty layer using the built-in default stylesheet. For tests, examples and benches; the
+    /// app uses `new_styled`.
     pub fn new(id: LayerId) -> Self {
         Self::new_styled(id, crate::style::custom::built_in())
     }
@@ -442,10 +415,9 @@ impl OsmLayer {
         }
     }
 
-    /// Build a layer from a loaded file's data together with the pending
-    /// local edits the file records (see `FileEdits`), so those edits are
-    /// still pending — and still uploadable — after a save and reopen. The
-    /// server baseline is reconstructed by `baseline_for_loaded_file`.
+    /// Build a layer from a loaded file's data and its recorded pending edits (`FileEdits`), so
+    /// they stay uploadable after a save and reopen. The baseline comes from
+    /// `baseline_for_loaded_file`.
     pub fn new_with_edits<N: Into<String>>(
         id: LayerId,
         name: N,
@@ -463,10 +435,8 @@ impl OsmLayer {
         edits: &FileEdits,
         stylesheet: Arc<Stylesheet>,
     ) -> Self {
-        // A file with no recorded edits and no locally created (negative id)
-        // elements has a baseline identical to its data. Leave the layer
-        // sharing one `Arc` for both: the first edit's `Arc::make_mut` then
-        // copies the dataset, which is when the separate baseline appears.
+        // No edits and no negative ids: the baseline equals the data, so share one `Arc`; the
+        // first edit's `Arc::make_mut` makes the copy.
         if edits.is_empty() && !has_new_elements(&osm_data) {
             let mut layer = Self::new_with_data_styled(id, name, osm_data, stylesheet);
             layer.store.revision += 1;
@@ -498,11 +468,9 @@ impl OsmLayer {
         self.store.revision += 1;
     }
 
-    /// Start merging a download without holding the layer: the returned job
-    /// snapshots the layer's data (cheap `Arc` clones) and does the merge and
-    /// the cache rebuild — the expensive, whole-layer part of
-    /// `merge_download` — wherever it is run, e.g. on a background thread.
-    /// Hand its result to `finish_download_merge` on the layer's own thread.
+    /// Start merging a download without holding the layer: the job snapshots the data (`Arc`
+    /// clones) and does the expensive merge and cache rebuild wherever it runs, e.g. a background
+    /// thread. Hand its result to `finish_download_merge`.
     pub fn begin_download_merge(&self) -> DownloadMergeJob {
         DownloadMergeJob {
             current: self.store.osm_data.clone(),
@@ -512,11 +480,8 @@ impl OsmLayer {
         }
     }
 
-    /// Install a finished `DownloadMergeJob`. Equivalent to
-    /// `merge_download` with the same data, unless the layer changed after
-    /// the job began (an edit, an undo, a new stylesheet; anything that
-    /// bumps the revision): then the result is dropped as `StaleMerge` for
-    /// the caller to redo from a fresh `begin_download_merge`.
+    /// Install a finished `DownloadMergeJob`, like `merge_download`. If the revision moved since
+    /// the job began, returns `StaleMerge` for the caller to redo.
     pub fn finish_download_merge(
         &mut self,
         merged: MergedDownload,
@@ -552,10 +517,8 @@ impl OsmLayer {
         self.store.modified
     }
 
-    /// Re-derive `is_modified` from the layer's actual difference to its
-    /// server baseline. Edits (and the undo of one) set the flag without
-    /// looking at the diff, so after an undo back to the baseline this is
-    /// what clears it.
+    /// Re-derive `is_modified` from the actual diff to the baseline. Edits and undos set the flag
+    /// without diffing, so this clears it after undoing back to the baseline.
     pub fn refresh_modified(&mut self) {
         if self.store.modified {
             self.store.modified = !self.diff_for_upload().is_empty();
@@ -590,7 +553,6 @@ impl OsmLayer {
         self.store.osm_data.clone()
     }
 
-    /// Clear the OSM data
     pub fn clear_osm_data(&mut self) {
         self.store.osm_data = None;
         self.store.original_data = None;
@@ -656,7 +618,6 @@ impl OsmLayer {
         self.store.id_floor.fetch_min(id, Ordering::Relaxed);
     }
 
-    /// Check if this layer has data
     pub fn has_data(&self) -> bool {
         self.store.osm_data.is_some()
     }
@@ -734,19 +695,10 @@ impl MapLayer for OsmLayer {
         self.build_way_scene(viewport, bounds).paint(window);
         let zoom = viewport.zoom_level();
 
-        // Nodes: iterate the flat cache (contiguous Vec) for better locality,
-        // reject offscreen ones with a mercator-space AABB test, and paint
-        // visible ones as filled quads on the canvas so we skip GPUI's
-        // per-element layout pass. Batching nodes into a single PathBuilder
-        // fill path is much slower — Lyon's fill
-        // tessellator is not tuned for thousands of tiny rectangles. (The
-        // simple markers of tagged nodes below are batched as raw triangles,
-        // with no tessellation, and are several times cheaper than quads.)
-        //
-        // Per-node style is resolved once at data-load time (see
-        // `compute_node_cache`/`commit_node_moves`/`set_stylesheet`) and
-        // just read here — no stylesheet call or tags HashMap lookup per
-        // node per frame.
+        // Nodes: walk the flat cache, cull in mercator space, and paint visible ones as canvas
+        // quads to skip GPUI's per-element layout. One PathBuilder fill path is much slower
+        // (Lyon's tessellator isn't tuned for thousands of tiny rects); simple markers below are
+        // batched as raw triangles, cheaper still. Per-node style is resolved at load time.
         let fs_phase = crate::frame_stats::start();
         let show_vertices = zoom >= VERTEX_MIN_ZOOM;
         let mut nodes_in_view = 0usize;
