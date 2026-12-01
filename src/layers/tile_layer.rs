@@ -476,6 +476,12 @@ impl MapLayer for TileLayer {
         for key in crate::tile_cache::set_wanted_tiles(&self.source_key, wanted) {
             cx.remove_asset::<crate::tile_cache::TileAsset>(&key);
         }
+        // Decoded tiles that scrolled off the map are dropped from memory (and
+        // the window's sprite atlas) once too many pile up; gpui never evicts.
+        for (key, image) in crate::tile_cache::take_unwanted_loaded_tiles() {
+            cx.remove_asset::<crate::tile_cache::TileAsset>(&key);
+            let _ = window.drop_image(image);
+        }
 
         for placed in &visible_tiles {
             let tile_coord = &placed.coord;
