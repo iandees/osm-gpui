@@ -66,7 +66,7 @@ Any web page can send a request to your own computer, so a request that would re
 | Open a file on this computer | `open_file` | yes |
 | Open data sent in the request | `load_data` | yes |
 | Add a background imagery layer | `imagery` | yes |
-| Create objects and change tags | `add_node`, `add_way`, `addtags` | yes |
+| Create objects and change tags | `add_node`, `add_way`, `addtags`, osmChange files | yes |
 
 A request that is a mix asks about the part that needs it: `load_and_zoom` with `addtags` asks (to edit data), without it does not.
 
@@ -82,9 +82,9 @@ All parameters are URL-encoded, as `encodeURIComponent` does. The responses foll
 | `load_and_zoom` | `left`, `right`, `top`, `bottom`; optional `select`, `zoom_mode`, `new_layer`, `layer_name`, `addtags`, `search`, `changeset_*` | Zooms to the box, downloads it, selects. Obeys the area limit and progress display of **Download from OSM**. |
 | `load_object` | `objects`; optional `relation_members`, `new_layer`, `layer_name`, `addtags`, `search`, `changeset_*` | Downloads the objects (a way with its nodes, a relation with its members when asked) and zooms to them. Up to 200. `referrers` is accepted and ignored. |
 | `zoom` | `left`, `right`, `top`, `bottom`; optional `select`, `zoom_mode`, `addtags`, `search`, `changeset_*` | Moves the map and selects, without downloading. |
-| `import` | `url` (**must come last**); optional `new_layer`, `layer_name`, `changeset_*` | Downloads the address (http or https; up to 256 MB, 5 minutes; progress and Cancel in the status bar) and opens it. OSM XML, PBF (also compressed), GPX and GeoJSON are recognised by name or content, so an address without an extension works. `osmChange` (`.osc`) files are not supported. A new layer by default. |
-| `open_file` | `filename`; optional `new_layer`, `layer_name`, `changeset_*` | See above. A new layer by default. |
-| `load_data` | `data` (OSM XML), optional `mime_type` (`application/x-osm+xml`), `new_layer`, `layer_name`, `changeset_*` | Up to 2 MB. A new layer by default. |
+| `import` | `url` (**must come last**); optional `new_layer`, `layer_name`, `layer_locked`, `upload_policy`, `download_policy`, `addtags`, `select`, `changeset_*` | Downloads the address (http or https; up to 256 MB, 5 minutes; progress and Cancel in the status bar) and opens it. OSM XML, PBF (also compressed), GPX, GeoJSON and osmChange are recognised by name or content, so an address without an extension works. A new layer by default. |
+| `open_file` | `filename`; same options as `import` | See above. A new layer by default. |
+| `load_data` | `data` (OSM XML or osmChange), optional `mime_type` (`application/x-osm+xml`), same options as `import` | Up to 2 MB. A new layer by default. |
 | `imagery` | `url` (**last**) or `id`; optional `title` (or `name`), `type` (`tms`, `wms`, `bing`), `min_zoom`, `max_zoom` | TMS addresses with `{zoom}` or `{z}`, `{x}`, `{y}` (or `{-y}`) and WMS addresses with `{bbox}` become a layer for this session. `id` picks an entry of the imagery list (for example `Bing`). The layer is not added to your saved custom imagery. Other parameters are ignored. |
 | `add_node` | `lat`, `lon`; optional `addtags` | Adds a node to the active layer (a new layer if there is none) as one undoable edit, and selects it. |
 | `add_way` | `way=lat,lon;lat,lon;...` (latitude first), optional `addtags` | Adds a way and its nodes as one undoable edit, and selects it. |
@@ -94,9 +94,9 @@ All parameters are URL-encoded, as `encodeURIComponent` does. The responses foll
 Shared parameters:
 
 - `new_layer` (`true`/`false`) and `layer_name`: put downloaded or opened data in a new layer with that name instead of merging into the active layer. Downloads (`load_and_zoom`, `load_object`) merge by default, opened documents get a new layer by default. `layer_locked`, `download_policy` and `upload_policy` are accepted and ignored.
-- `select`: comma-separated objects: `n123`, `node123`, `w4`, `way4`, `r5`, `relation5`, optionally with a version (`n123v2`, which names the same object; the current version is what is loaded), and `currentselection` to keep the selection. After loading, the objects found are selected; with `zoom_mode=selection` (the default) the map then zooms to them, with `zoom_mode=download` it stays on the box.
+- `select`: comma-separated objects: `n123`, `node123`, `w4`, `way4`, `r5`, `relation5`, optionally with a version (`n123v2`; see "Old versions" below; `select` ignores the version), and `currentselection` to keep the selection. After loading, the objects found are selected; with `zoom_mode=selection` (the default) the map then zooms to them, with `zoom_mode=download` it stays on the box.
 - `search`: a search query (the same syntax as **Edit > Find**) whose result becomes the selection; it replaces `select`. `searchquery` is accepted as another name.
-- `addtags`: `key=value` pairs separated by `|` (written `%7C`), applied to the selected objects (the loaded ones for `load_object`) as one undoable edit. Spaces around keys and values are dropped, a value may contain `=`, an empty value (`maxspeed=`) removes the tag, and `\|` writes a literal bar. Keys and values are at most 255 characters.
+- `addtags`: `key=value` pairs separated by `|` (written `%7C`), applied to the selected objects (the loaded ones for `load_object`; for `import`, `open_file` and `load_data`, the `select`ed objects of the new layer, or all of its objects) as one undoable edit. Because it makes edits, a request with `addtags` asks (and names the tags) unless "Create objects and change tags" is allowed. Spaces around keys and values are dropped, a value may contain `=`, an empty value (`maxspeed=`) removes the tag, and `\|` writes a literal bar. Keys and values are at most 255 characters.
 - `changeset_comment`, `changeset_source`, `changeset_hashtags` and `changeset_tags` (the `addtags` syntax; the first two win over `comment` and `source` inside it) pre-fill the upload dialog's comment and sources fields (hashtags are added to the comment) until the next upload. Other keys of `changeset_tags` are ignored. The suggestion is only a draft; you still review and press Upload.
 
 #### Sites checked against
@@ -106,7 +106,19 @@ Shared parameters:
 - **MapRoulette**: `load_and_zoom` and `zoom` with `new_layer`, `layer_name`, `changeset_comment`, `changeset_source` and `select`; `load_object` with `layer_name`; `import` of reference layers; `imagery` with `title`, `type`, `url`.
 - **Osmose**: `load_object?objects=w123`, `load_and_zoom` for an area, and `import?url=` of a relation's `.../api/0.6/relation/ID/full` or of an issue's fix (`.../api/0.3/issue/UUID/fix/N`, written unencoded). The imports ask once each; a fix file's `action="modify"` marks open as edits, as in JOSM.
 
-Not supported: `export`, `openapi.json`, layer upload policies, plugin commands (`mapwithai`, `revert_changeset`, `photo`), `referrers`, fetching a specific old version of an object, and `osmChange` files. Non-GET requests and requests whose `Host` is not loopback are refused.
+#### Change files (osmChange, `.osc`)
+
+`import`, `open_file` (`.osc`) and `load_data` accept an osmChange document, as MapRoulette sends for a task's change file. It opens as edits in a new layer: objects in `<create>` become new objects (they must have negative ids), `<modify>` elements become modified objects and `<delete>` elements become deletions, so you review them on the map and upload them like any other edit. Objects the file refers to but does not hold (the nodes of a modified way) are not fetched; download the area into the layer to fill them in. Deleted elements must be given in full. Because the result is edits, a change file needs the "Create objects and change tags" permission as well: a request that names a `.osc` file or sends osmChange asks for it up front, and one that only turns out to be a change file once downloaded asks then.
+
+#### Protected layers
+
+A layer opened by a request can be protected: `layer_locked=true` locks it against editing, `upload_policy=never` (or `block`) marks it do not upload, and `download_policy=never` (or `block`) keeps downloads from being merged into it (they get a layer of their own). The Tasking Manager sets all three on its task boundary layer. A protected layer shows a "locked" or "do not upload" badge in the Layers list. Editing a locked layer asks first ("Edit a locked layer?", naming the layer and why) and confirming unlocks it; a layer marked do not upload is never included in the upload dialog on its own: **Upload** asks ("Upload a protected layer?") and confirming lifts the mark and goes on. **Unlock Layer** in the layer's context menu lifts every protection at once. Protections are not saved with autosave or restored after a restart.
+
+#### Old versions
+
+`load_object` with a versioned id (`n123v2`, `w456v3`, `r789v1`) fetches that version from the API (`/api/0.6/<type>/<id>/<version>`) into a new layer named for it (`n123 v2`), which is locked, do not upload and not merged into. It does not become the active layer, so it never meets the current object of the same id. The API's version endpoint returns the object alone, so what it refers to is resolved like this: a node is that version; a way's nodes are each taken at the newest version that was not newer than the way version (from the node's history, two requests per node), and for a way with more than 40 nodes, or when a lookup fails, the current nodes are shown with a warning in the status bar; a relation is loaded alone, without its members (also with a warning). At most 10 old versions are loaded per request. It is a download from the OpenStreetMap server and needs only that permission.
+
+Not supported: `export`, `openapi.json`, plugin commands (`mapwithai`, `revert_changeset`, `photo`) and `referrers`. Non-GET requests and requests whose `Host` is not loopback are refused.
 
 ## 3. Add imagery
 

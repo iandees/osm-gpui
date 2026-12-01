@@ -287,6 +287,12 @@ status:
     importing: "Fernsteuerung: %{url} wird heruntergeladen …"
     data_source: "die Daten in der Anfrage"
     empty: "Fernsteuerung: %{source} enthält keine Kartendaten"
+    edit_not_allowed: "die Datei enthält Änderungen und das Ändern von Daten wurde nicht erlaubt"
+    changes_opened: "Fernsteuerung: %{name} als zu prüfende Änderungen geöffnet (%{created} erstellt, %{modified} geändert, %{deleted} gelöscht)"
+    historic_loaded: "Fernsteuerung: %{name} wird zur Referenz in einer gesperrten Ebene angezeigt"
+    historic_nodes_current: "Fernsteuerung: %{name} wird zur Referenz angezeigt; einige oder alle Knoten sind die aktuellen, nicht die der damaligen Zeit"
+    historic_members_missing: "Fernsteuerung: %{name} wird zur Referenz angezeigt; die Mitglieder sind nicht geladen"
+    historic_failed: "Fernsteuerung: %{name} konnte nicht geladen werden: %{detail}"
     import_failed: "Fernsteuerung: %{source} konnte nicht geöffnet werden: %{detail}"
     opened: "Fernsteuerung: %{name} geöffnet"
     no_layer: "Fernsteuerung: es gibt keine Datenebene, die geändert werden könnte"
@@ -1071,6 +1077,24 @@ shortcut_category:
   view: "Darstellung"
   modes: "Modi"
   actions: "Auswahlaktionen"
+
+# Eine durch eine Fernsteuerungsanfrage geschützte Ebene (gesperrt, nicht hochladen).
+layer_protection:
+  badge_locked: "gesperrt"
+  badge_no_upload: "nicht hochladen"
+  unlock: "Ebene entsperren"
+  locked_status: "Die Ebene „%{layer}“ ist gesperrt. Zum Bearbeiten bestätigen."
+  reason:
+    remote: "die Anfrage einer Webseite verlangte ihren Schutz"
+    historic: "sie zeigt eine alte Version eines Objekts als Referenz"
+  edit:
+    title: "Gesperrte Ebene bearbeiten?"
+    message: "Die Ebene „%{layer}“ ist gesperrt: %{reason}. Trotzdem bearbeiten? Bei Bestätigung wird die Ebene entsperrt."
+    confirm: "Entsperren und bearbeiten"
+  upload:
+    title: "Geschützte Ebene hochladen?"
+    message: "Diese Ebenen sind als „nicht hochladen“ markiert: %{layers}. Beim Hochladen werden ihre Änderungen an OpenStreetMap gesendet. Hochladen erlauben?"
+    confirm: "Hochladen erlauben"
 
 dialog:
   extensions:

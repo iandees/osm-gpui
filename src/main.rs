@@ -44,6 +44,7 @@ mod improve_click_tests;
 mod junction_edit;
 mod junction_view;
 mod lanes_view;
+mod layer_protection_ui;
 mod menu;
 mod menu_sync;
 mod mode_panel;
@@ -368,6 +369,15 @@ struct ToggleLayerVisibilityAction {
     index: usize,
 }
 
+/// Action to lift the protection (locked, do not upload, do not download
+/// into) of the layer at `index`, from its context menu.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = layers)]
+#[serde(deny_unknown_fields)]
+struct ClearLayerProtection {
+    index: usize,
+}
+
 /// Action to run the selection action (see `selection_actions::ACTIONS`)
 /// with the given id on the current selection. Carried by the Tools menu and
 /// the right-click context menu.
@@ -382,6 +392,27 @@ struct RunSelectionAction {
 // remembered in `Dialogs::split_target`, after asking which part keeps the
 // way's history.
 actions!(osm_gpui, [SplitWayHere]);
+
+// Opens the Remote Control consent dialog with an example request, answered
+// without effect, so scripts can look at it (the harness runs no listener).
+actions!(osm_gpui, [ShowRemoteConsentPreview]);
+
+// Opens Settings on its Editing page (where the Remote Control switches are),
+// for scripts; the menu item opens the first page.
+actions!(osm_gpui, [OpenSettingsEditing]);
+
+/// Action to protect the layer at `index` as a request of a web page would
+/// (locked, do not upload), so scripts can look at the protection.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = layers)]
+#[serde(deny_unknown_fields)]
+struct ProtectLayer {
+    index: usize,
+    #[serde(default)]
+    locked: bool,
+    #[serde(default)]
+    no_upload: bool,
+}
 
 /// Action to switch the current `EditMode`.
 #[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
@@ -3348,7 +3379,8 @@ impl MapViewer {
     /// during an upload is refused as well as undo and delete.
     fn refuse_edit_during_upload(&mut self) -> bool {
         if !osm_gpui::transfer::blocks_edits(self.transfer.as_ref()) {
-            return false;
+            // A locked layer asks for an explicit override first.
+            return self.refuse_locked_edit();
         }
         self.set_status(tr!("status.upload_blocks_edits"));
         true
@@ -3807,6 +3839,7 @@ impl MapViewer {
             open_modal(&self.dialogs.notice_dialog, cx),
             open_modal(&self.dialogs.split_way_dialog, cx),
             open_modal(&self.new_note_dialog_element(), cx),
+            open_modal(&self.dialogs.layer_protection_dialog, cx),
             // Last: a question from a web page is drawn above everything.
             open_modal(&self.dialogs.remote_consent_dialog, cx),
         ]
@@ -5472,6 +5505,18 @@ impl MapViewer {
             return;
         }
 
+        // A layer marked do not upload is never put in the dialog on its
+        // own: its owner is asked first, naming the layer and why.
+        if !preview {
+            let protected = self.protected_upload_layers();
+            if !protected.is_empty() {
+                self.dialogs.pending_protection =
+                    Some(dialogs::ProtectionPrompt::Upload(protected));
+                cx.notify();
+                return;
+            }
+        }
+
         let pending: Vec<(LayerId, osm_gpui::layers::diff::LayerDiff)> = self
             .layer_manager
             .layers()
@@ -6962,7 +7007,24 @@ impl MapViewer {
             self.create_download_layer_off_thread(Arc::new(data), Some(name), cx);
             return;
         }
-        let target = self.active_layer.and_then(|id| {
+        // A layer marked "do not download into" never takes a merge: the
+        // data gets a layer of its own.
+        let mergeable = self.active_layer.filter(|&id| {
+            !self
+                .layer_manager
+                .find_layer(id)
+                .and_then(|l| l.as_osm())
+                .is_some_and(|o| o.protection().no_download)
+        });
+        if self.active_layer.is_some() && mergeable.is_none() {
+            self.create_download_layer_off_thread(
+                Arc::new(data),
+                Some(crate::DOWNLOAD_LAYER_NAME.to_string()),
+                cx,
+            );
+            return;
+        }
+        let target = mergeable.and_then(|id| {
             let job = self
                 .layer_manager
                 .find_layer_mut(id)?
@@ -7142,6 +7204,7 @@ impl Render for MapViewer {
         self.check_for_pending_revert_dialog(window, cx);
         self.check_for_pending_notice(window, cx);
         self.sync_remote_consent(window, cx);
+        self.check_for_pending_protection(window, cx);
         self.check_for_pending_restore(window, cx);
         self.notes_frame(window, cx);
         self.todo_frame();
@@ -7682,6 +7745,18 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_download_relation_members))
             .on_action(cx.listener(Self::on_open_tag_url))
             .on_action(cx.listener(Self::on_toggle_layer_visibility))
+            .on_action(cx.listener(Self::on_clear_layer_protection))
+            .on_action(cx.listener(Self::on_protect_layer))
+            .on_action(cx.listener(Self::on_show_remote_consent_preview))
+            .on_action(cx.listener(
+                |this, _: &OpenSettingsEditing, window: &mut Window, cx: &mut Context<Self>| {
+                    this.open_settings(
+                        Some(osm_gpui::ui::settings_window::SettingsPage::Editing),
+                        window,
+                        cx,
+                    );
+                },
+            ))
             .on_action(cx.listener(Self::on_adjust_imagery_offset))
             .on_action(cx.listener(Self::on_adjust_layer_imagery_offset))
             .on_action(cx.listener(Self::on_set_gps_trace_style))

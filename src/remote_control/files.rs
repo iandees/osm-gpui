@@ -43,6 +43,7 @@ pub fn is_openable_name(name: &str) -> bool {
             .is_some_and(|stem| stem.ends_with(".osm") && stem.len() > 4)
     };
     (lower.ends_with(".osm") && lower.len() > 4)
+        || is_change_file_name(name)
         || (lower.ends_with(".pbf") && lower.len() > 4)
         || (lower.ends_with(".gpx") && lower.len() > 4)
         || (lower.ends_with(".geojson") && lower.len() > 8)
@@ -67,7 +68,8 @@ pub fn check_requested_path(raw: &str) -> Result<PathBuf, PathError> {
         .ok_or_else(|| PathError::Refused("Invalid file name".into()))?;
     if !is_openable_name(name) {
         return Err(PathError::Refused(
-            "Only .osm, .osm.pbf, .osm.bz2, .osm.gz, .gpx and .geojson files can be opened".into(),
+            "Only .osm, .osc, .osm.pbf, .osm.bz2, .osm.gz, .gpx and .geojson files can be opened"
+                .into(),
         ));
     }
     Ok(path)
@@ -158,7 +160,136 @@ pub fn fetch_limited(
 /// What a file or download turned out to hold.
 pub enum Imported {
     Osm(Box<LoadedFile>),
+    /// An osmChange file, read as edits (see [`osc_to_osm`]).
+    Changes(Box<LoadedFile>, ChangeCounts),
     Reference(ReferenceData),
+}
+
+/// How many objects of each kind of change an osmChange file holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChangeCounts {
+    pub created: usize,
+    pub modified: usize,
+    pub deleted: usize,
+}
+
+/// A name of a change file: `.osc`.
+pub fn is_change_file_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".osc") && lower.len() > 4
+}
+
+/// Whether `bytes` (a document's start) is an osmChange document.
+pub fn looks_like_change_file(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).contains("<osmChange")
+}
+
+/// An osmChange document as a JOSM-style `.osm` document: what `<create>`
+/// holds becomes new objects (they must have negative ids), `<modify>`
+/// elements get `action="modify"` and `<delete>` elements `action="delete"`.
+/// Read with the ordinary OSM reader, that is a layer whose edits are
+/// already made and can be reviewed and uploaded like any others. Objects
+/// the document refers to but does not hold (the nodes of a modified way) are
+/// not fetched; deleted elements must be given in full, as the API's own
+/// changeset downloads do.
+pub fn osc_to_osm(bytes: &[u8]) -> Result<(Vec<u8>, ChangeCounts), String> {
+    use quick_xml::events::{BytesEnd, BytesStart, Event};
+    use quick_xml::{Reader, Writer};
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Section {
+        Create,
+        Modify,
+        Delete,
+    }
+    let mut reader = Reader::from_reader(bytes);
+    let mut writer = Writer::new(Vec::new());
+    let mut section: Option<Section> = None;
+    let mut counts = ChangeCounts::default();
+    let bad = |e: quick_xml::Error| format!("Invalid osmChange document: {e}");
+    loop {
+        let event = reader.read_event().map_err(bad)?;
+        match event {
+            Event::Eof => break,
+            Event::Start(ref e) | Event::Empty(ref e) => {
+                let is_empty = matches!(event, Event::Empty(_));
+                match e.name().as_ref() {
+                    "osmChange" => {
+                        writer
+                            .write_event(Event::Start(BytesStart::from_content(
+                                "osm version=\"0.6\"",
+                                3,
+                            )))
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "create" => section = Some(Section::Create),
+                    "modify" => section = Some(Section::Modify),
+                    "delete" => section = Some(Section::Delete),
+                    name @ ("node" | "way" | "relation") => {
+                        let Some(current) = section else {
+                            return Err("An object outside create, modify and delete".into());
+                        };
+                        let mut copy = BytesStart::new(name.to_string());
+                        for attr in e.attributes() {
+                            let attr = attr.map_err(|e| e.to_string())?;
+                            match attr.key.as_ref() {
+                                "action" => {}
+                                "id" if current == Section::Create => {
+                                    let id = attr.value.clone();
+                                    if !id.trim().starts_with('-') {
+                                        return Err(
+                                            "A created object must have a negative id".into()
+                                        );
+                                    }
+                                    copy.push_attribute(attr);
+                                }
+                                _ => copy.push_attribute(attr),
+                            }
+                        }
+                        match current {
+                            Section::Create => counts.created += 1,
+                            Section::Modify => {
+                                counts.modified += 1;
+                                copy.push_attribute(("action", "modify"));
+                            }
+                            Section::Delete => {
+                                counts.deleted += 1;
+                                copy.push_attribute(("action", "delete"));
+                            }
+                        }
+                        let out = if is_empty {
+                            Event::Empty(copy)
+                        } else {
+                            Event::Start(copy)
+                        };
+                        writer.write_event(out).map_err(|e| e.to_string())?;
+                    }
+                    _ if section.is_some() => {
+                        writer
+                            .write_event(event.clone())
+                            .map_err(|e| e.to_string())?;
+                    }
+                    _ => {}
+                }
+            }
+            Event::End(ref e) => match e.name().as_ref() {
+                "osmChange" => {
+                    writer
+                        .write_event(Event::End(BytesEnd::new("osm")))
+                        .map_err(|e| e.to_string())?;
+                }
+                "create" | "modify" | "delete" => section = None,
+                _ if section.is_some() => {
+                    writer
+                        .write_event(event.clone())
+                        .map_err(|e| e.to_string())?;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    Ok((writer.into_inner(), counts))
 }
 
 /// Read `bytes` as OSM data (`.osm`, `.osm.pbf`, either compressed), GPX or
@@ -182,10 +313,14 @@ pub fn parse_bytes(
             .map_err(|e| ImportError::Format(e.to_string()))?;
             return Ok(Imported::Reference(data));
         }
-        if String::from_utf8_lossy(head).contains("<osmChange") {
-            return Err(ImportError::Format(
-                "osmChange (.osc) change files are not supported".into(),
-            ));
+        if looks_like_change_file(head) {
+            let (converted, counts) = osc_to_osm(&bytes).map_err(ImportError::Format)?;
+            let total = converted.len() as u64;
+            return match osm_file::load_reader(Cursor::new(converted), Some(total), progress) {
+                Ok(loaded) => Ok(Imported::Changes(Box::new(loaded), counts)),
+                Err(OpenError::Cancelled) => Err(ImportError::Cancelled),
+                Err(e) => Err(ImportError::Format(e.to_string())),
+            };
         }
     }
     let total = bytes.len() as u64;
@@ -407,13 +542,76 @@ mod tests {
         ));
     }
 
+    const CHANGE_FILE: &str = r#"<?xml version="1.0"?>
+<osmChange version="0.6" generator="test">
+  <create>
+    <node id="-1" lat="1.5" lon="2.5" version="1"><tag k="amenity" v="bench"/></node>
+    <node id="-2" lat="1.6" lon="2.6" version="1"/>
+    <way id="-3" version="1"><nd ref="-1"/><nd ref="-2"/><tag k="highway" v="path"/></way>
+  </create>
+  <modify>
+    <node id="10" lat="3.0" lon="4.0" version="4"><tag k="name" v="Moved"/></node>
+  </modify>
+  <delete>
+    <node id="20" lat="5.0" lon="6.0" version="2"><tag k="old" v="yes"/></node>
+  </delete>
+</osmChange>"#;
+
     #[test]
-    fn change_files_and_garbage_are_refused_with_a_reason() {
-        let osc = r#"<osmChange version="0.6"><modify/></osmChange>"#;
-        match parse_bytes(osc.as_bytes().to_vec(), "changes.osc", None) {
-            Err(ImportError::Format(m)) => assert!(m.contains("osmChange"), "{m}"),
+    fn a_change_file_becomes_edits() {
+        let imported = parse_bytes(CHANGE_FILE.as_bytes().to_vec(), "changes.osc", None).unwrap();
+        let Imported::Changes(loaded, counts) = imported else {
+            panic!("expected changes");
+        };
+        assert_eq!(
+            counts,
+            ChangeCounts {
+                created: 3,
+                modified: 1,
+                deleted: 1
+            }
+        );
+        // Created and modified objects are in the data; the deleted one is
+        // kept as a recorded deletion.
+        assert_eq!(loaded.data.nodes.len(), 3);
+        assert_eq!(loaded.data.ways.len(), 1);
+        assert!(loaded.data.nodes.contains_key(&crate::ids::NodeId(-1)));
+        assert!(loaded.data.nodes.contains_key(&crate::ids::NodeId(10)));
+        assert!(!loaded.data.nodes.contains_key(&crate::ids::NodeId(20)));
+        assert!(loaded
+            .edits
+            .modified_nodes
+            .contains(&crate::ids::NodeId(10)));
+        assert!(!loaded
+            .edits
+            .modified_nodes
+            .contains(&crate::ids::NodeId(-1)));
+        assert!(loaded
+            .edits
+            .deleted_nodes
+            .contains_key(&crate::ids::NodeId(20)));
+        assert_eq!(loaded.data.nodes[&crate::ids::NodeId(10)].version, 4);
+    }
+
+    #[test]
+    fn a_change_file_is_recognised_by_content_and_name() {
+        assert!(looks_like_change_file(CHANGE_FILE.as_bytes()));
+        assert!(!looks_like_change_file(SMALL_OSM.as_bytes()));
+        assert!(is_change_file_name("task-5.OSC"));
+        assert!(!is_change_file_name(".osc"));
+        assert!(is_openable_name("changes.osc"));
+    }
+
+    #[test]
+    fn bad_change_files_are_refused_with_a_reason() {
+        // A created object with a server id would overwrite it.
+        let positive = r#"<osmChange><create><node id="5" lat="1" lon="1"/></create></osmChange>"#;
+        match parse_bytes(positive.as_bytes().to_vec(), "c.osc", None) {
+            Err(ImportError::Format(m)) => assert!(m.contains("negative"), "{m}"),
             _ => panic!("expected a format error"),
         }
+        let outside = r#"<osmChange><node id="-1" lat="1" lon="1"/></osmChange>"#;
+        assert!(parse_bytes(outside.as_bytes().to_vec(), "c.osc", None).is_err());
         assert!(parse_bytes(b"<osm><node".to_vec(), "x", None).is_err());
     }
 

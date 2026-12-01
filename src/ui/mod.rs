@@ -7,6 +7,7 @@ pub mod delete_layer_dialog;
 pub mod esri_layer_dialog;
 pub mod extensions_page;
 pub mod find_dialog;
+pub mod layer_protection_dialog;
 pub mod modal;
 pub mod note_dialog;
 pub mod notice_dialog;

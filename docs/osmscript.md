@@ -104,6 +104,8 @@ The Layers list's context-menu actions can be dispatched with `action`: `layers:
 | `set_tag KEY VALUE` | Set a tag on the selection, as the side panel's Add tag row does (one undo step; replaces an existing value). |
 | `remove_tag KEY` | Remove a tag from the selection. |
 
+Remote Control has no listener under the harness, so three actions exist for looking at its parts: `layers::ProtectLayer {"index":I,"locked":true,"no_upload":true}` protects a data layer as a web page's request would (a "locked" badge in the Layers list, a confirmation before an edit or an upload), `ShowRemoteConsentPreview` opens the consent dialog with an example request (answering it does nothing), and `OpenSettingsEditing` opens Settings on its Editing page. See `docs/screenshots/remote-control.osmscript`.
+
 Other edits are driven with `click`, `drag`, `key` and `action` in the relevant edit mode.
 
 ## Assertions

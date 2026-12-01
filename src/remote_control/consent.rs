@@ -545,9 +545,16 @@ mod tests {
         // Clear the rest: deny the open question and each waiting one.
         broker.answer(id, Answer::Deny);
         assert_eq!(open.join().unwrap(), Err(Refusal::Denied));
-        for t in waiting {
+        // They are asked in the order they queued, whichever thread that is.
+        for _ in 0..waiting.len() {
             let (id, _) = wait_current(&broker);
             broker.answer(id, Answer::Deny);
+            // Let that request finish before looking for the next question.
+            while broker.current().is_some_and(|(open, _)| open == id) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        for t in waiting {
             assert_eq!(t.join().unwrap(), Err(Refusal::Denied));
         }
     }

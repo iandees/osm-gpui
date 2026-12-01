@@ -1453,9 +1453,32 @@ impl MapViewer {
                                 .get(index)
                                 .and_then(|l| crate::gps_traces_ui::trace_style_of(l.as_ref()));
 
+                            let protection = self
+                                .layer_manager
+                                .layers()
+                                .get(index)
+                                .and_then(|l| l.as_osm())
+                                .map(|o| o.protection().clone())
+                                .filter(|p| p.is_any());
+                            let protected = protection.is_some();
+                            let protection_badge = protection
+                                .as_ref()
+                                .and_then(crate::layer_protection_ui::badge_text);
+
                             row.gap_2()
                                 .child(eye)
                                 .child(name_label)
+                                .children(protection_badge.map(|text| {
+                                    div()
+                                        .id(("layer-protection-tag", index))
+                                        .flex_shrink_0()
+                                        .px_1()
+                                        .rounded_sm()
+                                        .text_size(muted_text_size())
+                                        .bg(cx.theme().warning.opacity(0.35))
+                                        .text_color(cx.theme().foreground)
+                                        .child(text)
+                                }))
                                 .children(format_tag.map(|tag| {
                                     div()
                                         .id(("layer-format-tag", index))
@@ -1507,6 +1530,12 @@ impl MapViewer {
                                         menu = menu.menu(
                                             tr!("panel.layers.set_active"),
                                             Box::new(SetActiveLayer { index }),
+                                        );
+                                    }
+                                    if protected {
+                                        menu = menu.menu(
+                                            tr!("layer_protection.unlock"),
+                                            Box::new(crate::ClearLayerProtection { index }),
                                         );
                                     }
                                     // Up the list is up the stack: drawn

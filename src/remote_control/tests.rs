@@ -12,6 +12,14 @@ fn n(id: i64) -> ObjRef {
     ObjRef {
         kind: FeatureKind::Node,
         id,
+        version: None,
+    }
+}
+
+fn nv(id: i64, version: u32) -> ObjRef {
+    ObjRef {
+        version: Some(version),
+        ..n(id)
     }
 }
 
@@ -19,6 +27,14 @@ fn w(id: i64) -> ObjRef {
     ObjRef {
         kind: FeatureKind::Way,
         id,
+        version: None,
+    }
+}
+
+fn wv(id: i64, version: u32) -> ObjRef {
+    ObjRef {
+        version: Some(version),
+        ..w(id)
     }
 }
 
@@ -26,6 +42,7 @@ fn rel(id: i64) -> ObjRef {
     ObjRef {
         kind: FeatureKind::Relation,
         id,
+        version: None,
     }
 }
 
@@ -132,7 +149,8 @@ fn load_and_zoom_parses_bounds_and_select() {
             extras: Extras {
                 layer: LayerOpts {
                     new_layer: Some(false),
-                    layer_name: None
+                    layer_name: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
@@ -152,7 +170,8 @@ fn new_layer_and_layer_name_are_routed_to_the_command() {
         extras.layer,
         LayerOpts {
             new_layer: Some(true),
-            layer_name: Some("Task #12".to_string())
+            layer_name: Some("Task #12".to_string()),
+            ..Default::default()
         }
     );
     // Absent: the command's own default.
@@ -174,6 +193,7 @@ fn new_layer_routes_the_data_to_the_right_layer() {
     let opts = |new_layer, name: Option<&str>| LayerOpts {
         new_layer,
         layer_name: name.map(str::to_string),
+        ..Default::default()
     };
     // Downloads default to the active layer, opened documents to a new one.
     assert_eq!(opts(None, None).target(false), LayerTarget::Active);
@@ -245,7 +265,7 @@ fn select_takes_versions_and_currentselection() {
     let Some(Command::Zoom { select, .. }) = r.command else {
         panic!("{:?}", r.reply);
     };
-    assert_eq!(select.objects, vec![n(12), w(3), rel(5)]);
+    assert_eq!(select.objects, vec![nv(12, 2), wv(3, 4), rel(5)]);
     assert!(select.keep_current);
     assert!(!select.is_empty());
 }
@@ -326,7 +346,7 @@ fn load_object_takes_versioned_ids() {
     let r = get("/load_object?objects=n12v2,w3v1");
     assert!(matches!(
         r.command,
-        Some(Command::LoadObject { ref objects, .. }) if *objects == vec![n(12), w(3)]
+        Some(Command::LoadObject { ref objects, .. }) if *objects == vec![nv(12, 2), wv(3, 1)]
     ));
 }
 
@@ -351,7 +371,13 @@ fn load_object_rejects_bad_lists() {
 
 #[test]
 fn object_lists_are_deduplicated_and_capped() {
-    assert_eq!(parse_obj_list("n1,n1,node1,n1v3").unwrap().len(), 1);
+    assert_eq!(parse_obj_list("n1,n1,node1").unwrap().len(), 1);
+    // Another version of the same object is another request.
+    assert_eq!(
+        parse_obj_list("n1,n1v3,n1v3").unwrap(),
+        vec![n(1), nv(1, 3)]
+    );
+    assert!(parse_obj_list("n1v0").is_err());
     let many: Vec<String> = (1..=MAX_OBJECTS + 1).map(|i| format!("n{i}")).collect();
     assert!(parse_obj_list(&many.join(",")).is_err());
     let ok: Vec<String> = (1..=MAX_OBJECTS).map(|i| format!("n{i}")).collect();
@@ -529,6 +555,89 @@ fn add_node_and_add_way() {
         assert_eq!(r.reply.status, 400, "{url}");
         assert!(r.command.is_none(), "{url}");
     }
+}
+
+#[test]
+fn addtags_and_select_on_documents_need_the_edit_permission() {
+    let r = get("/import?addtags=highway%3Dpath%7Cnote%3D&select=w5&url=https://x.example/a.osm");
+    let Some(Command::Import { extras, .. }) = r.command.clone() else {
+        panic!("{:?}", r.reply);
+    };
+    assert_eq!(
+        extras.addtags,
+        vec![
+            ("highway".to_string(), Some("path".to_string())),
+            ("note".to_string(), None)
+        ]
+    );
+    assert_eq!(extras.select.objects, vec![w(5)]);
+    assert_eq!(
+        r.command.unwrap().permissions(),
+        [Permission::ImportUrl, Permission::EditData]
+    );
+    assert_eq!(
+        perms("/open_file?addtags=a%3Db&filename=/tmp/a.osm"),
+        [Permission::OpenFile, Permission::EditData]
+    );
+    assert_eq!(
+        perms("/load_data?addtags=a%3Db&data=%3Cosm/%3E"),
+        [Permission::LoadData, Permission::EditData]
+    );
+    // Without addtags they do not.
+    assert_eq!(perms("/load_data?data=%3Cosm/%3E"), [Permission::LoadData]);
+    assert!(get("/import?addtags=broken&url=https://x.example/a.osm")
+        .command
+        .is_none());
+}
+
+#[test]
+fn change_files_need_the_edit_permission() {
+    assert_eq!(
+        perms("/import?url=https://x.example/task/1/changes.osc"),
+        [Permission::ImportUrl, Permission::EditData]
+    );
+    assert_eq!(
+        perms("/open_file?filename=/tmp/changes.osc"),
+        [Permission::OpenFile, Permission::EditData]
+    );
+    let xml = urlencoding::encode("<osmChange version=\"0.6\"><create/></osmChange>");
+    assert_eq!(
+        perms(&format!("/load_data?data={xml}")),
+        [Permission::LoadData, Permission::EditData]
+    );
+    let d = get(&format!("/load_data?data={xml}"))
+        .command
+        .unwrap()
+        .details();
+    assert!(d[0].1.contains("osmChange"), "{}", d[0].1);
+}
+
+#[test]
+fn layer_policies_become_a_protection() {
+    let p = |q: &str| {
+        let Some(Command::Import { extras, .. }) =
+            get(&format!("/import?{q}&url=https://x.example/a.osm")).command
+        else {
+            panic!("{q}")
+        };
+        extras.layer.protection()
+    };
+    let none = p("new_layer=true");
+    assert!(!none.is_any());
+    assert_eq!(none.reason, None);
+    // Exactly what the Tasking Manager sends for the boundary layer.
+    let tm = p("new_layer=true&layer_locked=true&download_policy=never&upload_policy=never");
+    assert!(tm.locked && tm.no_upload && tm.no_download);
+    assert_eq!(tm.reason, Some("remote"));
+    let only_upload = p("upload_policy=block");
+    assert!(only_upload.no_upload && !only_upload.locked && !only_upload.no_download);
+    let upload_false = p("upload_policy=FALSE");
+    assert!(upload_false.no_upload);
+    // Other values do not protect.
+    let lax = p("layer_locked=false&upload_policy=true&download_policy=true");
+    assert!(!lax.is_any());
+    let odd = p("layer_locked=yes&upload_policy=sometimes");
+    assert!(!odd.is_any());
 }
 
 #[test]
@@ -764,10 +873,12 @@ fn the_dialog_shows_what_is_asked() {
         .command
         .unwrap()
         .details();
-    // `addtags` means nothing to an import, so it is not shown.
     assert_eq!(
         d,
-        vec![(DetailKind::Url, "https://x.example/a.osm".to_string())]
+        vec![
+            (DetailKind::Url, "https://x.example/a.osm".to_string()),
+            (DetailKind::Tags, "a=b".to_string())
+        ]
     );
     let d = get("/load_object?objects=n1&addtags=a%3Db")
         .command
@@ -1446,4 +1557,114 @@ fn a_second_request_waits_for_the_first_question() {
     assert!(read_all(first).starts_with("HTTP/1.1 200"));
     assert!(read_all(second).starts_with("HTTP/1.1 200"));
     assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+// ----- historical versions, against a fixture web server -------------------
+
+const WAY_V2: &str = r#"<osm><way id="7" version="2" timestamp="2021-06-01T00:00:00Z">
+    <nd ref="1"/><nd ref="2"/><tag k="highway" v="path"/></way></osm>"#;
+const NODE1_HISTORY: &str = r#"<osm>
+    <node id="1" version="1" timestamp="2020-01-01T00:00:00Z" lat="1.0" lon="1.0"/>
+    <node id="1" version="2" timestamp="2022-01-01T00:00:00Z" lat="9.0" lon="9.0"/></osm>"#;
+const NODE2_HISTORY: &str = r#"<osm>
+    <node id="2" version="1" timestamp="2019-01-01T00:00:00Z" lat="2.0" lon="2.0"/></osm>"#;
+
+fn route_of(path: &'static str, body: &str) -> (&'static str, &'static str, Vec<u8>) {
+    (path, "text/xml", body.as_bytes().to_vec())
+}
+
+#[test]
+fn a_historic_way_gets_its_nodes_as_they_were() {
+    let fixture = Fixture::start(vec![
+        route_of("/api/0.6/way/7/2", WAY_V2),
+        route_of("/api/0.6/node/1/history", NODE1_HISTORY),
+        route_of(
+            "/api/0.6/node/1/1",
+            r#"<osm><node id="1" version="1" timestamp="2020-01-01T00:00:00Z" lat="1.0" lon="1.0"/></osm>"#,
+        ),
+        route_of(
+            "/api/0.6/node/1/2",
+            r#"<osm><node id="1" version="2" timestamp="2022-01-01T00:00:00Z" lat="9.0" lon="9.0"/></osm>"#,
+        ),
+        route_of("/api/0.6/node/2/history", NODE2_HISTORY),
+        route_of(
+            "/api/0.6/node/2/1",
+            r#"<osm><node id="2" version="1" timestamp="2019-01-01T00:00:00Z" lat="2.0" lon="2.0"/></osm>"#,
+        ),
+    ]);
+    let got = history::fetch_version(
+        &crate::http::UreqClient,
+        &fixture.url(""),
+        None,
+        FeatureKind::Way,
+        7,
+        2,
+    )
+    .unwrap();
+    assert!(!got.nodes_are_current);
+    assert!(!got.members_missing);
+    let way = &got.data.ways[&crate::ids::WayId(7)];
+    assert_eq!(way.version, 2);
+    // Node 1 is the version that existed in mid 2021, not the newer one.
+    let n1 = &got.data.nodes[&crate::ids::NodeId(1)];
+    assert_eq!((n1.version, n1.lat), (1, 1.0));
+    assert_eq!(got.data.nodes.len(), 2);
+}
+
+#[test]
+fn a_historic_way_falls_back_to_current_nodes_with_a_warning() {
+    // Node 2's history is unavailable: the current nodes are used.
+    let fixture = Fixture::start(vec![
+        route_of("/api/0.6/way/7/2", WAY_V2),
+        route_of("/api/0.6/node/1/history", NODE1_HISTORY),
+        route_of(
+            "/api/0.6/node/1/1",
+            r#"<osm><node id="1" version="1" timestamp="2020-01-01T00:00:00Z" lat="1.0" lon="1.0"/></osm>"#,
+        ),
+        route_of(
+            "/api/0.6/nodes",
+            r#"<osm><node id="2" version="5" lat="2.5" lon="2.5"/></osm>"#,
+        ),
+    ]);
+    let got = history::fetch_version(
+        &crate::http::UreqClient,
+        &fixture.url(""),
+        None,
+        FeatureKind::Way,
+        7,
+        2,
+    )
+    .unwrap();
+    assert!(got.nodes_are_current);
+    assert_eq!(got.data.nodes.len(), 2);
+    assert_eq!(got.data.nodes[&crate::ids::NodeId(2)].version, 5);
+    // The one that could be dated still is.
+    assert_eq!(got.data.nodes[&crate::ids::NodeId(1)].version, 1);
+}
+
+#[test]
+fn a_historic_node_and_relation() {
+    let fixture = Fixture::start(vec![
+        route_of(
+            "/api/0.6/node/1/2",
+            r#"<osm><node id="1" version="2" timestamp="2022-01-01T00:00:00Z" lat="9.0" lon="9.0"><tag k="a" v="b"/></node></osm>"#,
+        ),
+        route_of(
+            "/api/0.6/relation/3/4",
+            r#"<osm><relation id="3" version="4" timestamp="2022-01-01T00:00:00Z"><member type="way" ref="7" role="outer"/><tag k="type" v="multipolygon"/></relation></osm>"#,
+        ),
+    ]);
+    let http = crate::http::UreqClient;
+    let node =
+        history::fetch_version(&http, &fixture.url(""), None, FeatureKind::Node, 1, 2).unwrap();
+    assert_eq!(node.data.nodes[&crate::ids::NodeId(1)].version, 2);
+    assert!(!node.nodes_are_current && !node.members_missing);
+    let relation =
+        history::fetch_version(&http, &fixture.url(""), None, FeatureKind::Relation, 3, 4).unwrap();
+    assert_eq!(relation.data.relations.len(), 1);
+    assert!(relation.members_missing);
+    // A version that does not exist is an error, not an empty layer.
+    assert!(
+        history::fetch_version(&http, &fixture.url(""), None, FeatureKind::Node, 1, 99).is_err()
+    );
 }

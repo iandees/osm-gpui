@@ -298,6 +298,12 @@ status:
     importing: "Remote control: downloading %{url}…"
     data_source: "the data in the request"
     empty: "Remote control: %{source} holds no map data"
+    edit_not_allowed: "the file holds edits and changing data was not allowed"
+    changes_opened: "Remote control: opened %{name} as edits to review (%{created} created, %{modified} modified, %{deleted} deleted)"
+    historic_loaded: "Remote control: showing %{name} in a locked layer, for reference"
+    historic_nodes_current: "Remote control: showing %{name} for reference; some or all of its nodes are the current ones, not those of its time"
+    historic_members_missing: "Remote control: showing %{name} for reference; its members are not loaded"
+    historic_failed: "Remote control: couldn't load %{name}: %{detail}"
     import_failed: "Remote control: couldn't open %{source}: %{detail}"
     opened: "Remote control: opened %{name}"
     no_layer: "Remote control: there is no data layer to change"
@@ -1098,6 +1104,24 @@ shortcut_category:
   view: "View"
   modes: "Modes"
   actions: "Selection Actions"
+
+# A layer protected by a Remote Control request (locked, do not upload).
+layer_protection:
+  badge_locked: "locked"
+  badge_no_upload: "do not upload"
+  unlock: "Unlock Layer"
+  locked_status: "The layer \"%{layer}\" is locked. Confirm to edit it."
+  reason:
+    remote: "a web page's request asked for it to be protected"
+    historic: "it shows an old version of an object, for reference"
+  edit:
+    title: "Edit a locked layer?"
+    message: "The layer \"%{layer}\" is locked: %{reason}. Edit it anyway? The layer is unlocked if you confirm."
+    confirm: "Unlock and edit"
+  upload:
+    title: "Upload a protected layer?"
+    message: "These layers are marked do not upload: %{layers}. Uploading sends their changes to OpenStreetMap. Allow uploading them?"
+    confirm: "Allow upload"
 
 dialog:
   extensions:

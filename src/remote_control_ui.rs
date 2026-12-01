@@ -10,11 +10,12 @@ use gpui::{App, AppContext as _, Context, Window};
 
 use osm_gpui::coordinates::{GeoBounds, LatLon};
 use osm_gpui::ids::{NodeId, RelationId, WayId};
-use osm_gpui::layers::osm_layer::OsmLayer;
+use osm_gpui::layers::osm_layer::{LayerProtection, OsmLayer};
 use osm_gpui::osm::OsmData;
 use osm_gpui::osm_file::LoadedFile;
-use osm_gpui::remote_control::consent::{Answer, Broker};
+use osm_gpui::remote_control::consent::{Answer, Broker, DetailKind, Permission, PromptInfo};
 use osm_gpui::remote_control::files::{self, ImportError, Imported};
+use osm_gpui::remote_control::history;
 use osm_gpui::remote_control::params::{self, ImageryKind, ImagerySpec, TagChange};
 use osm_gpui::remote_control::{
     Command, CommandQueue, Extras, Gate, LayerTarget, ObjRef, Select, ZoomMode,
@@ -38,6 +39,8 @@ pub(crate) struct RemotePending {
     search: Option<String>,
     /// Where the downloaded data goes.
     layer: LayerTarget,
+    /// What a new layer is protected from, once its tags are applied.
+    protection: LayerProtection,
 }
 
 impl RemotePending {
@@ -48,7 +51,23 @@ impl RemotePending {
             addtags: extras.addtags.clone(),
             search: extras.search.clone(),
             layer: extras.layer.target(default_new_layer),
+            protection: extras.layer.protection(),
         }
+    }
+}
+
+/// Most historical versions one request loads (a way takes dozens of
+/// requests to date its nodes).
+const MAX_HISTORIC_OBJECTS: usize = 10;
+
+/// What a layer of a historical version is protected from: it is for
+/// reference.
+pub(crate) fn historic_protection() -> LayerProtection {
+    LayerProtection {
+        locked: true,
+        no_upload: true,
+        no_download: true,
+        reason: Some("historic"),
     }
 }
 
@@ -234,6 +253,18 @@ fn load_source(
                     ))
                 }
             }
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(files::is_change_file_name)
+            {
+                let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                if len > files::MAX_IMPORT_BYTES {
+                    return Err(ImportError::TooLarge);
+                }
+                let bytes = std::fs::read(&path).map_err(|e| ImportError::Format(e.to_string()))?;
+                return files::parse_bytes(bytes, "", Some(handle));
+            }
             let reference = if osm_gpui::osm_file::is_osm_container_name(&path) {
                 None
             } else {
@@ -253,10 +284,53 @@ fn load_source(
     }
 }
 
+/// The question for a document that only turned out to be a change file
+/// once it was read: may the request make edits? Waits (off the UI thread) for
+/// the answer, which also covers "Always allow".
+async fn ask_edit_permission(
+    cx: &mut gpui::AsyncApp,
+    source: &str,
+    counts: files::ChangeCounts,
+) -> bool {
+    let Some(asked) = broker() else {
+        return false;
+    };
+    let asked = asked.clone();
+    let info = PromptInfo {
+        command: "open change file".to_string(),
+        permissions: vec![Permission::EditData],
+        origin: None,
+        details: vec![
+            (DetailKind::Name, source.to_string()),
+            (
+                DetailKind::Data,
+                format!(
+                    "OSM change file: {} created, {} modified, {} deleted objects",
+                    counts.created, counts.modified, counts.deleted
+                ),
+            ),
+        ],
+    };
+    cx.background_executor()
+        .spawn(async move {
+            asked
+                .ask(
+                    info,
+                    &|| settings_store::remote_permission_allowed(Permission::EditData),
+                    osm_gpui::remote_control::consent::QUEUE_TIMEOUT,
+                    osm_gpui::remote_control::consent::ANSWER_TIMEOUT,
+                )
+                .is_ok()
+        })
+        .await
+}
+
 impl MapViewer {
     /// Carry out one request that arrived through Remote Control. Consent, where
     /// the request needed it, was settled before it got here.
     pub(crate) fn handle_remote_command(&mut self, command: Command, cx: &mut Context<Self>) {
+        // Whether the request already got its answer about editing data.
+        let edit_consented = command.permissions().contains(&Permission::EditData);
         match command {
             Command::Zoom {
                 bounds,
@@ -266,7 +340,9 @@ impl MapViewer {
             } => {
                 self.remote_note_changeset(&extras);
                 self.fit_to_extent(bounds);
-                let pending = RemotePending::new(select, zoom_mode, &extras, false);
+                // Nothing is downloaded, so there is no new layer to make.
+                let mut pending = RemotePending::new(select, zoom_mode, &extras, false);
+                pending.layer = LayerTarget::Active;
                 self.finish_remote_pending(pending);
                 cx.notify();
             }
@@ -286,10 +362,15 @@ impl MapViewer {
                 extras,
             } => {
                 self.remote_note_changeset(&extras);
-                // The loaded objects are what gets selected and shown.
+                // The loaded (current) objects are what gets selected and
+                // shown; an object with a version gets a layer of its own.
                 let pending = RemotePending::new(
                     Select {
-                        objects: objects.clone(),
+                        objects: objects
+                            .iter()
+                            .filter(|o| o.version.is_none())
+                            .copied()
+                            .collect(),
                         keep_current: false,
                     },
                     ZoomMode::Selection,
@@ -300,15 +381,15 @@ impl MapViewer {
             }
             Command::Import { url, extras } => {
                 self.remote_note_changeset(&extras);
-                self.remote_open(Source::Url(url), extras, cx)
+                self.remote_open(Source::Url(url), extras, edit_consented, cx)
             }
             Command::OpenFile { path, extras } => {
                 self.remote_note_changeset(&extras);
-                self.remote_open(Source::File(path), extras, cx)
+                self.remote_open(Source::File(path), extras, edit_consented, cx)
             }
             Command::LoadData { data, extras } => {
                 self.remote_note_changeset(&extras);
-                self.remote_open(Source::Data(data), extras, cx)
+                self.remote_open(Source::Data(data), extras, edit_consented, cx)
             }
             Command::Imagery(spec) => self.remote_add_imagery(spec, cx),
             Command::AddNode { lat, lon, tags } => self.remote_add_node(lat, lon, tags, cx),
@@ -382,10 +463,15 @@ impl MapViewer {
         self.set_status(tr!("status.remote_control.loading", count = objects.len()));
         cx.notify();
 
+        // Objects with a version come from the history, each into a layer of
+        // its own; the rest are what the server has now.
+        let (mut historic, current): (Vec<ObjRef>, Vec<ObjRef>) =
+            objects.into_iter().partition(|o| o.version.is_some());
+        historic.truncate(MAX_HISTORIC_OBJECTS);
         let http = self.http.clone();
         let base_url = settings_store::api_base_url();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (current_result, historic_results) = cx
                 .background_executor()
                 .spawn(async move {
                     let token = auth::fresh_token_if_loaded(
@@ -393,33 +479,114 @@ impl MapViewer {
                         &auth::oauth_base_for(&base_url),
                     )
                     .map(|t| t.access_token);
-                    fetch_objects(
-                        http.as_ref(),
-                        &base_url,
-                        token.as_deref(),
-                        &objects,
-                        relation_members,
-                    )
+                    let current_result = (!current.is_empty()).then(|| {
+                        fetch_objects(
+                            http.as_ref(),
+                            &base_url,
+                            token.as_deref(),
+                            &current,
+                            relation_members,
+                        )
+                    });
+                    let historic_results: Vec<_> = historic
+                        .into_iter()
+                        .map(|o| {
+                            let fetched = history::fetch_version(
+                                http.as_ref(),
+                                &base_url,
+                                token.as_deref(),
+                                o.kind,
+                                o.id,
+                                o.version.unwrap_or(1),
+                            );
+                            (o, fetched)
+                        })
+                        .collect();
+                    (current_result, historic_results)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok(data) if !data.nodes.is_empty() || !data.relations.is_empty() => {
-                    this.remote_pending = Some(pending);
-                    this.apply_download_off_thread(data, cx);
+            let _ = this.update(cx, |this, cx| {
+                let had_historic = !historic_results.is_empty();
+                for (obj, fetched) in historic_results {
+                    this.install_historic_layer(obj, fetched);
                 }
-                Ok(_) => {
-                    this.transfer = None;
-                    this.set_status(tr!("status.remote_control.none_found"));
-                    cx.notify();
-                }
-                Err(e) => {
-                    this.transfer = None;
-                    this.set_status(tr!("status.remote_control.failed", detail = e.to_string()));
-                    cx.notify();
+                match current_result {
+                    Some(Ok(data)) if !data.nodes.is_empty() || !data.relations.is_empty() => {
+                        this.remote_pending = Some(pending);
+                        this.apply_download_off_thread(data, cx);
+                    }
+                    Some(Ok(_)) if !had_historic => {
+                        this.transfer = None;
+                        this.set_status(tr!("status.remote_control.none_found"));
+                        cx.notify();
+                    }
+                    Some(Err(e)) => {
+                        this.transfer = None;
+                        this.set_status(tr!(
+                            "status.remote_control.failed",
+                            detail = e.to_string()
+                        ));
+                        cx.notify();
+                    }
+                    // Only historic objects, or nothing current to show.
+                    _ => {
+                        this.transfer = None;
+                        cx.notify();
+                    }
                 }
             });
         })
         .detach();
+    }
+
+    /// Show one historical version in a layer of its own: named for the
+    /// object and version, so it never meets the current object of the same
+    /// id, and protected (locked, do not upload, no downloads merged in).
+    /// It does not become the active layer.
+    fn install_historic_layer(
+        &mut self,
+        obj: ObjRef,
+        fetched: Result<history::Historic, osm_api::OsmApiError>,
+    ) {
+        let version = obj.version.unwrap_or(1);
+        let letter = match obj.kind {
+            FeatureKind::Node => 'n',
+            FeatureKind::Way => 'w',
+            FeatureKind::Relation => 'r',
+        };
+        let label = format!("{letter}{} v{version}", obj.id);
+        match fetched {
+            Ok(h) => {
+                let name = self.layer_manager.unique_name(&label);
+                let layer_id = self.layer_manager.alloc_id();
+                let data = Arc::new(h.data);
+                let mut layer = OsmLayer::new_with_data_styled(
+                    layer_id,
+                    name,
+                    data.clone(),
+                    osm_gpui::style::custom::active_stylesheet(),
+                );
+                layer.set_protection(historic_protection());
+                self.layer_manager.add_layer(Box::new(layer));
+                self.fit_to_osm_data(&data);
+                self.data_generation += 1;
+                self.set_status(if h.nodes_are_current {
+                    tr!("status.remote_control.historic_nodes_current", name = label)
+                } else if h.members_missing {
+                    tr!(
+                        "status.remote_control.historic_members_missing",
+                        name = label
+                    )
+                } else {
+                    tr!("status.remote_control.historic_loaded", name = label)
+                });
+            }
+            Err(e) => self.set_status(tr!(
+                "status.remote_control.historic_failed",
+                name = label,
+                detail = e.to_string()
+            )),
+        }
     }
 
     /// Called when a download has landed: do what a Remote Control request
@@ -447,6 +614,13 @@ impl MapViewer {
         }
         if !pending.addtags.is_empty() {
             self.remote_apply_tags(&pending.addtags);
+        }
+        // A layer made for this request is protected last, so the tags above
+        // were not stopped by it.
+        if matches!(pending.layer, LayerTarget::New(_)) && pending.protection.is_any() {
+            if let Some(id) = self.active_layer {
+                self.set_layer_protection(id, pending.protection.clone());
+            }
         }
         if pending.zoom_to_selection && !self.selected.is_empty() {
             let selected = self.selected.clone();
@@ -748,7 +922,17 @@ impl MapViewer {
 
     /// Fetch, read or parse a document and open it in a layer: with progress
     /// and Cancel in the status bar, off the UI thread.
-    fn remote_open(&mut self, source: Source, extras: Extras, cx: &mut Context<Self>) {
+    ///
+    /// `edit_consented` is whether the request already got its answer about
+    /// editing data (it named a change file or `addtags`). A document that
+    /// turns out to be a change file without that asks the question now.
+    fn remote_open(
+        &mut self,
+        source: Source,
+        extras: Extras,
+        edit_consented: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.transfer.is_some() {
             self.set_status(tr!("transfer.busy"));
             cx.notify();
@@ -791,7 +975,33 @@ impl MapViewer {
                     return;
                 }
             };
+            // A change file is edits, so it needs the edit permission.
+            let (imported, change_counts) = match imported {
+                Imported::Changes(loaded, counts) => (Imported::Osm(loaded), Some(counts)),
+                other => (other, None),
+            };
+            if let Some(counts) = change_counts {
+                if !edit_consented
+                    && !settings_store::remote_permission_allowed(Permission::EditData)
+                {
+                    let allowed = ask_edit_permission(cx, &described, counts).await;
+                    if !allowed {
+                        let _ = this.update(cx, |this, cx| {
+                            this.remote_open_failed(
+                                &handle,
+                                &described,
+                                ImportError::Format(
+                                    tr!("status.remote_control.edit_not_allowed").to_string(),
+                                ),
+                                cx,
+                            )
+                        });
+                        return;
+                    }
+                }
+            }
             match imported {
+                Imported::Changes(..) => unreachable!("converted above"),
                 Imported::Reference(data) => {
                     let _ = this.update(cx, |this, cx| {
                         if this.transfer.as_ref().is_some_and(|t| t.is_same(&handle)) {
@@ -822,13 +1032,50 @@ impl MapViewer {
                         });
                         return;
                     }
+                    // Edits (a change file) are never merged: they need a
+                    // layer of their own to be reviewed.
                     let merge = !into_new_layer
+                        && change_counts.is_none()
                         && this
                             .update(cx, |this, _| this.has_osm_layer())
                             .unwrap_or(false);
                     if merge {
-                        // Merged into the active layer like a download.
+                        // Merged into the active layer like a download; the
+                        // tags go to the `select`ed objects, or to all of it.
+                        let objects = if extras.select.objects.is_empty() {
+                            data.nodes
+                                .keys()
+                                .map(|id| (FeatureKind::Node, id.get()))
+                                .chain(data.ways.keys().map(|id| (FeatureKind::Way, id.get())))
+                                .chain(
+                                    data.relations
+                                        .iter()
+                                        .map(|r| (FeatureKind::Relation, r.id.get())),
+                                )
+                                .map(|(kind, id)| ObjRef {
+                                    kind,
+                                    id,
+                                    version: None,
+                                })
+                                .collect()
+                        } else {
+                            extras.select.objects.clone()
+                        };
+                        let addtags = extras.addtags.clone();
                         let _ = this.update(cx, |this, cx| {
+                            if !addtags.is_empty() {
+                                this.remote_pending = Some(RemotePending {
+                                    select: Select {
+                                        objects,
+                                        keep_current: false,
+                                    },
+                                    zoom_to_selection: false,
+                                    addtags,
+                                    search: None,
+                                    layer: LayerTarget::Active,
+                                    protection: LayerProtection::default(),
+                                });
+                            }
                             this.apply_download_off_thread(data, cx);
                         });
                         return;
@@ -860,13 +1107,43 @@ impl MapViewer {
                             this.first_dataset_fitted = true;
                         }
                         this.data_generation += 1;
-                        this.set_status(tr!(
-                            "open_file.opened",
-                            name = layer_name,
-                            nodes = osm_gpui::limits::group_digits(report.nodes),
-                            ways = osm_gpui::limits::group_digits(report.ways),
-                            relations = osm_gpui::limits::group_digits(report.relations)
-                        ));
+                        this.set_status(match change_counts {
+                            Some(c) => tr!(
+                                "status.remote_control.changes_opened",
+                                name = layer_name.clone(),
+                                created = c.created,
+                                modified = c.modified,
+                                deleted = c.deleted
+                            ),
+                            None => tr!(
+                                "open_file.opened",
+                                name = layer_name.clone(),
+                                nodes = osm_gpui::limits::group_digits(report.nodes),
+                                ways = osm_gpui::limits::group_digits(report.ways),
+                                relations = osm_gpui::limits::group_digits(report.relations)
+                            ),
+                        });
+                        // `addtags`: the `select`ed objects of the new layer,
+                        // or all of them, as one undo step.
+                        if !extras.addtags.is_empty() {
+                            if extras.select.objects.is_empty() {
+                                let all = this
+                                    .layer_manager
+                                    .find_layer(layer_id)
+                                    .and_then(|l| l.as_editable())
+                                    .map(|e| e.all_features())
+                                    .unwrap_or_default();
+                                this.set_selection(all);
+                            } else {
+                                this.select_remote_objects(&extras.select);
+                            }
+                            this.remote_apply_tags(&extras.addtags);
+                        }
+                        // Protected last, so the tags above were not stopped.
+                        let protection = extras.layer.protection();
+                        if protection.is_any() {
+                            this.set_layer_protection(layer_id, protection);
+                        }
                         cx.notify();
                     });
                 }
@@ -919,37 +1196,275 @@ impl MapViewer {
             .map(|d| d.read(cx).prompt_id());
         match (current, open) {
             (Some((id, _)), Some(open)) if id == open => {}
-            (Some((id, info)), _) => {
-                let dialog = cx.new(|cx| RemoteConsentDialog::new(id, info, window, cx));
-                cx.subscribe(
-                    &dialog,
-                    |this: &mut Self, entity, event: &DialogEvent, cx| {
-                        let DialogEvent::Answered(answer) = event;
-                        let (id, permissions) = {
-                            let d = entity.read(cx);
-                            (d.prompt_id(), d.info().permissions.clone())
-                        };
-                        // Stored before the answer is given, so the requests
-                        // waiting behind this one find it allowed.
-                        if *answer == Answer::AllowAlways {
-                            settings_store::set_remote_permissions(&permissions, true, true);
-                        }
-                        if let Some(broker) = broker() {
-                            broker.answer(id, *answer);
-                        }
-                        this.dialogs.remote_consent_dialog = None;
-                        cx.notify();
-                    },
-                )
-                .detach();
-                self.dialogs.remote_consent_dialog = Some(dialog);
-                cx.notify();
-            }
+            (Some((id, info)), _) => self.show_remote_consent(id, info, window, cx),
             (None, Some(_)) => {
                 self.dialogs.remote_consent_dialog = None;
                 cx.notify();
             }
             (None, None) => {}
         }
+    }
+
+    /// Open the dialog for question `id`.
+    fn show_remote_consent(
+        &mut self,
+        id: u64,
+        info: PromptInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dialog = cx.new(|cx| RemoteConsentDialog::new(id, info, window, cx));
+        cx.subscribe(
+            &dialog,
+            |this: &mut Self, entity, event: &DialogEvent, cx| {
+                let DialogEvent::Answered(answer) = event;
+                let (id, permissions) = {
+                    let d = entity.read(cx);
+                    (d.prompt_id(), d.info().permissions.clone())
+                };
+                // Only a question that really came from a request has
+                // anything to answer or to remember.
+                if let Some(asked) = broker() {
+                    // Stored before the answer is given, so the requests
+                    // waiting behind this one find it allowed.
+                    if *answer == Answer::AllowAlways {
+                        settings_store::set_remote_permissions(&permissions, true, true);
+                    }
+                    asked.answer(id, *answer);
+                }
+                this.dialogs.remote_consent_dialog = None;
+                cx.notify();
+            },
+        )
+        .detach();
+        self.dialogs.remote_consent_dialog = Some(dialog);
+        cx.notify();
+    }
+
+    /// The `ShowRemoteConsentPreview` action (scripts): the dialog with an
+    /// example request, which no listener is waiting on.
+    pub(crate) fn on_show_remote_consent_preview(
+        &mut self,
+        _: &crate::ShowRemoteConsentPreview,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let info = PromptInfo {
+            command: "import".to_string(),
+            permissions: vec![Permission::ImportUrl, Permission::EditData],
+            origin: Some("https://tasks.hotosm.org".to_string()),
+            details: vec![
+                (
+                    DetailKind::Url,
+                    "https://tasking-manager-production-api.hotosm.org/api/v2/projects/12345/tasks/queries/xml/?tasks=1".to_string(),
+                ),
+                (DetailKind::Tags, "highway=path  |  surface=gravel".to_string()),
+            ],
+        };
+        self.show_remote_consent(u64::MAX, info, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+    use gpui::TestAppContext;
+    use osm_gpui::edit_mode::EditMode;
+
+    fn tags_of(
+        view: &MapViewer,
+        layer: osm_gpui::layers::LayerId,
+        id: i64,
+    ) -> Vec<(String, String)> {
+        let feature = FeatureRef {
+            layer_id: layer,
+            kind: FeatureKind::Node,
+            id,
+        };
+        view.layer_manager
+            .find_layer(layer)
+            .and_then(|l| l.as_editable())
+            .and_then(|e| e.feature_tags(&feature))
+            .map(|t| t.to_sorted_vec())
+            .unwrap_or_default()
+    }
+
+    fn pair(k: &str, v: &str) -> (String, String) {
+        (k.to_string(), v.to_string())
+    }
+
+    #[gpui::test]
+    fn addtags_go_to_the_selected_objects_as_one_undo_step(cx: &mut TestAppContext) {
+        let data = Build::new()
+            .node(1, &[("name", "old"), ("drop", "me")])
+            .node(2, &[])
+            .done();
+        let window = osm_window(cx, "Loaded", data, EditMode::Select);
+        window
+            .update(cx, |view, _window, _cx| {
+                let layer = view.active_layer.unwrap();
+                let select = Select {
+                    objects: vec![
+                        ObjRef {
+                            kind: FeatureKind::Node,
+                            id: 1,
+                            version: None,
+                        },
+                        ObjRef {
+                            kind: FeatureKind::Node,
+                            id: 2,
+                            version: None,
+                        },
+                    ],
+                    keep_current: false,
+                };
+                view.select_remote_objects(&select);
+                assert_eq!(view.selected.len(), 2);
+                let before = view.undo_stack.actions.len();
+                let tags = params::parse_addtags("name=new|highway=path|drop=").unwrap();
+                view.remote_apply_tags(&tags);
+                // One step for both objects and every tag.
+                assert_eq!(view.undo_stack.actions.len(), before + 1);
+                assert_eq!(
+                    tags_of(view, layer, 1),
+                    vec![pair("highway", "path"), pair("name", "new")]
+                );
+                assert_eq!(
+                    tags_of(view, layer, 2),
+                    vec![pair("highway", "path"), pair("name", "new")]
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn addtags_only_go_to_the_select_set_when_one_is_given(cx: &mut TestAppContext) {
+        let data = Build::new().node(1, &[]).node(2, &[]).done();
+        let window = osm_window(cx, "Loaded", data, EditMode::Select);
+        window
+            .update(cx, |view, _window, _cx| {
+                let layer = view.active_layer.unwrap();
+                let select = Select {
+                    objects: vec![ObjRef {
+                        kind: FeatureKind::Node,
+                        id: 2,
+                        version: None,
+                    }],
+                    keep_current: false,
+                };
+                view.select_remote_objects(&select);
+                view.remote_apply_tags(&params::parse_addtags("a=b").unwrap());
+                assert!(tags_of(view, layer, 1).is_empty());
+                assert_eq!(tags_of(view, layer, 2), vec![pair("a", "b")]);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_historic_version_gets_a_protected_layer_of_its_own(cx: &mut TestAppContext) {
+        let current = Build::new().node(1, &[("name", "now")]).done();
+        let window = osm_window(cx, "Current", current, EditMode::Select);
+        window
+            .update(cx, |view, _window, _cx| {
+                let active = view.active_layer.unwrap();
+                let mut data = OsmData::default();
+                data.nodes.insert(
+                    NodeId(1),
+                    osm_gpui::osm::OsmNode {
+                        id: NodeId(1),
+                        lat: 40.0,
+                        lon: -74.0,
+                        version: 2,
+                        tags: tag_map(&[("name", "then")]),
+                    },
+                );
+                let obj = ObjRef {
+                    kind: FeatureKind::Node,
+                    id: 1,
+                    version: Some(2),
+                };
+                view.install_historic_layer(
+                    obj,
+                    Ok(history::Historic {
+                        data,
+                        nodes_are_current: false,
+                        members_missing: false,
+                    }),
+                );
+                let names: Vec<String> = view
+                    .layer_manager
+                    .layers()
+                    .iter()
+                    .map(|l| l.name().to_string())
+                    .collect();
+                assert!(names.contains(&"n1 v2".to_string()), "{names:?}");
+                // The current object is untouched, and still the active layer.
+                assert_eq!(view.active_layer, Some(active));
+                assert_eq!(tags_of(view, active, 1), vec![pair("name", "now")]);
+                let historic = view
+                    .layer_manager
+                    .layers()
+                    .iter()
+                    .find(|l| l.name() == "n1 v2")
+                    .and_then(|l| l.as_osm())
+                    .unwrap();
+                let p = historic.protection();
+                assert!(p.locked && p.no_upload && p.no_download);
+                assert_eq!(p.reason, Some("historic"));
+                // A second load of the same version does not collide.
+                view.install_historic_layer(
+                    obj,
+                    Ok(history::Historic {
+                        data: OsmData::default(),
+                        nodes_are_current: false,
+                        members_missing: false,
+                    }),
+                );
+                let again = view
+                    .layer_manager
+                    .layers()
+                    .iter()
+                    .filter(|l| l.name().starts_with("n1 v2"))
+                    .count();
+                assert_eq!(again, 2);
+                // A failed fetch says so and adds nothing.
+                let count = view.layer_manager.layers().len();
+                view.install_historic_layer(
+                    ObjRef {
+                        version: Some(9),
+                        ..obj
+                    },
+                    Err(osm_api::OsmApiError::Http {
+                        status: 404,
+                        body: String::new(),
+                    }),
+                );
+                assert_eq!(view.layer_manager.layers().len(), count);
+                let status = view.status_message.as_ref().unwrap().0.to_string();
+                assert!(status.contains("n1 v9"), "{status}");
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_node_is_not_added_to_a_locked_layer_without_confirmation(cx: &mut TestAppContext) {
+        let window = osm_window(cx, "Boundary", empty_data(), EditMode::Select);
+        window
+            .update(cx, |view, window, cx| {
+                let layer = view.active_layer.unwrap();
+                view.set_layer_protection(layer, historic_protection());
+                view.remote_add_node(40.0, -74.0, vec![], cx);
+                let count = view
+                    .layer_manager
+                    .find_layer(layer)
+                    .and_then(|l| l.as_editable())
+                    .map(|e| e.all_features().len())
+                    .unwrap();
+                assert_eq!(count, 0, "refused until the user confirms");
+                assert!(view.dialogs.pending_protection.is_some());
+                let _ = window;
+            })
+            .unwrap();
     }
 }

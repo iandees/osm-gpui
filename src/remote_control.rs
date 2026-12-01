@@ -23,6 +23,7 @@
 
 pub mod consent;
 pub mod files;
+pub mod history;
 pub mod params;
 
 use std::collections::VecDeque;
@@ -78,6 +79,9 @@ pub const COMMANDS: &[&str] = &[
 pub struct ObjRef {
     pub kind: FeatureKind,
     pub id: i64,
+    /// A version named as `n123v2`: that historical version is wanted, not
+    /// the current one.
+    pub version: Option<u32>,
 }
 
 /// The `select` parameter: objects to select once the data is there, or
@@ -111,6 +115,46 @@ pub struct LayerOpts {
     /// the command's own default.
     pub new_layer: Option<bool>,
     pub layer_name: Option<String>,
+    /// `layer_locked=true`.
+    pub locked: bool,
+    /// `upload_policy` of `never` or `block`.
+    pub no_upload: bool,
+    /// `download_policy` of `never` or `block`.
+    pub no_download: bool,
+}
+
+impl LayerOpts {
+    /// The protection these parameters ask for on a new layer. The user can
+    /// override it with an explicit confirmation.
+    pub fn protection(&self) -> crate::layers::osm_layer::LayerProtection {
+        let protection = crate::layers::osm_layer::LayerProtection {
+            locked: self.locked,
+            no_upload: self.no_upload,
+            no_download: self.no_download,
+            reason: None,
+        };
+        crate::layers::osm_layer::LayerProtection {
+            reason: protection.is_any().then_some("remote"),
+            ..protection
+        }
+    }
+}
+
+fn blocking_policy(value: Option<&str>) -> bool {
+    matches!(
+        value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("never" | "block" | "false")
+    )
+}
+
+fn parse_layer_opts(p: &[(String, String)]) -> LayerOpts {
+    LayerOpts {
+        new_layer: params::parse_bool(param(p, "new_layer")),
+        layer_name: param(p, "layer_name").and_then(params::clean_layer_name),
+        locked: params::parse_bool(param(p, "layer_locked")) == Some(true),
+        no_upload: blocking_policy(param(p, "upload_policy")),
+        no_download: blocking_policy(param(p, "download_policy")),
+    }
 }
 
 /// Where loaded data ends up.
@@ -145,6 +189,9 @@ pub struct Extras {
     /// A search to run once the data is there; its result becomes the
     /// selection.
     pub search: Option<String>,
+    /// For `import`, `open_file` and `load_data`: the objects of the loaded
+    /// document `addtags` goes to (all of them when empty).
+    pub select: Select,
 }
 
 /// What a request asks the app to do.
@@ -242,9 +289,26 @@ impl Command {
                     out.push(Permission::EditData);
                 }
             }
-            Command::Import { .. } => out.push(Permission::ImportUrl),
-            Command::OpenFile { .. } => out.push(Permission::OpenFile),
-            Command::LoadData { .. } => out.push(Permission::LoadData),
+            Command::Import { url, extras } => {
+                out.push(Permission::ImportUrl);
+                if need_edit(extras) || files::is_change_file_name(&files::name_hint_from_url(url))
+                {
+                    out.push(Permission::EditData);
+                }
+            }
+            Command::OpenFile { path, extras } => {
+                out.push(Permission::OpenFile);
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if need_edit(extras) || files::is_change_file_name(name) {
+                    out.push(Permission::EditData);
+                }
+            }
+            Command::LoadData { data, extras } => {
+                out.push(Permission::LoadData);
+                if need_edit(extras) || files::looks_like_change_file(data.as_bytes()) {
+                    out.push(Permission::EditData);
+                }
+            }
             Command::Imagery(_) => out.push(Permission::Imagery),
             Command::AddNode { .. } | Command::AddWay { .. } => out.push(Permission::EditData),
         }
@@ -263,11 +327,18 @@ impl Command {
             Command::LoadAndZoom { extras, .. }
             | Command::LoadObject { extras, .. }
             | Command::Zoom { extras, .. } => tags(&mut out, &extras.addtags),
-            Command::Import { url, .. } => out.push((DetailKind::Url, url.clone())),
-            Command::OpenFile { path, .. } => {
-                out.push((DetailKind::File, path.display().to_string()))
+            Command::Import { url, extras } => {
+                out.push((DetailKind::Url, url.clone()));
+                tags(&mut out, &extras.addtags);
             }
-            Command::LoadData { data, .. } => out.push((DetailKind::Data, summarize_data(data))),
+            Command::OpenFile { path, extras } => {
+                out.push((DetailKind::File, path.display().to_string()));
+                tags(&mut out, &extras.addtags);
+            }
+            Command::LoadData { data, extras } => {
+                out.push((DetailKind::Data, summarize_data(data)));
+                tags(&mut out, &extras.addtags);
+            }
             Command::Imagery(spec) => {
                 if let Some(title) = &spec.title {
                     out.push((DetailKind::Name, title.clone()));
@@ -306,7 +377,12 @@ fn format_tag_changes(changes: &[TagChange]) -> String {
 fn summarize_data(data: &str) -> String {
     let count = |needle: &str| data.matches(needle).count();
     format!(
-        "OSM XML, {}: {} nodes, {} ways, {} relations",
+        "{}, {}: {} nodes, {} ways, {} relations",
+        if files::looks_like_change_file(data.as_bytes()) {
+            "OSM change file (osmChange)"
+        } else {
+            "OSM XML"
+        },
         crate::transfer::format_bytes(data.len() as u64),
         count("<node"),
         count("<way"),
@@ -422,9 +498,9 @@ fn parse_bounds(params: &[(String, String)]) -> Result<GeoBounds, String> {
 }
 
 /// One object reference: `n123`, `node123`, `w4`, `way4`, `r5` or
-/// `relation5`, optionally with a version (`n123v2`, which names the same
-/// object: the current version is what gets loaded). Only positive ids exist
-/// on a server.
+/// `relation5`, optionally with a version (`n123v2`: `load_object` loads
+/// that historical version into a layer of its own, `select` ignores the
+/// version). Only positive ids exist on a server.
 pub fn parse_obj_ref(text: &str) -> Option<ObjRef> {
     let text = text.trim();
     let split = text.find(|c: char| c.is_ascii_digit())?;
@@ -439,15 +515,15 @@ pub fn parse_obj_ref(text: &str) -> Option<ObjRef> {
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
     let (digits, tail) = rest.split_at(digits_end);
-    let version_ok = match tail.strip_prefix(['v', 'V']) {
-        None => tail.is_empty(),
-        Some(v) => !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()),
+    let version = match tail.strip_prefix(['v', 'V']) {
+        None if tail.is_empty() => None,
+        Some(v) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(v.parse::<u32>().ok().filter(|&v| v > 0)?)
+        }
+        _ => return None,
     };
-    if !version_ok {
-        return None;
-    }
     let id: i64 = digits.parse().ok()?;
-    (id > 0).then_some(ObjRef { kind, id })
+    (id > 0).then_some(ObjRef { kind, id, version })
 }
 
 /// A comma-separated list of object references, without duplicates.
@@ -514,32 +590,33 @@ fn parse_extras(p: &[(String, String)]) -> Result<Extras, String> {
         None => None,
     };
     Ok(Extras {
-        layer: LayerOpts {
-            new_layer: params::parse_bool(param(p, "new_layer")),
-            layer_name: param(p, "layer_name").and_then(params::clean_layer_name),
-        },
+        layer: parse_layer_opts(p),
         addtags,
         changeset,
         search,
+        select: Select::default(),
     })
 }
 
 /// The parameters of the commands that open a new document (`import`,
-/// `open_file`, `load_data`): where it goes and the changeset hints. `addtags`
-/// and `search` mean nothing for them and are not read.
+/// `open_file`, `load_data`): where it goes, `addtags` for what is loaded
+/// (or for the `select`ed objects of it), and the changeset hints. `search`
+/// means nothing for them and is not read.
 fn parse_layer_extras(p: &[(String, String)]) -> Result<Extras, String> {
     Ok(Extras {
-        layer: LayerOpts {
-            new_layer: params::parse_bool(param(p, "new_layer")),
-            layer_name: param(p, "layer_name").and_then(params::clean_layer_name),
-        },
+        layer: parse_layer_opts(p),
+        addtags: addtags_of(p)?,
+        select: param(p, "select")
+            .map(parse_select)
+            .transpose()?
+            .unwrap_or_default(),
         changeset: params::parse_changeset_hints(
             param(p, "changeset_comment"),
             param(p, "changeset_source"),
             param(p, "changeset_hashtags"),
             param(p, "changeset_tags"),
         )?,
-        ..Default::default()
+        search: None,
     })
 }
 
