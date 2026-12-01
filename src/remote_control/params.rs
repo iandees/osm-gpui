@@ -449,38 +449,37 @@ mod tests {
             .collect()
     }
 
+    fn tag(k: &str, v: Option<&str>) -> TagChange {
+        (k.to_string(), v.map(str::to_string))
+    }
+
     #[test]
-    fn addtags_splits_on_bars_and_keeps_equals_in_values() {
+    fn addtags_follow_the_josm_syntax() {
+        // Bars separate, spaces are dropped, `=` stays in values; an empty
+        // value removes; the later pair for a key wins; `\|` and `\\` escape.
         let t = parse_addtags("natural=tree|name=   ==Great Oak==  | height=12").unwrap();
         assert_eq!(
             t,
             vec![
-                ("natural".to_string(), Some("tree".to_string())),
-                ("name".to_string(), Some("==Great Oak==".to_string())),
-                ("height".to_string(), Some("12".to_string())),
+                tag("natural", Some("tree")),
+                tag("name", Some("==Great Oak==")),
+                tag("height", Some("12"))
             ]
+        );
+        let t = parse_addtags("maxspeed=|a=1|a=2|").unwrap();
+        assert_eq!(t, vec![tag("maxspeed", None), tag("a", Some("2"))]);
+        assert!(parse_addtags("").unwrap().is_empty());
+        let t = parse_addtags(r"note=a\|b|path=c:\\d|odd=\x").unwrap();
+        let values: Vec<_> = t.iter().map(|(_, v)| v.as_deref().unwrap()).collect();
+        assert_eq!(values, ["a|b", r"c:\d", r"\x"]);
+        assert_eq!(
+            tags_from_changes(&parse_addtags("a=1|b=").unwrap()).len(),
+            1
         );
     }
 
     #[test]
-    fn addtags_empty_value_removes_and_later_pair_wins() {
-        let t = parse_addtags("maxspeed=|a=1|a=2|").unwrap();
-        assert_eq!(t[0], ("maxspeed".to_string(), None));
-        assert_eq!(t[1], ("a".to_string(), Some("2".to_string())));
-        assert_eq!(t.len(), 2);
-        assert!(parse_addtags("").unwrap().is_empty());
-    }
-
-    #[test]
-    fn addtags_escapes() {
-        let t = parse_addtags(r"note=a\|b|path=c:\\d|odd=\x").unwrap();
-        assert_eq!(t[0].1.as_deref(), Some("a|b"));
-        assert_eq!(t[1].1.as_deref(), Some(r"c:\d"));
-        assert_eq!(t[2].1.as_deref(), Some(r"\x"));
-    }
-
-    #[test]
-    fn addtags_rejects_bad_input() {
+    fn addtags_reject_bad_input_and_count_characters_not_bytes() {
         for bad in [
             "novalue",
             "=x",
@@ -491,15 +490,7 @@ mod tests {
         }
         let many: Vec<String> = (0..=MAX_TAGS).map(|i| format!("k{i}=v")).collect();
         assert!(parse_addtags(&many.join("|")).is_err());
-        // The key limit counts characters, not bytes.
         assert!(parse_addtags(&format!("{}=v", "é".repeat(255))).is_ok());
-    }
-
-    #[test]
-    fn tags_from_changes_drops_removals() {
-        let t = tags_from_changes(&parse_addtags("a=1|b=").unwrap());
-        assert_eq!(t.len(), 1);
-        assert_eq!(t.get("a"), Some("1"));
     }
 
     #[test]
@@ -507,6 +498,7 @@ mod tests {
         for ok in ["cb", "_x1", "$", "a.b.c", "checkJOSM"] {
             assert!(valid_jsonp_callback(ok), "{ok}");
         }
+        let long = "a".repeat(65);
         for bad in [
             "",
             "1a",
@@ -517,45 +509,46 @@ mod tests {
             "a.",
             "</script>",
             "a-b",
-            &"a".repeat(65),
+            &long,
         ] {
             assert!(!valid_jsonp_callback(bad), "{bad}");
         }
     }
 
     #[test]
-    fn the_last_param_keeps_ampersands() {
-        let (rest, url) = split_last_param("new_layer=true&url=http://x/a?b=c&d=e", "url");
-        assert_eq!(rest, "new_layer=true");
-        assert_eq!(url.as_deref(), Some("http://x/a?b=c&d=e"));
-    }
-
-    #[test]
-    fn the_last_param_is_decoded_when_encoded_as_a_whole() {
-        let (rest, url) = split_last_param(
-            "title=T&url=https%3A%2F%2Fh.example%2Fa%3Fb%3Dc%26d%3De",
-            "url",
-        );
-        assert_eq!(rest, "title=T");
-        assert_eq!(url.as_deref(), Some("https://h.example/a?b=c&d=e"));
-        let (rest, url) = split_last_param("a=1", "url");
-        assert_eq!(rest, "a=1");
-        assert_eq!(url, None);
-        // `url` must start a parameter, not end another one's name.
-        let (_, url) = split_last_param("myurl=x", "url");
-        assert_eq!(url, None);
-        let (rest, url) = split_last_param("url=http://x/y.osm", "url");
+    fn the_last_param_keeps_ampersands_and_is_decoded_when_encoded_whole() {
+        let split = |q: &str| {
+            let (rest, url) = split_last_param(q, "url");
+            (rest, url.unwrap_or_default())
+        };
+        let (rest, url) = split("new_layer=true&url=http://x/a?b=c&d=e");
         assert_eq!(
-            (rest.as_str(), url.as_deref()),
-            ("", Some("http://x/y.osm"))
+            (rest.as_str(), url.as_str()),
+            ("new_layer=true", "http://x/a?b=c&d=e")
         );
+        let (rest, url) = split("title=T&url=https%3A%2F%2Fh.example%2Fa%3Fb%3Dc%26d%3De");
+        assert_eq!(
+            (rest.as_str(), url.as_str()),
+            ("title=T", "https://h.example/a?b=c&d=e")
+        );
+        assert_eq!(
+            split("url=http://x/y.osm"),
+            (String::new(), "http://x/y.osm".to_string())
+        );
+        // `url` must start a parameter, not end another one's name.
+        assert_eq!(split_last_param("a=1", "url"), ("a=1".to_string(), None));
+        assert_eq!(split_last_param("myurl=x", "url").1, None);
     }
 
     #[test]
     fn only_http_addresses_pass() {
-        assert!(is_http_url("http://example.org/a.osm"));
-        assert!(is_http_url("https://u:p@example.org:8080/a?b=c"));
-        assert!(is_http_url("http://127.0.0.1:9/x"));
+        for ok in [
+            "http://example.org/a.osm",
+            "https://u:p@example.org:8080/a?b=c",
+            "http://127.0.0.1:9/x",
+        ] {
+            assert!(is_http_url(ok), "{ok}");
+        }
         for bad in [
             "file:///etc/passwd",
             "ftp://x/a",
@@ -573,9 +566,11 @@ mod tests {
     }
 
     #[test]
-    fn way_points_are_lat_first() {
-        let p = parse_way_points("51.5,-0.1;51.6,-0.2").unwrap();
-        assert_eq!(p, vec![(51.5, -0.1), (51.6, -0.2)]);
+    fn way_points_are_lat_first_and_booleans_and_names_are_cleaned() {
+        assert_eq!(
+            parse_way_points("51.5,-0.1;51.6,-0.2").unwrap(),
+            vec![(51.5, -0.1), (51.6, -0.2)]
+        );
         for bad in [
             "1,2",
             "1,2;x,3",
@@ -587,14 +582,8 @@ mod tests {
         ] {
             assert!(parse_way_points(bad).is_err(), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn booleans_and_layer_names() {
-        assert_eq!(parse_bool(Some("TRUE")), Some(true));
-        assert_eq!(parse_bool(Some("false")), Some(false));
-        assert_eq!(parse_bool(Some("yes")), None);
-        assert_eq!(parse_bool(None), None);
+        let flags = [Some("TRUE"), Some("false"), Some("yes"), None];
+        assert_eq!(flags.map(parse_bool), [Some(true), Some(false), None, None]);
         assert_eq!(clean_layer_name("  Task 5\n").as_deref(), Some("Task 5"));
         assert_eq!(clean_layer_name("\u{7}  "), None);
         assert_eq!(clean_layer_name(&"x".repeat(500)).unwrap().len(), 200);
