@@ -938,6 +938,9 @@ struct MapViewer {
     /// What to select (and zoom to) once the download a Remote Control
     /// request started finishes (see `remote_control_ui.rs`).
     remote_pending: Option<remote_control_ui::RemotePending>,
+    /// The changeset comment, source and hashtags the latest Remote Control
+    /// request suggested, offered in the upload dialog.
+    remote_changeset: Option<osm_gpui::remote_control::params::ChangesetHints>,
     /// The changeset comment typed in the upload dialog, kept when the dialog
     /// closes without uploading (Cancel, or Show on a conflict) and put back
     /// when it reopens. Cleared after a successful upload.
@@ -1187,6 +1190,7 @@ impl MapViewer {
             auto_fetch: Default::default(),
             auto_fetch_queue: Default::default(),
             remote_pending: None,
+            remote_changeset: None,
             upload_comment_draft: String::new(),
             last_uploaded_changeset: None,
             upload_source_draft: None,
@@ -3803,6 +3807,8 @@ impl MapViewer {
             open_modal(&self.dialogs.notice_dialog, cx),
             open_modal(&self.dialogs.split_way_dialog, cx),
             open_modal(&self.new_note_dialog_element(), cx),
+            // Last: a question from a web page is drawn above everything.
+            open_modal(&self.dialogs.remote_consent_dialog, cx),
         ]
         .into_iter()
         .flatten()
@@ -5563,7 +5569,8 @@ impl MapViewer {
         // A draft typed earlier wins over what an extension suggests (a
         // MapRoulette challenge's check-in comment).
         let draft = if self.upload_comment_draft.is_empty() {
-            self.extension_changeset_comment()
+            self.remote_changeset_comment()
+                .or_else(|| self.extension_changeset_comment())
         } else {
             Some(self.upload_comment_draft.clone())
         };
@@ -5576,6 +5583,11 @@ impl MapViewer {
         let source = self
             .upload_source_draft
             .clone()
+            .or_else(|| {
+                self.remote_changeset
+                    .as_ref()
+                    .and_then(|h| h.source.clone())
+            })
             .unwrap_or(settings.last_source);
         let imagery = self.visible_imagery_names();
         dialog.update(cx, |dialog, cx| {
@@ -5977,6 +5989,7 @@ impl MapViewer {
                     None => {
                         this.dialogs.upload_dialog = None;
                         this.upload_comment_draft.clear();
+                        this.remote_changeset = None;
                         this.last_uploaded_changeset = Some(last_changeset).filter(|&c| c > 0);
                         if last_changeset > 0 {
                             this.extensions_upload_finished(vec![last_changeset as i64], cx);
@@ -6584,6 +6597,7 @@ impl MapViewer {
                 Ok(data) => this.apply_download_off_thread(data, cx),
                 Err(e) => {
                     this.transfer = None;
+                    this.remote_pending = None;
                     this.data_generation += 1;
                     this.auto_fetch_queue.clear();
                     this.set_status(e.to_string());
@@ -6943,6 +6957,11 @@ impl MapViewer {
     /// state. Without a layer to merge into, the data becomes a new layer
     /// the same way (`create_download_layer_off_thread`).
     fn apply_download_off_thread(&mut self, data: OsmData, cx: &mut Context<Self>) {
+        // A Remote Control request for a new layer: never merge.
+        if let Some(name) = self.remote_new_layer_name() {
+            self.create_download_layer_off_thread(Arc::new(data), Some(name), cx);
+            return;
+        }
         let target = self.active_layer.and_then(|id| {
             let job = self
                 .layer_manager
@@ -6953,7 +6972,7 @@ impl MapViewer {
         });
         let data = Arc::new(data);
         let Some((layer_id, mut job)) = target else {
-            self.create_download_layer_off_thread(data, cx);
+            self.create_download_layer_off_thread(data, None, cx);
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -6999,9 +7018,20 @@ impl MapViewer {
 
     /// Build the layer for a download that has nothing to merge into (every
     /// derived table and index) on a background thread, then add it and make
-    /// it active. Its id and name are taken now; the stylesheet too.
-    fn create_download_layer_off_thread(&mut self, data: Arc<OsmData>, cx: &mut Context<Self>) {
-        let name = self.layer_manager.unique_name(DOWNLOAD_LAYER_NAME);
+    /// it active. Its id and name are taken now; the stylesheet too. With
+    /// `forced_name` the layer is always created (a request for a new layer
+    /// under that name), where without it a layer that appeared meanwhile
+    /// takes the data by merging.
+    fn create_download_layer_off_thread(
+        &mut self,
+        data: Arc<OsmData>,
+        forced_name: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let forced = forced_name.is_some();
+        let name = self
+            .layer_manager
+            .unique_name(forced_name.as_deref().unwrap_or(DOWNLOAD_LAYER_NAME));
         let layer_id = self.layer_manager.alloc_id();
         let sheet = osm_gpui::style::custom::active_stylesheet();
         let built = data.clone();
@@ -7011,7 +7041,7 @@ impl MapViewer {
                 .spawn(async move { OsmLayer::new_with_data_styled(layer_id, name, built, sheet) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.active_layer.is_some() {
+                if !forced && this.active_layer.is_some() {
                     // A layer appeared meanwhile: merge into it instead.
                     this.apply_download_off_thread((*data).clone(), cx);
                     return;
@@ -7111,6 +7141,7 @@ impl Render for MapViewer {
         self.check_for_pending_terrace_dialog(window, cx);
         self.check_for_pending_revert_dialog(window, cx);
         self.check_for_pending_notice(window, cx);
+        self.sync_remote_consent(window, cx);
         self.check_for_pending_restore(window, cx);
         self.notes_frame(window, cx);
         self.todo_frame();

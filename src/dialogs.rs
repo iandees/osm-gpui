@@ -43,6 +43,10 @@ pub(crate) struct Dialogs {
     /// Active "can't do that" notice (an upload refused for a server size
     /// limit), if open.
     pub(crate) notice_dialog: Option<gpui::Entity<NoticeDialog>>,
+    /// The question a Remote Control request asks (read a file, fetch an
+    /// address, add data), while one is waiting for an answer.
+    pub(crate) remote_consent_dialog:
+        Option<gpui::Entity<osm_gpui::ui::remote_consent_dialog::RemoteConsentDialog>>,
     /// Set by "Add to Relation…"; `render` opens the picker (it needs the
     /// window) and clears it.
     pub(crate) pending_relation_picker: bool,

@@ -115,7 +115,7 @@ impl MapViewer {
         Some(handle)
     }
 
-    fn prepare_open_layer(&mut self, stem: &str) -> (LayerId, String, Arc<Stylesheet>) {
+    pub(crate) fn prepare_open_layer(&mut self, stem: &str) -> (LayerId, String, Arc<Stylesheet>) {
         (
             self.layer_manager.alloc_id(),
             self.layer_manager.unique_name(stem),

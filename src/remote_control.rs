@@ -3,31 +3,38 @@
 //! the Tasking Manager and similar sites open in this editor.
 //!
 //! The protocol is the public one documented at
-//! <https://josm.openstreetmap.de/wiki/Help/RemoteControlCommands>. Supported:
+//! <https://josm.openstreetmap.de/wiki/Help/RemoteControlCommands>. See the
+//! "Remote Control" section of `docs/user-guide.md` for the table of commands
+//! and parameters; in short:
 //!
-//! - `/version`: protocol version and application name, as JSON.
-//! - `/load_and_zoom?left&right&top&bottom[&select=...]`: download the area,
-//!   zoom to it and optionally select objects.
-//! - `/load_object?objects=n1,w2,r3[&relation_members=true]`: download the
-//!   objects (a way with its nodes) and zoom to them.
-//! - `/zoom?left&right&top&bottom[&select=...]`: zoom without downloading.
-//!
-//! Anything that would read local files, fetch arbitrary URLs or create
-//! data on request (`/import`, `/open_file`, `/load_data`, `/add_node`,
-//! `/add_way`, `/imagery`) is deliberately not implemented: any web page can
-//! send a request to localhost, so those would need a consent prompt first.
+//! - `/version`, with the `jsonp` callback.
+//! - `/load_and_zoom`, `/load_object`, `/zoom`: download or move the view,
+//!   select, tag (`addtags`), search, name the target layer (`new_layer`,
+//!   `layer_name`) and suggest changeset tags (`changeset_*`).
+//! - `/import`, `/open_file`, `/load_data`, `/imagery`, `/add_node`,
+//!   `/add_way`: reading a local file, fetching an address, taking data from
+//!   the request and changing data. Any web page can send a request to
+//!   localhost, so each of these waits for the user's answer in a dialog
+//!   unless that kind of request was allowed for good (see [`consent`]).
 //!
 //! This module has no GUI code. [`route`] turns a request into a reply plus an
-//! optional [`Command`]; [`spawn`] runs the listener on its own thread and
-//! hands commands to the app through a [`CommandQueue`].
+//! optional [`Command`]; [`spawn`] runs the listener, asks for consent where
+//! it is needed and hands commands to the app through a [`CommandQueue`].
+
+pub mod consent;
+pub mod files;
+pub mod params;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::coordinates::GeoBounds;
 use crate::selection::FeatureKind;
+use consent::{DetailKind, Permission, PromptInfo};
+use params::{ChangesetHints, ImagerySpec, TagChange};
 
 /// The port JOSM listens on, and so the one web pages probe.
 pub const PORT: u16 = 8111;
@@ -37,6 +44,8 @@ pub const PROTOCOL_MINOR: u32 = 8;
 
 /// Longest request line (path and query) accepted.
 const MAX_URL_LEN: usize = 8 * 1024;
+/// Longest request line of `load_data`, which carries a whole document.
+const MAX_DATA_URL_LEN: usize = 2 * 1024 * 1024;
 /// Most objects one `select` or `objects` parameter may name.
 pub const MAX_OBJECTS: usize = 200;
 /// A bounding box wider or taller than this many degrees is refused outright;
@@ -44,6 +53,25 @@ pub const MAX_OBJECTS: usize = 200;
 const MAX_SPAN_DEGREES: f64 = 10.0;
 /// Commands waiting for the UI thread; further ones are answered with 503.
 const MAX_QUEUED: usize = 16;
+/// Requests being worked on at once (most are waiting for an answer from the
+/// user); further ones are answered with 503 at once.
+const MAX_IN_FLIGHT: usize = 16;
+/// Longest `search` query accepted.
+const MAX_SEARCH_LEN: usize = 500;
+
+/// The commands this server carries out, as `/version` lists them.
+pub const COMMANDS: &[&str] = &[
+    "version",
+    "load_and_zoom",
+    "load_object",
+    "zoom",
+    "import",
+    "open_file",
+    "load_data",
+    "imagery",
+    "add_node",
+    "add_way",
+];
 
 /// One OSM object named by a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,21 +80,238 @@ pub struct ObjRef {
     pub id: i64,
 }
 
+/// The `select` parameter: objects to select once the data is there, or
+/// `currentselection` to keep what is selected now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Select {
+    pub objects: Vec<ObjRef>,
+    pub keep_current: bool,
+}
+
+impl Select {
+    pub fn is_empty(&self) -> bool {
+        self.objects.is_empty() && !self.keep_current
+    }
+}
+
+/// What `zoom_mode` asks to zoom to afterwards.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ZoomMode {
+    /// The downloaded area.
+    Download,
+    /// The selection, when there is one (the default).
+    #[default]
+    Selection,
+}
+
+/// Where loaded data goes: `new_layer` and `layer_name`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LayerOpts {
+    /// `Some(true)`: a new layer. `Some(false)`: the active layer. `None`:
+    /// the command's own default.
+    pub new_layer: Option<bool>,
+    pub layer_name: Option<String>,
+}
+
+/// Where loaded data ends up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LayerTarget {
+    /// Merged into the active data layer (a new one if there is none).
+    Active,
+    /// A new layer with this name (the default name when `None`).
+    New(Option<String>),
+}
+
+impl LayerOpts {
+    /// What `new_layer` and `layer_name` ask for. `default_new` is the
+    /// command's choice when the request does not say: downloads go into the
+    /// active layer, documents opened from elsewhere into a new one.
+    pub fn target(&self, default_new: bool) -> LayerTarget {
+        if self.new_layer.unwrap_or(default_new) {
+            LayerTarget::New(self.layer_name.clone())
+        } else {
+            LayerTarget::Active
+        }
+    }
+}
+
+/// The parameters most commands share.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extras {
+    pub layer: LayerOpts,
+    /// Tags to put on the selected (or loaded) objects.
+    pub addtags: Vec<TagChange>,
+    pub changeset: ChangesetHints,
+    /// A search to run once the data is there; its result becomes the
+    /// selection.
+    pub search: Option<String>,
+}
+
 /// What a request asks the app to do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     LoadAndZoom {
         bounds: GeoBounds,
-        select: Vec<ObjRef>,
+        select: Select,
+        zoom_mode: ZoomMode,
+        extras: Extras,
     },
     LoadObject {
         objects: Vec<ObjRef>,
         relation_members: bool,
+        extras: Extras,
     },
     Zoom {
         bounds: GeoBounds,
-        select: Vec<ObjRef>,
+        select: Select,
+        zoom_mode: ZoomMode,
+        extras: Extras,
     },
+    /// Fetch `url` and open it.
+    Import {
+        url: String,
+        extras: Extras,
+    },
+    /// Open a local file. `path` is the requested one when routed and the
+    /// resolved one once the user has confirmed it.
+    OpenFile {
+        path: PathBuf,
+        extras: Extras,
+    },
+    /// Open OSM XML sent in the request.
+    LoadData {
+        data: String,
+        extras: Extras,
+    },
+    Imagery(ImagerySpec),
+    AddNode {
+        lat: f64,
+        lon: f64,
+        tags: Vec<TagChange>,
+    },
+    AddWay {
+        /// `(lat, lon)` pairs.
+        points: Vec<(f64, f64)>,
+        tags: Vec<TagChange>,
+    },
+}
+
+impl Command {
+    /// The command's name in a request.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Command::LoadAndZoom { .. } => "load_and_zoom",
+            Command::LoadObject { .. } => "load_object",
+            Command::Zoom { .. } => "zoom",
+            Command::Import { .. } => "import",
+            Command::OpenFile { .. } => "open_file",
+            Command::LoadData { .. } => "load_data",
+            Command::Imagery(_) => "imagery",
+            Command::AddNode { .. } => "add_node",
+            Command::AddWay { .. } => "add_way",
+        }
+    }
+
+    /// The kinds of request this one is, each of which the user can allow for
+    /// good.
+    pub fn permissions(&self) -> Vec<Permission> {
+        let mut out = Vec::new();
+        let need_edit = |extras: &Extras| !extras.addtags.is_empty();
+        match self {
+            Command::LoadAndZoom { select, extras, .. } => {
+                out.push(Permission::LoadApi);
+                if !select.is_empty() || extras.search.is_some() {
+                    out.push(Permission::ChangeSelection);
+                }
+                if need_edit(extras) {
+                    out.push(Permission::EditData);
+                }
+            }
+            Command::LoadObject { extras, .. } => {
+                out.push(Permission::LoadApi);
+                if need_edit(extras) {
+                    out.push(Permission::EditData);
+                }
+            }
+            Command::Zoom { select, extras, .. } => {
+                out.push(Permission::ChangeViewport);
+                if !select.is_empty() || extras.search.is_some() {
+                    out.push(Permission::ChangeSelection);
+                }
+                if need_edit(extras) {
+                    out.push(Permission::EditData);
+                }
+            }
+            Command::Import { .. } => out.push(Permission::ImportUrl),
+            Command::OpenFile { .. } => out.push(Permission::OpenFile),
+            Command::LoadData { .. } => out.push(Permission::LoadData),
+            Command::Imagery(_) => out.push(Permission::Imagery),
+            Command::AddNode { .. } | Command::AddWay { .. } => out.push(Permission::EditData),
+        }
+        out
+    }
+
+    /// What the consent dialog shows of the request.
+    pub fn details(&self) -> Vec<(DetailKind, String)> {
+        let mut out: Vec<(DetailKind, String)> = Vec::new();
+        let tags = |out: &mut Vec<(DetailKind, String)>, changes: &[TagChange]| {
+            if !changes.is_empty() {
+                out.push((DetailKind::Tags, format_tag_changes(changes)));
+            }
+        };
+        match self {
+            Command::LoadAndZoom { extras, .. }
+            | Command::LoadObject { extras, .. }
+            | Command::Zoom { extras, .. } => tags(&mut out, &extras.addtags),
+            Command::Import { url, .. } => out.push((DetailKind::Url, url.clone())),
+            Command::OpenFile { path, .. } => {
+                out.push((DetailKind::File, path.display().to_string()))
+            }
+            Command::LoadData { data, .. } => out.push((DetailKind::Data, summarize_data(data))),
+            Command::Imagery(spec) => {
+                if let Some(title) = &spec.title {
+                    out.push((DetailKind::Name, title.clone()));
+                }
+                if let Some(url) = &spec.url {
+                    out.push((DetailKind::Url, url.clone()));
+                }
+                if let Some(id) = &spec.id {
+                    out.push((DetailKind::Name, id.clone()));
+                }
+            }
+            Command::AddNode { lat, lon, tags: t } => {
+                out.push((DetailKind::Position, format!("{lat:.7}, {lon:.7}")));
+                tags(&mut out, t);
+            }
+            Command::AddWay { points, tags: t } => {
+                out.push((DetailKind::Position, format!("{} points", points.len())));
+                tags(&mut out, t);
+            }
+        }
+        out
+    }
+}
+
+/// `key=value|key=value` for display; a removal is `key=`.
+fn format_tag_changes(changes: &[TagChange]) -> String {
+    changes
+        .iter()
+        .map(|(k, v)| format!("{k}={}", v.as_deref().unwrap_or("")))
+        .collect::<Vec<_>>()
+        .join("  |  ")
+}
+
+/// A line for the dialog about a document sent in a request: its size and what
+/// its text says it holds.
+fn summarize_data(data: &str) -> String {
+    let count = |needle: &str| data.matches(needle).count();
+    format!(
+        "OSM XML, {}: {} nodes, {} ways, {} relations",
+        crate::transfer::format_bytes(data.len() as u64),
+        count("<node"),
+        count("<way"),
+        count("<relation"),
+    )
 }
 
 /// An HTTP reply, before the CORS headers every reply gets.
@@ -95,7 +340,8 @@ impl Reply {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Routed {
     pub reply: Reply,
-    /// Work for the UI thread, to be sent only if `reply` is a success.
+    /// Work for the UI thread, to be sent only if `reply` is a success and
+    /// the user's consent, where needed, was given.
     pub command: Option<Command>,
 }
 
@@ -109,6 +355,13 @@ impl Routed {
 
     fn bad(message: impl Into<String>) -> Self {
         Self::reply(Reply::text(400, message))
+    }
+
+    fn command(command: Command) -> Self {
+        Self {
+            reply: Reply::ok(),
+            command: Some(command),
+        }
     }
 }
 
@@ -169,18 +422,28 @@ fn parse_bounds(params: &[(String, String)]) -> Result<GeoBounds, String> {
 }
 
 /// One object reference: `n123`, `node123`, `w4`, `way4`, `r5` or
-/// `relation5`. Only positive ids exist on a server.
+/// `relation5`, optionally with a version (`n123v2`, which names the same
+/// object: the current version is what gets loaded). Only positive ids exist
+/// on a server.
 pub fn parse_obj_ref(text: &str) -> Option<ObjRef> {
     let text = text.trim();
     let split = text.find(|c: char| c.is_ascii_digit())?;
-    let (prefix, digits) = text.split_at(split);
+    let (prefix, rest) = text.split_at(split);
     let kind = match prefix {
         "n" | "node" => FeatureKind::Node,
         "w" | "way" => FeatureKind::Way,
         "r" | "relation" => FeatureKind::Relation,
         _ => return None,
     };
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+    let digits_end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let (digits, tail) = rest.split_at(digits_end);
+    let version_ok = match tail.strip_prefix(['v', 'V']) {
+        None => tail.is_empty(),
+        Some(v) => !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()),
+    };
+    if !version_ok {
         return None;
     }
     let id: i64 = digits.parse().ok()?;
@@ -203,16 +466,111 @@ pub fn parse_obj_list(text: &str) -> Result<Vec<ObjRef>, String> {
     Ok(out)
 }
 
-fn is_true(value: Option<&str>) -> bool {
-    value.is_some_and(|v| v.eq_ignore_ascii_case("true"))
+/// The `select` parameter: object references and the special
+/// `currentselection`.
+pub fn parse_select(text: &str) -> Result<Select, String> {
+    let mut select = Select::default();
+    let mut refs: Vec<&str> = Vec::new();
+    for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        if part.eq_ignore_ascii_case("currentselection") {
+            select.keep_current = true;
+        } else {
+            refs.push(part);
+        }
+    }
+    select.objects = parse_obj_list(&refs.join(","))?;
+    Ok(select)
 }
 
-/// The version document `/version` answers with.
+fn is_true(value: Option<&str>) -> bool {
+    params::parse_bool(value) == Some(true)
+}
+
+/// `new_layer`, `layer_name`, `addtags`, the `changeset_*` parameters and
+/// `search`.
+fn parse_extras(p: &[(String, String)]) -> Result<Extras, String> {
+    let addtags = param(p, "addtags")
+        .map(params::parse_addtags)
+        .transpose()?
+        .unwrap_or_default();
+    let changeset = params::parse_changeset_hints(
+        param(p, "changeset_comment"),
+        param(p, "changeset_source"),
+        param(p, "changeset_hashtags"),
+        param(p, "changeset_tags"),
+    )?;
+    let search = match param(p, "search")
+        .or_else(|| param(p, "searchquery"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(q) if q.chars().count() > MAX_SEARCH_LEN => {
+            return Err("The search query is too long".into())
+        }
+        Some(q) => {
+            crate::search::parse(q).map_err(|e| format!("Invalid search query: {e}"))?;
+            Some(q.to_string())
+        }
+        None => None,
+    };
+    Ok(Extras {
+        layer: LayerOpts {
+            new_layer: params::parse_bool(param(p, "new_layer")),
+            layer_name: param(p, "layer_name").and_then(params::clean_layer_name),
+        },
+        addtags,
+        changeset,
+        search,
+    })
+}
+
+/// The parameters of the commands that open a new document (`import`,
+/// `open_file`, `load_data`): where it goes and the changeset hints. `addtags`
+/// and `search` mean nothing for them and are not read.
+fn parse_layer_extras(p: &[(String, String)]) -> Result<Extras, String> {
+    Ok(Extras {
+        layer: LayerOpts {
+            new_layer: params::parse_bool(param(p, "new_layer")),
+            layer_name: param(p, "layer_name").and_then(params::clean_layer_name),
+        },
+        changeset: params::parse_changeset_hints(
+            param(p, "changeset_comment"),
+            param(p, "changeset_source"),
+            param(p, "changeset_hashtags"),
+            param(p, "changeset_tags"),
+        )?,
+        ..Default::default()
+    })
+}
+
+fn parse_zoom_mode(p: &[(String, String)]) -> ZoomMode {
+    match param(p, "zoom_mode").map(|m| m.trim().to_ascii_lowercase()) {
+        Some(m) if m == "download" => ZoomMode::Download,
+        _ => ZoomMode::Selection,
+    }
+}
+
+/// Reject a `jsonp` callback that is not a plain identifier.
+fn jsonp_callback(p: &[(String, String)]) -> Result<Option<&str>, String> {
+    match param(p, "jsonp") {
+        None | Some("") => Ok(None),
+        Some(cb) if params::valid_jsonp_callback(cb) => Ok(Some(cb)),
+        Some(_) => Err("Invalid jsonp callback name".into()),
+    }
+}
+
+/// The version document `/version` answers with. `osm_server` is JOSM's
+/// field for "default" or "custom"; `commands` lists what this application
+/// carries out.
 pub fn version_json() -> String {
+    let custom = crate::settings_store::snapshot().api_server
+        != crate::settings_store::ApiServerChoice::Primary;
     serde_json::json!({
         "protocolversion": { "major": PROTOCOL_MAJOR, "minor": PROTOCOL_MINOR },
         "application": "osm-gpui",
         "version": crate::version::VERSION,
+        "osm_server": if custom { "custom" } else { "default" },
+        "commands": COMMANDS,
     })
     .to_string()
 }
@@ -231,21 +589,17 @@ fn host_is_loopback(host: &str) -> bool {
     )
 }
 
-/// Commands JOSM has that this editor does not carry out, on purpose.
-const DECLINED: &[&str] = &[
-    "import",
-    "open_file",
-    "load_data",
-    "add_node",
-    "add_way",
-    "imagery",
-    "loadurl",
-];
-
 /// Route one request. `url` is the request target (path and query) and
 /// `host` the `Host` header, if any.
 pub fn route(method: &str, url: &str, host: Option<&str>) -> Routed {
-    if url.len() > MAX_URL_LEN {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    let command = path.trim_matches('/');
+    let max_len = if command == "load_data" {
+        MAX_DATA_URL_LEN
+    } else {
+        MAX_URL_LEN
+    };
+    if url.len() > max_len {
         return Routed::reply(Reply::text(414, "Request too long"));
     }
     if host.is_some_and(|h| !host_is_loopback(h)) {
@@ -255,62 +609,156 @@ pub fn route(method: &str, url: &str, host: Option<&str>) -> Routed {
     if !method_ok {
         return Routed::reply(Reply::text(405, "Method not allowed"));
     }
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    let command = path.trim_matches('/');
-    let params = parse_query(query);
+    // `url` of `import` and `imagery` runs to the end of the query, `&`
+    // included, so it is taken out before the rest is split.
+    let (query, last_url) = if matches!(command, "import" | "imagery") {
+        params::split_last_param(query, "url")
+    } else {
+        (query.to_string(), None)
+    };
+    let p = parse_query(&query);
 
-    match command {
+    match route_command(command, &p, last_url) {
+        Ok(routed) => routed,
+        Err(message) => Routed::bad(message),
+    }
+}
+
+fn route_command(
+    command: &str,
+    p: &[(String, String)],
+    last_url: Option<String>,
+) -> Result<Routed, String> {
+    Ok(match command {
         "" => Routed::reply(Reply::text(
             200,
-            "osm-gpui remote control. Commands: version, load_and_zoom, load_object, zoom\r\n",
+            format!(
+                "osm-gpui remote control. Commands: {}\r\n",
+                COMMANDS.join(", ")
+            ),
         )),
-        "version" => Routed::reply(Reply {
-            status: 200,
-            content_type: "application/json",
-            body: version_json(),
-        }),
-        "load_and_zoom" | "zoom" => {
-            let bounds = match parse_bounds(&params) {
-                Ok(b) => b,
-                Err(e) => return Routed::bad(e),
-            };
-            let select = match param(&params, "select").map(parse_obj_list).transpose() {
-                Ok(s) => s.unwrap_or_default(),
-                Err(e) => return Routed::bad(e),
-            };
-            let command = if command == "zoom" {
-                Command::Zoom { bounds, select }
-            } else {
-                Command::LoadAndZoom { bounds, select }
-            };
-            Routed {
-                reply: Reply::ok(),
-                command: Some(command),
-            }
-        }
-        "load_object" => {
-            let Some(list) = param(&params, "objects") else {
-                return Routed::bad("Mandatory parameter 'objects' missing");
-            };
-            let objects = match parse_obj_list(list) {
-                Ok(o) if !o.is_empty() => o,
-                Ok(_) => return Routed::bad("No objects given"),
-                Err(e) => return Routed::bad(e),
-            };
-            Routed {
-                reply: Reply::ok(),
-                command: Some(Command::LoadObject {
-                    objects,
-                    relation_members: is_true(param(&params, "relation_members")),
+        "version" => {
+            let body = version_json();
+            match jsonp_callback(p)? {
+                Some(cb) => Routed::reply(Reply {
+                    status: 200,
+                    content_type: "application/javascript; charset=utf-8",
+                    body: format!("{cb}({body});"),
+                }),
+                None => Routed::reply(Reply {
+                    status: 200,
+                    content_type: "application/json",
+                    body,
                 }),
             }
         }
-        c if DECLINED.contains(&c) => Routed::reply(Reply::text(
-            501,
-            format!("The '{c}' command is not supported by this application\r\n"),
-        )),
+        "load_and_zoom" | "zoom" => {
+            let bounds = parse_bounds(p)?;
+            let select = param(p, "select")
+                .map(parse_select)
+                .transpose()?
+                .unwrap_or_default();
+            let zoom_mode = parse_zoom_mode(p);
+            let extras = parse_extras(p)?;
+            Routed::command(if command == "zoom" {
+                Command::Zoom {
+                    bounds,
+                    select,
+                    zoom_mode,
+                    extras,
+                }
+            } else {
+                Command::LoadAndZoom {
+                    bounds,
+                    select,
+                    zoom_mode,
+                    extras,
+                }
+            })
+        }
+        "load_object" => {
+            let list = param(p, "objects").ok_or("Mandatory parameter 'objects' missing")?;
+            let objects = parse_obj_list(list)?;
+            if objects.is_empty() {
+                return Err("No objects given".into());
+            }
+            Routed::command(Command::LoadObject {
+                objects,
+                relation_members: is_true(param(p, "relation_members")),
+                extras: parse_extras(p)?,
+            })
+        }
+        "import" => {
+            let url = last_url.ok_or("Mandatory parameter 'url' missing")?;
+            if !params::is_http_url(&url) {
+                return Err("The url must be an http or https address".into());
+            }
+            Routed::command(Command::Import {
+                url,
+                extras: parse_layer_extras(p)?,
+            })
+        }
+        "open_file" => {
+            let name = param(p, "filename").ok_or("Mandatory parameter 'filename' missing")?;
+            let path = files::check_requested_path(name).map_err(|e| e.to_string())?;
+            Routed::command(Command::OpenFile {
+                path,
+                extras: parse_layer_extras(p)?,
+            })
+        }
+        "load_data" => {
+            let data = param(p, "data").ok_or("Mandatory parameter 'data' missing")?;
+            if data.trim().is_empty() {
+                return Err("The data is empty".into());
+            }
+            if let Some(mime) = param(p, "mime_type") {
+                if !mime.trim().eq_ignore_ascii_case("application/x-osm+xml") {
+                    return Err("Only the mime type application/x-osm+xml is supported".into());
+                }
+            }
+            Routed::command(Command::LoadData {
+                data: data.to_string(),
+                extras: parse_layer_extras(p)?,
+            })
+        }
+        "imagery" => Routed::command(Command::Imagery(ImagerySpec::parse(p, last_url)?)),
+        "add_node" => {
+            let number = |name: &str| -> Result<f64, String> {
+                let v: f64 = param(p, name)
+                    .ok_or_else(|| format!("Mandatory parameter '{name}' missing"))?
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Parameter '{name}' is not a number"))?;
+                if v.is_finite() {
+                    Ok(v)
+                } else {
+                    Err(format!("Parameter '{name}' is not a number"))
+                }
+            };
+            let (lat, lon) = (number("lat")?, number("lon")?);
+            params::check_lat_lon(lat, lon)?;
+            Routed::command(Command::AddNode {
+                lat,
+                lon,
+                tags: addtags_of(p)?,
+            })
+        }
+        "add_way" => {
+            let way = param(p, "way").ok_or("Mandatory parameter 'way' missing")?;
+            Routed::command(Command::AddWay {
+                points: params::parse_way_points(way)?,
+                tags: addtags_of(p)?,
+            })
+        }
         _ => Routed::reply(Reply::text(400, "Unknown command")),
-    }
+    })
+}
+
+fn addtags_of(p: &[(String, String)]) -> Result<Vec<TagChange>, String> {
+    Ok(param(p, "addtags")
+        .map(params::parse_addtags)
+        .transpose()?
+        .unwrap_or_default())
 }
 
 /// Commands waiting for the UI thread.
@@ -361,20 +809,101 @@ fn set_status(s: ServerStatus) {
     STATUS.store(s as u8, Ordering::Relaxed);
 }
 
+/// What decides whether a request needs the user's answer, and asks for it.
+pub struct Gate {
+    pub broker: Arc<consent::Broker>,
+    /// Whether the user allowed requests of this kind for good.
+    pub allowed: Box<dyn Fn(Permission) -> bool + Send + Sync>,
+    /// How long a request waits for the questions before it.
+    pub queue_wait: Duration,
+    /// How long a question stays open.
+    pub answer_wait: Duration,
+}
+
+impl Gate {
+    pub fn new(
+        broker: Arc<consent::Broker>,
+        allowed: impl Fn(Permission) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            broker,
+            allowed: Box::new(allowed),
+            queue_wait: consent::QUEUE_TIMEOUT,
+            answer_wait: consent::ANSWER_TIMEOUT,
+        }
+    }
+}
+
+/// The page a request came from, for the dialog: the `Origin` header, else
+/// the scheme and host of the `Referer`. Both are set by the browser and not
+/// by the page, but a program can send anything, so this is information for
+/// the user and never a reason to allow.
+pub fn page_origin(origin: Option<&str>, referer: Option<&str>) -> Option<String> {
+    let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(200).collect() };
+    match origin.map(str::trim) {
+        Some("null") => return Some("null".to_string()),
+        Some(o) if !o.is_empty() => return Some(clean(o)),
+        _ => {}
+    }
+    let referer = referer?.trim();
+    let (scheme, rest) = referer.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    (!authority.is_empty()).then(|| clean(&format!("{scheme}://{authority}")))
+}
+
+/// Ask the user, if the request needs it, and resolve what only the user's
+/// confirmation makes safe to look at (the real path of a file).
+fn authorize(command: &mut Command, origin: Option<String>, gate: &Gate) -> Result<(), Reply> {
+    let missing: Vec<Permission> = command
+        .permissions()
+        .into_iter()
+        .filter(|p| !(gate.allowed)(*p))
+        .collect();
+    if !missing.is_empty() {
+        let info = PromptInfo {
+            command: command.name().to_string(),
+            permissions: missing.clone(),
+            origin,
+            details: command.details(),
+        };
+        let settled = || missing.iter().all(|p| (gate.allowed)(*p));
+        gate.broker
+            .ask(info, &settled, gate.queue_wait, gate.answer_wait)
+            .map_err(|refusal| {
+                let (status, message) = refusal.reply();
+                Reply::text(status, message)
+            })?;
+    }
+    if let Command::OpenFile { path, .. } = command {
+        *path = files::resolve_confirmed_path(path).map_err(|e| match e {
+            files::PathError::NotFound => Reply::text(404, "No such file\r\n"),
+            files::PathError::Refused(why) => Reply::text(403, format!("{why}\r\n")),
+        })?;
+    }
+    Ok(())
+}
+
 fn header(name: &str, value: &str) -> tiny_http::Header {
     tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
 }
 
-/// Answer `request`: preflights get the CORS headers alone, everything else is
-/// routed and a successful command is handed to `submit`.
-fn handle(request: tiny_http::Request, submit: &dyn Fn(Command) -> bool) {
-    let method = request.method().as_str().to_string();
-    let url = request.url().to_string();
-    let host = request
+type Submit = dyn Fn(Command) -> bool + Send + Sync;
+
+fn header_value(request: &tiny_http::Request, name: &'static str) -> Option<String> {
+    request
         .headers()
         .iter()
-        .find(|h| h.field.equiv("Host"))
-        .map(|h| h.value.as_str().to_string());
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str().to_string())
+}
+
+/// Answer `request`: preflights get the CORS headers alone, everything else is
+/// routed, asked about where needed, and a successful command is handed to
+/// `submit`.
+fn handle(request: tiny_http::Request, submit: &Submit, gate: &Gate) {
+    let method = request.method().as_str().to_string();
+    let url = request.url().to_string();
+    let host = header_value(&request, "Host");
 
     let (reply, head_only) = if method.eq_ignore_ascii_case("OPTIONS") {
         // The browser's preflight (including for Private Network Access).
@@ -385,14 +914,25 @@ fn handle(request: tiny_http::Request, submit: &dyn Fn(Command) -> bool) {
             (Reply::text(204, ""), false)
         }
     } else {
+        let head_only = method.eq_ignore_ascii_case("HEAD");
         let routed = route(&method, &url, host.as_deref());
         let mut reply = routed.reply;
-        if let Some(command) = routed.command {
-            if !submit(command) {
-                reply = Reply::text(503, "Busy, try again\r\n");
+        // Only a GET carries out a command.
+        if let Some(mut command) = routed.command.filter(|_| !head_only) {
+            let origin = page_origin(
+                header_value(&request, "Origin").as_deref(),
+                header_value(&request, "Referer").as_deref(),
+            );
+            match authorize(&mut command, origin, gate) {
+                Ok(()) => {
+                    if !submit(command) {
+                        reply = Reply::text(503, "Busy, try again\r\n");
+                    }
+                }
+                Err(refused) => reply = refused,
             }
         }
-        (reply, method.eq_ignore_ascii_case("HEAD"))
+        (reply, head_only)
     };
 
     let body = if head_only { String::new() } else { reply.body };
@@ -408,16 +948,38 @@ fn handle(request: tiny_http::Request, submit: &dyn Fn(Command) -> bool) {
     let _ = request.respond(response);
 }
 
-/// Accept requests on `server` until it fails. Used by the tests; [`spawn`]
-/// interleaves the same call with checking the setting.
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// Takes one request off `server` (waiting up to `wait`) and answers it on a
+/// thread of its own, since answering may wait for the user. Used by the tests;
+/// [`spawn`] interleaves the same call with checking the setting.
 fn serve_once(
     server: &tiny_http::Server,
     wait: Duration,
-    submit: &dyn Fn(Command) -> bool,
+    submit: &Arc<Submit>,
+    gate: &Arc<Gate>,
 ) -> Result<(), ()> {
     match server.recv_timeout(wait) {
         Ok(Some(request)) => {
-            handle(request, submit);
+            if IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {
+                IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+                let _ = request.respond(
+                    tiny_http::Response::from_string("Busy, try again\r\n")
+                        .with_status_code(503)
+                        .with_header(header("Access-Control-Allow-Origin", "*")),
+                );
+                return Ok(());
+            }
+            let (submit, gate) = (submit.clone(), gate.clone());
+            let spawned = std::thread::Builder::new()
+                .name("remote-control-request".into())
+                .spawn(move || {
+                    handle(request, submit.as_ref(), &gate);
+                    IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+                });
+            if spawned.is_err() {
+                IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+            }
             Ok(())
         }
         Ok(None) => Ok(()),
@@ -429,13 +991,17 @@ fn serve_once(
 ///
 /// While `enabled()` is true it keeps `addr` bound (retrying every few
 /// seconds when the port is taken, e.g. by JOSM); when it turns false the
-/// socket is closed. `submit` receives each valid command and returns
-/// `false` when it cannot take it.
+/// socket is closed. `submit` receives each valid, permitted command and
+/// returns `false` when it cannot take it. `gate` decides which requests the
+/// user is asked about.
 pub fn spawn(
     addr: String,
     enabled: impl Fn() -> bool + Send + 'static,
-    submit: impl Fn(Command) -> bool + Send + 'static,
+    submit: impl Fn(Command) -> bool + Send + Sync + 'static,
+    gate: Gate,
 ) {
+    let submit: Arc<Submit> = Arc::new(submit);
+    let gate = Arc::new(gate);
     let _ = std::thread::Builder::new()
         .name("remote-control".into())
         .spawn(move || {
@@ -474,7 +1040,7 @@ pub fn spawn(
                     std::thread::sleep(Duration::from_millis(500));
                     continue;
                 };
-                if serve_once(s, Duration::from_millis(250), &submit).is_err() {
+                if serve_once(s, Duration::from_millis(250), &submit, &gate).is_err() {
                     server = None;
                     retry_at = Instant::now() + Duration::from_secs(5);
                 }
@@ -482,279 +1048,5 @@ pub fn spawn(
         });
 }
 
-/// Read a whole HTTP response from `stream` (for the tests).
 #[cfg(test)]
-fn read_all(mut stream: std::net::TcpStream) -> String {
-    use std::io::Read;
-    let mut out = String::new();
-    let _ = stream.read_to_string(&mut out);
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-    use std::prelude::v1::test;
-    use std::sync::Arc;
-
-    fn get(url: &str) -> Routed {
-        route("GET", url, Some("127.0.0.1:8111"))
-    }
-
-    #[test]
-    fn version_is_json_with_protocol_1_8() {
-        let r = get("/version");
-        assert_eq!(r.reply.status, 200);
-        assert_eq!(r.reply.content_type, "application/json");
-        let v: serde_json::Value = serde_json::from_str(&r.reply.body).unwrap();
-        assert_eq!(v["protocolversion"]["major"], 1);
-        assert_eq!(v["protocolversion"]["minor"], 8);
-        assert_eq!(v["application"], "osm-gpui");
-        assert!(r.command.is_none());
-    }
-
-    #[test]
-    fn load_and_zoom_parses_bounds_and_select() {
-        let r = get("/load_and_zoom?left=-0.5&right=0.5&top=51.6&bottom=51.4&select=way123,n4,relation5&new_layer=false");
-        assert_eq!(r.reply.status, 200);
-        assert_eq!(r.reply.body, "OK\r\n");
-        assert_eq!(
-            r.command,
-            Some(Command::LoadAndZoom {
-                bounds: GeoBounds::new(51.4, 51.6, -0.5, 0.5),
-                select: vec![
-                    ObjRef {
-                        kind: FeatureKind::Way,
-                        id: 123
-                    },
-                    ObjRef {
-                        kind: FeatureKind::Node,
-                        id: 4
-                    },
-                    ObjRef {
-                        kind: FeatureKind::Relation,
-                        id: 5
-                    },
-                ],
-            })
-        );
-    }
-
-    #[test]
-    fn query_values_are_percent_decoded() {
-        let r = get("/zoom?left=1&right=1.1&top=2.1&bottom=2&select=w%31%32");
-        assert!(matches!(
-            r.command,
-            Some(Command::Zoom { ref select, .. }) if select.len() == 1 && select[0].id == 12
-        ));
-    }
-
-    #[test]
-    fn bad_bounds_are_rejected_without_a_command() {
-        for url in [
-            "/load_and_zoom",
-            "/load_and_zoom?left=a&right=1&top=1&bottom=0",
-            "/load_and_zoom?left=1&right=0&top=1&bottom=0",
-            "/load_and_zoom?left=0&right=1&top=0&bottom=1",
-            "/load_and_zoom?left=0&right=1&top=91&bottom=0",
-            "/load_and_zoom?left=-181&right=1&top=1&bottom=0",
-            "/load_and_zoom?left=NaN&right=1&top=1&bottom=0",
-            "/load_and_zoom?left=0&right=50&top=1&bottom=0",
-            "/zoom?left=0&right=1&top=1",
-        ] {
-            let r = get(url);
-            assert_eq!(r.reply.status, 400, "{url}");
-            assert!(r.command.is_none(), "{url}");
-        }
-    }
-
-    #[test]
-    fn a_point_is_a_valid_zoom_target() {
-        let r = get("/zoom?left=5&right=5&top=6&bottom=6");
-        assert!(matches!(r.command, Some(Command::Zoom { .. })));
-    }
-
-    #[test]
-    fn load_object_parses_objects_and_flag() {
-        let r = get("/load_object?objects=n1,w2,r3&relation_members=true");
-        assert_eq!(
-            r.command,
-            Some(Command::LoadObject {
-                objects: vec![
-                    ObjRef {
-                        kind: FeatureKind::Node,
-                        id: 1
-                    },
-                    ObjRef {
-                        kind: FeatureKind::Way,
-                        id: 2
-                    },
-                    ObjRef {
-                        kind: FeatureKind::Relation,
-                        id: 3
-                    },
-                ],
-                relation_members: true,
-            })
-        );
-        let r = get("/load_object?objects=n1");
-        assert!(matches!(
-            r.command,
-            Some(Command::LoadObject {
-                relation_members: false,
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn load_object_rejects_bad_lists() {
-        for url in [
-            "/load_object",
-            "/load_object?objects=",
-            "/load_object?objects=x5",
-            "/load_object?objects=n0",
-            "/load_object?objects=n-3",
-            "/load_object?objects=n12v2",
-            "/load_object?objects=n1,,w",
-        ] {
-            let r = get(url);
-            assert_eq!(r.reply.status, 400, "{url}");
-            assert!(r.command.is_none(), "{url}");
-        }
-    }
-
-    #[test]
-    fn object_lists_are_deduplicated_and_capped() {
-        assert_eq!(parse_obj_list("n1,n1,node1").unwrap().len(), 1);
-        let many: Vec<String> = (1..=MAX_OBJECTS + 1).map(|i| format!("n{i}")).collect();
-        assert!(parse_obj_list(&many.join(",")).is_err());
-        let ok: Vec<String> = (1..=MAX_OBJECTS).map(|i| format!("n{i}")).collect();
-        assert_eq!(parse_obj_list(&ok.join(",")).unwrap().len(), MAX_OBJECTS);
-    }
-
-    #[test]
-    fn dangerous_commands_are_declined() {
-        for c in [
-            "import?url=http://x/y.osm",
-            "open_file?filename=/etc/passwd",
-            "load_data?data=x",
-            "add_node?lat=1&lon=1",
-            "add_way?way=1,1;2,2",
-            "imagery?url=x",
-        ] {
-            let r = get(&format!("/{c}"));
-            assert_eq!(r.reply.status, 501, "{c}");
-            assert!(r.command.is_none());
-        }
-    }
-
-    #[test]
-    fn unknown_command_and_method_and_host() {
-        assert_eq!(get("/nope").reply.status, 400);
-        assert_eq!(route("POST", "/version", None).reply.status, 405);
-        assert_eq!(
-            route("GET", "/version", Some("evil.example:8111"))
-                .reply
-                .status,
-            403
-        );
-        assert_eq!(
-            route("GET", "/version", Some("localhost:8111"))
-                .reply
-                .status,
-            200
-        );
-        assert_eq!(
-            route("GET", "/version", Some("[::1]:8111")).reply.status,
-            200
-        );
-        assert_eq!(route("GET", "/version", None).reply.status, 200);
-        let long = format!("/zoom?select={}", "n".repeat(MAX_URL_LEN));
-        assert_eq!(get(&long).reply.status, 414);
-    }
-
-    #[test]
-    fn queue_is_bounded() {
-        let q = CommandQueue::default();
-        let cmd = Command::LoadObject {
-            objects: vec![],
-            relation_members: false,
-        };
-        for _ in 0..MAX_QUEUED {
-            assert!(q.push(cmd.clone()));
-        }
-        assert!(!q.push(cmd));
-        assert_eq!(q.take().len(), MAX_QUEUED);
-        assert!(q.take().is_empty());
-    }
-
-    fn request(
-        server: &Arc<tiny_http::Server>,
-        raw: &str,
-        submit: &dyn Fn(Command) -> bool,
-    ) -> String {
-        let addr = server.server_addr().to_ip().unwrap();
-        let mut stream = std::net::TcpStream::connect(addr).unwrap();
-        stream.write_all(raw.as_bytes()).unwrap();
-        // The client socket is closed by the server (Connection: close).
-        serve_once(server, Duration::from_secs(5), submit).unwrap();
-        read_all(stream)
-    }
-
-    #[test]
-    fn server_answers_with_cors_and_private_network_headers() {
-        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
-        let seen = Mutex::new(Vec::new());
-        let submit = |c: Command| {
-            seen.lock().unwrap().push(c);
-            true
-        };
-
-        let pre = request(
-            &server,
-            "OPTIONS /load_and_zoom HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://www.openstreetmap.org\r\nAccess-Control-Request-Private-Network: true\r\nConnection: close\r\n\r\n",
-            &submit,
-        );
-        let lower = pre.to_ascii_lowercase();
-        assert!(pre.starts_with("HTTP/1.1 204"), "{pre}");
-        assert!(lower.contains("access-control-allow-origin: *"));
-        assert!(lower.contains("access-control-allow-private-network: true"));
-        assert!(seen.lock().unwrap().is_empty());
-
-        let version = request(
-            &server,
-            "GET /version HTTP/1.1\r\nHost: localhost:8111\r\nConnection: close\r\n\r\n",
-            &submit,
-        );
-        assert!(version.starts_with("HTTP/1.1 200"), "{version}");
-        assert!(version
-            .to_ascii_lowercase()
-            .contains("access-control-allow-origin: *"));
-        assert!(version.contains("\"protocolversion\""));
-
-        let load = request(
-            &server,
-            "GET /load_object?objects=n1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-            &submit,
-        );
-        assert!(load.starts_with("HTTP/1.1 200"), "{load}");
-        assert_eq!(seen.lock().unwrap().len(), 1);
-
-        let rebind = request(
-            &server,
-            "GET /load_object?objects=n1 HTTP/1.1\r\nHost: attacker.example\r\nConnection: close\r\n\r\n",
-            &submit,
-        );
-        assert!(rebind.starts_with("HTTP/1.1 403"), "{rebind}");
-        assert_eq!(seen.lock().unwrap().len(), 1);
-
-        let busy = request(
-            &server,
-            "GET /load_object?objects=n1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-            &|_| false,
-        );
-        assert!(busy.starts_with("HTTP/1.1 503"), "{busy}");
-    }
-}
+mod tests;

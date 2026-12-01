@@ -182,6 +182,10 @@ pub struct AppSettings {
     /// "Edit in JOSM" buttons of web sites (see `crate::remote_control`).
     /// Off by default: any web page can send requests to localhost.
     pub remote_control: bool,
+    /// The kinds of Remote Control request that run without asking, by
+    /// `remote_control::consent::Permission::key`. Anything else waits for
+    /// the user's answer in a dialog. Revoked in Settings > Editing.
+    pub remote_control_allowed: Vec<String>,
 }
 
 /// A saved window placement in logical pixels (screen coordinates).
@@ -309,6 +313,7 @@ impl Default for AppSettings {
             street_imagery_notice_shown: false,
             check_for_updates: true,
             remote_control: false,
+            remote_control_allowed: crate::remote_control::consent::default_allowed(),
         }
     }
 }
@@ -411,6 +416,28 @@ pub fn set_show_area_labels(on: bool, persist: bool) {
 
 pub fn set_auto_fetch_data(on: bool, persist: bool) {
     update(persist, |s| s.auto_fetch_data = on);
+}
+
+/// Whether Remote Control requests of kind `permission` run without asking.
+pub fn remote_permission_allowed(permission: crate::remote_control::consent::Permission) -> bool {
+    crate::remote_control::consent::is_allowed(&snapshot().remote_control_allowed, permission)
+}
+
+/// Allow (or stop allowing) every kind of request in `permissions` without
+/// asking.
+pub fn set_remote_permissions(
+    permissions: &[crate::remote_control::consent::Permission],
+    allowed: bool,
+    persist: bool,
+) {
+    update(persist, |s| {
+        for p in permissions {
+            s.remote_control_allowed.retain(|k| k != p.key());
+            if allowed {
+                s.remote_control_allowed.push(p.key().to_string());
+            }
+        }
+    });
 }
 
 pub fn set_suggest_from_taginfo(on: bool, persist: bool) {
@@ -803,6 +830,7 @@ mod tests {
             street_imagery_notice_shown: true,
             check_for_updates: false,
             remote_control: true,
+            remote_control_allowed: vec!["load_api".to_string(), "import_url".to_string()],
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);
@@ -1028,6 +1056,7 @@ mod tests {
             street_imagery_notice_shown: false,
             check_for_updates: true,
             remote_control: false,
+            remote_control_allowed: Vec::new(),
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);

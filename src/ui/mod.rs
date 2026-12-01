@@ -18,6 +18,7 @@ pub mod pmtiles_dialog;
 pub mod preset_picker_dialog;
 pub mod quit_confirm_dialog;
 pub mod relation_picker_dialog;
+pub mod remote_consent_dialog;
 pub mod restore_dialog;
 pub mod revert_changeset_dialog;
 pub mod settings_window;
