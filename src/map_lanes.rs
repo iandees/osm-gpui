@@ -74,7 +74,33 @@ pub fn bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
         both(&mut rows);
         forward(&mut rows);
     }
-    let left = -(rows.len() as f32) * LANE_WIDTH_M / 2.0;
+    // On a one-direction road the through lanes stay centred on the way's
+    // line, in line with the through lanes of the ways before and after, and
+    // turn-only lanes at its outer edges are added beside them: a left-turn
+    // lane to the left, a right-turn lane to the right. (A two-way road keeps
+    // its lanes centred as a whole: the turn lane then sits in the middle.)
+    let one_direction = rows
+        .iter()
+        .all(|r| r.0 != Group::BothWays && r.0 == rows[0].0);
+    let turn_only = |&(g, lane): &(Group, usize)| {
+        c.group(g)
+            .and_then(|d| d.arrows.as_ref())
+            .and_then(|a| a.get(lane))
+            .is_some_and(|a| {
+                !a.is_empty()
+                    && a.iter().all(|x| {
+                        !matches!(x, Arrow::Through | Arrow::MergeToLeft | Arrow::MergeToRight)
+                    })
+            })
+    };
+    let lead = rows.iter().take_while(|r| turn_only(r)).count();
+    let trail = rows.iter().rev().take_while(|r| turn_only(r)).count();
+    let through = rows.len().saturating_sub(lead + trail);
+    let left = if one_direction && !rows.is_empty() && through > 0 {
+        -(through as f32) * LANE_WIDTH_M / 2.0 - lead as f32 * LANE_WIDTH_M
+    } else {
+        -(rows.len() as f32) * LANE_WIDTH_M / 2.0
+    };
     rows.into_iter()
         .enumerate()
         .map(|(i, (group, lane))| Band {
@@ -490,25 +516,27 @@ const TAPER_PER_WIDTH: f32 = 4.0;
 /// Asphalt polygons that ease a change of lane layout where two ways meet
 /// end to end: the narrower road flares out to the wider one's width at the
 /// shared node and narrows back to its own over a taper length.
-fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Taper> {
+fn tapers(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> Vec<Taper> {
     let mut out = Vec::new();
     let is_end = |wi: usize, vi: usize| vi == 0 || vi + 1 == ways[wi].centre.len();
     for entries in node_index(ways).values() {
         let [(a, va), (b, vb)] = entries[..] else {
             continue;
         };
-        if !(is_end(a, va) && is_end(b, vb)) || (half_px[a] - half_px[b]).abs() < 0.5 {
+        let differs = (ext[a].0 - ext[b].0).abs() >= 0.5 || (ext[a].1 - ext[b].1).abs() >= 0.5;
+        if !(is_end(a, va) && is_end(b, vb)) || !differs {
             continue;
         }
-        let (n, vn) = if half_px[a] < half_px[b] {
-            (a, va)
+        // The narrower road (by total width) flares to the other's extent on
+        // each side; a road that is wider on one side keeps that.
+        let width = |w: usize| ext[w].0 + ext[w].1;
+        let (n, vn, o) = if width(a) <= width(b) {
+            (a, va, b)
         } else {
-            (b, vb)
+            (b, vb, a)
         };
-        let (hw_narrow, hw_wide) = (
-            half_px[n].min(half_px[a].max(half_px[b])),
-            half_px[a].max(half_px[b]),
-        );
+        let own = ext[n];
+        let wide = (own.0.max(ext[o].0), own.1.max(ext[o].1));
         let line = &ways[n].centre;
         // The narrow way's centre line leading away from the shared node.
         let mut away: Vec<V> = line.clone();
@@ -517,7 +545,7 @@ fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Taper> {
         }
         let cum = cumulative(&away);
         let total = *cum.last().unwrap();
-        let len = (TAPER_PER_WIDTH * (hw_wide - hw_narrow) * 2.0)
+        let len = (TAPER_PER_WIDTH * ((wide.0 - own.0) + (wide.1 - own.1)))
             .max(3.0 * px_per_m * LANE_WIDTH_M)
             .min(total * 0.6);
         if len < 1.0 {
@@ -529,13 +557,25 @@ fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Taper> {
         let pc = cumulative(&piece);
         // Unit normals scaled by the mitre factor.
         let unit = offset_polyline(&piece, 1.0);
-        let hw_at = |s: f32| hw_wide + (hw_narrow - hw_wide) * (s / len).clamp(0.0, 1.0);
+        let k_at = |s: f32| 1.0 - (s / len).clamp(0.0, 1.0);
         let side = |sign: f32| -> Vec<V> {
+            // `sign` is right (+1) or left (-1) of the way `piece` follows,
+            // which runs against the way's own travel direction when the
+            // shared node is at the way's end.
+            let travel_sign = if vn == 0 { sign } else { -sign };
+            let (own_s, wide_s) = if travel_sign < 0.0 {
+                (own.0, wide.0)
+            } else {
+                (own.1, wide.1)
+            };
             piece
                 .iter()
                 .zip(&unit)
                 .zip(&pc)
-                .map(|((p, u), &s)| p.add(u.sub(*p).mul(sign * hw_at(s))))
+                .map(|((p, u), &s)| {
+                    let h = own_s + (wide_s - own_s) * k_at(s);
+                    p.add(u.sub(*p).mul(sign * h))
+                })
                 .collect()
         };
         let mut poly = side(-1.0);
@@ -546,8 +586,8 @@ fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Taper> {
             way: n,
             at_start: vn == 0,
             len,
-            hw_wide,
-            hw_narrow,
+            own,
+            wide,
             poly,
         });
     }
@@ -559,14 +599,21 @@ struct Taper {
     way: usize,
     at_start: bool,
     len: f32,
-    hw_wide: f32,
-    hw_narrow: f32,
+    /// The way's own extents (left, right of travel) and those it flares to
+    /// at the shared node.
+    own: Ext,
+    wide: Ext,
     /// The asphalt polygon.
     poly: Vec<V>,
 }
 
-/// One of a way's edge lines (`sign` -1 left, +1 right of travel), at half
-/// width `hw` px, following the flare of any `tapers` at its ends.
+/// How far a way's asphalt reaches to the left and to the right of its centre
+/// line (travel direction), in pixels, both positive. A turn lane makes a road
+/// reach further on one side.
+type Ext = (f32, f32);
+
+/// One of a way's edge lines (`sign` -1 left, +1 right of travel), at `hw`
+/// px from the centre line, following the flare of any `tapers` at its ends.
 /// Also returns, for each vertex, how far along the *centre line* it is, so
 /// stretches can be cut by centre-line position: the edge's own length drifts
 /// from the centre's on a curve.
@@ -587,7 +634,12 @@ fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> (Vec<V>, Ve
         tapers.iter().fold(hw, |h, t| {
             let d = if t.at_start { s } else { total - s };
             let k = (1.0 - d / t.len).clamp(0.0, 1.0);
-            h.max(t.hw_narrow + (t.hw_wide - t.hw_narrow) * k)
+            let (own, wide) = if sign < 0.0 {
+                (t.own.0, t.wide.0)
+            } else {
+                (t.own.1, t.wide.1)
+            };
+            h.max(own + (wide - own) * k)
         })
     };
     let mut edge: Vec<V> = pts
@@ -730,9 +782,11 @@ type EdgeCuts = Vec<Vec<(f32, f32, f32)>>;
 /// Round off the corners where three or more road arms meet at a node: the
 /// notch between each pair of neighbouring arms gets an arc tangent to both
 /// roads' edges.
-fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, EdgeCuts) {
+fn fillets(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> (Vec<Fillet>, EdgeCuts) {
     struct Arm {
         way: usize,
+        /// Where this way's centre line passes through the junction node.
+        node: V,
         /// Arc length of the node along its way.
         s_node: f32,
         /// Whether the arm runs toward higher vertex indices.
@@ -740,8 +794,19 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
         u: V,
         /// How far a corner may reach along the arm.
         room: f32,
-        hw: f32,
+        /// How far the road reaches to the left and right of its travel
+        /// direction.
+        ext: Ext,
     }
+    // How far an arm's road reaches on the side facing a neighbouring arm.
+    let facing = |a: &Arm, right_of_u: bool| {
+        // The way's right is the arm's right when the arm runs forward.
+        if right_of_u == a.forward {
+            a.ext.1
+        } else {
+            a.ext.0
+        }
+    };
     let cums: Vec<Vec<f32>> = ways.iter().map(|w| cumulative(&w.centre)).collect();
     let mut out = Vec::new();
     let mut cuts: EdgeCuts = vec![Vec::new(); ways.len()];
@@ -749,12 +814,12 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
     let is_junction = |n: NodeId| index.get(&n).is_some_and(|e| e.len() > 1);
     for entries in index.values().filter(|e| e.len() > 1) {
         let mut arms: Vec<Arm> = Vec::new();
-        let mut node = V(0.0, 0.0);
         for &(wi, vi) in entries {
             let c = &ways[wi].centre;
-            node = c[vi];
+            let node = c[vi];
+            let half = ext[wi].0.max(ext[wi].1);
             for (forward, ok) in [(false, vi > 0), (true, vi + 1 < c.len())] {
-                if !ok || half_px[wi] <= 0.0 {
+                if !ok || half <= 0.0 {
                     continue;
                 }
                 // How far the arm runs before the next junction or the end
@@ -776,7 +841,7 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                 }
                 // Its direction: toward a point a little way along it (about
                 // a road-width), not just the next vertex.
-                let hw = half_px[wi];
+                let hw = half;
                 let ahead = len.min(2.0 * hw);
                 let s = cum[vi] + if forward { ahead } else { -ahead };
                 let d = point_at(c, cum, s).sub(node);
@@ -807,6 +872,7 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                 }
                 arms.push(Arm {
                     way: wi,
+                    node,
                     s_node: cum[vi],
                     forward,
                     u,
@@ -817,7 +883,7 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                     } else {
                         len * 0.5
                     },
-                    hw,
+                    ext: ext[wi],
                 });
             }
         }
@@ -838,10 +904,18 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
             // Unit normals pointing out of each road into the gap.
             let na = V(-a.u.1, a.u.0);
             let nb = V(b.u.1, -b.u.0);
-            // Where the two edge lines meet, as distances along each arm.
-            let x = (b.hw + a.hw * dot) / cross;
-            let y = (a.hw + b.hw * dot) / cross;
-            if x <= 0.0 || y <= 0.0 {
+            // Where the two edge lines meet (each road reaches a different
+            // distance on the side facing the other, and the roads' centre
+            // lines may pass the node at slightly different places), as
+            // distances along each arm from its edge line's start.
+            let (ha, hb) = (facing(a, true), facing(b, false));
+            let (pa0, pb0) = (a.node.add(na.mul(ha)), b.node.add(nb.mul(hb)));
+            let Some(p) = line_cross(pa0, pa0.add(a.u), pb0, pb0.add(b.u)) else {
+                continue;
+            };
+            let along = |from: V, u: V| (p.0 - from.0) * u.0 + (p.1 - from.1) * u.1;
+            let (x, y) = (along(pa0, a.u), along(pb0, b.u));
+            if !(x.is_finite() && y.is_finite()) || x <= 0.0 || y <= 0.0 {
                 continue;
             }
             let tan_half = (theta / 2.0).tan();
@@ -850,15 +924,14 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
             // carriageways diverging) the tangent points of a full-radius
             // curve are far out and it would fill the whole gap. Keep the
             // rounding near the tip, in proportion to the roads' width.
-            let near_tip = MAX_TANGENT_PER_WIDTH * (a.hw + b.hw);
+            let near_tip = MAX_TANGENT_PER_WIDTH * (ha + hb);
             let d = want.min(near_tip).min(a.room - x).min(b.room - y);
             if d < 2.0 {
                 continue;
             }
             let rho = d * tan_half;
-            let p = node.add(na.mul(a.hw)).add(a.u.mul(x));
-            let ta = node.add(na.mul(a.hw)).add(a.u.mul(x + d));
-            let tb = node.add(nb.mul(b.hw)).add(b.u.mul(y + d));
+            let ta = pa0.add(a.u.mul(x + d));
+            let tb = pb0.add(b.u.mul(y + d));
             let c = ta.add(na.mul(rho));
             let (a0, a1) = (
                 (ta.1 - c.1).atan2(ta.0 - c.0),
@@ -881,7 +954,7 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
             // half-width, at least 1.5 px), so neither a seam along the
             // edges nor a road that is a little off its straight arm leaves
             // a sliver of gap.
-            let (ka, kb) = ((a.hw * 0.5).max(1.5), (b.hw * 0.5).max(1.5));
+            let (ka, kb) = ((ha * 0.5).max(1.5), (hb * 0.5).max(1.5));
             let (ta_in, tb_in) = (ta.sub(na.mul(ka)), tb.sub(nb.mul(kb)));
             let mut poly = vec![ta_in];
             poly.extend(arc.iter().copied());
@@ -958,20 +1031,23 @@ pub fn paint_all(
     let mut ways = merge_continuations(ways);
     let ways = &mut ways[..];
     let all_bands: Vec<Vec<Band>> = ways.iter().map(|w| bands(&w.cfg, left_hand)).collect();
-    let half_px: Vec<f32> = all_bands
+    // How far each road reaches left and right of its centre line. (A
+    // turn lane makes one side reach further.)
+    let ext: Vec<Ext> = all_bands
         .iter()
         .map(|b| match (b.first(), b.last()) {
-            (Some(f), Some(l)) => (l.to - f.from) * px_per_m / 2.0,
-            _ => 0.0,
+            (Some(f), Some(l)) => ((-f.from * px_per_m).max(0.0), (l.to * px_per_m).max(0.0)),
+            _ => (0.0, 0.0),
         })
         .collect();
+    let half_px: Vec<f32> = ext.iter().map(|e| e.0.max(e.1)).collect();
     smooth_bends(ways, &half_px, px_per_m);
     let ways = &*ways;
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
         paint_asphalt(window, o, &w.centre, &w.cfg, &all_bands[i], px_per_m);
     }
-    let tapers = tapers(ways, &half_px, px_per_m);
+    let tapers = tapers(ways, &ext, px_per_m);
     for t in &tapers {
         fill(window, o, &t.poly, ASPHALT);
     }
@@ -980,7 +1056,7 @@ pub fn paint_all(
     for entries in node_index(ways).values().filter(|e| e.len() > 1) {
         let r = entries
             .iter()
-            .map(|&(w, _)| half_px[w])
+            .map(|&(w, _)| ext[w].0.min(ext[w].1))
             .fold(f32::MAX, f32::min)
             * 0.98;
         let (w0, v0) = entries[0];
@@ -988,7 +1064,7 @@ pub fn paint_all(
             fill(window, o, &disc(ways[w0].centre[v0], r), ASPHALT);
         }
     }
-    let (corners, edge_cuts) = fillets(ways, &half_px, px_per_m);
+    let (corners, edge_cuts) = fillets(ways, &ext, px_per_m);
     for f in &corners {
         fill(window, o, &f.poly, ASPHALT);
     }
@@ -1012,8 +1088,8 @@ pub fn paint_all(
     let clips: Vec<ClipPoly> = (0..ways.len())
         .filter(|&i| drawable(i) && half_px[i] > 2.0)
         .map(|i| {
-            let h = half_px[i] - 1.0;
-            ClipPoly::new(i, strip(&ways[i].centre, -h, h))
+            let (l, r) = (ext[i].0 - 1.0, ext[i].1 - 1.0);
+            ClipPoly::new(i, strip(&ways[i].centre, -l, r))
         })
         .collect();
     // Turning circles hide the edge lines inside them.
@@ -1123,9 +1199,14 @@ fn paint_markings(
         }
     }
     // Road edges follow any flare and stop at other roads' asphalt.
-    let hw = (last.to - first.from) * px_per_m / 2.0;
     for sign in [-1.0f32, 1.0] {
-        let (line, along) = edge_line(centre, sign, hw, tapers);
+        // Distance of this edge from the centre line.
+        let hw = if sign < 0.0 {
+            -first.from * px_per_m
+        } else {
+            last.to * px_per_m
+        };
+        let (line, along) = edge_line(centre, sign, hw.max(0.0), tapers);
         let drop: Vec<(f32, f32)> = edge_cuts
             .iter()
             .filter(|c| c.0 == sign)
@@ -1173,6 +1254,11 @@ fn paint_markings(
 mod tests {
     use super::*;
 
+    /// Symmetric extents from half-widths.
+    fn sym(half: &[f32]) -> Vec<Ext> {
+        half.iter().map(|&h| (h, h)).collect()
+    }
+
     fn cfg(tags: &[(&str, &str)]) -> LaneConfig {
         let mut t = Tags::default();
         for (k, v) in tags {
@@ -1193,6 +1279,54 @@ mod tests {
         assert!(b[2..].iter().all(|x| x.group == Group::Forward));
         // Backward's leftmost lane is the one at the way's right.
         assert_eq!(b[1].lane, 0);
+    }
+
+    #[test]
+    fn a_left_turn_lane_on_a_oneway_is_added_to_the_left_of_the_through_lanes() {
+        // Three lanes, the leftmost turning left only. The two through lanes
+        // stay centred, as on the neighbouring two-lane ways.
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("lanes", "3"),
+            ("turn:lanes", "left||"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!(b.len(), 3);
+        assert_eq!((b[0].from, b[0].to), (-6.0, -3.0));
+        // The through lanes are where the two lanes of a plain oneway are.
+        let plain = bands(
+            &cfg(&[("highway", "secondary"), ("oneway", "yes"), ("lanes", "2")]),
+            false,
+        );
+        assert_eq!((b[1].from, b[2].to), (plain[0].from, plain[1].to));
+        assert_eq!((b[1].from, b[2].to), (-3.0, 3.0));
+    }
+
+    #[test]
+    fn a_right_turn_lane_is_added_to_the_right() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("lanes", "3"),
+            ("turn:lanes", "||right"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!((b[0].from, b[1].to), (-3.0, 3.0));
+        assert_eq!((b[2].from, b[2].to), (3.0, 6.0));
+    }
+
+    #[test]
+    fn a_lane_that_also_goes_through_is_not_a_turn_lane() {
+        // `left;through` is still a through lane: three lanes stay centred.
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("lanes", "3"),
+            ("turn:lanes", "left;through||"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!((b[0].from, b[2].to), (-4.5, 4.5));
     }
 
     #[test]
@@ -1278,14 +1412,36 @@ mod tests {
         let narrow = way(&[2, 3], &[(100.0, 0.0), (200.0, 0.0)]);
         let ways = [wide, narrow];
         let half = [12.0, 6.0];
-        let t = tapers(&ways, &half, 2.0);
+        let t = tapers(&ways, &sym(&half), 2.0);
         assert_eq!(t.len(), 1);
         // Starts at the wide width at the shared node, ends at the narrow one.
         let ys: Vec<f32> = t[0].poly.iter().map(|p| p.1.abs()).collect();
         assert!((ys.iter().cloned().fold(0.0, f32::max) - 12.0).abs() < 1e-3);
         assert!((ys.iter().cloned().fold(f32::MAX, f32::min) - 6.0).abs() < 1e-3);
         // Same layout on both sides: nothing to ease.
-        assert!(tapers(&ways, &[6.0, 6.0], 2.0).is_empty());
+        assert!(tapers(&ways, &sym(&[6.0, 6.0]), 2.0).is_empty());
+    }
+
+    #[test]
+    fn a_turn_lane_flares_on_one_side_only() {
+        // A two-lane way (3 m each side) continues into one with a left turn
+        // lane: 6 m on the left, 3 m on the right.
+        let ways = [
+            way(&[1, 2], &[(0.0, 0.0), (100.0, 0.0)]),
+            way(&[2, 3], &[(100.0, 0.0), (300.0, 0.0)]),
+        ];
+        let ext = [(6.0, 6.0), (12.0, 6.0)];
+        let t = tapers(&ways, &ext, 2.0);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].way, 0);
+        // The narrow way flares left (north, on screen travelling east) only
+        // where the wide one reaches further, and not on the right.
+        assert_eq!(t[0].own, (6.0, 6.0));
+        assert_eq!(t[0].wide, (12.0, 6.0));
+        let ys: Vec<f32> = t[0].poly.iter().map(|p| p.1).collect();
+        // Right of travel is +y: the right edge stays at 6, the left reaches 12.
+        assert!((ys.iter().cloned().fold(f32::MAX, f32::min) + 12.0).abs() < 1e-3);
+        assert!((ys.iter().cloned().fold(f32::MIN, f32::max) - 6.0).abs() < 1e-3);
     }
 
     #[test]
@@ -1294,7 +1450,7 @@ mod tests {
         wide.cfg = cfg(&[("highway", "primary"), ("lanes", "4")]);
         let narrow = way(&[2, 3], &[(100.0, 0.0), (200.0, 0.0)]);
         let ways = [wide, narrow];
-        let t = tapers(&ways, &[12.0, 6.0], 2.0);
+        let t = tapers(&ways, &sym(&[12.0, 6.0]), 2.0);
         let own: Vec<&Taper> = t.iter().collect();
         let (edge, _) = edge_line(&ways[1].centre, 1.0, 6.0, &own);
         // Wide at the shared node, back to the narrow width past the taper.
@@ -1365,7 +1521,7 @@ mod tests {
             way(&[5, 2], &[(150.0, 400.0), (150.0, 100.0)]),
         ];
         let half = [10.0, 10.0];
-        let (f, cuts) = fillets(&ways, &half, 2.0);
+        let (f, cuts) = fillets(&ways, &sym(&half), 2.0);
         assert_eq!(f.len(), 2);
         for fl in &f {
             // The arc ends sit on the edge lines: 10 px from each road's axis.
@@ -1391,7 +1547,7 @@ mod tests {
             way(&main_ids, &main_pts),
             way(&[100 + 50, 7], &[(150.0, 100.0), (150.0, 160.0)]),
         ];
-        let (f, _) = fillets(&ways, &[10.0, 10.0], 2.0);
+        let (f, _) = fillets(&ways, &sym(&[10.0, 10.0]), 2.0);
         // One corner on each side of the side road; the straight-through gap
         // on the far side is not a corner.
         assert_eq!(f.len(), 2);
@@ -1412,7 +1568,7 @@ mod tests {
             ],
         );
         let cross = way(&[30, 9, 31], &[(-200.0, 0.0), (0.0, 0.0), (-200.0, 150.0)]);
-        let (f, _) = fillets(&[looped, cross], &[10.0, 10.0], 2.0);
+        let (f, _) = fillets(&[looped, cross], &sym(&[10.0, 10.0]), 2.0);
         // The gap between the loop's own two arms is rounded too (it faces
         // away from the cross road, so only the loop's arms bound it).
         assert!(f.len() >= 2);
@@ -1423,7 +1579,7 @@ mod tests {
         // A ramp leaving a road at about 13 degrees, both 10 px half-width.
         let main = way(&[1, 2, 3], &[(-2000.0, 0.0), (0.0, 0.0), (2000.0, 0.0)]);
         let ramp = way(&[2, 9], &[(0.0, 0.0), (1950.0, 450.0)]);
-        let (f, _) = fillets(&[main, ramp], &[10.0, 10.0], 2.0);
+        let (f, _) = fillets(&[main, ramp], &sym(&[10.0, 10.0]), 2.0);
         assert!(!f.is_empty());
         for fl in &f {
             // The rounded notch stays within a few road-widths of the node
@@ -1441,7 +1597,7 @@ mod tests {
         // north of that bend, out in the open.
         let main = way(&[1, 2, 3], &[(-400.0, 0.0), (0.0, 0.0), (400.0, 0.0)]);
         let side = way(&[2, 8, 9], &[(0.0, 0.0), (0.0, -60.0), (400.0, -70.0)]);
-        let (f, _) = fillets(&[main, side], &[10.0, 10.0], 15.0);
+        let (f, _) = fillets(&[main, side], &sym(&[10.0, 10.0]), 15.0);
         assert!(!f.is_empty());
         for fl in &f {
             let top = fl.poly.iter().map(|p| p.1).fold(f32::MAX, f32::min);
@@ -1455,7 +1611,7 @@ mod tests {
             way(&[1, 2], &[(0.0, 0.0), (50.0, 0.0)]),
             way(&[2, 3], &[(50.0, 0.0), (100.0, 50.0)]),
         ];
-        assert!(fillets(&ways, &[10.0, 10.0], 2.0).0.is_empty());
+        assert!(fillets(&ways, &sym(&[10.0, 10.0]), 2.0).0.is_empty());
     }
 
     #[test]
