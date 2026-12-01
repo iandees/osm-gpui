@@ -41,7 +41,7 @@ tiny_http = "0.12"
 ureq = { version = "2.12", features = ["json"] }
 urlencoding = "2"
 futures = "0.3"
-earcutr = "0.4"
+earcutr = "0.5"
 rust-i18n = "4.1"
 sys-locale = "0.3.2"
 mvt-reader = "2.5.0"
