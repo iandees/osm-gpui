@@ -202,6 +202,25 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// The country a feature is in (ISO 3166-1 alpha-2), judged from its node
+    /// or its way's first node; `None` for relations or when unknown.
+    fn phone_region(&self, feature: &osm_gpui::selection::FeatureRef) -> Option<String> {
+        use osm_gpui::selection::FeatureKind;
+        let editable = self
+            .layer_manager
+            .find_layer(feature.layer_id)?
+            .as_editable()?;
+        let node_id = match feature.kind {
+            FeatureKind::Node => osm_gpui::ids::NodeId(feature.id),
+            FeatureKind::Way => *editable
+                .way_node_ids(osm_gpui::ids::WayId(feature.id))?
+                .first()?,
+            FeatureKind::Relation => return None,
+        };
+        let at = editable.node_lat_lon(node_id)?;
+        osm_gpui::phone::region_at(at.lat, at.lon).map(str::to_string)
+    }
+
     /// Write a date picked from a date field's calendar (or "Today") to the
     /// field's tag and input, and close the calendar.
     fn set_date_field(
@@ -403,6 +422,32 @@ impl MapViewer {
                     window,
                     cx,
                 );
+                if field.field_type == osm_gpui::fields::FieldType::Tel
+                    && self
+                        .fields_panel
+                        .fields_text_subscribed
+                        .insert(format!("{}#phone", field.id))
+                {
+                    cx.subscribe_in(
+                        &input,
+                        window,
+                        move |this: &mut Self, input, event: &InputEvent, window, cx| {
+                            if !matches!(event, InputEvent::Change) {
+                                return;
+                            }
+                            let value = input.read(cx).value().to_string();
+                            let formatted = osm_gpui::phone::format_phone(
+                                &value,
+                                this.phone_region(&feature).as_deref(),
+                            );
+                            if formatted != value {
+                                input
+                                    .update(cx, |state, cx| state.set_value(formatted, window, cx));
+                            }
+                        },
+                    )
+                    .detach();
+                }
                 // Roads near the feature, offered as one-click street names.
                 let nearby: Vec<String> = if field.key == "addr:street" {
                     self.layer_manager
