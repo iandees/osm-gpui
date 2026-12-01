@@ -790,9 +790,6 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
         let n = arms.len();
         for k in 0..n {
             let (a, b) = (&arms[k], &arms[(k + 1) % n]);
-            if a.way == b.way {
-                continue;
-            }
             let cross = a.u.0 * b.u.1 - a.u.1 * b.u.0;
             let dot = a.u.0 * b.u.0 + a.u.1 * b.u.1;
             // Corner angle between the arms, on the side `b` is on.
@@ -837,8 +834,13 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                     V(c.0 + rho * t.cos(), c.1 + rho * t.sin())
                 })
                 .collect();
-            let mut poly = vec![p];
+            // The notch fill reaches 1.5 px into both roads, so its straight
+            // sides don't show as a seam along the roads' edges.
+            let (ta_in, tb_in) = (ta.sub(na.mul(1.5)), tb.sub(nb.mul(1.5)));
+            let mut poly = vec![ta_in];
             poly.extend(arc.iter().copied());
+            poly.push(tb_in);
+            poly.push(p.sub(na.mul(1.5)).sub(nb.mul(1.5)));
             out.push(Fillet { poly, arc });
             // The straight edge from the node out to the tangent point goes.
             for (arm, dist, normal) in [(a, x + d, na), (b, y + d, nb)] {
@@ -1284,6 +1286,27 @@ mod tests {
         // One corner on each side of the side road; the straight-through gap
         // on the far side is not a corner.
         assert_eq!(f.len(), 2);
+    }
+
+    #[test]
+    fn two_arms_of_one_way_that_diverge_from_a_node_get_a_corner() {
+        // A loop of one-way road (two carriageways merged) that leaves node 9
+        // on two diverging arms, and a cross road through the same node.
+        let looped = way(
+            &[9, 20, 21, 22, 9],
+            &[
+                (0.0, 0.0),
+                (200.0, -120.0),
+                (400.0, 0.0),
+                (200.0, 120.0),
+                (0.0, 0.0),
+            ],
+        );
+        let cross = way(&[30, 9, 31], &[(-200.0, 0.0), (0.0, 0.0), (-200.0, 150.0)]);
+        let (f, _) = fillets(&[looped, cross], &[10.0, 10.0], 2.0);
+        // The gap between the loop's own two arms is rounded too (it faces
+        // away from the cross road, so only the loop's arms bound it).
+        assert!(f.len() >= 2);
     }
 
     #[test]
