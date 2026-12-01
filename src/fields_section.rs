@@ -21,6 +21,38 @@ use osm_gpui::ui::style::muted_text_size;
 /// the column reads as one rhythm; the Tags table rows are about the same.
 const FIELD_CONTROL_HEIGHT: f32 = 28.0;
 
+/// A text input with a small icon button to its right.
+fn field_with_trailing(
+    input: impl gpui::IntoElement,
+    trailing: impl gpui::IntoElement,
+) -> gpui::AnyElement {
+    gpui::div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(input))
+        .child(trailing)
+        .into_any_element()
+}
+
+/// The URL to open for a website field's text, or `None` if it is empty or
+/// not a web address. A bare `example.com` is opened as `https://`.
+fn web_url(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        Some(value.to_string())
+    } else if value.contains("://") || value.contains(char::is_whitespace) {
+        None
+    } else {
+        Some(format!("https://{value}"))
+    }
+}
+
 /// A field's name: small muted text above its control.
 fn field_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
     gpui::div()
@@ -168,6 +200,124 @@ impl MapViewer {
         .detach();
         self.dialogs.opening_hours_dialog = Some(dialog);
         cx.notify();
+    }
+
+    /// Write a date picked from a date field's calendar (or "Today") to the
+    /// field's tag and input, and close the calendar.
+    fn set_date_field(
+        &mut self,
+        feature: osm_gpui::selection::FeatureRef,
+        field_id: &str,
+        field_key: &str,
+        date: chrono::NaiveDate,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = date.format("%Y-%m-%d").to_string();
+        if let Some(input) = self.fields_panel.fields_text_inputs.get(field_id) {
+            input.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
+        }
+        self.fields_panel.fields_calendar_open = None;
+        self.apply_field_values(
+            &feature,
+            std::collections::HashMap::from([(field_key.to_string(), value)]),
+        );
+        cx.notify();
+    }
+
+    /// The icon button beside a date field that opens a calendar popover with
+    /// a "Today" shortcut.
+    fn date_picker_button(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        current: &str,
+        feature: osm_gpui::selection::FeatureRef,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use gpui_component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
+        let key = (feature, field.id.clone());
+        let calendar = match self.fields_panel.fields_calendars.get(&key) {
+            Some(c) => c.clone(),
+            None => {
+                let state = cx.new(|cx| CalendarState::new(window, cx));
+                let (field_id, field_key) = (field.id.clone(), field.key.clone());
+                cx.subscribe_in(
+                    &state,
+                    window,
+                    move |this: &mut Self, _, event: &CalendarEvent, window, cx| {
+                        let CalendarEvent::Selected(Date::Single(Some(date))) = event else {
+                            return;
+                        };
+                        this.set_date_field(feature, &field_id, &field_key, *date, window, cx);
+                    },
+                )
+                .detach();
+                self.fields_panel
+                    .fields_calendars
+                    .insert(key.clone(), state.clone());
+                state
+            }
+        };
+        // Show the field's current value as the selected day.
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(current.trim(), "%Y-%m-%d") {
+            if calendar.read(cx).date() != Date::Single(Some(date)) {
+                calendar.update(cx, |state, cx| state.set_date(date, window, cx));
+            }
+        }
+
+        let is_open = self.fields_panel.fields_calendar_open.as_ref() == Some(&key);
+        let view = cx.entity().downgrade();
+        let (field_id, field_key) = (field.id.clone(), field.key.clone());
+        gpui_component::popover::Popover::new(gpui::SharedString::from(format!(
+            "field-date-popover-{}",
+            field.id
+        )))
+        .open(is_open)
+        .on_open_change({
+            let view = view.clone();
+            move |open: &bool, _, cx| {
+                let open = *open;
+                let key = key.clone();
+                let _ = view.update(cx, |this, cx| {
+                    this.fields_panel.fields_calendar_open = open.then_some(key);
+                    cx.notify();
+                });
+            }
+        })
+        .trigger(
+            Button::new(gpui::SharedString::from(format!(
+                "field-date-pick-{}",
+                field.id
+            )))
+            .icon(IconName::Calendar)
+            .ghost()
+            .small()
+            .tooltip(tr!("dialog.field.pick_date")),
+        )
+        .content(move |_, _, _| {
+            let (view, field_id, field_key) = (view.clone(), field_id.clone(), field_key.clone());
+            gpui_component::v_flex()
+                .gap_2()
+                .p_2()
+                .child(Calendar::new(&calendar))
+                .child(
+                    Button::new("field-date-today")
+                        .label(tr!("dialog.field.today"))
+                        .small()
+                        .outline()
+                        .on_click(move |_, window, cx| {
+                            let today = chrono::Local::now().date_naive();
+                            let (field_id, field_key) = (field_id.clone(), field_key.clone());
+                            let _ = view.update(cx, |this, cx| {
+                                this.set_date_field(
+                                    feature, &field_id, &field_key, today, window, cx,
+                                );
+                            });
+                        }),
+                )
+        })
+        .into_any_element()
     }
 
     /// Get or create the `InputState` entity for a text field, seeded from
@@ -335,6 +485,27 @@ impl MapViewer {
                             )),
                         )
                         .into_any_element()
+                } else if field.field_type == osm_gpui::fields::FieldType::Url {
+                    // URL fields get a button that opens the value in the
+                    // default browser.
+                    let input = input.clone();
+                    let trailing = Button::new(gpui::SharedString::from(format!(
+                        "field-url-open-{}",
+                        field.id
+                    )))
+                    .icon(IconName::ExternalLink)
+                    .ghost()
+                    .small()
+                    .tooltip(tr!("dialog.field.open_url"))
+                    .on_click(move |_, _, cx| {
+                        if let Some(url) = web_url(input.read(cx).value().as_ref()) {
+                            let _ = open::that(url);
+                        }
+                    });
+                    field_with_trailing(text_input, trailing)
+                } else if field.field_type == osm_gpui::fields::FieldType::Date {
+                    let trailing = self.date_picker_button(field, &current, feature, window, cx);
+                    field_with_trailing(text_input, trailing)
                 } else {
                     text_input.into_any_element()
                 };
@@ -1076,5 +1247,22 @@ impl MapViewer {
         let geometry = editable.feature_geometry(feat, osm_gpui::presets::area_keys())?;
         let preset = osm_gpui::catalogue::Catalogue::bundled().match_preset(&tags, geometry)?;
         Some((preset, tags, geometry))
+    }
+}
+
+#[cfg(test)]
+mod web_url_tests {
+    use super::web_url;
+
+    #[test]
+    fn opens_web_addresses() {
+        assert_eq!(web_url(""), None);
+        assert_eq!(
+            web_url("  https://a.org/x "),
+            Some("https://a.org/x".into())
+        );
+        assert_eq!(web_url("example.com"), Some("https://example.com".into()));
+        assert_eq!(web_url("file:///etc/passwd"), None);
+        assert_eq!(web_url("not a url"), None);
     }
 }

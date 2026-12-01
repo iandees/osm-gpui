@@ -41,6 +41,15 @@ pub(crate) struct FieldsState {
     /// Field ids promoted from a preset's `more_fields` into the visible
     /// list for the current editing session. Cleared on selection change.
     pub(crate) fields_promoted_more_fields: std::collections::HashSet<String>,
+    /// Calendar state for each date field's picker popover, keyed by the
+    /// feature and field id so a stale entry can never write to another
+    /// feature.
+    pub(crate) fields_calendars: std::collections::HashMap<
+        (osm_gpui::selection::FeatureRef, String),
+        gpui::Entity<gpui_component::calendar::CalendarState>,
+    >,
+    /// The date field whose calendar popover is open, if any.
+    pub(crate) fields_calendar_open: Option<(osm_gpui::selection::FeatureRef, String)>,
 }
 
 /// In-place editing in the Tags table and the Members list.
