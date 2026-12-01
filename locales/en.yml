@@ -628,6 +628,32 @@ settings:
       clear_all: "Failed to clear cache: %{error}"
   extensions:
     title: "Extensions"
+  validation:
+    title: "Validation"
+    intro: "Add validator rules written in JOSM's MapCSS format. They run on the objects you changed, next to the built-in checks, and their findings appear in the Validation panel. Rules that use features this program does not support are skipped and listed."
+    license: "Licensing: JOSM's validator rules are licensed under the GPL. They are not part of this program. \"Get JOSM's rules\" downloads them from JOSM's public repository to this computer only when you ask, and their license applies to those files."
+    files_group: "Rule files"
+    add_group: "Add rules"
+    none: "No rule files added yet."
+    location_label: "File path or URL"
+    location_placeholder: "/path/to/rules.mapcss or https://…"
+    add_button: "Add"
+    get_josm: "Get JOSM's rules"
+    refresh: "Refresh"
+    remove: "Remove"
+    working: "Working…"
+    summary: "%{rules} rules, %{skipped} skipped, self-tests %{passed} of %{total} passed"
+    fetched: "fetched %{date}"
+    from_file: "from a file"
+    added: "Added %{name}."
+    josm_done:
+      one: "Got %{count} rule file from JOSM."
+      other: "Got %{count} rule files from JOSM."
+    josm_failed: "Could not download: %{names}"
+    error: "Could not add the rules: %{error}"
+    no_storage: "Rule files cannot be saved in this run."
+    block_title: "Imported errors block the upload"
+    block_description: "Off by default: errors from imported rules are listed as errors but only built-in errors stop an upload. Turn on to make imported errors block it too."
   shortcuts:
     filter_placeholder: "Filter shortcuts…"
     title: "Keyboard Shortcuts"
@@ -1623,6 +1649,7 @@ validator:
   fix:
     button: "Fix"
     fix_all: "Fix all"
+    imported_rule: "Apply the rule's suggested fix"
     fixed:
       one: "Fixed %{count} problem"
       other: "Fixed %{count} problems"

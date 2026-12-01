@@ -47,10 +47,19 @@
 //! | `redundant_area_tag`    | warning  | `area=yes` on a closed way whose other tags make an area  |
 //! | `duplicate_relation_member` | warning | the same member and role twice in a row in a relation  |
 //! | `repeated_way_node`     | warning  | a node visited twice in a way that is not just closed     |
+//! | `imported_rule`         | by rule  | a finding of a rule file the user loaded ([`rules`])      |
+//!
+//! Imported rules run on the same changed objects (plus the ways that
+//! contain a changed node and the relations that contain those). An imported
+//! `throwError` is listed as an error but, unless the user turns it on in
+//! Settings > Validation, does not block the upload.
 //!
 //! Some findings carry a [`Fix`]: the edits that resolve them, applied by
 //! [`apply_fix`] through an undoable recording. A fix is only offered when it
 //! is unambiguous (it never guesses which of two tag values to keep).
+
+pub mod rule_store;
+pub mod rules;
 
 use crate::tags::Tags;
 use std::cmp::Ordering;
@@ -111,11 +120,13 @@ pub enum Check {
     RedundantAreaTag,
     DuplicateRelationMember,
     RepeatedWayNode,
+    /// A finding of a rule file the user loaded (see [`rules`]).
+    Imported,
 }
 
 impl Check {
     /// Every check, in the order findings of equal severity are listed.
-    pub const ALL: [Check; 23] = [
+    pub const ALL: [Check; 24] = [
         Check::UntaggedWay,
         Check::UntaggedNode,
         Check::WayTooShort,
@@ -139,6 +150,7 @@ impl Check {
         Check::RedundantAreaTag,
         Check::DuplicateRelationMember,
         Check::RepeatedWayNode,
+        Check::Imported,
     ];
 
     /// The stable id, e.g. `crossing_ways`.
@@ -167,6 +179,7 @@ impl Check {
             Check::RedundantAreaTag => "redundant_area_tag",
             Check::DuplicateRelationMember => "duplicate_relation_member",
             Check::RepeatedWayNode => "repeated_way_node",
+            Check::Imported => "imported_rule",
         }
     }
 
@@ -191,6 +204,16 @@ impl Check {
 
 /// A node, way or relation a finding is about.
 pub type Feature = (FeatureKind, i64);
+
+impl Finding {
+    /// Whether this finding stops an upload: an error does, except one
+    /// from an imported rule file unless the user turned that on (see
+    /// [`rule_store::imported_errors_block`]).
+    pub fn blocks_upload(&self) -> bool {
+        self.severity == Severity::Error
+            && (self.check != Check::Imported || rule_store::imported_errors_block())
+    }
+}
 
 /// One problem found.
 #[derive(Debug, Clone, PartialEq)]
@@ -309,8 +332,18 @@ pub fn validate_diff(data: &OsmData, diff: &LayerDiff) -> Vec<Finding> {
     validate(data, &Changes::from_diff(diff))
 }
 
-/// Run every check on the objects in `changes` (and what they affect).
+/// Run every check on the objects in `changes` (and what they affect), then
+/// the rule files the user loaded.
 pub fn validate(data: &OsmData, changes: &Changes) -> Vec<Finding> {
+    validate_with(data, changes, &rule_store::active())
+}
+
+/// [`validate`] with an explicit list of rule files.
+pub fn validate_with(
+    data: &OsmData,
+    changes: &Changes,
+    rule_sets: &[std::sync::Arc<rules::RuleSet>],
+) -> Vec<Finding> {
     if changes.is_empty() {
         return Vec::new();
     }
@@ -359,6 +392,7 @@ pub fn validate(data: &OsmData, changes: &Changes) -> Vec<Finding> {
 
     check_duplicate_nodes(data, &nodes, &mut out);
     check_crossings(data, &cx, &mut out);
+    out.extend(rules::validate_sets(data, changes, rule_sets));
 
     out.sort_by(compare_findings);
     out
@@ -1416,8 +1450,16 @@ impl Report {
             .count()
     }
 
+    /// How many findings stop the upload (see [`Finding::blocks_upload`]).
+    pub fn blocking_errors(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| e.finding.blocks_upload())
+            .count()
+    }
+
     pub fn has_errors(&self) -> bool {
-        self.errors() > 0
+        self.blocking_errors() > 0
     }
 
     pub fn is_empty(&self) -> bool {

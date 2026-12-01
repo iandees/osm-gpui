@@ -607,6 +607,32 @@ settings:
       clear_all: "Zwischenspeicher konnte nicht geleert werden: %{error}"
   extensions:
     title: "Erweiterungen"
+  validation:
+    title: "Validierung"
+    intro: "Fügen Sie Validierungsregeln im MapCSS-Format von JOSM hinzu. Sie prüfen die geänderten Objekte zusätzlich zu den eingebauten Prüfungen, ihre Funde erscheinen im Validierungsbereich. Regeln mit nicht unterstützten Funktionen werden übersprungen und aufgelistet."
+    license: "Lizenz: Die Validierungsregeln von JOSM stehen unter der GPL. Sie sind nicht Teil dieses Programms. \"JOSM-Regeln laden\" lädt sie nur auf Ihre Anfrage aus JOSMs öffentlichem Repository auf diesen Computer; für diese Dateien gilt deren Lizenz."
+    files_group: "Regeldateien"
+    add_group: "Regeln hinzufügen"
+    none: "Noch keine Regeldateien hinzugefügt."
+    location_label: "Dateipfad oder URL"
+    location_placeholder: "/pfad/zu/regeln.mapcss oder https://…"
+    add_button: "Hinzufügen"
+    get_josm: "JOSM-Regeln laden"
+    refresh: "Aktualisieren"
+    remove: "Entfernen"
+    working: "Wird ausgeführt …"
+    summary: "%{rules} Regeln, %{skipped} übersprungen, Selbsttests %{passed} von %{total} bestanden"
+    fetched: "geladen am %{date}"
+    from_file: "aus einer Datei"
+    added: "%{name} hinzugefügt."
+    josm_done:
+      one: "%{count} Regeldatei von JOSM geladen."
+      other: "%{count} Regeldateien von JOSM geladen."
+    josm_failed: "Nicht ladbar: %{names}"
+    error: "Die Regeln konnten nicht hinzugefügt werden: %{error}"
+    no_storage: "Regeldateien können in diesem Lauf nicht gespeichert werden."
+    block_title: "Importierte Fehler blockieren den Upload"
+    block_description: "Standardmäßig aus: Fehler importierter Regeln werden als Fehler gelistet, aber nur eingebaute Fehler stoppen einen Upload. Einschalten, damit auch importierte Fehler ihn blockieren."
   shortcuts:
     filter_placeholder: "Kürzel filtern …"
     title: "Tastaturkürzel"
@@ -1556,6 +1582,7 @@ validator:
   fix:
     button: "Beheben"
     fix_all: "Alle beheben"
+    imported_rule: "Korrektur der Regel anwenden"
     fixed:
       one: "%{count} Problem behoben"
       other: "%{count} Probleme behoben"

@@ -135,6 +135,16 @@ The check also runs automatically when you open the upload dialog:
 
 The app also refuses edits as you make them when they would break the OSM API's limits, such as a way with too many nodes.
 
+### Extra validator rules (JOSM MapCSS)
+
+You can add validator rules written in the MapCSS format JOSM uses for its validator. Open **Settings > Validation**, then either type a file path or URL and press **Add**, or press **Get JOSM's rules** to download JOSM's own rule files from its public repository. Each file has a switch, a **Refresh** button (read it again from where it came from) and a **Remove** button. The files are stored in the app's data folder, with the address and time they were fetched.
+
+**Licensing:** JOSM's rules are licensed under the GPL. They are not part of this program and are never included in it; they are downloaded to your computer only when you ask, and their license applies to those files.
+
+Findings from these rules appear in the Validation panel and the upload dialog next to the built-in ones, and only for the objects you changed, the ways that contain a changed node and the relations that contain those. A rule's `throwError` is listed as an error, `throwWarning` and `throwOther` as warnings. **Imported errors do not block the upload** unless you turn on **Imported errors block the upload** in the same page, so a rule file can never keep you from uploading by surprise; built-in errors always block. When a rule has `fixAdd`, `fixRemove` or `fixChangeKey` the finding has a **Fix** button (and **Fix all** includes it); the fix is one undoable edit.
+
+Supported: selectors on `node`, `way`, `relation`, `area` and `*` with tag tests (`=`, `!=`, `=~`, `!~`, `^=`, `$=`, `*=`, `~=`, numeric comparisons, `[?key]`, `[!key]`, regular-expression keys and `eval`), the pseudo-classes `:closed`, `:new`, `:modified`, `:tagged`, `:connection`, `:unconnected`, `:righthandtraffic`, `:clockwise` and `:anticlockwise` (and `:!name` negations), classes (`set .name`, `.name`), `set key=value`, child, parent and descendant selectors with `[role=...]` and `[index=...]` links, `group`, `suggestAlternative`, and `tr`, `concat`, `tag`, `regexp_test` and similar functions. Rules that use something else (`@import`, the `⧉` and `∈` operators, `:area-style`, `:open_end`, geography functions, regular expressions with look-around) are skipped, and the rest of the file still works: the file's row in Settings shows how many rules were skipped. `assertMatch` and `assertNoMatch` lines are run as self-tests when a file is loaded, and the row shows how many passed (a test written as `way highway=primary closed` builds a ring).
+
 ## 7. Upload
 
 1. Make sure you are [signed in](#1-sign-in) and that the status bar shows the edits you expect.
