@@ -76,12 +76,12 @@ jobs:
           key: release-${{ matrix.target }}
 
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo build --profile dist --locked --target ${{ matrix.target }}
 
       - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/osm-gpui
+          path: target/${{ matrix.target }}/dist/osm-gpui
           if-no-files-found: error
 
   macos:
@@ -138,13 +138,13 @@ jobs:
           key: release-windows
 
       - name: Build
-        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+        run: cargo build --profile dist --locked --target x86_64-pc-windows-msvc
 
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path stage, out | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/osm-gpui.exe stage/
+          Copy-Item target/x86_64-pc-windows-msvc/dist/osm-gpui.exe stage/
           Copy-Item README.md stage/
           Compress-Archive -Path stage/* -DestinationPath "out/osm-gpui-$env:VERSION-windows-x86_64.zip"
 
@@ -181,7 +181,7 @@ jobs:
           key: release-linux
 
       - name: Build
-        run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+        run: cargo build --profile dist --locked --target x86_64-unknown-linux-gnu
 
       # Regression check for a gpui build with no windowing backend, which
       # panics at startup with "internal error: entered unreachable code".
@@ -190,7 +190,7 @@ jobs:
       - name: Smoke test (windowing backend present)
         run: |
           set +e
-          timeout 15 xvfb-run -a target/x86_64-unknown-linux-gnu/release/osm-gpui > smoke.log 2>&1
+          timeout 15 xvfb-run -a target/x86_64-unknown-linux-gnu/dist/osm-gpui > smoke.log 2>&1
           echo "exit status: $?"
           cat smoke.log
           if grep -q "entered unreachable code" smoke.log; then
@@ -203,7 +203,7 @@ jobs:
         run: |
           name="osm-gpui-${VERSION}-linux-x86_64"
           mkdir -p "stage/$name" out
-          cp target/x86_64-unknown-linux-gnu/release/osm-gpui "stage/$name/"
+          cp target/x86_64-unknown-linux-gnu/dist/osm-gpui "stage/$name/"
           cp packaging/linux/osm-gpui.desktop README.md "stage/$name/"
           mkdir -p "stage/$name/share/mime/packages"
           cp packaging/linux/osm-gpui.xml "stage/$name/share/mime/packages/"
