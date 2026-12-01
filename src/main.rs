@@ -147,6 +147,7 @@ actions!(
         SelectAll,
         DeselectAll,
         Find,
+        ShowCommandPalette,
         DeleteSelection,
         ZoomIn,
         ZoomOut,
@@ -208,6 +209,11 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
             Some(MAP_VIEWER_KEY_CONTEXT),
         )),
         "find" => Some(KeyBinding::new(spec, Find, Some(MAP_VIEWER_KEY_CONTEXT))),
+        "command_palette" => Some(KeyBinding::new(
+            spec,
+            ShowCommandPalette,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
         "show_history" => Some(KeyBinding::new(
             spec,
             history_actions::ShowObjectHistory,
@@ -912,6 +918,9 @@ struct MapViewer {
     object_history: history_actions::HistoryState,
     /// The last few queries run through Find this session, newest first.
     find_history: osm_gpui::search::QueryHistory,
+    /// Menu paths of the commands last run from the command palette, newest
+    /// first (this session only).
+    palette_recent: Vec<SharedString>,
     /// The mode Find was last used in; the dialog opens with it.
     find_mode: osm_gpui::search::SearchMode,
     /// The side panel's Validation section, once Tools > Validate has run
@@ -1165,6 +1174,7 @@ impl MapViewer {
             autosave: None,
             object_history: Default::default(),
             find_history: Default::default(),
+            palette_recent: Vec::new(),
             find_mode: Default::default(),
             validation: None,
             auto_fetch: Default::default(),
@@ -2975,6 +2985,56 @@ impl MapViewer {
         Ok(found.len())
     }
 
+    /// Open the command palette (Cmd/Ctrl-Shift-P) over every menu command.
+    /// Pressing the shortcut again closes it.
+    fn on_show_command_palette(
+        &mut self,
+        _: &ShowCommandPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dialogs.command_palette.take().is_some() {
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+            return;
+        }
+        if self.any_dialog_open(cx) {
+            return;
+        }
+        let (center, state) = self.imagery_menu_context();
+        let entries = crate::menu::palette_entries(cx, center, state, self.menu_toggles());
+        let recent = self.palette_recent.clone();
+        let palette = cx.new(|cx| {
+            osm_gpui::ui::command_palette::CommandPalette::new(entries, recent, window, cx)
+        });
+        cx.subscribe_in(
+            &palette,
+            window,
+            |this: &mut Self,
+             _,
+             event: &osm_gpui::ui::command_palette::PaletteEvent,
+             window,
+             cx| {
+                use osm_gpui::ui::command_palette::PaletteEvent;
+                // Close first and hand focus back to the map: the command
+                // is dispatched from the focused element, so it must find
+                // the map viewer's own handlers.
+                this.dialogs.command_palette = None;
+                window.focus(&this.focus_handle, cx);
+                if let PaletteEvent::Run { action, path } = event {
+                    this.palette_recent.retain(|p| p != path);
+                    this.palette_recent.insert(0, path.clone());
+                    this.palette_recent.truncate(8);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        self.dialogs.command_palette = Some(palette);
+        cx.notify();
+    }
+
     /// Edit > Find: open the query dialog on the active data layer.
     fn on_find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialogs.find_dialog.is_some() {
@@ -3615,6 +3675,7 @@ impl MapViewer {
             open_modal(&self.dialogs.delete_layer_dialog, cx),
             open_modal(&self.dialogs.restore_dialog, cx),
             open_modal(&self.dialogs.find_dialog, cx),
+            open_modal(&self.dialogs.command_palette, cx),
             open_modal(&self.dialogs.about_dialog, cx),
             open_modal(&self.dialogs.update_dialog, cx),
             open_modal(&self.dialogs.settings, cx),
@@ -7451,6 +7512,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_select_all))
             .on_action(cx.listener(Self::on_deselect_all))
             .on_action(cx.listener(Self::on_find))
+            .on_action(cx.listener(Self::on_show_command_palette))
             .on_action(cx.listener(Self::on_show_object_history))
             .on_action(cx.listener(Self::on_delete_selection))
             .on_action(cx.listener(Self::on_zoom_in))

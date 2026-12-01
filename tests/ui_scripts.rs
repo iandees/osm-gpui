@@ -36,6 +36,12 @@ fn mode_switching() {
 
 #[test]
 #[ignore]
+fn command_palette() {
+    run_script("command_palette.osmscript");
+}
+
+#[test]
+#[ignore]
 fn mode_requires_layer() {
     run_script("mode_requires_layer.osmscript");
 }

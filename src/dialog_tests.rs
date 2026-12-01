@@ -62,6 +62,12 @@ fn openers() -> Vec<(&'static str, Opener)> {
                     ui::find_dialog::FindDialog::new(Default::default(), Vec::new(), w, cx)
                 }));
         }),
+        ("command palette", |v, w, cx| {
+            v.dialogs.command_palette =
+                Some(cx.new(|cx| {
+                    ui::command_palette::CommandPalette::new(Vec::new(), Vec::new(), w, cx)
+                }));
+        }),
         ("about", |v, w, cx| {
             v.dialogs.about_dialog = Some(cx.new(|cx| ui::about_dialog::AboutDialog::new(w, cx)));
         }),
@@ -257,6 +263,76 @@ macro_rules! closes_on_escape {
     }};
 }
 
+gpui::actions!(palette_test, [PaletteA, PaletteB, PaletteOff]);
+
+fn palette_test_entries() -> Vec<ui::command_palette::PaletteEntry> {
+    let entry = |path: &str, disabled: bool, action: Box<dyn gpui::Action>| {
+        ui::command_palette::PaletteEntry {
+            path: path.to_string().into(),
+            shortcut: None,
+            checked: false,
+            disabled,
+            action,
+        }
+    };
+    vec![
+        entry("Mode › Select", false, Box::new(PaletteA)),
+        entry("Mode › Add", false, Box::new(PaletteB)),
+        entry("Mode › Add Off", true, Box::new(PaletteOff)),
+    ]
+}
+
+fn palette_run_names(cx: &mut TestAppContext, keys: &'static [&'static str]) -> Vec<String> {
+    dialog_events(
+        cx,
+        |w, cx| ui::command_palette::CommandPalette::new(palette_test_entries(), Vec::new(), w, cx),
+        |e: &ui::command_palette::PaletteEvent| match e {
+            ui::command_palette::PaletteEvent::Run { path, .. } => format!("run {path}"),
+            ui::command_palette::PaletteEvent::Cancelled => "cancelled".to_string(),
+        },
+        |vcx, _| {
+            for key in keys {
+                if *key == "enter" {
+                    // `simulate_keystrokes` would type a newline into the
+                    // search field, which gpui cannot shape.
+                    vcx.simulate_event(gpui::KeyDownEvent {
+                        keystroke: gpui::Keystroke {
+                            modifiers: gpui::Modifiers::none(),
+                            key: "enter".into(),
+                            key_char: Some(String::new()),
+                        },
+                        is_held: false,
+                        prefer_character_input: false,
+                    });
+                } else {
+                    vcx.simulate_keystrokes(key);
+                }
+            }
+        },
+    )
+}
+
+#[gpui::test]
+fn palette_enter_runs_the_best_typed_match(cx: &mut TestAppContext) {
+    assert_eq!(
+        palette_run_names(cx, &["a", "d", "d", "enter"]),
+        ["run Mode › Add"]
+    );
+}
+
+#[gpui::test]
+fn palette_arrows_move_the_highlight(cx: &mut TestAppContext) {
+    assert_eq!(
+        palette_run_names(cx, &["down", "enter"]),
+        ["run Mode › Add"]
+    );
+}
+
+#[gpui::test]
+fn palette_does_not_run_a_disabled_row(cx: &mut TestAppContext) {
+    assert!(palette_run_names(cx, &["down", "down", "enter"]).is_empty());
+}
+
 #[gpui::test]
 fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
     use ui::*;
@@ -307,6 +383,12 @@ fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
         |w, cx| find_dialog::FindDialog::new(Default::default(), Vec::new(), w, cx),
         find_dialog::DialogEvent,
         find_dialog::DialogEvent::Cancelled
+    );
+    closes_on_escape!(
+        cx,
+        |w, cx| command_palette::CommandPalette::new(Vec::new(), Vec::new(), w, cx),
+        command_palette::PaletteEvent,
+        command_palette::PaletteEvent::Cancelled
     );
     closes_on_escape!(
         cx,

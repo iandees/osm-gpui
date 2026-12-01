@@ -1,15 +1,16 @@
 //! The modal dialogs a `MapViewer` can have open, and the requests to open one.
 
 use osm_gpui::ui::{
-    about_dialog::AboutDialog, custom_imagery_dialog::CustomImageryDialog,
-    delete_layer_dialog::DeleteLayerDialog, esri_layer_dialog::EsriLayerDialog,
-    find_dialog::FindDialog, notice_dialog::NoticeDialog, nsi_dialog::NsiPresetDialog,
-    opening_hours_dialog::OpeningHoursDialog, parallel_dialog::ParallelDialog,
-    pmtiles_dialog::PmtilesDialog, preset_picker_dialog::PresetPickerDialog,
-    quit_confirm_dialog::QuitConfirmDialog, relation_picker_dialog::RelationPickerDialog,
-    restore_dialog::RestoreDialog, revert_changeset_dialog::RevertChangesetDialog,
-    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog,
-    update_dialog::UpdateDialog, upload_dialog::UploadDialog,
+    about_dialog::AboutDialog, command_palette::CommandPalette,
+    custom_imagery_dialog::CustomImageryDialog, delete_layer_dialog::DeleteLayerDialog,
+    esri_layer_dialog::EsriLayerDialog, find_dialog::FindDialog, notice_dialog::NoticeDialog,
+    nsi_dialog::NsiPresetDialog, opening_hours_dialog::OpeningHoursDialog,
+    parallel_dialog::ParallelDialog, pmtiles_dialog::PmtilesDialog,
+    preset_picker_dialog::PresetPickerDialog, quit_confirm_dialog::QuitConfirmDialog,
+    relation_picker_dialog::RelationPickerDialog, restore_dialog::RestoreDialog,
+    revert_changeset_dialog::RevertChangesetDialog, sign_in_dialog::SignInDialog,
+    split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog, update_dialog::UpdateDialog,
+    upload_dialog::UploadDialog,
 };
 
 /// Each dialog is `Some` while it is open. `MapViewer::open_modals` lists them
@@ -29,6 +30,8 @@ pub(crate) struct Dialogs {
     pub(crate) restore_dialog: Option<gpui::Entity<RestoreDialog>>,
     /// Edit > Find, while open.
     pub(crate) find_dialog: Option<gpui::Entity<FindDialog>>,
+    /// The command palette, while open.
+    pub(crate) command_palette: Option<gpui::Entity<CommandPalette>>,
     pub(crate) about_dialog: Option<gpui::Entity<AboutDialog>>,
     /// Check for Updates, while open.
     pub(crate) update_dialog: Option<gpui::Entity<UpdateDialog>>,

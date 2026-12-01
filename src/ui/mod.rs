@@ -1,6 +1,7 @@
 //! UI components shared across the app: dialogs.
 
 pub mod about_dialog;
+pub mod command_palette;
 pub mod custom_imagery_dialog;
 pub mod delete_layer_dialog;
 pub mod esri_layer_dialog;
