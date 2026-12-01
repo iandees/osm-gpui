@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build "osm-gpui.app" from an already-built release binary and ad-hoc sign it.
+# Build "osm-gpui.app" from an already-built dist-profile binary and ad-hoc sign it.
 #
 # Usage:
-#   cargo build --release
+#   cargo build --profile dist
 #   scripts/bundle-macos.sh [--binary PATH] [--out DIR]
 #
-# --binary  the executable to package (default: $CARGO_TARGET_DIR/release/osm-gpui,
-#           or target/release/osm-gpui). Pass a lipo'd universal binary here.
+# --binary  the executable to package (default: $CARGO_TARGET_DIR/dist/osm-gpui,
+#           or target/dist/osm-gpui). Pass a lipo'd universal binary here.
 # --out     directory the .app is created in (default: ./dist)
 #
 # The bundle is only ad-hoc signed (there is no Developer ID certificate), so it
@@ -18,7 +18,7 @@ BUNDLE_ID="com.iandees.osm-gpui"
 MIN_MACOS="11.0"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BINARY="${CARGO_TARGET_DIR:-$ROOT/target}/release/osm-gpui"
+BINARY="${CARGO_TARGET_DIR:-$ROOT/target}/dist/osm-gpui"
 OUT="$ROOT/dist"
 
 while [[ $# -gt 0 ]]; do
@@ -30,7 +30,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ! -x "$BINARY" ]]; then
-  echo "binary not found: $BINARY (run 'cargo build --release' first)" >&2
+  echo "binary not found: $BINARY (run 'cargo build --profile dist' first)" >&2
   exit 1
 fi
 
