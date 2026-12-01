@@ -56,6 +56,10 @@ bzip2 = "0.6"
 wasmtime = { version = "50", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "50", default-features = false, features = ["p2"] }
 toml = "1"
+# Offline tag suggestions. Matt's (watmildon) curated tag data and its reader; the
+# tag is a weekly data release. To update: bump this tag and refresh
+# `assets/tagdata.json` from that release's `tagdata-curated.json`.
+osm-tag-trie = { git = "https://github.com/watmildon/osm-tag-trie", tag = "data-2026-12-01" }
 tar = { version = "0.4", default-features = false }
 # In-place update: unpacks the Windows release zip (macOS uses ditto, Linux a tarball).
 zip = { version = "9", default-features = false, features = ["deflate"] }

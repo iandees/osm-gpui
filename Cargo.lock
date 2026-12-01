@@ -5082,6 +5082,7 @@ dependencies = [
  "mvt-reader",
  "objc",
  "open",
+ "osm-tag-trie",
  "osmpbf",
  "phonenumber",
  "quick-xml 0.42.0",
@@ -5108,6 +5109,15 @@ dependencies = [
  "wasmtime-wasi",
  "winresource",
  "zip",
+]
+
+[[package]]
+name = "osm-tag-trie"
+version = "0.1.0"
+source = "git+https://github.com/watmildon/osm-tag-trie?tag=data-2026-12-01#9f3de3c9b3014a043397b1cca5101858102003c1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
