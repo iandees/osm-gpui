@@ -1019,6 +1019,11 @@ impl MapViewer {
             // stay on screen. Its list opens on demand and closes again
             // once a field is picked.
             let more_open = self.fields_panel.fields_more_open_for == Some(feature);
+            // Made up front so the button's click can focus it even on the
+            // first open, before the list has rendered.
+            self.fields_panel
+                .add_field_focus
+                .get_or_insert_with(|| cx.focus_handle());
             column = column.child(
                 gpui::div().flex().flex_row().child(
                     Button::new("field-add-more-toggle")
