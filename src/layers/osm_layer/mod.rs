@@ -66,11 +66,36 @@ const CASING_COLOR: u32 = 0x1C1C1E;
 /// (Which node markers are shown is decided by `node_markers`.)
 const VERTEX_MIN_ZOOM: f64 = 16.0;
 
+/// What a layer's creator asked to protect it from (Remote Control's
+/// `layer_locked`, `upload_policy` and `download_policy`, or a historical
+/// version). The user can override each with an explicit confirmation, which
+/// clears the flag; nothing here is saved with the layer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LayerProtection {
+    /// Editing needs the user's confirmation first.
+    pub locked: bool,
+    /// Uploading needs the user's confirmation first.
+    pub no_upload: bool,
+    /// Downloads are not merged into this layer (they get a layer of their
+    /// own).
+    pub no_download: bool,
+    /// Why, for the confirmation: a locale key suffix under
+    /// `layer_protection.reason.`.
+    pub reason: Option<&'static str>,
+}
+
+impl LayerProtection {
+    pub fn is_any(&self) -> bool {
+        self.locked || self.no_upload || self.no_download
+    }
+}
+
 /// Layer for rendering OSM vector data (nodes and ways)
 pub struct OsmLayer {
     id: LayerId,
     name: String,
     visible: bool,
+    protection: LayerProtection,
     store: Store,
     derived: Derived,
     render: RenderCaches,
@@ -293,6 +318,7 @@ impl OsmLayer {
             id,
             name: "OSM Data".to_string(),
             visible: true,
+            protection: LayerProtection::default(),
             store: Store {
                 osm_data: None,
                 original_data: None,
@@ -374,6 +400,7 @@ impl OsmLayer {
             id,
             name: name.into(),
             visible: true,
+            protection: LayerProtection::default(),
             store: Store {
                 osm_data: Some(osm_data.clone()),
                 original_data: Some(osm_data),
@@ -509,6 +536,15 @@ impl OsmLayer {
     /// for; empty when that is not known. See `render_all_download_bounds`.
     pub fn download_rects(&self) -> &[crate::download_bounds::MercRect] {
         &self.render.download_rects
+    }
+
+    /// The protections set on this layer (see [`LayerProtection`]).
+    pub fn protection(&self) -> &LayerProtection {
+        &self.protection
+    }
+
+    pub fn set_protection(&mut self, protection: LayerProtection) {
+        self.protection = protection;
     }
 
     /// Whether the layer has edits not yet written to a file or uploaded.

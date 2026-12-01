@@ -1,0 +1,42 @@
+# Remote Control: the consent dialog, a protected layer and its confirmation,
+# and the Settings switches. The harness runs no listener, so the dialog is
+# opened with an example request (ShowRemoteConsentPreview) and the
+# protection is set with a script-only action (ProtectLayer).
+#
+# Run once (each launch asks for the Keychain password):
+#   cargo run --release -- --script docs/screenshots/remote-control.osmscript
+
+window 1200 1000
+load_osm docs/screenshots/fixtures/oriented_building.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+
+# A layer a page asked to protect, as the Tasking Manager does for its task
+# boundary: locked and do not upload. (The index counts from the bottom; the
+# one that is not a data layer ignores it.)
+action layers::ProtectLayer {"index":0,"locked":true,"no_upload":true}
+action layers::ProtectLayer {"index":1,"locked":true,"no_upload":true}
+wait_idle 1s
+capture docs/screenshots/remote-control-1-locked-layer.png
+
+# Editing it asks first, naming the layer and why.
+action SelectAll
+action DeleteSelection
+wait_idle 2s
+capture docs/screenshots/remote-control-2-edit-confirmation.png
+key escape
+wait_idle 1s
+
+# The question a request asks before it fetches an address.
+action ShowRemoteConsentPreview
+wait_idle 2s
+capture docs/screenshots/remote-control-3-consent.png
+key escape
+wait_idle 1s
+
+# Settings > Editing: which kinds of request run without asking.
+action OpenSettingsEditing
+wait_idle 3s
+capture docs/screenshots/remote-control-4-settings.png
+key escape
+wait_idle 1s

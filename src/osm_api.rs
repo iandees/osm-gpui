@@ -184,6 +184,16 @@ fn fetch_map_body(
         .map_err(|e| OsmApiError::Network(e.to_string()))
 }
 
+/// `GET url` (an address of the OSM API), with retries and the token if
+/// there is one. Synchronous: call from a worker thread.
+pub fn fetch_api_body(
+    client: &dyn HttpClient,
+    url: &str,
+    token: Option<&str>,
+) -> Result<String, OsmApiError> {
+    fetch_map_body(client, url, token, None)
+}
+
 /// One object as the server has it right now.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ServerElement {

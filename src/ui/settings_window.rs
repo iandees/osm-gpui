@@ -482,6 +482,24 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Allow (or stop allowing) one kind of Remote Control request without
+    /// asking. Read by the listener on its next request.
+    fn set_remote_permission(
+        &mut self,
+        permission: crate::remote_control::consent::Permission,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit(|s| {
+            crate::remote_control::consent::set_allowed(
+                &mut s.remote_control_allowed,
+                permission,
+                on,
+            )
+        });
+        cx.notify();
+    }
+
     /// Reverse (or restore) the scroll-zoom direction. Written straight to the
     /// store, which the main window reads on every scroll.
     fn set_invert_scroll_zoom(&mut self, invert: bool, cx: &mut Context<Self>) {
@@ -1153,6 +1171,23 @@ impl SettingsWindow {
             tr!("settings.editing.remote_control_description"),
             remote_note
         ));
+        let mut remote_permissions_group = SettingGroup::new()
+            .title(tr!("settings.editing.remote_permissions_group"))
+            .description(tr!("settings.editing.remote_permissions_description"));
+        for permission in crate::remote_control::consent::Permission::ALL {
+            let permission_view = view.clone();
+            remote_permissions_group = remote_permissions_group.item(SettingItem::new(
+                crate::ui::remote_consent_dialog::permission_label(permission),
+                SettingField::switch(
+                    move |_cx: &App| settings_store::remote_permission_allowed(permission),
+                    move |on: bool, cx: &mut App| {
+                        permission_view.update(cx, |this, cx| {
+                            this.set_remote_permission(permission, on, cx)
+                        });
+                    },
+                ),
+            ));
+        }
         let simplify_view = view.clone();
         let simplify_input = self.edit_simplify_tolerance.clone();
         let simplify_error = self.simplify_tolerance_error.clone();
@@ -1193,6 +1228,7 @@ impl SettingsWindow {
                 SettingGroup::new()
                     .title(tr!("settings.editing.remote_control_group"))
                     .item(remote_item),
+                remote_permissions_group,
                 SettingGroup::new()
                     .title(tr!("settings.editing.taginfo_group"))
                     .item(taginfo_item),

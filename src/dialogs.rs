@@ -43,6 +43,21 @@ pub(crate) struct Dialogs {
     /// Active "can't do that" notice (an upload refused for a server size
     /// limit), if open.
     pub(crate) notice_dialog: Option<gpui::Entity<NoticeDialog>>,
+    /// Set when an edit or an upload met a protected layer; `render` opens
+    /// the confirmation (it needs the window) and clears it.
+    pub(crate) pending_protection: Option<ProtectionPrompt>,
+    /// What the open confirmation is for.
+    pub(crate) active_protection: Option<ProtectionPrompt>,
+    /// The confirmation of an upload override was given: `render` opens the
+    /// upload dialog again.
+    pub(crate) reopen_upload: bool,
+    /// The confirmation before a protected layer is edited or uploaded.
+    pub(crate) layer_protection_dialog:
+        Option<gpui::Entity<osm_gpui::ui::layer_protection_dialog::LayerProtectionDialog>>,
+    /// The question a Remote Control request asks (read a file, fetch an
+    /// address, add data), while one is waiting for an answer.
+    pub(crate) remote_consent_dialog:
+        Option<gpui::Entity<osm_gpui::ui::remote_consent_dialog::RemoteConsentDialog>>,
     /// Set by "Add to Relation…"; `render` opens the picker (it needs the
     /// window) and clears it.
     pub(crate) pending_relation_picker: bool,
@@ -82,6 +97,15 @@ pub(crate) struct Dialogs {
     /// The spot the context menu's "Split Way Here" would split at, set when
     /// the menu opens and used for the dialog's answer.
     pub(crate) split_target: Option<SplitTarget>,
+}
+
+/// What a protected layer's confirmation is about.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ProtectionPrompt {
+    /// Editing the locked layer.
+    Edit(osm_gpui::layers::LayerId),
+    /// Uploading these layers' changes.
+    Upload(Vec<osm_gpui::layers::LayerId>),
 }
 
 /// A spot on a way to split it at: on the segment that starts at node
