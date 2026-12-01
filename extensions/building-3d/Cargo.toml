@@ -25,7 +25,7 @@ bench = []
 
 [dependencies]
 glam = "0.30"
-earcutr = "0.4"
+earcutr = "0.5"
 bytemuck = { version = "1", features = ["derive"] }
 
 # The host glue only exists in the wasm build; the rest builds natively too,

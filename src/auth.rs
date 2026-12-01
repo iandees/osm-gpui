@@ -187,9 +187,9 @@ fn now_unix() -> i64 {
 }
 
 fn generate_url_safe_token(num_bytes: usize) -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut bytes = vec![0u8; num_bytes];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &bytes)
 }
 

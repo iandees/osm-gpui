@@ -148,9 +148,8 @@ enum ElementAction {
 
 /// Interprets raw XML attribute bytes as UTF-8, mapping any invalid
 /// sequence to a descriptive `OsmParseError` instead of panicking.
-fn attr_str(bytes: &[u8]) -> Result<&str, OsmParseError> {
-    std::str::from_utf8(bytes)
-        .map_err(|e| OsmParseError::ParseError(format!("Invalid UTF-8 in XML attribute: {}", e)))
+fn attr_str(s: &str) -> Result<&str, OsmParseError> {
+    Ok(s)
 }
 
 /// Parses OSM XML. Stateless: every method is an associated function, e.g.
@@ -190,10 +189,10 @@ impl OsmParser {
     fn parse_action(e: &BytesStart) -> Result<ElementAction, OsmParseError> {
         for attr in e.attributes() {
             let attr = attr.map_err(OsmParseError::AttrError)?;
-            if attr.key.as_ref() == b"action" {
+            if attr.key.as_ref() == "action" {
                 return Ok(match attr.value.as_ref() {
-                    b"modify" => ElementAction::Modify,
-                    b"delete" => ElementAction::Delete,
+                    "modify" => ElementAction::Modify,
+                    "delete" => ElementAction::Delete,
                     _ => ElementAction::None,
                 });
             }
@@ -205,14 +204,14 @@ impl OsmParser {
     /// shared between `Event::Start` and `Event::Empty`.
     fn parse_child_element(
         e: &BytesStart,
-        name: &[u8],
+        name: &str,
         current_element: ElementType,
         current_node: &mut Option<OsmNode>,
         current_way: &mut Option<OsmWay>,
         current_relation: &mut Option<OsmRelation>,
     ) -> Result<(), OsmParseError> {
         match name {
-            b"tag" => {
+            "tag" => {
                 let (key, value) = Self::parse_tag(e)?;
                 match current_element {
                     ElementType::Node => {
@@ -233,13 +232,13 @@ impl OsmParser {
                     ElementType::None => {}
                 }
             }
-            b"nd" => {
+            "nd" => {
                 if let Some(ref mut way) = current_way {
                     let node_ref = Self::parse_node_ref(e)?;
                     way.nodes.push(node_ref);
                 }
             }
-            b"member" => {
+            "member" => {
                 if let Some(ref mut relation) = current_relation {
                     let member = Self::parse_member(e)?;
                     relation.members.push(member);
@@ -329,20 +328,20 @@ impl OsmParser {
         loop {
             match xml_reader.read_event_into(&mut buf) {
                 Ok(Event::Start(ref e)) => match e.name().as_ref() {
-                    b"bounds" => {
+                    "bounds" => {
                         osm_data.bounds.push(Self::parse_bounds(e)?);
                     }
-                    b"node" => {
+                    "node" => {
                         current_element = ElementType::Node;
                         current_action = Self::parse_action(e)?;
                         current_node = Some(Self::parse_node_start(e)?);
                     }
-                    b"way" => {
+                    "way" => {
                         current_element = ElementType::Way;
                         current_action = Self::parse_action(e)?;
                         current_way = Some(Self::parse_way_start(e)?);
                     }
-                    b"relation" => {
+                    "relation" => {
                         current_element = ElementType::Relation;
                         current_action = Self::parse_action(e)?;
                         current_relation = Some(Self::parse_relation_start(e)?);
@@ -357,18 +356,18 @@ impl OsmParser {
                     )?,
                 },
                 Ok(Event::Empty(ref e)) => match e.name().as_ref() {
-                    b"bounds" => {
+                    "bounds" => {
                         osm_data.bounds.push(Self::parse_bounds(e)?);
                     }
-                    b"node" => {
+                    "node" => {
                         let node = Self::parse_node_start(e)?;
                         store_node(node, Self::parse_action(e)?, &mut osm_data, &mut edits);
                     }
-                    b"way" => {
+                    "way" => {
                         let way = Self::parse_way_start(e)?;
                         store_way(way, Self::parse_action(e)?, &mut osm_data, &mut edits);
                     }
-                    b"relation" => {
+                    "relation" => {
                         let relation = Self::parse_relation_start(e)?;
                         store_relation(relation, Self::parse_action(e)?, &mut osm_data, &mut edits);
                     }
@@ -382,19 +381,19 @@ impl OsmParser {
                     )?,
                 },
                 Ok(Event::End(ref e)) => match e.name().as_ref() {
-                    b"node" => {
+                    "node" => {
                         if let Some(node) = current_node.take() {
                             store_node(node, current_action, &mut osm_data, &mut edits);
                         }
                         current_element = ElementType::None;
                     }
-                    b"way" => {
+                    "way" => {
                         if let Some(way) = current_way.take() {
                             store_way(way, current_action, &mut osm_data, &mut edits);
                         }
                         current_element = ElementType::None;
                     }
-                    b"relation" => {
+                    "relation" => {
                         if let Some(relation) = current_relation.take() {
                             store_relation(relation, current_action, &mut osm_data, &mut edits);
                         }
@@ -419,7 +418,7 @@ impl OsmParser {
     /// The text of an attribute value with XML entities (`&amp;`, `&quot;`,
     /// `&#10;`, …) decoded.
     fn unescaped(attr: &quick_xml::events::attributes::Attribute) -> Result<String, OsmParseError> {
-        attr.unescape_value()
+        attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map(|value| value.into_owned())
             .map_err(OsmParseError::XmlError)
     }

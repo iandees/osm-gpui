@@ -36,22 +36,39 @@ enum Tag {
     Other,
 }
 
-fn classify(local: &[u8]) -> Tag {
+/// Appends the text a `&name;` / `&#N;` reference stands for. quick-xml reports
+/// references as their own events, separate from the surrounding text.
+pub(crate) fn push_general_ref(text: &mut String, r: &quick_xml::events::BytesRef<'_>) {
+    if let Ok(Some(c)) = r.resolve_char_ref() {
+        text.push(c);
+        return;
+    }
+    match r.xml10_content().as_ref() {
+        "amp" => text.push('&'),
+        "lt" => text.push('<'),
+        "gt" => text.push('>'),
+        "quot" => text.push('"'),
+        "apos" => text.push('\''),
+        _ => {}
+    }
+}
+
+fn classify(local: &str) -> Tag {
     match local {
-        b"gpx" => Tag::Gpx,
-        b"trk" => Tag::Trk,
-        b"trkseg" => Tag::Trkseg,
-        b"trkpt" => Tag::Trkpt,
-        b"rte" => Tag::Rte,
-        b"rtept" => Tag::Rtept,
-        b"wpt" => Tag::Wpt,
-        b"name" => Tag::Name,
-        b"desc" => Tag::Desc,
-        b"cmt" => Tag::Cmt,
-        b"type" => Tag::Type,
-        b"sym" => Tag::Sym,
-        b"url" => Tag::Url,
-        b"time" => Tag::Time,
+        "gpx" => Tag::Gpx,
+        "trk" => Tag::Trk,
+        "trkseg" => Tag::Trkseg,
+        "trkpt" => Tag::Trkpt,
+        "rte" => Tag::Rte,
+        "rtept" => Tag::Rtept,
+        "wpt" => Tag::Wpt,
+        "name" => Tag::Name,
+        "desc" => Tag::Desc,
+        "cmt" => Tag::Cmt,
+        "type" => Tag::Type,
+        "sym" => Tag::Sym,
+        "url" => Tag::Url,
+        "time" => Tag::Time,
         _ => Tag::Other,
     }
 }
@@ -100,10 +117,12 @@ impl Item {
 fn position(e: &BytesStart) -> Option<LatLon> {
     let (mut lat, mut lon) = (None, None);
     for attr in e.attributes().flatten() {
-        let value = attr.unescape_value().ok()?;
+        let value = attr
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+            .ok()?;
         match attr.key.local_name().as_ref() {
-            b"lat" => lat = value.trim().parse::<f64>().ok(),
-            b"lon" => lon = value.trim().parse::<f64>().ok(),
+            "lat" => lat = value.trim().parse::<f64>().ok(),
+            "lon" => lon = value.trim().parse::<f64>().ok(),
             _ => {}
         }
     }
@@ -160,17 +179,21 @@ fn read_into(builder: &mut Builder, bytes: &[u8], traces: bool) -> Result<(), Re
             Event::End(e) => (false, true, classify(e.local_name().as_ref())),
             Event::Text(t) => {
                 if text_for.is_some() {
-                    match t.unescape() {
-                        Ok(s) => text.push_str(&s),
-                        Err(_) => text.push_str(&String::from_utf8_lossy(t)),
-                    }
+                    text.push_str(&t.xml10_content());
                 }
                 buf.clear();
                 continue;
             }
             Event::CData(t) => {
                 if text_for.is_some() {
-                    text.push_str(&String::from_utf8_lossy(t));
+                    text.push_str(&t.xml10_content());
+                }
+                buf.clear();
+                continue;
+            }
+            Event::GeneralRef(r) => {
+                if text_for.is_some() {
+                    push_general_ref(&mut text, r);
                 }
                 buf.clear();
                 continue;
