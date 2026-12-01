@@ -221,6 +221,8 @@ pub struct LaneWay {
     pub nodes: Vec<NodeId>,
     pub centre: Vec<V>,
     pub cfg: LaneConfig,
+    /// Vertex indices tagged `highway=turning_circle`.
+    pub circles: Vec<usize>,
 }
 
 /// Cumulative arc length at each vertex.
@@ -511,6 +513,165 @@ fn junction_cuts(ways: &[LaneWay], half_px: &[f32]) -> Vec<Vec<(f32, f32)>> {
     cuts
 }
 
+/// Ground radius of the rounded corners between roads at a junction.
+pub const CORNER_RADIUS_M: f32 = 5.0;
+/// Smallest turning circle radius (the cul-de-sac head), in metres.
+pub const TURNING_CIRCLE_M: f32 = 8.0;
+
+/// A rounded pavement corner between two roads meeting at a junction.
+struct Fillet {
+    /// Asphalt that fills the sharp notch: the corner, then the arc.
+    poly: Vec<V>,
+    /// The curb arc, drawn as an edge line.
+    arc: Vec<V>,
+}
+
+/// Edge-line stretches not to draw because a fillet replaces them: per way,
+/// (side sign, from arc length, to arc length) along the way's own vertices.
+type EdgeCuts = Vec<Vec<(f32, f32, f32)>>;
+
+/// Round off the corners where three or more road arms meet at a node: the
+/// notch between each pair of neighbouring arms gets an arc tangent to both
+/// roads' edges.
+fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, EdgeCuts) {
+    struct Arm {
+        way: usize,
+        /// Arc length of the node along its way.
+        s_node: f32,
+        /// Whether the arm runs toward higher vertex indices.
+        forward: bool,
+        u: V,
+        len: f32,
+        hw: f32,
+    }
+    let cums: Vec<Vec<f32>> = ways.iter().map(|w| cumulative(&w.centre)).collect();
+    let mut out = Vec::new();
+    let mut cuts: EdgeCuts = vec![Vec::new(); ways.len()];
+    for entries in node_index(ways).values().filter(|e| e.len() > 1) {
+        let mut arms: Vec<Arm> = Vec::new();
+        let mut node = V(0.0, 0.0);
+        for &(wi, vi) in entries {
+            let c = &ways[wi].centre;
+            node = c[vi];
+            for (forward, ok) in [(false, vi > 0), (true, vi + 1 < c.len())] {
+                if !ok || half_px[wi] <= 0.0 {
+                    continue;
+                }
+                let next = c[if forward { vi + 1 } else { vi - 1 }];
+                let d = next.sub(node);
+                let len = d.0.hypot(d.1);
+                if len < 1.0 {
+                    continue;
+                }
+                arms.push(Arm {
+                    way: wi,
+                    s_node: cums[wi][vi],
+                    forward,
+                    u: d.mul(1.0 / len),
+                    len,
+                    hw: half_px[wi],
+                });
+            }
+        }
+        if arms.len() < 3 {
+            continue;
+        }
+        arms.sort_by(|a, b| a.u.1.atan2(a.u.0).total_cmp(&b.u.1.atan2(b.u.0)));
+        let n = arms.len();
+        for k in 0..n {
+            let (a, b) = (&arms[k], &arms[(k + 1) % n]);
+            if a.way == b.way {
+                continue;
+            }
+            let cross = a.u.0 * b.u.1 - a.u.1 * b.u.0;
+            let dot = a.u.0 * b.u.0 + a.u.1 * b.u.1;
+            // Corner angle between the arms, on the side `b` is on.
+            let theta = cross.atan2(dot);
+            if theta <= 0.2 || theta >= std::f32::consts::PI - 0.2 {
+                continue;
+            }
+            // Unit normals pointing out of each road into the gap.
+            let na = V(-a.u.1, a.u.0);
+            let nb = V(b.u.1, -b.u.0);
+            // Where the two edge lines meet, as distances along each arm.
+            let x = (b.hw + a.hw * dot) / cross;
+            let y = (a.hw + b.hw * dot) / cross;
+            if x <= 0.0 || y <= 0.0 {
+                continue;
+            }
+            let tan_half = (theta / 2.0).tan();
+            let want = CORNER_RADIUS_M * px_per_m / tan_half;
+            let d = want.min(a.len * 0.5 - x).min(b.len * 0.5 - y);
+            if d < 2.0 {
+                continue;
+            }
+            let rho = d * tan_half;
+            let p = node.add(na.mul(a.hw)).add(a.u.mul(x));
+            let ta = node.add(na.mul(a.hw)).add(a.u.mul(x + d));
+            let tb = node.add(nb.mul(b.hw)).add(b.u.mul(y + d));
+            let c = ta.add(na.mul(rho));
+            let (a0, a1) = (
+                (ta.1 - c.1).atan2(ta.0 - c.0),
+                (tb.1 - c.1).atan2(tb.0 - c.0),
+            );
+            let mut sweep = a1 - a0;
+            while sweep > std::f32::consts::PI {
+                sweep -= 2.0 * std::f32::consts::PI;
+            }
+            while sweep < -std::f32::consts::PI {
+                sweep += 2.0 * std::f32::consts::PI;
+            }
+            let arc: Vec<V> = (0..=10)
+                .map(|i| {
+                    let t = a0 + sweep * i as f32 / 10.0;
+                    V(c.0 + rho * t.cos(), c.1 + rho * t.sin())
+                })
+                .collect();
+            let mut poly = vec![p];
+            poly.extend(arc.iter().copied());
+            out.push(Fillet { poly, arc });
+            // The straight edge from the node out to the tangent point goes.
+            for (arm, dist, normal) in [(a, x + d, na), (b, y + d, nb)] {
+                let right = V(-arm.u.1, arm.u.0);
+                let faces_right = normal.0 * right.0 + normal.1 * right.1 > 0.0;
+                // Edge side in the way's own travel direction.
+                let sign = if faces_right == arm.forward {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let (s0, s1) = if arm.forward {
+                    (arm.s_node - 1.0, arm.s_node + dist)
+                } else {
+                    (arm.s_node - dist, arm.s_node + 1.0)
+                };
+                cuts[arm.way].push((sign, s0, s1));
+            }
+        }
+    }
+    (out, cuts)
+}
+
+/// Turning circle discs: for each way, a polygon around each of its nodes
+/// tagged `highway=turning_circle`.
+fn turning_circles(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<(usize, Vec<V>)> {
+    let mut out = Vec::new();
+    for (wi, w) in ways.iter().enumerate() {
+        for &vi in &w.circles {
+            let Some(&c) = w.centre.get(vi) else { continue };
+            let r = (TURNING_CIRCLE_M * px_per_m).max(half_px[wi] + 3.0 * px_per_m);
+            let poly = (0..32)
+                .map(|i| {
+                    let t = i as f32 / 32.0 * std::f32::consts::TAU;
+                    V(c.0 + r * t.cos(), c.1 + r * t.sin())
+                })
+                .collect();
+            out.push((wi, poly));
+        }
+    }
+    out
+}
+
 /// Paint every road's lanes. All the asphalt goes down first, then all the
 /// markings (trimmed where roads cross or join), so a crossing road's
 /// markings no longer run over or under the intersection. `px_per_m` is
@@ -542,6 +703,14 @@ pub fn paint_all(
     for t in &tapers {
         fill(window, o, &t.poly, ASPHALT);
     }
+    let (corners, edge_cuts) = fillets(ways, &half_px, px_per_m);
+    for f in &corners {
+        fill(window, o, &f.poly, ASPHALT);
+    }
+    let circles = turning_circles(ways, &half_px, px_per_m);
+    for (_, poly) in &circles {
+        fill(window, o, poly, ASPHALT);
+    }
     let cuts = junction_cuts(ways, &half_px);
     // Edge lines stop at the asphalt of other roads. A road continuing into
     // this one end to end is no obstacle.
@@ -562,12 +731,18 @@ pub fn paint_all(
             ClipPoly::new(i, strip(&ways[i].centre, -h, h))
         })
         .collect();
+    // Turning circles hide the edge lines inside them.
+    let disc_clips: Vec<ClipPoly> = circles
+        .iter()
+        .map(|(_, poly)| ClipPoly::new(usize::MAX, poly.clone()))
+        .collect();
     let mut drawn = 0;
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
-        let others: Vec<&ClipPoly> = clips
+        let mut others: Vec<&ClipPoly> = clips
             .iter()
             .filter(|c| c.way != i && !partners[i].contains(&c.way))
             .collect();
+        others.extend(disc_clips.iter());
         let own_tapers: Vec<&Taper> = tapers.iter().filter(|t| t.way == i).collect();
         paint_markings(
             window,
@@ -579,8 +754,22 @@ pub fn paint_all(
             &cuts[i],
             &others,
             &own_tapers,
+            &edge_cuts[i],
         );
         drawn += 1;
+    }
+    // Curbs: the arcs of rounded corners, and the rim of each turning circle
+    // outside the roads' own asphalt.
+    let all: Vec<&ClipPoly> = clips.iter().collect();
+    for f in &corners {
+        stroke(window, o, &f.arc, 1.0, LANE_LINE);
+    }
+    for (_, poly) in &circles {
+        let mut ring = poly.clone();
+        ring.push(ring[0]);
+        for p in outside(&ring, &all) {
+            stroke(window, o, &p, 1.0, LANE_LINE);
+        }
     }
     drawn
 }
@@ -623,6 +812,7 @@ fn paint_markings(
     cut: &[(f32, f32)],
     clips: &[&ClipPoly],
     tapers: &[&Taper],
+    edge_cuts: &[(f32, f32, f32)],
 ) {
     let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
         return;
@@ -650,8 +840,16 @@ fn paint_markings(
     // Road edges follow any flare and stop at other roads' asphalt.
     let hw = (last.to - first.from) * px_per_m / 2.0;
     for sign in [-1.0f32, 1.0] {
-        for p in outside(&edge_line(centre, sign, hw, tapers), clips) {
-            stroke(window, o, &p, 1.0, LANE_LINE);
+        let line = edge_line(centre, sign, hw, tapers);
+        let drop: Vec<(f32, f32)> = edge_cuts
+            .iter()
+            .filter(|c| c.0 == sign)
+            .map(|c| (c.1, c.2))
+            .collect();
+        for piece in without(&line, &cumulative(&line), &drop) {
+            for p in outside(&piece, clips) {
+                stroke(window, o, &p, 1.0, LANE_LINE);
+            }
         }
     }
     // turn:lanes arrows at the middle of the longest segment, unless that is
@@ -745,6 +943,7 @@ mod tests {
             nodes: ids.iter().map(|&i| NodeId(i)).collect(),
             centre: pts.iter().map(|&(x, y)| V(x, y)).collect(),
             cfg: cfg(&[("highway", "primary"), ("lanes", "2")]),
+            circles: Vec::new(),
         }
     }
 
@@ -831,6 +1030,53 @@ mod tests {
         assert!((end.1 - 10.0).abs() < 3.1, "stopped at {}", end.1);
         // Nothing to clip against: untouched.
         assert_eq!(outside(&edge, &[]).len(), 1);
+    }
+
+    #[test]
+    fn a_t_junction_gets_two_rounded_corners_tangent_to_the_edges() {
+        // Main road along y=100 through node 2, side road coming up from 5.
+        let ways = [
+            way(&[1, 2, 3], &[(0.0, 100.0), (150.0, 100.0), (300.0, 100.0)]),
+            way(&[5, 2], &[(150.0, 400.0), (150.0, 100.0)]),
+        ];
+        let half = [10.0, 10.0];
+        let (f, cuts) = fillets(&ways, &half, 2.0);
+        assert_eq!(f.len(), 2);
+        for fl in &f {
+            // The arc ends sit on the edge lines: 10 px from each road's axis.
+            let (a, b) = (fl.arc[0], *fl.arc.last().unwrap());
+            let on_main = |p: V| (p.1 - 100.0).abs() - 10.0;
+            let on_side = |p: V| (p.0 - 150.0).abs() - 10.0;
+            assert!(
+                (on_main(a).abs() < 1e-2 && on_side(b).abs() < 1e-2)
+                    || (on_side(a).abs() < 1e-2 && on_main(b).abs() < 1e-2)
+            );
+        }
+        // The edge stretches replaced by the arcs are cut on each way.
+        assert!(!cuts[0].is_empty() && !cuts[1].is_empty());
+    }
+
+    #[test]
+    fn two_roads_meeting_end_to_end_get_no_corner() {
+        let ways = [
+            way(&[1, 2], &[(0.0, 0.0), (50.0, 0.0)]),
+            way(&[2, 3], &[(50.0, 0.0), (100.0, 50.0)]),
+        ];
+        assert!(fillets(&ways, &[10.0, 10.0], 2.0).0.is_empty());
+    }
+
+    #[test]
+    fn a_turning_circle_is_a_disc_at_the_tagged_node() {
+        let mut w = way(&[1, 2], &[(0.0, 0.0), (100.0, 0.0)]);
+        w.circles = vec![1];
+        let c = turning_circles(&[w], &[6.0], 2.0);
+        assert_eq!(c.len(), 1);
+        let (min, max) = c[0].1.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+            (lo.min(p.0), hi.max(p.0))
+        });
+        assert!(((min + max) / 2.0 - 100.0).abs() < 0.5);
+        // At least TURNING_CIRCLE_M across from the centre.
+        assert!((max - min) / 2.0 >= TURNING_CIRCLE_M * 2.0 - 0.5);
     }
 
     #[test]

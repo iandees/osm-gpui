@@ -62,7 +62,18 @@ impl OsmLayer {
                 screen.push(V(x + f32::from(off.x), y + f32::from(off.y)));
                 nodes.push(node_id);
             }
+            let circles = nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, id)| {
+                    data.nodes
+                        .get(id)
+                        .is_some_and(|n| n.tags.is("highway", "turning_circle"))
+                })
+                .map(|(i, _)| i)
+                .collect();
             ways.push(lanes::LaneWay {
+                circles,
                 nodes,
                 centre: screen.clone(),
                 cfg: LaneConfig::read(&way.tags),
