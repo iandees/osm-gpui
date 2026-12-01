@@ -72,6 +72,7 @@ pub mod reference;
 pub mod relation_overlay;
 pub mod relation_sort;
 pub mod relations;
+pub mod remote_control;
 pub mod rotate;
 pub mod scale;
 pub mod script;

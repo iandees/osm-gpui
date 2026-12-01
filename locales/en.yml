@@ -290,6 +290,11 @@ status:
     done: "Downloaded the members of relation %{id}: %{summary}"
     none: "Every member of relation %{id} is already downloaded"
     failed: "Couldn't download the members of relation %{id}: %{detail}"
+  remote_control:
+    loading: "Remote control: downloading %{count} object(s)…"
+    failed: "Remote control: couldn't download the objects: %{detail}"
+    none_found: "Remote control: none of the requested objects could be shown"
+    not_loaded: "Remote control: the requested objects are not in the loaded data"
   # The parts of the download summary above, joined with `separator`.
   merge:
     nothing_new: "nothing new"
@@ -580,6 +585,10 @@ settings:
     auto_fetch_group: "Downloading"
     auto_fetch: "Download data automatically"
     auto_fetch_description: "When the map has been still for a moment and is zoomed in to level 16 or more, download the visible area from the OpenStreetMap server in a grid of small tiles, skipping tiles that are already loaded. Nothing is downloaded while the window shows more than a few dozen tiles (zoom in further or use a smaller window). The data is merged into the current layer and your edits are kept. Off by default; downloads are also limited by the server's maximum area."
+    remote_control_group: "Remote control"
+    remote_control: "Accept JOSM Remote Control requests"
+    remote_control_description: "Listen on 127.0.0.1:8111, the port JOSM uses, so the \"Edit in JOSM\" buttons of openstreetmap.org, Osmose, MapRoulette and similar sites open here. A request can download an area or objects from the OpenStreetMap server, move the map and select objects; nothing else is carried out (no file access, no importing from other web addresses). Only programs on this computer can connect. Off by default; if JOSM is running it keeps the port and this stays idle until JOSM quits."
+    remote_control_port_in_use: "Port 8111 is in use by another program (JOSM?); retrying."
     taginfo_group: "Tag suggestions"
     taginfo: "Suggest related tags from taginfo"
     taginfo_description: "Tag keys and values are suggested from a bundled snapshot of taginfo, the loaded data and the tagging schema, without sending anything. With this on, the primary tag of the selected feature (for example amenity=bank) is sent to taginfo.openstreetmap.org to suggest keys that usually go with it, and descriptions of a field's values are fetched. Free-text keys such as name or addr:* are never sent."
