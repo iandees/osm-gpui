@@ -303,11 +303,7 @@ impl OsmLayer {
                 way_ids: Vec::new(),
                 way_bboxes: Vec::new(),
                 way_vertices: Vec::new(),
-                node_cache: NodeCache {
-                    index_by_id: HashMap::new(),
-                    flat: Vec::new(),
-                    styles: Vec::new(),
-                },
+                node_cache: NodeCache::new(),
                 node_index: RTree::new(),
                 way_index: RTree::new(),
                 way_id_to_index: HashMap::new(),
@@ -569,9 +565,7 @@ impl OsmLayer {
         };
         self.derived.layer_bbox = None;
         self.render.download_rects.clear();
-        self.derived.node_cache.index_by_id.clear();
-        self.derived.node_cache.flat.clear();
-        self.derived.node_cache.styles.clear();
+        self.derived.node_cache.clear();
         self.derived.node_index = RTree::new();
         self.derived.way_index = RTree::new();
         self.derived.way_id_to_index.clear();
@@ -730,7 +724,10 @@ impl MapLayer for OsmLayer {
             nodes_in_view += 1;
             // Selected and hovered nodes and selected ways' nodes are painted
             // in full by `render_highlight`, so only the zoom rule applies.
-            let style = self.derived.node_cache.styles[idx]
+            let style = self
+                .derived
+                .node_cache
+                .style(idx)
                 .at_zoom(node_zoom_table.as_deref().map(Vec::as_slice));
             // An untagged vertex of a way is never drawn here (only the
             // highlight pass draws it, when selected): the way lookup runs

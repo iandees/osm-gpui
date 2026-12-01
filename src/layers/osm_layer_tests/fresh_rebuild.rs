@@ -182,8 +182,8 @@ fn tables(l: &OsmLayer) -> Vec<(&'static str, String)> {
     let nodes: BTreeMap<NodeId, _> = cache
         .flat
         .iter()
-        .zip(&cache.styles)
-        .map(|(&(id, x, y), style)| (id, (x, y, *style)))
+        .enumerate()
+        .map(|(i, &(id, x, y))| (id, (x, y, cache.style(i))))
         .collect();
 
     let mut node_index: Vec<_> = l

@@ -226,7 +226,10 @@ impl OsmLayer {
     /// The style of the node at `idx` in the node cache, at `zoom`.
     pub(super) fn node_style_at(&self, idx: usize, zoom: f64) -> NodeStyle {
         let table = self.node_zoom_table(zoom);
-        self.derived.node_cache.styles[idx].at_zoom(table.as_deref().map(Vec::as_slice))
+        self.derived
+            .node_cache
+            .style(idx)
+            .at_zoom(table.as_deref().map(Vec::as_slice))
     }
 
     /// How node `id` (at `idx` in the node cache) is shown at `zoom`: the

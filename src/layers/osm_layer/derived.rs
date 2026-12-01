@@ -1,5 +1,6 @@
 use super::*;
 use crate::coordinates::Mercator;
+use crate::tags::Tags;
 
 /// Per-way axis-aligned bounding box in Web Mercator meters. Used to cull
 /// offscreen ways with a cheap min/max compare against the viewport's
@@ -74,27 +75,101 @@ pub(super) struct NodeCache {
     /// Flat list of all nodes as `(id, mercator_x, mercator_y)` for cache-
     /// friendly iteration in the node paint loop.
     pub(super) flat: Vec<(NodeId, f64, f64)>,
-    /// Resolved style per node, aligned with `flat` by index.
-    pub(super) styles: Vec<NodeStyle>,
+    /// Resolved style per node, aligned with `flat` by index: an index into
+    /// `palette`, which holds one entry per distinct style rather than one
+    /// per node.
+    pub(super) styles: Vec<u32>,
+    pub(super) palette: StylePalette,
+}
+
+impl NodeCache {
+    /// An empty cache.
+    pub(super) fn new() -> Self {
+        Self {
+            index_by_id: HashMap::new(),
+            flat: Vec::new(),
+            styles: Vec::new(),
+            palette: StylePalette::default(),
+        }
+    }
+
+    /// The resolved style of the node at `idx`.
+    #[inline]
+    pub(super) fn style(&self, idx: usize) -> NodeStyle {
+        self.palette.styles[self.styles[idx] as usize]
+    }
+
+    /// Record `style` as the style of the node at `idx`.
+    pub(super) fn set_style(&mut self, idx: usize, style: NodeStyle) {
+        self.styles[idx] = self.palette.intern(style);
+    }
+
+    /// Append `style` for a node pushed onto `flat`.
+    pub(super) fn push_style(&mut self, style: NodeStyle) {
+        let id = self.palette.intern(style);
+        self.styles.push(id);
+    }
+
+    /// Drop every entry, keeping nothing of the old styles.
+    pub(super) fn clear(&mut self) {
+        *self = Self::new();
+    }
+}
+
+/// The distinct node styles of a layer. A style is fixed by its stylesheet
+/// signature and whether the node is tagged, and a country-sized layer has
+/// a few hundred thousand of those against millions of nodes.
+#[derive(Debug, Clone, Default)]
+pub(super) struct StylePalette {
+    styles: Vec<NodeStyle>,
+    ids: HashMap<(u32, bool), u32>,
+}
+
+impl StylePalette {
+    /// How many distinct styles it holds.
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.styles.len()
+    }
+
+    pub(super) fn intern(&mut self, style: NodeStyle) -> u32 {
+        let styles = &mut self.styles;
+        *self
+            .ids
+            .entry((style.sig, style.tagged))
+            .or_insert_with(|| {
+                styles.push(style);
+                (styles.len() - 1) as u32
+            })
+    }
 }
 
 pub(super) fn compute_node_cache(data: &OsmData, stylesheet: &Stylesheet) -> NodeCache {
-    let mut index_by_id = HashMap::with_capacity(data.nodes.len());
-    let mut flat = Vec::with_capacity(data.nodes.len());
-    let mut styles = Vec::with_capacity(data.nodes.len());
+    let mut cache = NodeCache::new();
+    cache.index_by_id.reserve(data.nodes.len());
+    cache.flat.reserve(data.nodes.len());
+    cache.styles.reserve(data.nodes.len());
+    // Every untagged node (most nodes of an extract: plain way vertices)
+    // resolves to the same style, so the stylesheet runs once for all of them.
+    let untagged = cache
+        .palette
+        .intern(stylesheet.node_style_cached(&Tags::new()));
     for node in data.nodes.values() {
         if let Some(at) = validate_coords(node.lat_lon()) {
             let Mercator { x, y } = lat_lon_to_mercator(at);
-            index_by_id.insert(node.id, flat.len());
-            flat.push((node.id, x, y));
-            styles.push(stylesheet.node_style_cached(&node.tags));
+            cache.index_by_id.insert(node.id, cache.flat.len());
+            cache.flat.push((node.id, x, y));
+            let style = if node.tags.is_empty() {
+                untagged
+            } else {
+                cache
+                    .palette
+                    .intern(stylesheet.node_style_cached(&node.tags))
+            };
+            cache.styles.push(style);
         }
     }
-    NodeCache {
-        index_by_id,
-        flat,
-        styles,
-    }
+    cache
 }
 
 pub(super) fn compute_layer_bbox(node_cache: &NodeCache) -> Option<WayBbox> {
@@ -350,7 +425,7 @@ pub(super) fn apply_style_refresh(
                 return;
             };
             if let Some(&idx) = node_cache.index_by_id.get(&NodeId(id)) {
-                node_cache.styles[idx] = stylesheet.node_style_cached(&node.tags);
+                node_cache.set_style(idx, stylesheet.node_style_cached(&node.tags));
             }
         }
         FeatureKind::Way => {
@@ -561,11 +636,11 @@ impl OsmLayer {
                 .node_index
                 .remove(&GeomWithData::new([old_mx, old_my], id));
             self.derived.node_cache.flat[idx] = (id, mx, my);
-            self.derived.node_cache.styles[idx] = style;
+            self.derived.node_cache.set_style(idx, style);
         } else {
             let idx = self.derived.node_cache.flat.len();
             self.derived.node_cache.flat.push((id, mx, my));
-            self.derived.node_cache.styles.push(style);
+            self.derived.node_cache.push_style(style);
             self.derived.node_cache.index_by_id.insert(id, idx);
         }
         self.derived
