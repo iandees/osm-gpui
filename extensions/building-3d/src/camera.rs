@@ -66,8 +66,8 @@ impl OrbitCamera {
     /// View-projection matrix (wgpu clip space: depth 0..1).
     pub fn view_proj(&self, aspect: f32, scene_radius: f32) -> Mat4 {
         let (near, far) = self.near_far(scene_radius);
-        let proj = Mat4::perspective_rh(FOV_Y, aspect.max(1e-3), near, far);
-        let view = Mat4::look_at_rh(self.eye(), self.target, Vec3::Z);
+        let proj = glam::camera::rh::proj::directx::perspective(FOV_Y, aspect.max(1e-3), near, far);
+        let view = glam::camera::rh::view::look_at_mat4(self.eye(), self.target, Vec3::Z);
         proj * view
     }
 

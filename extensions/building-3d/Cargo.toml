@@ -24,7 +24,7 @@ required-features = ["bench"]
 bench = []
 
 [dependencies]
-glam = "0.30"
+glam = "0.34"
 earcutr = "0.5"
 bytemuck = { version = "1", features = ["derive"] }
 
