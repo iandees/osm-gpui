@@ -141,6 +141,7 @@ actions!(
         Redo,
         ApplyNsiPreset,
         ChangeFeatureType,
+        AddTag,
         UploadToOsm,
         Validate,
         ExportOsmFile,
@@ -213,6 +214,7 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
             history_actions::ShowObjectHistory,
             Some(MAP_VIEWER_KEY_CONTEXT),
         )),
+        "add_tag" => Some(KeyBinding::new(spec, AddTag, Some(MAP_VIEWER_KEY_CONTEXT))),
         "change_feature_type" => Some(KeyBinding::new(
             spec,
             ChangeFeatureType,
@@ -1985,6 +1987,42 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// Tab (`forward`) or Shift-Tab pressed in the inline tag edit's `from`
+    /// input: Tab moves from the key to the value and, from the value,
+    /// finishes the edit; Shift-Tab moves from the value back to the key.
+    pub(crate) fn tag_input_tab(
+        &mut self,
+        from: osm_gpui::ui::tag_edit::TagEditField,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::tag_edit::TagEditField;
+
+        let Some(edit) = &self.tag_edit.tag_inline_edit else {
+            return;
+        };
+        match (from, forward) {
+            (TagEditField::Key, true) => {
+                let value = edit.value.clone();
+                self.close_tag_suggestions();
+                value.update(cx, |state, cx| state.focus(window, cx));
+            }
+            (TagEditField::Value, false) => {
+                let key = edit.key.clone();
+                self.close_tag_suggestions();
+                key.update(cx, |state, cx| state.focus(window, cx));
+            }
+            (TagEditField::Value, true) => {
+                self.close_tag_suggestions();
+                self.commit_tag_inline_edit(cx);
+                window.focus(&self.focus_handle, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// React to Enter or loss of focus in one of the inline tag edit's two
     /// inputs (`which`). Enter commits — except in the add row's key input,
     /// where it moves on to the value. Losing focus commits too, so clicking
@@ -2047,6 +2085,15 @@ impl MapViewer {
                 if empty {
                     self.tag_edit.tag_inline_edit = None;
                 }
+            }
+            // Focus moving between the row's own two inputs (Tab, Shift-Tab)
+            // is not leaving the edit.
+            InputEvent::Blur
+                if gpui::Focusable::focus_handle(edit.key.read(cx), cx).is_focused(window)
+                    || gpui::Focusable::focus_handle(edit.value.read(cx), cx)
+                        .is_focused(window) =>
+            {
+                return;
             }
             InputEvent::Blur => {
                 self.close_tag_suggestions();
@@ -3354,6 +3401,23 @@ impl MapViewer {
         )
         .detach();
         self.dialogs.nsi_dialog = Some(dialog);
+        cx.notify();
+    }
+
+    /// Handle the `AddTag` action (Alt-A, as in JOSM): start a new tag row
+    /// on the selection with the caret in its key input — the same thing
+    /// the Tags section's "Add tag" button does.
+    fn on_add_tag(&mut self, _: &AddTag, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected.is_empty() || self.edits_blocked(cx) {
+            return;
+        }
+        self.tag_edit.pending_tag_edit_open = Some(PendingTagEditOpen {
+            features: self.selected.clone(),
+            original_key: String::new(),
+            original_value: String::new(),
+            select: osm_gpui::ui::tag_edit::TagEditField::None,
+            is_add: true,
+        });
         cx.notify();
     }
 
@@ -7491,6 +7555,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_redo))
             .on_action(cx.listener(Self::on_apply_nsi_preset))
             .on_action(cx.listener(Self::on_change_feature_type))
+            .on_action(cx.listener(Self::on_add_tag))
             .on_action(cx.listener(Self::on_quit))
             .on_action(cx.listener(Self::on_upload_to_osm))
             .on_action(cx.listener(Self::on_validate))
