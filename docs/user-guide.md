@@ -48,16 +48,65 @@ Many sites (openstreetmap.org, Osmose, MapRoulette, the Tasking Manager) have an
 
 Turn on **Settings > Editing > Accept JOSM Remote Control requests**. It is **off by default**, because any web page can send requests to your own computer. Only programs on your computer can connect. If JOSM is running it keeps port 8111 and the setting shows that the port is in use; osm-gpui takes over after JOSM quits.
 
-Supported commands:
+#### Which requests ask first
 
-- `version`: tells the page which protocol version is available (the pages probe this first).
-- `load_and_zoom` (`left`, `right`, `top`, `bottom`, optional `select`): zooms to the box, downloads it and selects the objects named in `select` (for example `way123,n45`).
-- `load_object` (`objects`, optional `relation_members=true`): downloads the objects (a way comes with its nodes, a relation with its members when asked) and zooms to them. Up to 200 objects.
-- `zoom` (`left`, `right`, `top`, `bottom`, optional `select`): zooms and selects without downloading.
+Any web page can send a request to your own computer, so a request that would read a file, fetch an address, add a layer or change data does not run until you say so. A dialog shows exactly what is asked: the command, the page it came from (the `Origin` or `Referer` the browser sent, if any) and the file, web address, data or tags involved. Choose **Deny**, **Allow once** or **Always allow**. Escape denies; Enter does nothing, so a stray key never approves.
 
-Downloads obey the same area limit and progress display as **Download from OSM**, and use the server chosen in Settings. Parameters such as `new_layer`, `layer_name` and `addtags` are ignored; data always merges into the active layer.
+- Only one question is open at a time. Requests that arrive meanwhile wait their turn (up to three), and further ones are refused with status 429. At most eight questions are asked per minute.
+- A question nobody answers within 60 seconds counts as a refusal. A refused request answers `403` with the reason, and nothing is done.
+- **Always allow** is stored per kind of request and listed in **Settings > Editing > Remote control: requests that run without asking**, one switch each. Turn a switch off to be asked again.
+- Out of the box, requests that only download from the OpenStreetMap server, move the map or select objects run without asking (these are all the "Edit in JOSM" buttons of openstreetmap.org, Osmose and the like send). Everything else asks.
 
-For safety, `import`, `open_file`, `load_data`, `add_node`, `add_way` and `imagery` are not carried out (they answer "not supported"): they would let a web page read files or make the app fetch an address of its choosing.
+| Kind of request (permission) | Commands | Asks by default |
+| --- | --- | --- |
+| Download from the OpenStreetMap server | `load_and_zoom`, `load_object` | no |
+| Move the map | `zoom` | no |
+| Select objects | `select` and `search` of the commands above | no |
+| Fetch a web address and open it | `import` | yes |
+| Open a file on this computer | `open_file` | yes |
+| Open data sent in the request | `load_data` | yes |
+| Add a background imagery layer | `imagery` | yes |
+| Create objects and change tags | `add_node`, `add_way`, `addtags` | yes |
+
+A request that is a mix asks about the part that needs it: `load_and_zoom` with `addtags` asks (to edit data), without it does not.
+
+Files are only read after you confirm them in the dialog. `open_file` takes an absolute path to a `.osm`, `.osm.pbf`, `.osm.bz2`, `.osm.gz`, `.gpx` or `.geojson` file; the path is resolved to the file's real location (every link followed) and refused unless that is still a regular file of one of those kinds, so a link pointing at some other file is rejected. Which files exist is never revealed before you answer.
+
+#### Commands
+
+All parameters are URL-encoded, as `encodeURIComponent` does. The responses follow JOSM: `200 OK` once the request is accepted (the work continues in the app), `400` for a malformed request, `403` when refused, `414` for a too long address, `429` when too many questions wait.
+
+| Command | Parameters | Notes |
+| --- | --- | --- |
+| `version` | `jsonp` | Protocol version 1.8, `application` `osm-gpui`, `osm_server` and a `commands` list of what is carried out. `jsonp` wraps the answer in that callback; only a plain identifier (or dotted path) is accepted. |
+| `load_and_zoom` | `left`, `right`, `top`, `bottom`; optional `select`, `zoom_mode`, `new_layer`, `layer_name`, `addtags`, `search`, `changeset_*` | Zooms to the box, downloads it, selects. Obeys the area limit and progress display of **Download from OSM**. |
+| `load_object` | `objects`; optional `relation_members`, `new_layer`, `layer_name`, `addtags`, `search`, `changeset_*` | Downloads the objects (a way with its nodes, a relation with its members when asked) and zooms to them. Up to 200. `referrers` is accepted and ignored. |
+| `zoom` | `left`, `right`, `top`, `bottom`; optional `select`, `zoom_mode`, `addtags`, `search`, `changeset_*` | Moves the map and selects, without downloading. |
+| `import` | `url` (**must come last**); optional `new_layer`, `layer_name`, `changeset_*` | Downloads the address (http or https; up to 256 MB, 5 minutes; progress and Cancel in the status bar) and opens it. OSM XML, PBF (also compressed), GPX and GeoJSON are recognised by name or content, so an address without an extension works. `osmChange` (`.osc`) files are not supported. A new layer by default. |
+| `open_file` | `filename`; optional `new_layer`, `layer_name`, `changeset_*` | See above. A new layer by default. |
+| `load_data` | `data` (OSM XML), optional `mime_type` (`application/x-osm+xml`), `new_layer`, `layer_name`, `changeset_*` | Up to 2 MB. A new layer by default. |
+| `imagery` | `url` (**last**) or `id`; optional `title` (or `name`), `type` (`tms`, `wms`, `bing`), `min_zoom`, `max_zoom` | TMS addresses with `{zoom}` or `{z}`, `{x}`, `{y}` (or `{-y}`) and WMS addresses with `{bbox}` become a layer for this session. `id` picks an entry of the imagery list (for example `Bing`). The layer is not added to your saved custom imagery. Other parameters are ignored. |
+| `add_node` | `lat`, `lon`; optional `addtags` | Adds a node to the active layer (a new layer if there is none) as one undoable edit, and selects it. |
+| `add_way` | `way=lat,lon;lat,lon;...` (latitude first), optional `addtags` | Adds a way and its nodes as one undoable edit, and selects it. |
+
+`import` and `imagery`: their `url` runs to the end of the request, so any `&` in it belongs to the address; a whole-address `encodeURIComponent` is decoded once.
+
+Shared parameters:
+
+- `new_layer` (`true`/`false`) and `layer_name`: put downloaded or opened data in a new layer with that name instead of merging into the active layer. Downloads (`load_and_zoom`, `load_object`) merge by default, opened documents get a new layer by default. `layer_locked`, `download_policy` and `upload_policy` are accepted and ignored.
+- `select`: comma-separated objects: `n123`, `node123`, `w4`, `way4`, `r5`, `relation5`, optionally with a version (`n123v2`, which names the same object; the current version is what is loaded), and `currentselection` to keep the selection. After loading, the objects found are selected; with `zoom_mode=selection` (the default) the map then zooms to them, with `zoom_mode=download` it stays on the box.
+- `search`: a search query (the same syntax as **Edit > Find**) whose result becomes the selection; it replaces `select`. `searchquery` is accepted as another name.
+- `addtags`: `key=value` pairs separated by `|` (written `%7C`), applied to the selected objects (the loaded ones for `load_object`) as one undoable edit. Spaces around keys and values are dropped, a value may contain `=`, an empty value (`maxspeed=`) removes the tag, and `\|` writes a literal bar. Keys and values are at most 255 characters.
+- `changeset_comment`, `changeset_source`, `changeset_hashtags` and `changeset_tags` (the `addtags` syntax; the first two win over `comment` and `source` inside it) pre-fill the upload dialog's comment and sources fields (hashtags are added to the comment) until the next upload. Other keys of `changeset_tags` are ignored. The suggestion is only a draft; you still review and press Upload.
+
+#### Sites checked against
+
+- **openstreetmap.org** "Edit with JOSM": `load_and_zoom` with `select`, no question. For a note it also sends `import` of the note's API address, which asks and then finds no map data (a note is not map data), so no layer is made.
+- **Tasking Manager**: its `import` of the task boundary (`new_layer=true`, `layer_name`, `layer_locked`, `download_policy=never`, `upload_policy=never`, `url` = the API's `.../tasks/queries/xml/?tasks=...`, which has no file extension), then `imagery` (`title`, `type`, `min_zoom`, `max_zoom`, `url`), then `load_and_zoom` with `changeset_comment`, `changeset_source`, `new_layer` and `layer_name`. Each of the first two asks once, naming the Tasking Manager as the page; a probe of `version` and the `load_and_zoom` run silently.
+- **MapRoulette**: `load_and_zoom` and `zoom` with `new_layer`, `layer_name`, `changeset_comment`, `changeset_source` and `select`; `load_object` with `layer_name`; `import` of reference layers; `imagery` with `title`, `type`, `url`.
+- **Osmose**: `load_object?objects=w123`, `load_and_zoom` for an area, and `import?url=` of a relation's `.../api/0.6/relation/ID/full` or of an issue's fix (`.../api/0.3/issue/UUID/fix/N`, written unencoded). The imports ask once each; a fix file's `action="modify"` marks open as edits, as in JOSM.
+
+Not supported: `export`, `openapi.json`, layer upload policies, plugin commands (`mapwithai`, `revert_changeset`, `photo`), `referrers`, fetching a specific old version of an object, and `osmChange` files. Non-GET requests and requests whose `Host` is not loopback are refused.
 
 ## 3. Add imagery
 
