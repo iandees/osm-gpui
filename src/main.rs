@@ -141,12 +141,14 @@ actions!(
         Redo,
         ApplyNsiPreset,
         ChangeFeatureType,
+        AddTag,
         UploadToOsm,
         Validate,
         ExportOsmFile,
         SelectAll,
         DeselectAll,
         Find,
+        ShowCommandPalette,
         DeleteSelection,
         ZoomIn,
         ZoomOut,
@@ -208,11 +210,17 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
             Some(MAP_VIEWER_KEY_CONTEXT),
         )),
         "find" => Some(KeyBinding::new(spec, Find, Some(MAP_VIEWER_KEY_CONTEXT))),
+        "command_palette" => Some(KeyBinding::new(
+            spec,
+            ShowCommandPalette,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
         "show_history" => Some(KeyBinding::new(
             spec,
             history_actions::ShowObjectHistory,
             Some(MAP_VIEWER_KEY_CONTEXT),
         )),
+        "add_tag" => Some(KeyBinding::new(spec, AddTag, Some(MAP_VIEWER_KEY_CONTEXT))),
         "change_feature_type" => Some(KeyBinding::new(
             spec,
             ChangeFeatureType,
@@ -912,6 +920,9 @@ struct MapViewer {
     object_history: history_actions::HistoryState,
     /// The last few queries run through Find this session, newest first.
     find_history: osm_gpui::search::QueryHistory,
+    /// Menu paths of the commands last run from the command palette, newest
+    /// first (this session only).
+    palette_recent: Vec<SharedString>,
     /// The mode Find was last used in; the dialog opens with it.
     find_mode: osm_gpui::search::SearchMode,
     /// The side panel's Validation section, once Tools > Validate has run
@@ -1165,6 +1176,7 @@ impl MapViewer {
             autosave: None,
             object_history: Default::default(),
             find_history: Default::default(),
+            palette_recent: Vec::new(),
             find_mode: Default::default(),
             validation: None,
             auto_fetch: Default::default(),
@@ -1985,6 +1997,86 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// Move from the key input to the value input of the inline edit. In
+    /// the add row, a key the selection already has is an overwrite: say so,
+    /// and when every feature that has it agrees on the value, load that
+    /// value (selected) so the existing tag can be edited from the keyboard.
+    fn move_add_row_to_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_component::input::SelectAll;
+
+        let Some(edit) = &self.tag_edit.tag_inline_edit else {
+            return;
+        };
+        let (key_input, value_input) = (edit.key.clone(), edit.value.clone());
+        let is_add = edit.ctx.is_add;
+        let features = edit.ctx.features.clone();
+        self.close_tag_suggestions();
+
+        let key = key_input.read(cx).value().trim().to_string();
+        let mut prefill = None;
+        if is_add && !key.is_empty() {
+            let existing: Vec<String> = self
+                .feature_tag_snapshots(&features)
+                .iter()
+                .filter_map(|(_, tags)| tags.get(&key).map(str::to_string))
+                .collect();
+            if let Some(first) = existing.first() {
+                self.set_status(tr!("status.tag_exists", key = key.as_str()));
+                if existing.iter().all(|v| v == first) {
+                    prefill = Some(first.clone());
+                }
+            }
+        }
+
+        let has_prefill = prefill.is_some();
+        value_input.update(cx, |state, cx| {
+            if let Some(text) = prefill {
+                state.set_value(text, window, cx);
+            }
+            state.focus(window, cx);
+        });
+        if has_prefill {
+            window.on_next_frame(|window, cx| {
+                window.dispatch_action(Box::new(SelectAll), cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Tab (`forward`) or Shift-Tab pressed in the inline tag edit's `from`
+    /// input: Tab moves from the key to the value and, from the value,
+    /// finishes the edit; Shift-Tab moves from the value back to the key.
+    pub(crate) fn tag_input_tab(
+        &mut self,
+        from: osm_gpui::ui::tag_edit::TagEditField,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::tag_edit::TagEditField;
+
+        let Some(edit) = &self.tag_edit.tag_inline_edit else {
+            return;
+        };
+        match (from, forward) {
+            (TagEditField::Key, true) => {
+                self.move_add_row_to_value(window, cx);
+            }
+            (TagEditField::Value, false) => {
+                let key = edit.key.clone();
+                self.close_tag_suggestions();
+                key.update(cx, |state, cx| state.focus(window, cx));
+            }
+            (TagEditField::Value, true) => {
+                self.close_tag_suggestions();
+                self.commit_tag_inline_edit(cx);
+                window.focus(&self.focus_handle, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// React to Enter or loss of focus in one of the inline tag edit's two
     /// inputs (`which`). Enter commits — except in the add row's key input,
     /// where it moves on to the value. Losing focus commits too, so clicking
@@ -2032,9 +2124,7 @@ impl MapViewer {
                 return;
             }
             InputEvent::PressEnter { .. } if add_row_key => {
-                let value = edit.value.clone();
-                self.close_tag_suggestions();
-                value.update(cx, |state, cx| state.focus(window, cx));
+                self.move_add_row_to_value(window, cx);
             }
             InputEvent::PressEnter { .. } => {
                 self.close_tag_suggestions();
@@ -2047,6 +2137,15 @@ impl MapViewer {
                 if empty {
                     self.tag_edit.tag_inline_edit = None;
                 }
+            }
+            // Focus moving between the row's own two inputs (Tab, Shift-Tab)
+            // is not leaving the edit.
+            InputEvent::Blur
+                if gpui::Focusable::focus_handle(edit.key.read(cx), cx).is_focused(window)
+                    || gpui::Focusable::focus_handle(edit.value.read(cx), cx)
+                        .is_focused(window) =>
+            {
+                return;
             }
             InputEvent::Blur => {
                 self.close_tag_suggestions();
@@ -2975,6 +3074,56 @@ impl MapViewer {
         Ok(found.len())
     }
 
+    /// Open the command palette (Cmd/Ctrl-Shift-P) over every menu command.
+    /// Pressing the shortcut again closes it.
+    fn on_show_command_palette(
+        &mut self,
+        _: &ShowCommandPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dialogs.command_palette.take().is_some() {
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+            return;
+        }
+        if self.any_dialog_open(cx) {
+            return;
+        }
+        let (center, state) = self.imagery_menu_context();
+        let entries = crate::menu::palette_entries(cx, center, state, self.menu_toggles());
+        let recent = self.palette_recent.clone();
+        let palette = cx.new(|cx| {
+            osm_gpui::ui::command_palette::CommandPalette::new(entries, recent, window, cx)
+        });
+        cx.subscribe_in(
+            &palette,
+            window,
+            |this: &mut Self,
+             _,
+             event: &osm_gpui::ui::command_palette::PaletteEvent,
+             window,
+             cx| {
+                use osm_gpui::ui::command_palette::PaletteEvent;
+                // Close first and hand focus back to the map: the command
+                // is dispatched from the focused element, so it must find
+                // the map viewer's own handlers.
+                this.dialogs.command_palette = None;
+                window.focus(&this.focus_handle, cx);
+                if let PaletteEvent::Run { action, path } = event {
+                    this.palette_recent.retain(|p| p != path);
+                    this.palette_recent.insert(0, path.clone());
+                    this.palette_recent.truncate(8);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        self.dialogs.command_palette = Some(palette);
+        cx.notify();
+    }
+
     /// Edit > Find: open the query dialog on the active data layer.
     fn on_find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialogs.find_dialog.is_some() {
@@ -3357,6 +3506,23 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// Handle the `AddTag` action (Alt-A, as in JOSM): start a new tag row
+    /// on the selection with the caret in its key input — the same thing
+    /// the Tags section's "Add tag" button does.
+    fn on_add_tag(&mut self, _: &AddTag, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected.is_empty() || self.edits_blocked(cx) {
+            return;
+        }
+        self.tag_edit.pending_tag_edit_open = Some(PendingTagEditOpen {
+            features: self.selected.clone(),
+            original_key: String::new(),
+            original_value: String::new(),
+            select: osm_gpui::ui::tag_edit::TagEditField::None,
+            is_add: true,
+        });
+        cx.notify();
+    }
+
     /// Handle the `ChangeFeatureType` action: opens the preset picker dialog
     /// for the single selected feature, letting the user override whatever
     /// `PresetIndex::match_feature` auto-matched. The picker filters its
@@ -3615,6 +3781,7 @@ impl MapViewer {
             open_modal(&self.dialogs.delete_layer_dialog, cx),
             open_modal(&self.dialogs.restore_dialog, cx),
             open_modal(&self.dialogs.find_dialog, cx),
+            open_modal(&self.dialogs.command_palette, cx),
             open_modal(&self.dialogs.about_dialog, cx),
             open_modal(&self.dialogs.update_dialog, cx),
             open_modal(&self.dialogs.settings, cx),
@@ -7451,6 +7618,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_select_all))
             .on_action(cx.listener(Self::on_deselect_all))
             .on_action(cx.listener(Self::on_find))
+            .on_action(cx.listener(Self::on_show_command_palette))
             .on_action(cx.listener(Self::on_show_object_history))
             .on_action(cx.listener(Self::on_delete_selection))
             .on_action(cx.listener(Self::on_zoom_in))
@@ -7491,6 +7659,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_redo))
             .on_action(cx.listener(Self::on_apply_nsi_preset))
             .on_action(cx.listener(Self::on_change_feature_type))
+            .on_action(cx.listener(Self::on_add_tag))
             .on_action(cx.listener(Self::on_quit))
             .on_action(cx.listener(Self::on_upload_to_osm))
             .on_action(cx.listener(Self::on_validate))

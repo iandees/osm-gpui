@@ -1591,7 +1591,19 @@ impl MapViewer {
         target: osm_gpui::ui::tag_edit::TagEditField,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let cell = self.inline_input_cell(input, sizing_text, Self::cancel_tag_inline_edit, cx);
+        use gpui_component::input::{IndentInline, OutdentInline};
+
+        // A single-line input lets Tab / Shift-Tab propagate; without these
+        // handlers they would walk the panel's tab order (landing on the
+        // row's delete button) instead of moving between key and value.
+        let cell = self
+            .inline_input_cell(input, sizing_text, Self::cancel_tag_inline_edit, cx)
+            .on_action(cx.listener(move |this, _: &IndentInline, window, cx| {
+                this.tag_input_tab(target, true, window, cx);
+            }))
+            .on_action(cx.listener(move |this, _: &OutdentInline, window, cx| {
+                this.tag_input_tab(target, false, window, cx);
+            }));
         self.with_tag_suggest(cell, target, cx)
     }
 

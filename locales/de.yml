@@ -34,6 +34,7 @@ menu:
     deselect_all: "Auswahl aufheben"
     find: "Suchen…"
     show_history: "Objektverlauf anzeigen"
+    add_tag: "Tag hinzufügen"
     change_feature_type: "Objekttyp ändern …"
     apply_nsi_preset: "NSI-Vorlage anwenden …"
   tools:
@@ -71,6 +72,7 @@ menu:
     show_street_names: "Straßennamen anzeigen"
     show_area_labels: "Flächenbeschriftungen anzeigen"
     toggle_debug_overlay: "Debug-Overlay ein-/ausblenden"
+    command_palette: "Befehlspalette …"
   window:
     title: "Fenster"
     minimize: "Im Dock ablegen"
@@ -225,6 +227,7 @@ status:
   opening: "%{name} wird geöffnet…"
   open_data_first: "Zum Zeichnen zuerst OSM-Daten öffnen oder herunterladen"
   tag_needs_key: "Ein Tag braucht einen Schlüssel; die Änderung wurde verworfen"
+  tag_exists: "%{key} existiert bereits; der aktuelle Wert wird bearbeitet"
   # Das Entfernen eines Mitglieds aus einer Relation wurde abgelehnt.
   member_remove:
     last: "Das letzte Mitglied der Relation %{relation} kann nicht entfernt werden"
@@ -673,6 +676,7 @@ object_history:
 # `keybindings::SHORTCUTS`. Die IDs selbst sind stabil und nicht übersetzt.
 shortcut:
   open_settings: "Einstellungen …"
+  command_palette: "Befehlspalette"
   quit: "Beenden"
   open_osm_file: "Öffnen …"
   download_osm: "Von OSM herunterladen"
@@ -683,6 +687,7 @@ shortcut:
   select_all: "Alles auswählen"
   find: "Suchen…"
   show_history: "Objektverlauf anzeigen"
+  add_tag: "Tag hinzufügen"
   change_feature_type: "Objekttyp ändern …"
   copy_features: "Kopieren"
   paste_features: "Einsetzen"
@@ -1192,6 +1197,10 @@ dialog:
     years:
       one: "vor %{count} Jahr"
       other: "vor %{count} Jahren"
+  palette:
+    title: "Befehlspalette"
+    placeholder: "Befehl oder Modus eingeben …"
+    empty: "Keine passenden Befehle"
   find:
     title: "Suchen"
     placeholder: "Tags, Typen und Zustände suchen, z. B. amenity=cafe"
@@ -1335,6 +1344,10 @@ dialog:
       time: "„%{time}“ ist keine Uhrzeit — z. B. 09:00 oder 17:00 verwenden."
       range: "%{start}–%{end} ist kein Zeitraum."
     open: "Öffnungszeiten bearbeiten…"
+  field:
+    open_url: "Im Browser öffnen"
+    pick_date: "Datum auswählen…"
+    today: "Heute"
   nsi:
     title: "NSI-Vorlage anwenden"
     search_placeholder: "Marken suchen …"

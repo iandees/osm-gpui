@@ -92,6 +92,11 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         category: ShortcutCategory::General,
     },
     ShortcutDef {
+        id: "command_palette",
+        default_spec: "secondary-shift-p",
+        category: ShortcutCategory::General,
+    },
+    ShortcutDef {
         id: "quit",
         default_spec: "secondary-q",
         category: ShortcutCategory::General,
@@ -140,6 +145,12 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
     ShortcutDef {
         id: "show_history",
         default_spec: "secondary-shift-h",
+        category: ShortcutCategory::Edit,
+    },
+    // JOSM's shortcut for adding a tag.
+    ShortcutDef {
+        id: "add_tag",
+        default_spec: "alt-a",
         category: ShortcutCategory::Edit,
     },
     ShortcutDef {
@@ -460,7 +471,8 @@ mod tests {
         // be unusable there; `secondary` is Cmd on macOS and Ctrl elsewhere.
         for d in SHORTCUTS {
             assert!(!d.default_spec.contains("cmd"), "{}", d.id);
-            if !is_bare_key(d.default_spec) {
+            // Alt-only chords are fine: Alt is Option on macOS, Alt elsewhere.
+            if !is_bare_key(d.default_spec) && !d.default_spec.starts_with("alt-") {
                 assert!(d.default_spec.starts_with("secondary-"), "{}", d.id);
             }
             assert!(gpui::Keystroke::parse(d.default_spec).is_ok(), "{}", d.id);

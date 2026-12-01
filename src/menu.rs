@@ -18,12 +18,12 @@ use crate::pmtiles_ui::AddPmtilesLayer;
 use crate::selection_actions;
 use crate::{
     with_map_viewer, with_map_viewer_in, AddCustomImagery, AddEsriImagery, AddImageryLayer,
-    AddOsmCarto, AddSavedCustomImagery, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
+    AddOsmCarto, AddSavedCustomImagery, AddTag, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
     DeselectAll, DownloadFromOsm, EditMode, ExportOsmFile, Find, HideApp, HideOtherApps,
     ImageryLoadState, LayerRequest, MinimizeWindow, OpenOsmFile, OpenSettings, Quit, Redo,
     RevertChangeset, RunSelectionAction, ScriptSeedCustomImagery, SelectAll, SetMode, ShowAllApps,
-    ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadToOsm, Validate, ZoomIn, ZoomOut,
-    ZoomToData, ZoomToSelection, ZoomWindow, IMAGERY_INDEX,
+    ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadToOsm, Validate,
+    ZoomIn, ZoomOut, ZoomToData, ZoomToSelection, ZoomWindow, IMAGERY_INDEX,
 };
 
 pub(crate) fn custom_imagery_snapshot() -> Vec<CustomImageryEntry> {
@@ -418,6 +418,70 @@ pub(crate) fn rebuild_menus(
             })
             .collect();
         sync_in_window_menu(cx, owned);
+    }
+}
+
+/// Every command of the menus as a command-palette entry, in menu order.
+///
+/// Walks the same [`build_menus`] tree the menu bar is built from (in its
+/// non-macOS layout, which has no app menu of Hide/Services items), so a new
+/// menu item shows up in the palette without any second list. Each entry's
+/// path is its menu trail ("Edit › Find…"); separators, the palette's own item
+/// and the Imagery menu's informational rows are left out.
+pub(crate) fn palette_entries(
+    cx: &App,
+    center: LatLon,
+    state: ImageryLoadState,
+    toggles: MenuToggles,
+) -> Vec<osm_gpui::ui::command_palette::PaletteEntry> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let mut out = Vec::new();
+    for menu in build_menus(false, center, state, toggles) {
+        let menu = menu.owned();
+        collect_palette_entries(&menu.name, menu.items, &keymap, &mut out);
+    }
+    out
+}
+
+fn collect_palette_entries(
+    trail: &str,
+    items: Vec<gpui::OwnedMenuItem>,
+    keymap: &gpui::Keymap,
+    out: &mut Vec<osm_gpui::ui::command_palette::PaletteEntry>,
+) {
+    use gpui::AsKeystroke as _;
+    for item in items {
+        match item {
+            gpui::OwnedMenuItem::Action {
+                name,
+                action,
+                checked,
+                disabled,
+                ..
+            } => {
+                if action.as_any().is::<ShowCommandPalette>()
+                    || action.as_any().is::<NoOpImageryInfo>()
+                {
+                    continue;
+                }
+                let shortcut = keymap
+                    .bindings_for_action(action.as_ref())
+                    .find_map(|b| b.keystrokes().first().map(|k| k.as_keystroke().clone()))
+                    .map(|k| gpui::SharedString::from(gpui_component::kbd::Kbd::format(&k)));
+                out.push(osm_gpui::ui::command_palette::PaletteEntry {
+                    path: format!("{trail} › {name}").into(),
+                    shortcut,
+                    checked,
+                    disabled,
+                    action,
+                });
+            }
+            gpui::OwnedMenuItem::Submenu(sub) => {
+                collect_palette_entries(&format!("{trail} › {}", sub.name), sub.items, keymap, out);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -920,6 +984,7 @@ fn build_menus(
                     MenuItem::action(tr!("menu.edit.find"), Find),
                     MenuItem::action(tr!("menu.edit.show_history"), ShowObjectHistory),
                     MenuItem::separator(),
+                    MenuItem::action(tr!("menu.edit.add_tag"), AddTag),
                     MenuItem::action(tr!("menu.edit.change_feature_type"), ChangeFeatureType),
                     MenuItem::action(tr!("menu.edit.apply_nsi_preset"), ApplyNsiPreset),
                 ])
@@ -985,6 +1050,7 @@ fn build_menus(
                 MenuItem::action(tr!("menu.view.show_area_labels"), ToggleAreaLabels)
                     .checked(toggles.labels.area_labels),
                 MenuItem::separator(),
+                MenuItem::action(tr!("menu.view.command_palette"), ShowCommandPalette),
                 MenuItem::action(tr!("menu.view.toggle_debug_overlay"), ToggleDebugOverlay),
             ])
             .collect(),
