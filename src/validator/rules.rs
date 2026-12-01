@@ -177,7 +177,7 @@ impl RuleSet {
         let start = Instant::now();
         let mut out = Vec::new();
         for a in &self.asserts {
-            if start.elapsed() > budget {
+            if start.elapsed() >= budget {
                 return (out, true);
             }
             // A rule about `area` is tested on a ring (`closed` asks for
