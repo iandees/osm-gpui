@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Instant, SystemTime};
 
@@ -62,6 +62,14 @@ impl TileErrors {
 
 /// Most cancelled tiles remembered (see `CancelledTiles`).
 const MAX_CANCELLED_TILES: usize = 512;
+
+/// Most decoded tiles kept in memory that no layer currently wants (they
+/// scrolled or zoomed off the map). A decoded 256px tile is about 256 KB, and
+/// gpui's asset cache never drops one on its own, so without a cap the
+/// process grows with every pan. Tiles still wanted are always kept; the
+/// unwanted ones left are the most recently loaded, which are the likeliest
+/// to be panned back to (and serve as parent-tile fallbacks).
+const MAX_UNWANTED_LOADED_TILES: usize = 128;
 
 /// Tiles whose download was cancelled, oldest first. gpui caches the failed
 /// load, so a tile in here has a failed asset that must be removed from gpui's
@@ -124,6 +132,8 @@ struct TileStore {
     writes_since_eviction: AtomicU64,
     /// Last "how many files are in the cache" scan and when it ran.
     file_count: Mutex<Option<(Instant, usize)>>,
+    /// Whether a background rescan of `file_count` is running.
+    file_count_scanning: AtomicBool,
     /// Last per-source usage scan and when it ran.
     summary: Mutex<Option<(Instant, CacheSummary)>>,
     /// Tile URLs each source's layer wanted on its most recent render, keyed
@@ -133,6 +143,9 @@ struct TileStore {
     /// Tiles whose download was cancelled. gpui caches the (failed) asset
     /// result forever, so these must be evicted before they are requested again.
     cancelled: Mutex<CancelledTiles>,
+    /// Tiles decoded and held by gpui's asset cache, oldest load first, with
+    /// the image so it can also be dropped from the window's sprite atlas.
+    loaded: Mutex<VecDeque<(TileAssetKey, Arc<RenderImage>)>>,
     /// Last failure reason per tile URL, read when drawing a failed tile.
     errors: Mutex<TileErrors>,
     /// Tile loads started and not yet finished (queued for a download slot,
@@ -149,9 +162,11 @@ impl TileStore {
             budget_bytes: AtomicU64::new(DEFAULT_CACHE_BUDGET_BYTES),
             writes_since_eviction: AtomicU64::new(0),
             file_count: Mutex::new(None),
+            file_count_scanning: AtomicBool::new(false),
             summary: Mutex::new(None),
             wanted: Mutex::new(HashMap::new()),
             cancelled: Mutex::new(CancelledTiles::default()),
+            loaded: Mutex::new(VecDeque::new()),
             errors: Mutex::new(TileErrors::default()),
             active_loads: AtomicUsize::new(0),
             idle: OnceLock::new(),
@@ -183,7 +198,9 @@ impl TileStore {
     }
 
     /// Number of files in the cache directory `dir`, rescanned at most once
-    /// per `STATS_TTL`.
+    /// per `STATS_TTL`, on the calling thread (the render path uses
+    /// `file_count_in_background` instead).
+    #[cfg(test)]
     fn cached_file_count(&self, dir: &Path) -> usize {
         // Poison is recovered: the cached count is only ever replaced whole.
         let mut guard = self.file_count.lock().unwrap_or_else(|e| e.into_inner());
@@ -197,6 +214,33 @@ impl TileStore {
         collect_cache_files(dir, &mut files, &mut total);
         let count = files.len();
         *guard = Some((Instant::now(), count));
+        count
+    }
+
+    /// The last known file count, for the render path: it never touches the
+    /// filesystem on the calling thread. A count older than `STATS_TTL` is
+    /// refreshed by one background thread at a time; until that finishes the
+    /// previous count (0 before the first scan) is returned.
+    fn file_count_in_background(self: &Arc<Self>, dir: &Path) -> usize {
+        let (stale, count) = {
+            let guard = self.file_count.lock().unwrap_or_else(|e| e.into_inner());
+            match *guard {
+                Some((last, count)) => (last.elapsed() >= STATS_TTL, count),
+                None => (true, 0),
+            }
+        };
+        if stale && !self.file_count_scanning.swap(true, Ordering::AcqRel) {
+            let store = Arc::clone(self);
+            let dir = dir.to_path_buf();
+            std::thread::spawn(move || {
+                let mut files = Vec::new();
+                let mut total = 0u64;
+                collect_cache_files(&dir, &mut files, &mut total);
+                *store.file_count.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some((Instant::now(), files.len()));
+                store.file_count_scanning.store(false, Ordering::Release);
+            });
+        }
         count
     }
 
@@ -252,6 +296,45 @@ impl TileStore {
 
     fn mark_cancelled(&self, key: TileAssetKey) {
         self.cancelled.lock().unwrap().insert(key);
+    }
+
+    /// Remember a tile that finished decoding, so it can be evicted later.
+    fn record_loaded(&self, key: &TileAssetKey, image: &Arc<RenderImage>) {
+        let mut loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
+        loaded.retain(|(k, _)| k != key);
+        loaded.push_back((key.clone(), image.clone()));
+    }
+
+    /// Forget and return the oldest loaded tiles that no layer wants, once
+    /// more than `max_unwanted` of them are held. The caller removes each from
+    /// gpui's asset cache and drops its image from the window.
+    fn take_unwanted_loaded(&self, max_unwanted: usize) -> Vec<(TileAssetKey, Arc<RenderImage>)> {
+        let wanted = self.wanted.lock().unwrap_or_else(|e| e.into_inner());
+        let mut loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
+        // Same rule as `is_wanted`: a source that has reported nothing keeps
+        // its tiles.
+        let is_unwanted = |key: &TileAssetKey| {
+            wanted
+                .get(&key.source_key)
+                .is_some_and(|set| !set.contains(&key.url))
+        };
+        let unwanted = loaded.iter().filter(|(k, _)| is_unwanted(k)).count();
+        let mut to_evict = unwanted.saturating_sub(max_unwanted);
+        if to_evict == 0 {
+            return Vec::new();
+        }
+        let mut evicted = Vec::with_capacity(to_evict);
+        let mut kept = VecDeque::with_capacity(loaded.len() - to_evict);
+        for entry in loaded.drain(..) {
+            if to_evict > 0 && is_unwanted(&entry.0) {
+                to_evict -= 1;
+                evicted.push(entry);
+            } else {
+                kept.push_back(entry);
+            }
+        }
+        *loaded = kept;
+        evicted
     }
 
     #[cfg(test)]
@@ -460,6 +543,15 @@ pub fn set_wanted_tiles(source_key: &str, urls: HashSet<String>) -> Vec<TileAsse
     shared_store().set_wanted(source_key, urls)
 }
 
+/// Decoded tiles to drop now: the oldest ones no layer wants, beyond
+/// `MAX_UNWANTED_LOADED_TILES`. The caller removes each key from gpui's asset
+/// cache (`App::remove_asset`) and its image from the window
+/// (`Window::drop_image`); a dropped tile that is wanted again reloads from
+/// the disk cache.
+pub fn take_unwanted_loaded_tiles() -> Vec<(TileAssetKey, Arc<RenderImage>)> {
+    shared_store().take_unwanted_loaded(MAX_UNWANTED_LOADED_TILES)
+}
+
 /// Stop wanting every tile of `source_key`, for a layer that is hidden or
 /// removed and so no longer renders to update its set: its queued and
 /// in-flight downloads are cancelled instead of holding download slots. The
@@ -612,7 +704,9 @@ fn load_tile(
 
     if let CacheRead::Hit(image) = read_cached(&file_path) {
         store.clear_error(url);
-        return Ok(Arc::new(image));
+        let image = Arc::new(image);
+        store.record_loaded(key, &image);
+        return Ok(image);
     }
 
     // Created even if the download then fails, so a failing source still
@@ -643,7 +737,9 @@ fn load_tile(
     match decode(&bytes) {
         Ok(image) => {
             store.clear_error(url);
-            Ok(Arc::new(image))
+            let image = Arc::new(image);
+            store.record_loaded(key, &image);
+            Ok(image)
         }
         Err(e) => Err(fail_tile(store, url, format!("Decode: {}", e))),
     }
@@ -896,12 +992,12 @@ impl TileCache {
         Self { store }
     }
 
-    /// `(cached files, tile loads in flight)`. The file count is rescanned at
-    /// most once a second so calling this every render frame doesn't hit the
-    /// filesystem every time.
+    /// `(cached files, tile loads in flight)`. Cheap enough for every render
+    /// frame: the file count is rescanned on a background thread at most once
+    /// a second, and this returns the last finished count.
     pub fn stats(&self) -> (usize, usize) {
         (
-            self.store.cached_file_count(&cache_dir()),
+            self.store.file_count_in_background(&cache_dir()),
             self.store.active_loads(),
         )
     }
@@ -1601,6 +1697,82 @@ mod tests {
         assert_eq!(store.cached_file_count(&dir), 2);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_file_count_returns_at_once_then_catches_up() {
+        let dir = std::env::temp_dir().join(format!(
+            "osm-gpui-test-bg-file-count-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.png"), [0u8; 4]).unwrap();
+
+        let store = Arc::new(TileStore::new());
+        // Nothing scanned yet: 0 now, the scan runs in the background.
+        assert_eq!(store.file_count_in_background(&dir), 0);
+        let started = Instant::now();
+        while store.file_count_in_background(&dir) != 1 {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(10),
+                "scan never finished"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn loaded_key(n: usize) -> TileAssetKey {
+        TileAssetKey {
+            url: format!("https://t.example/{n}.png"),
+            source_key: "src".to_string(),
+        }
+    }
+
+    #[test]
+    fn unwanted_loaded_tiles_are_evicted_oldest_first_beyond_the_cap() {
+        let store = TileStore::new();
+        let image = Arc::new(decode(&tiny_png()).unwrap());
+        for n in 0..6 {
+            store.record_loaded(&loaded_key(n), &image);
+        }
+        // Tiles 4 and 5 are still on the map; 0..4 are not.
+        let wanted: HashSet<String> = [4, 5].iter().map(|&n| loaded_key(n).url).collect();
+        store.set_wanted("src", wanted);
+
+        // Within the cap nothing goes, wanted or not.
+        assert!(store.take_unwanted_loaded(4).is_empty());
+        // Over it, the oldest unwanted go; wanted tiles are never taken.
+        let evicted: Vec<_> = store
+            .take_unwanted_loaded(2)
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(evicted, vec![loaded_key(0), loaded_key(1)]);
+        assert!(store.take_unwanted_loaded(2).is_empty());
+        let left: Vec<_> = store
+            .loaded
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, _)| k.clone())
+            .collect();
+        assert_eq!(
+            left,
+            vec![loaded_key(2), loaded_key(3), loaded_key(4), loaded_key(5)]
+        );
+    }
+
+    #[test]
+    fn a_source_that_never_reported_wanted_tiles_keeps_them() {
+        let store = TileStore::new();
+        let image = Arc::new(decode(&tiny_png()).unwrap());
+        for n in 0..5 {
+            store.record_loaded(&loaded_key(n), &image);
+        }
+        assert!(store.take_unwanted_loaded(0).is_empty());
     }
 
     #[test]

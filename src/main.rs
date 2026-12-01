@@ -1029,6 +1029,10 @@ struct MapViewer {
     notes: notes_ui::NotesState,
     /// A picture shown full size over the window (see `image_viewer`).
     image_viewer: Option<image_viewer::Open>,
+    /// The viewer and panel pictures last seen on screen, so one that stops
+    /// being shown is dropped from the window's atlas (see
+    /// `sweep_retired_images`).
+    shown_images: Vec<Arc<gpui::RenderImage>>,
     /// A picture an extension draws itself, shown in the same pane
     /// (see `extensions_canvas`), and pictures of its waiting to be freed.
     extension_canvas: Option<extensions_canvas::CanvasPane>,
@@ -1253,6 +1257,7 @@ impl MapViewer {
             notes: Default::default(),
             todo: Default::default(),
             image_viewer: None,
+            shown_images: Vec::new(),
             extension_canvas: None,
             canvas_retired: Vec::new(),
             extensions: Default::default(),
@@ -7210,6 +7215,7 @@ impl Render for MapViewer {
         self.todo_frame();
         self.extensions_frame(window, cx);
         self.sync_image_viewer();
+        self.sweep_retired_images(window);
         self.canvas_frame(window, cx);
         self.pmtiles_frame(cx);
         self.maybe_rebuild_imagery_menu(cx);

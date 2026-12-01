@@ -207,6 +207,11 @@ impl Open {
         }
     }
 
+    /// The picture being shown.
+    pub(crate) fn image(&self) -> &Arc<RenderImage> {
+        &self.image
+    }
+
     /// Show another picture in place of this one, keeping the pane.
     pub(crate) fn show(&mut self, image: Arc<RenderImage>, source: ViewerSource) {
         let pane = self.pane;
