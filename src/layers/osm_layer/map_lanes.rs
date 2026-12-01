@@ -35,7 +35,7 @@ impl OsmLayer {
         let o = bounds.origin;
         let (ox, oy) = (f32::from(o.x), f32::from(o.y));
         let fs_phase = crate::frame_stats::start();
-        let mut drawn = 0usize;
+        let mut ways: Vec<lanes::LaneWay> = Vec::new();
         let mut screen: Vec<V> = Vec::new();
         for (i, verts) in self.derived.way_vertices.iter().enumerate() {
             let Some(bbox) = self.derived.way_bboxes.get(i).and_then(|b| b.as_ref()) else {
@@ -51,6 +51,7 @@ impl OsmLayer {
                 continue;
             }
             screen.clear();
+            let mut nodes = Vec::with_capacity(verts.len());
             for &(node_id, mx, my) in verts.iter() {
                 let (x, y) = proj.to_screen(mx, my);
                 if !(x.is_finite() && y.is_finite()) {
@@ -59,19 +60,15 @@ impl OsmLayer {
                 }
                 let off = self.drag_preview_offset(node_id);
                 screen.push(V(x + f32::from(off.x), y + f32::from(off.y)));
+                nodes.push(node_id);
             }
-            let cfg = LaneConfig::read(&way.tags);
-            if lanes::paint_way(
-                window,
-                point(px(ox), px(oy)),
-                &screen,
-                &cfg,
-                false,
-                px_per_m,
-            ) {
-                drawn += 1;
-            }
+            ways.push(lanes::LaneWay {
+                nodes,
+                centre: screen.clone(),
+                cfg: LaneConfig::read(&way.tags),
+            });
         }
+        let drawn = lanes::paint_all(window, point(px(ox), px(oy)), &ways, false, px_per_m);
         crate::frame_stats::count("count.lane_ways", drawn);
         crate::frame_stats::lap("osm.lanes", fs_phase);
     }
