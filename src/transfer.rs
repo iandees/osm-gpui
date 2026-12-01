@@ -26,6 +26,8 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
 pub enum TransferKind {
     Download,
     Upload,
+    /// Reading an OSM file from disk (see `osm_file`).
+    Open,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,11 @@ pub enum TransferPhase {
     Downloading,
     /// Download: body received, parsing the XML.
     Reading,
+    /// Open: the file is being decompressed and decoded; `bytes` counts the
+    /// file's own bytes consumed.
+    OpeningFile,
+    /// Open: the data is read; building the layer's indexes. Not cancellable.
+    BuildingLayer,
     /// Upload: creating the changeset.
     OpeningChangeset,
     /// Upload: sending the osmChange document to the changeset the server
@@ -110,7 +117,7 @@ impl TransferProgress {
     /// Completed fraction in `0.0..=1.0`, only when the total size is known.
     pub fn fraction(&self) -> Option<f32> {
         match (self.phase, self.total) {
-            (TransferPhase::Downloading, Some(total)) if total > 0 => {
+            (TransferPhase::Downloading | TransferPhase::OpeningFile, Some(total)) if total > 0 => {
                 Some((self.bytes as f64 / total as f64).min(1.0) as f32)
             }
             _ => None,
@@ -126,7 +133,7 @@ impl TransferProgress {
             (
                 TransferKind::Download,
                 TransferPhase::Requesting | TransferPhase::Downloading
-            )
+            ) | (TransferKind::Open, TransferPhase::OpeningFile)
         )
     }
 
@@ -170,6 +177,15 @@ impl TransferProgress {
                 ),
             },
             TransferPhase::Reading => tr!("transfer.download.reading"),
+            TransferPhase::OpeningFile => match self.total {
+                Some(total) if total >= self.bytes && total > 0 => tr!(
+                    "transfer.open.reading_total",
+                    size = format_bytes(self.bytes),
+                    total = format_bytes(total)
+                ),
+                _ => tr!("transfer.open.reading", size = format_bytes(self.bytes)),
+            },
+            TransferPhase::BuildingLayer => tr!("transfer.open.building"),
             TransferPhase::OpeningChangeset => tr!("transfer.upload.opening"),
             TransferPhase::UploadingChanges { count, .. } => {
                 tr_count!("transfer.upload.uploading", count)

@@ -180,7 +180,15 @@ impl OsmParser {
     /// see `parse_str_with_edits`.
     pub fn parse_file_with_edits(file_path: &str) -> Result<(OsmData, FileEdits), OsmParseError> {
         let file = File::open(file_path).map_err(OsmParseError::IoError)?;
-        let mut xml_reader = Reader::from_reader(BufReader::new(file));
+        Self::parse_reader_with_edits(BufReader::new(file))
+    }
+
+    /// Like `parse_file_with_edits`, for any buffered byte stream (a
+    /// decompressor, a progress-counting wrapper, ...).
+    pub fn parse_reader_with_edits<R: std::io::BufRead>(
+        reader: R,
+    ) -> Result<(OsmData, FileEdits), OsmParseError> {
+        let mut xml_reader = Reader::from_reader(reader);
         xml_reader.config_mut().trim_text(true);
         Self::run(xml_reader)
     }

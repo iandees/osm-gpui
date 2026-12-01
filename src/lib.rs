@@ -56,6 +56,7 @@ pub mod opening_hours;
 pub mod osm;
 pub mod osm_api;
 pub mod osm_export;
+pub mod osm_file;
 pub mod osm_upload;
 pub mod parallel;
 pub mod persist;
