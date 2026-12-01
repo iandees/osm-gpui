@@ -735,7 +735,9 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
     let cums: Vec<Vec<f32>> = ways.iter().map(|w| cumulative(&w.centre)).collect();
     let mut out = Vec::new();
     let mut cuts: EdgeCuts = vec![Vec::new(); ways.len()];
-    for entries in node_index(ways).values().filter(|e| e.len() > 1) {
+    let index = node_index(ways);
+    let is_junction = |n: NodeId| index.get(&n).is_some_and(|e| e.len() > 1);
+    for entries in index.values().filter(|e| e.len() > 1) {
         let mut arms: Vec<Arm> = Vec::new();
         let mut node = V(0.0, 0.0);
         for &(wi, vi) in entries {
@@ -745,17 +747,37 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
                 if !ok || half_px[wi] <= 0.0 {
                     continue;
                 }
-                let next = c[if forward { vi + 1 } else { vi - 1 }];
-                let d = next.sub(node);
-                let len = d.0.hypot(d.1);
+                // How far the arm runs before the next junction or the end
+                // of the way: the room a corner has, however closely the
+                // road's vertices are spaced.
+                let cum = &cums[wi];
+                let mut j = vi;
+                loop {
+                    let next = if forward { j + 1 } else { j - 1 };
+                    j = next;
+                    let end = if forward { j + 1 >= c.len() } else { j == 0 };
+                    if end || is_junction(ways[wi].nodes[j]) {
+                        break;
+                    }
+                }
+                let len = (cum[j] - cum[vi]).abs();
                 if len < 1.0 {
+                    continue;
+                }
+                // Its direction: toward a point a little way along it, not
+                // just the next vertex.
+                let ahead = len.min(CORNER_RADIUS_M * 2.0 * px_per_m);
+                let s = cum[vi] + if forward { ahead } else { -ahead };
+                let d = point_at(c, cum, s).sub(node);
+                let dl = d.0.hypot(d.1);
+                if dl < 1e-3 {
                     continue;
                 }
                 arms.push(Arm {
                     way: wi,
-                    s_node: cums[wi][vi],
+                    s_node: cum[vi],
                     forward,
-                    u: d.mul(1.0 / len),
+                    u: d.mul(1.0 / dl),
                     len,
                     hw: half_px[wi],
                 });
@@ -1246,6 +1268,22 @@ mod tests {
         }
         // The edge stretches replaced by the arcs are cut on each way.
         assert!(!cuts[0].is_empty() && !cuts[1].is_empty());
+    }
+
+    #[test]
+    fn closely_spaced_vertices_do_not_stop_a_corner_being_rounded() {
+        // The main road has a vertex every 3 px around the junction, and the
+        // side road a short stub to the next junction.
+        let main_pts: Vec<(f32, f32)> = (0..=100).map(|i| (i as f32 * 3.0, 100.0)).collect();
+        let main_ids: Vec<i64> = (0..=100).map(|i| 100 + i).collect();
+        let ways = [
+            way(&main_ids, &main_pts),
+            way(&[100 + 50, 7], &[(150.0, 100.0), (150.0, 160.0)]),
+        ];
+        let (f, _) = fillets(&ways, &[10.0, 10.0], 2.0);
+        // One corner on each side of the side road; the straight-through gap
+        // on the far side is not a corner.
+        assert_eq!(f.len(), 2);
     }
 
     #[test]
