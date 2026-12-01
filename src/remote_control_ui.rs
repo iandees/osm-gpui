@@ -6,9 +6,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use gpui::{App, AppContext as _, Context, Window};
+use gpui::{App, AppContext as _, Context, SharedString, Window};
 
 use osm_gpui::coordinates::{GeoBounds, LatLon};
+use osm_gpui::edit_ops::Recording;
 use osm_gpui::ids::{NodeId, RelationId, WayId};
 use osm_gpui::layers::osm_layer::{LayerProtection, OsmLayer};
 use osm_gpui::osm::OsmData;
@@ -33,6 +34,8 @@ use crate::{script_harness, with_map_viewer, LayerRequest, MapViewer};
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RemotePending {
     select: Select,
+    /// With no `select`, tag everything in the (new) active layer.
+    select_all: bool,
     /// Zoom to the selection when there is one.
     zoom_to_selection: bool,
     addtags: Vec<TagChange>,
@@ -47,6 +50,7 @@ impl RemotePending {
     fn new(select: Select, zoom_mode: ZoomMode, extras: &Extras, default_new_layer: bool) -> Self {
         Self {
             select,
+            select_all: false,
             zoom_to_selection: zoom_mode == ZoomMode::Selection,
             addtags: extras.addtags.clone(),
             search: extras.search.clone(),
@@ -199,6 +203,22 @@ fn merge_into(into: &mut OsmData, other: OsmData) {
     }
 }
 
+/// Every object of `data`, to be selected.
+fn all_objects(data: &OsmData) -> Vec<ObjRef> {
+    let obj = |kind, id| ObjRef {
+        kind,
+        id,
+        version: None,
+    };
+    let nodes = data.nodes.keys().map(|id| obj(FeatureKind::Node, id.get()));
+    let ways = data.ways.keys().map(|id| obj(FeatureKind::Way, id.get()));
+    let relations = data
+        .relations
+        .iter()
+        .map(|r| obj(FeatureKind::Relation, r.id.get()));
+    nodes.chain(ways).chain(relations).collect()
+}
+
 /// Where a document to open comes from.
 enum Source {
     Url(String),
@@ -245,40 +265,29 @@ fn load_source(
         Source::Data(text) => files::parse_bytes(text.into_bytes(), "", Some(handle)),
         Source::File(path) => {
             // The path the user confirmed must still be where it was.
-            match files::resolve_confirmed_path(&path) {
-                Ok(again) if again == path => {}
-                _ => {
-                    return Err(ImportError::Format(
-                        tr!("status.remote_control.file_changed").to_string(),
-                    ))
-                }
+            if files::resolve_confirmed_path(&path).as_ref() != Ok(&path) {
+                let changed = tr!("status.remote_control.file_changed");
+                return Err(ImportError::Format(changed.to_string()));
             }
-            if path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(files::is_change_file_name)
-            {
-                let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                if len > files::MAX_IMPORT_BYTES {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if files::is_change_file_name(name) {
+                if std::fs::metadata(&path).map_or(0, |m| m.len()) > files::MAX_IMPORT_BYTES {
                     return Err(ImportError::TooLarge);
                 }
                 let bytes = std::fs::read(&path).map_err(|e| ImportError::Format(e.to_string()))?;
                 return files::parse_bytes(bytes, "", Some(handle));
             }
-            let reference = if osm_gpui::osm_file::is_osm_container_name(&path) {
-                None
-            } else {
-                osm_gpui::reference::sniff_path(&path)
-            };
+            let reference = (!osm_gpui::osm_file::is_osm_container_name(&path))
+                .then(|| osm_gpui::reference::sniff_path(&path))
+                .flatten();
             match reference {
                 Some(format) => osm_gpui::reference::load_file(&path, format)
                     .map(Imported::Reference)
                     .map_err(|e| ImportError::Format(e.to_string())),
-                None => match osm_gpui::osm_file::load(&path, Some(handle)) {
-                    Ok(loaded) => Ok(Imported::Osm(Box::new(loaded))),
-                    Err(osm_gpui::osm_file::OpenError::Cancelled) => Err(ImportError::Cancelled),
-                    Err(e) => Err(ImportError::Format(e.to_string())),
-                },
+                None => Ok(Imported::Osm(Box::new(osm_gpui::osm_file::load(
+                    &path,
+                    Some(handle),
+                )?))),
             }
         }
     }
@@ -331,6 +340,9 @@ impl MapViewer {
     pub(crate) fn handle_remote_command(&mut self, command: Command, cx: &mut Context<Self>) {
         // Whether the request already got its answer about editing data.
         let edit_consented = command.permissions().contains(&Permission::EditData);
+        if let Some(extras) = command.extras() {
+            self.remote_note_changeset(extras);
+        }
         match command {
             Command::Zoom {
                 bounds,
@@ -338,7 +350,6 @@ impl MapViewer {
                 zoom_mode,
                 extras,
             } => {
-                self.remote_note_changeset(&extras);
                 self.fit_to_extent(bounds);
                 // Nothing is downloaded, so there is no new layer to make.
                 let mut pending = RemotePending::new(select, zoom_mode, &extras, false);
@@ -352,7 +363,6 @@ impl MapViewer {
                 zoom_mode,
                 extras,
             } => {
-                self.remote_note_changeset(&extras);
                 let pending = RemotePending::new(select, zoom_mode, &extras, false);
                 self.remote_load_and_zoom(bounds, pending, cx)
             }
@@ -361,7 +371,6 @@ impl MapViewer {
                 relation_members,
                 extras,
             } => {
-                self.remote_note_changeset(&extras);
                 // The loaded (current) objects are what gets selected and
                 // shown; an object with a version gets a layer of its own.
                 let pending = RemotePending::new(
@@ -380,15 +389,12 @@ impl MapViewer {
                 self.remote_load_objects(objects, relation_members, pending, cx)
             }
             Command::Import { url, extras } => {
-                self.remote_note_changeset(&extras);
                 self.remote_open(Source::Url(url), extras, edit_consented, cx)
             }
             Command::OpenFile { path, extras } => {
-                self.remote_note_changeset(&extras);
                 self.remote_open(Source::File(path), extras, edit_consented, cx)
             }
             Command::LoadData { data, extras } => {
-                self.remote_note_changeset(&extras);
                 self.remote_open(Source::Data(data), extras, edit_consented, cx)
             }
             Command::Imagery(spec) => self.remote_add_imagery(spec, cx),
@@ -515,22 +521,19 @@ impl MapViewer {
                         this.remote_pending = Some(pending);
                         this.apply_download_off_thread(data, cx);
                     }
-                    Some(Ok(_)) if !had_historic => {
+                    // Nothing (more) to show, or a failure to say.
+                    other => {
                         this.transfer = None;
-                        this.set_status(tr!("status.remote_control.none_found"));
-                        cx.notify();
-                    }
-                    Some(Err(e)) => {
-                        this.transfer = None;
-                        this.set_status(tr!(
-                            "status.remote_control.failed",
-                            detail = e.to_string()
-                        ));
-                        cx.notify();
-                    }
-                    // Only historic objects, or nothing current to show.
-                    _ => {
-                        this.transfer = None;
+                        match other {
+                            Some(Ok(_)) if !had_historic => {
+                                this.set_status(tr!("status.remote_control.none_found"))
+                            }
+                            Some(Err(e)) => this.set_status(tr!(
+                                "status.remote_control.failed",
+                                detail = e.to_string()
+                            )),
+                            _ => {}
+                        }
                         cx.notify();
                     }
                 }
@@ -611,6 +614,14 @@ impl MapViewer {
             }
         } else if !pending.select.is_empty() {
             self.select_remote_objects(&pending.select);
+        } else if pending.select_all && !pending.addtags.is_empty() {
+            let all = self
+                .active_layer
+                .and_then(|id| self.layer_manager.find_layer(id))
+                .and_then(|l| l.as_editable())
+                .map(|e| e.all_features())
+                .unwrap_or_default();
+            self.set_selection(all);
         }
         if !pending.addtags.is_empty() {
             self.remote_apply_tags(&pending.addtags);
@@ -619,7 +630,7 @@ impl MapViewer {
         // were not stopped by it.
         if matches!(pending.layer, LayerTarget::New(_)) && pending.protection.is_any() {
             if let Some(id) = self.active_layer {
-                self.set_layer_protection(id, pending.protection.clone());
+                self.update_protection(id, |p| *p = pending.protection.clone());
             }
         }
         if pending.zoom_to_selection && !self.selected.is_empty() {
@@ -758,6 +769,40 @@ impl MapViewer {
         layer_id
     }
 
+    /// Make one undoable edit that creates an object (`create` returns its
+    /// id) in the editable active layer, selects it and says `status`.
+    fn remote_create(
+        &mut self,
+        kind: FeatureKind,
+        label: EditLabel,
+        status: SharedString,
+        create: impl FnOnce(&mut Recording<'_>) -> Result<i64, String>,
+    ) -> Option<FeatureRef> {
+        if self.refuse_edit_during_upload() {
+            return None;
+        }
+        let layer_id = self.remote_edit_layer();
+        let editable = self
+            .layer_manager
+            .find_layer_mut(layer_id)
+            .and_then(|l| l.as_editable_mut())?;
+        match record_edit(layer_id, editable, create) {
+            Ok((id, ops)) => {
+                let feature = FeatureRef { layer_id, kind, id };
+                self.undo_stack
+                    .push(UndoableAction::edit(layer_id, label, ops).selecting(vec![feature]));
+                self.data_generation += 1;
+                self.set_selection(vec![feature]);
+                self.set_status(status);
+                Some(feature)
+            }
+            Err(message) => {
+                self.set_status(message);
+                None
+            }
+        }
+    }
+
     fn remote_add_node(
         &mut self,
         lat: f64,
@@ -765,44 +810,18 @@ impl MapViewer {
         tags: Vec<TagChange>,
         cx: &mut Context<Self>,
     ) {
-        if self.refuse_edit_during_upload() {
-            return;
-        }
-        let layer_id = self.remote_edit_layer();
-        let Some(editable) = self
-            .layer_manager
-            .find_layer_mut(layer_id)
-            .and_then(|l| l.as_editable_mut())
-        else {
-            return;
-        };
-        let result = record_edit(layer_id, editable, |rec| {
-            let id = rec.add_node(LatLon::new(lat, lon));
-            for (key, value) in &tags {
-                if let Some(value) = value {
-                    rec.set_tag(FeatureKind::Node, id.get(), key, value)
+        let status = tr!("status.remote_control.created_node");
+        let created =
+            self.remote_create(FeatureKind::Node, EditLabel::CreatedNode, status, |rec| {
+                let id = rec.add_node(LatLon::new(lat, lon)).get();
+                for (key, value) in tags.iter().filter_map(|(k, v)| Some((k, v.as_ref()?))) {
+                    rec.set_tag(FeatureKind::Node, id, key, value)
                         .map_err(refused)?;
                 }
-            }
-            Ok(id)
-        });
-        match result {
-            Ok((id, ops)) => {
-                let feature = FeatureRef {
-                    layer_id,
-                    kind: FeatureKind::Node,
-                    id: id.get(),
-                };
-                self.undo_stack.push(
-                    UndoableAction::edit(layer_id, EditLabel::CreatedNode, ops)
-                        .selecting(vec![feature]),
-                );
-                self.data_generation += 1;
-                self.set_selection(vec![feature]);
-                self.fit_to_extent(GeoBounds::new(lat, lat, lon, lon));
-                self.set_status(tr!("status.remote_control.created_node"));
-            }
-            Err(message) => self.set_status(message),
+                Ok(id)
+            });
+        if created.is_some() {
+            self.fit_to_extent(GeoBounds::new(lat, lat, lon, lon));
         }
         cx.notify();
     }
@@ -813,46 +832,17 @@ impl MapViewer {
         tags: Vec<TagChange>,
         cx: &mut Context<Self>,
     ) {
-        if self.refuse_edit_during_upload() {
-            return;
-        }
-        let layer_id = self.remote_edit_layer();
-        let Some(editable) = self
-            .layer_manager
-            .find_layer_mut(layer_id)
-            .and_then(|l| l.as_editable_mut())
-        else {
-            return;
-        };
-        let way_tags = params::tags_from_changes(&tags);
-        let result = record_edit(layer_id, editable, |rec| {
+        let status = tr!("status.remote_control.created_way");
+        let label = EditLabel::Text(status.to_string());
+        let created = self.remote_create(FeatureKind::Way, label, status, |rec| {
             let nodes: Vec<NodeId> = points
                 .iter()
                 .map(|&(lat, lon)| rec.add_node(LatLon::new(lat, lon)))
                 .collect();
-            Ok(rec.add_way(nodes, way_tags.clone()))
+            Ok(rec.add_way(nodes, params::tags_from_changes(&tags)).get())
         });
-        match result {
-            Ok((id, ops)) => {
-                let feature = FeatureRef {
-                    layer_id,
-                    kind: FeatureKind::Way,
-                    id: id.get(),
-                };
-                self.undo_stack.push(
-                    UndoableAction::edit(
-                        layer_id,
-                        EditLabel::Text(tr!("status.remote_control.created_way").to_string()),
-                        ops,
-                    )
-                    .selecting(vec![feature]),
-                );
-                self.data_generation += 1;
-                self.set_selection(vec![feature]);
-                self.fit_to_features(&[feature]);
-                self.set_status(tr!("status.remote_control.created_way"));
-            }
-            Err(message) => self.set_status(message),
+        if let Some(way) = created {
+            self.fit_to_features(&[way]);
         }
         cx.notify();
     }
@@ -975,181 +965,134 @@ impl MapViewer {
                     return;
                 }
             };
-            // A change file is edits, so it needs the edit permission.
-            let (imported, change_counts) = match imported {
-                Imported::Changes(loaded, counts) => (Imported::Osm(loaded), Some(counts)),
-                other => (other, None),
-            };
-            if let Some(counts) = change_counts {
-                if !edit_consented
-                    && !settings_store::remote_permission_allowed(Permission::EditData)
-                {
-                    let allowed = ask_edit_permission(cx, &described, counts).await;
-                    if !allowed {
-                        let _ = this.update(cx, |this, cx| {
-                            this.remote_open_failed(
-                                &handle,
-                                &described,
-                                ImportError::Format(
-                                    tr!("status.remote_control.edit_not_allowed").to_string(),
-                                ),
-                                cx,
-                            )
-                        });
-                        return;
-                    }
-                }
-            }
-            match imported {
-                Imported::Changes(..) => unreachable!("converted above"),
+            let (loaded, change_counts) = match imported {
                 Imported::Reference(data) => {
                     let _ = this.update(cx, |this, cx| {
-                        if this.transfer.as_ref().is_some_and(|t| t.is_same(&handle)) {
-                            this.transfer = None;
-                        }
+                        this.end_transfer(&handle);
                         this.add_reference_dataset(layer_name.clone(), data, cx);
                         this.set_status(tr!("status.remote_control.opened", name = layer_name));
                     });
+                    return;
                 }
-                Imported::Osm(loaded) => {
-                    let LoadedFile {
-                        data,
-                        edits,
-                        report,
-                    } = *loaded;
-                    if report.nodes + report.ways + report.relations == 0 {
-                        // Notes and other documents without map data: no
-                        // empty layer.
-                        let _ = this.update(cx, |this, cx| {
-                            if this.transfer.as_ref().is_some_and(|t| t.is_same(&handle)) {
-                                this.transfer = None;
-                            }
-                            this.set_status(tr!(
-                                "status.remote_control.empty",
-                                source = described.clone()
-                            ));
-                            cx.notify();
-                        });
-                        return;
-                    }
-                    // Edits (a change file) are never merged: they need a
-                    // layer of their own to be reviewed.
-                    let merge = !into_new_layer
-                        && change_counts.is_none()
-                        && this
-                            .update(cx, |this, _| this.has_osm_layer())
-                            .unwrap_or(false);
-                    if merge {
-                        // Merged into the active layer like a download; the
-                        // tags go to the `select`ed objects, or to all of it.
-                        let objects = if extras.select.objects.is_empty() {
-                            data.nodes
-                                .keys()
-                                .map(|id| (FeatureKind::Node, id.get()))
-                                .chain(data.ways.keys().map(|id| (FeatureKind::Way, id.get())))
-                                .chain(
-                                    data.relations
-                                        .iter()
-                                        .map(|r| (FeatureKind::Relation, r.id.get())),
-                                )
-                                .map(|(kind, id)| ObjRef {
-                                    kind,
-                                    id,
-                                    version: None,
-                                })
-                                .collect()
-                        } else {
-                            extras.select.objects.clone()
-                        };
-                        let addtags = extras.addtags.clone();
-                        let _ = this.update(cx, |this, cx| {
-                            if !addtags.is_empty() {
-                                this.remote_pending = Some(RemotePending {
-                                    select: Select {
-                                        objects,
-                                        keep_current: false,
-                                    },
-                                    zoom_to_selection: false,
-                                    addtags,
-                                    search: None,
-                                    layer: LayerTarget::Active,
-                                    protection: LayerProtection::default(),
-                                });
-                            }
-                            this.apply_download_off_thread(data, cx);
-                        });
-                        return;
-                    }
-                    handle.set_phase(TransferPhase::BuildingLayer);
-                    let Ok((layer_id, name, sheet)) =
-                        this.update(cx, |this, _| this.prepare_open_layer(&layer_name))
-                    else {
-                        return;
-                    };
-                    let data = Arc::new(data);
-                    let build_data = data.clone();
-                    let layer = cx
-                        .background_executor()
-                        .spawn(async move {
-                            OsmLayer::new_with_edits_styled(
-                                layer_id, name, build_data, &edits, sheet,
-                            )
-                        })
-                        .await;
+                Imported::Osm(loaded) => (loaded, None),
+                Imported::Changes(loaded, counts) => (loaded, Some(counts)),
+            };
+            // A change file is edits, so it needs the edit permission.
+            if let Some(counts) = change_counts {
+                if !edit_consented
+                    && !settings_store::remote_permission_allowed(Permission::EditData)
+                    && !ask_edit_permission(cx, &described, counts).await
+                {
+                    let refused = ImportError::Format(
+                        tr!("status.remote_control.edit_not_allowed").to_string(),
+                    );
                     let _ = this.update(cx, |this, cx| {
-                        if this.transfer.as_ref().is_some_and(|t| t.is_same(&handle)) {
-                            this.transfer = None;
-                        }
-                        this.layer_manager.add_layer(Box::new(layer));
-                        this.active_layer = Some(layer_id);
-                        if !this.first_dataset_fitted {
-                            this.fit_to_osm_data(&data);
-                            this.first_dataset_fitted = true;
-                        }
-                        this.data_generation += 1;
-                        this.set_status(match change_counts {
-                            Some(c) => tr!(
-                                "status.remote_control.changes_opened",
-                                name = layer_name.clone(),
-                                created = c.created,
-                                modified = c.modified,
-                                deleted = c.deleted
-                            ),
-                            None => tr!(
-                                "open_file.opened",
-                                name = layer_name.clone(),
-                                nodes = osm_gpui::limits::group_digits(report.nodes),
-                                ways = osm_gpui::limits::group_digits(report.ways),
-                                relations = osm_gpui::limits::group_digits(report.relations)
-                            ),
-                        });
-                        // `addtags`: the `select`ed objects of the new layer,
-                        // or all of them, as one undo step.
-                        if !extras.addtags.is_empty() {
-                            if extras.select.objects.is_empty() {
-                                let all = this
-                                    .layer_manager
-                                    .find_layer(layer_id)
-                                    .and_then(|l| l.as_editable())
-                                    .map(|e| e.all_features())
-                                    .unwrap_or_default();
-                                this.set_selection(all);
-                            } else {
-                                this.select_remote_objects(&extras.select);
-                            }
-                            this.remote_apply_tags(&extras.addtags);
-                        }
-                        // Protected last, so the tags above were not stopped.
-                        let protection = extras.layer.protection();
-                        if protection.is_any() {
-                            this.set_layer_protection(layer_id, protection);
-                        }
-                        cx.notify();
+                        this.remote_open_failed(&handle, &described, refused, cx)
                     });
+                    return;
                 }
             }
+            let LoadedFile {
+                data,
+                edits,
+                report,
+            } = *loaded;
+            if report.nodes + report.ways + report.relations == 0 {
+                // Notes and other documents without map data: no empty layer.
+                let _ = this.update(cx, |this, cx| {
+                    this.end_transfer(&handle);
+                    this.set_status(tr!("status.remote_control.empty", source = described));
+                    cx.notify();
+                });
+                return;
+            }
+            // (`select` only says which objects `addtags` goes to.)
+            let mut pending = RemotePending {
+                select: if extras.addtags.is_empty() {
+                    Select::default()
+                } else {
+                    extras.select.clone()
+                },
+                select_all: true,
+                zoom_to_selection: false,
+                addtags: extras.addtags.clone(),
+                search: None,
+                layer: LayerTarget::New(None),
+                protection: extras.layer.protection(),
+            };
+            // Edits (a change file) are never merged: they need a layer of
+            // their own to be reviewed.
+            let merge = !into_new_layer
+                && change_counts.is_none()
+                && this
+                    .update(cx, |this, _| this.has_osm_layer())
+                    .unwrap_or(false);
+            if merge {
+                // Merged into the active layer like a download; the tags go
+                // to the `select`ed objects, or to all of the document.
+                pending.layer = LayerTarget::Active;
+                pending.protection = LayerProtection::default();
+                if pending.select.is_empty() && !pending.addtags.is_empty() {
+                    pending.select.objects = all_objects(&data);
+                }
+                let _ = this.update(cx, |this, cx| {
+                    this.remote_pending = Some(pending).filter(|p| !p.addtags.is_empty());
+                    this.apply_download_off_thread(data, cx);
+                });
+                return;
+            }
+            handle.set_phase(TransferPhase::BuildingLayer);
+            let Ok((layer_id, name, sheet)) =
+                this.update(cx, |this, _| this.prepare_open_layer(&layer_name))
+            else {
+                return;
+            };
+            let data = Arc::new(data);
+            let build_data = data.clone();
+            let layer = cx
+                .background_executor()
+                .spawn(async move {
+                    OsmLayer::new_with_edits_styled(layer_id, name, build_data, &edits, sheet)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.end_transfer(&handle);
+                this.layer_manager.add_layer(Box::new(layer));
+                this.active_layer = Some(layer_id);
+                if !this.first_dataset_fitted {
+                    this.fit_to_osm_data(&data);
+                    this.first_dataset_fitted = true;
+                }
+                this.data_generation += 1;
+                this.set_status(match change_counts {
+                    Some(c) => tr!(
+                        "status.remote_control.changes_opened",
+                        name = layer_name,
+                        created = c.created,
+                        modified = c.modified,
+                        deleted = c.deleted
+                    ),
+                    None => tr!(
+                        "open_file.opened",
+                        name = layer_name,
+                        nodes = osm_gpui::limits::group_digits(report.nodes),
+                        ways = osm_gpui::limits::group_digits(report.ways),
+                        relations = osm_gpui::limits::group_digits(report.relations)
+                    ),
+                });
+                // The tags, then the protection, so it does not stop them.
+                this.finish_remote_pending(pending);
+                cx.notify();
+            });
         })
         .detach();
+    }
+
+    /// The transfer `handle` is over.
+    fn end_transfer(&mut self, handle: &TransferHandle) {
+        if self.transfer.as_ref().is_some_and(|t| t.is_same(handle)) {
+            self.transfer = None;
+        }
     }
 
     /// Whether the active layer is a data layer a download can merge into.
@@ -1167,9 +1110,7 @@ impl MapViewer {
         error: ImportError,
         cx: &mut Context<Self>,
     ) {
-        if self.transfer.as_ref().is_some_and(|t| t.is_same(handle)) {
-            self.transfer = None;
-        }
+        self.end_transfer(handle);
         let message = match error {
             ImportError::Cancelled => tr!("open_file.cancelled"),
             other => tr!(
@@ -1453,7 +1394,7 @@ mod tests {
         window
             .update(cx, |view, window, cx| {
                 let layer = view.active_layer.unwrap();
-                view.set_layer_protection(layer, historic_protection());
+                view.update_protection(layer, |p| *p = historic_protection());
                 view.remote_add_node(40.0, -74.0, vec![], cx);
                 let count = view
                     .layer_manager

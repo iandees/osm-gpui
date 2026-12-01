@@ -10,7 +10,7 @@ use gpui::{AppContext as _, Context, Window};
 
 use osm_gpui::layers::osm_layer::LayerProtection;
 use osm_gpui::layers::{LayerId, MapLayer as _};
-use osm_gpui::ui::layer_protection_dialog::{DialogEvent, LayerProtectionDialog, Purpose};
+use osm_gpui::ui::layer_protection_dialog::{DialogEvent, LayerProtectionDialog};
 use osm_gpui::{i18n, tr};
 
 use crate::dialogs::ProtectionPrompt;
@@ -38,18 +38,22 @@ pub(crate) fn badge_text(protection: &LayerProtection) -> Option<String> {
 impl MapViewer {
     fn osm_layer_protection(&self, id: LayerId) -> Option<(String, LayerProtection)> {
         let layer = self.layer_manager.find_layer(id)?;
-        let osm = layer.as_osm()?;
-        Some((layer.name().to_string(), osm.protection().clone()))
+        Some((
+            layer.name().to_string(),
+            layer.as_osm()?.protection().clone(),
+        ))
     }
 
     /// Change the protection of layer `id` (nothing happens for a layer that
     /// is gone or is not a data layer).
-    pub(crate) fn set_layer_protection(&mut self, id: LayerId, protection: LayerProtection) {
+    pub(crate) fn update_protection(&mut self, id: LayerId, f: impl FnOnce(&mut LayerProtection)) {
         if let Some(osm) = self
             .layer_manager
             .find_layer_mut(id)
             .and_then(|l| l.as_osm_mut())
         {
+            let mut protection = osm.protection().clone();
+            f(&mut protection);
             osm.set_protection(protection);
         }
     }
@@ -59,14 +63,17 @@ impl MapViewer {
     /// refused, the status bar says why, and a confirmation is queued for
     /// the next frame; once confirmed the edit can be made again.
     pub(crate) fn refuse_locked_edit(&mut self) -> bool {
-        let mut ids: Vec<LayerId> = self.active_layer.into_iter().collect();
-        ids.extend(self.selected.iter().map(|f| f.layer_id));
-        let locked = ids.into_iter().find_map(|id| {
-            self.osm_layer_protection(id)
-                .filter(|(_, p)| p.locked)
-                .map(|(name, _)| (id, name))
+        let layers = self
+            .active_layer
+            .into_iter()
+            .chain(self.selected.iter().map(|f| f.layer_id));
+        let locked = layers.into_iter().find(|&id| {
+            self.layer_manager
+                .find_layer(id)
+                .and_then(|l| l.as_osm())
+                .is_some_and(|o| o.protection().locked)
         });
-        let Some((id, name)) = locked else {
+        let Some(id) = locked else {
             return false;
         };
         if self.dialogs.pending_protection.is_none()
@@ -74,7 +81,14 @@ impl MapViewer {
         {
             self.dialogs.pending_protection = Some(ProtectionPrompt::Edit(id));
         }
-        self.set_status(tr!("layer_protection.locked_status", layer = name));
+        let name = self
+            .layer_manager
+            .find_layer(id)
+            .map(|l| l.name().to_string());
+        self.set_status(tr!(
+            "layer_protection.locked_status",
+            layer = name.unwrap_or_default()
+        ));
         true
     }
 
@@ -108,13 +122,12 @@ impl MapViewer {
         let Some(prompt) = self.dialogs.pending_protection.take() else {
             return;
         };
-        let (purpose, title, message, confirm) = match &prompt {
+        let (title, message, confirm) = match &prompt {
             ProtectionPrompt::Edit(id) => {
                 let Some((name, protection)) = self.osm_layer_protection(*id) else {
                     return;
                 };
                 (
-                    Purpose::Edit,
                     tr!("layer_protection.edit.title"),
                     tr!(
                         "layer_protection.edit.message",
@@ -134,7 +147,6 @@ impl MapViewer {
                     return;
                 }
                 (
-                    Purpose::Upload,
                     tr!("layer_protection.upload.title"),
                     tr!(
                         "layer_protection.upload.message",
@@ -144,17 +156,7 @@ impl MapViewer {
                 )
             }
         };
-        let dialog = cx.new(|cx| {
-            LayerProtectionDialog::new(
-                purpose,
-                title,
-                message,
-                confirm,
-                tr!("dialog.cancel"),
-                window,
-                cx,
-            )
-        });
+        let dialog = cx.new(|cx| LayerProtectionDialog::new(title, message, confirm, window, cx));
         cx.subscribe(
             &dialog,
             |this: &mut Self, _entity, event: &DialogEvent, cx| {
@@ -175,21 +177,26 @@ impl MapViewer {
     /// The user confirmed: lift what stood in the way of `prompt`.
     fn lift_protection(&mut self, prompt: &ProtectionPrompt) {
         match prompt {
-            ProtectionPrompt::Edit(id) => {
-                if let Some((_, mut p)) = self.osm_layer_protection(*id) {
-                    p.locked = false;
-                    self.set_layer_protection(*id, p);
-                }
-            }
+            ProtectionPrompt::Edit(id) => self.update_protection(*id, |p| p.locked = false),
             ProtectionPrompt::Upload(ids) => {
                 for id in ids {
-                    if let Some((_, mut p)) = self.osm_layer_protection(*id) {
-                        p.no_upload = false;
-                        self.set_layer_protection(*id, p);
-                    }
+                    self.update_protection(*id, |p| p.no_upload = false);
                 }
                 self.dialogs.reopen_upload = true;
             }
+        }
+    }
+
+    /// Set the protection of the layer at `index` of the layer stack.
+    fn protect_layer_at(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut LayerProtection),
+    ) {
+        if let Some(id) = self.layer_manager.layers().get(index).map(|l| l.id()) {
+            self.update_protection(id, f);
+            cx.notify();
         }
     }
 
@@ -201,21 +208,14 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self
-            .layer_manager
-            .layers()
-            .get(action.index)
-            .map(|l| l.id())
-        {
-            let protection = LayerProtection {
+        self.protect_layer_at(action.index, cx, |p| {
+            *p = LayerProtection {
                 locked: action.locked,
                 no_upload: action.no_upload,
                 no_download: false,
                 reason: Some("remote"),
-            };
-            self.set_layer_protection(id, protection);
-            cx.notify();
-        }
+            }
+        });
     }
 
     /// Layers panel > Unlock: lift every protection of the layer.
@@ -225,15 +225,7 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self
-            .layer_manager
-            .layers()
-            .get(action.index)
-            .map(|l| l.id())
-        {
-            self.set_layer_protection(id, LayerProtection::default());
-            cx.notify();
-        }
+        self.protect_layer_at(action.index, cx, |p| *p = LayerProtection::default());
     }
 }
 
@@ -246,15 +238,14 @@ mod tests {
     use osm_gpui::edit_mode::EditMode;
 
     fn protect(view: &mut MapViewer, id: LayerId, locked: bool, no_upload: bool) {
-        view.set_layer_protection(
-            id,
-            LayerProtection {
+        view.update_protection(id, |p| {
+            *p = LayerProtection {
                 locked,
                 no_upload,
                 no_download: false,
                 reason: Some("remote"),
-            },
-        );
+            }
+        });
     }
 
     #[test]
@@ -265,74 +256,59 @@ mod tests {
         assert_eq!(badge_text(&p).as_deref(), Some("do not upload"));
         p.locked = true;
         assert_eq!(badge_text(&p).as_deref(), Some("locked"));
-        assert!(reason_text(&LayerProtection {
+        let historic = LayerProtection {
             reason: Some("historic"),
             ..Default::default()
-        })
-        .contains("old version"));
+        };
+        assert!(reason_text(&historic).contains("old version"));
         assert_eq!(reason_text(&LayerProtection::default()), "");
     }
 
+    /// Edit a locked layer, answer the question (`confirm` or cancel), and
+    /// check whether the lock is lifted.
     #[gpui::test]
-    fn editing_a_locked_layer_asks_and_confirming_unlocks_it(cx: &mut TestAppContext) {
-        let window = osm_window(cx, "Boundary", empty_data(), EditMode::Select);
-        window
-            .update(cx, |view, window, cx| {
-                let id = view.active_layer.unwrap();
-                // Free to edit before.
-                assert!(!view.refuse_edit_during_upload());
-                protect(view, id, true, true);
-                assert!(view.refuse_edit_during_upload());
-                assert_eq!(
-                    view.dialogs.pending_protection,
-                    Some(ProtectionPrompt::Edit(id))
-                );
-                let status = view.status_message.as_ref().unwrap().0.to_string();
-                assert!(status.contains("Boundary"), "{status}");
-                view.check_for_pending_protection(window, cx);
-                let dialog = view.dialogs.layer_protection_dialog.clone().unwrap();
-                let text = dialog.read(cx).message().to_string();
-                assert!(
-                    text.contains("Boundary") && text.contains("web page"),
-                    "{text}"
-                );
-                // Nothing was lifted by asking.
-                assert!(view.osm_layer_protection(id).unwrap().1.locked);
-                dialog.update(cx, |d, cx| d.confirm(cx));
-            })
-            .unwrap();
-        window
-            .update(cx, |view, _window, _cx| {
-                let id = view.active_layer.unwrap();
-                let (_, p) = view.osm_layer_protection(id).unwrap();
-                assert!(!p.locked, "confirming lifts the lock");
-                assert!(p.no_upload, "but not the other protections");
-                assert!(view.dialogs.layer_protection_dialog.is_none());
-                assert!(!view.refuse_edit_during_upload());
-            })
-            .unwrap();
-    }
-
-    #[gpui::test]
-    fn cancelling_leaves_the_layer_locked(cx: &mut TestAppContext) {
-        let window = osm_window(cx, "Boundary", empty_data(), EditMode::Select);
-        window
-            .update(cx, |view, window, cx| {
-                let id = view.active_layer.unwrap();
-                protect(view, id, true, false);
-                assert!(view.refuse_edit_during_upload());
-                view.check_for_pending_protection(window, cx);
-                let dialog = view.dialogs.layer_protection_dialog.clone().unwrap();
-                dialog.update(cx, |d, cx| d.cancel(cx));
-            })
-            .unwrap();
-        window
-            .update(cx, |view, _window, _cx| {
-                let id = view.active_layer.unwrap();
-                assert!(view.osm_layer_protection(id).unwrap().1.locked);
-                assert!(view.refuse_edit_during_upload());
-            })
-            .unwrap();
+    fn editing_a_locked_layer_asks_and_only_confirming_unlocks_it(cx: &mut TestAppContext) {
+        for confirm in [true, false] {
+            let window = osm_window(cx, "Boundary", empty_data(), EditMode::Select);
+            window
+                .update(cx, |view, window, cx| {
+                    let id = view.active_layer.unwrap();
+                    // Free to edit before.
+                    assert!(!view.refuse_edit_during_upload());
+                    protect(view, id, true, true);
+                    assert!(view.refuse_edit_during_upload());
+                    assert_eq!(
+                        view.dialogs.pending_protection,
+                        Some(ProtectionPrompt::Edit(id))
+                    );
+                    let status = view.status_message.as_ref().unwrap().0.to_string();
+                    assert!(status.contains("Boundary"), "{status}");
+                    view.check_for_pending_protection(window, cx);
+                    let dialog = view.dialogs.layer_protection_dialog.clone().unwrap();
+                    let text = dialog.read(cx).message().to_string();
+                    assert!(
+                        text.contains("Boundary") && text.contains("web page"),
+                        "{text}"
+                    );
+                    // Nothing was lifted by asking.
+                    assert!(view.osm_layer_protection(id).unwrap().1.locked);
+                    dialog.update(
+                        cx,
+                        |d, cx| if confirm { d.confirm(cx) } else { d.cancel(cx) },
+                    );
+                })
+                .unwrap();
+            window
+                .update(cx, |view, _window, _cx| {
+                    let id = view.active_layer.unwrap();
+                    let (_, p) = view.osm_layer_protection(id).unwrap();
+                    assert_eq!(p.locked, !confirm);
+                    assert!(p.no_upload, "the other protections stay");
+                    assert!(view.dialogs.layer_protection_dialog.is_none());
+                    assert_eq!(view.refuse_edit_during_upload(), !confirm);
+                })
+                .unwrap();
+        }
     }
 
     #[gpui::test]
@@ -361,7 +337,6 @@ mod tests {
                 );
                 view.check_for_pending_protection(window, cx);
                 let dialog = view.dialogs.layer_protection_dialog.clone().unwrap();
-                assert_eq!(dialog.read(cx).purpose(), Purpose::Upload);
                 let text = dialog.read(cx).message().to_string();
                 assert!(
                     text.contains("Boundary") && text.contains("do not upload"),
@@ -398,35 +373,21 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_unlock_action_lifts_every_protection(cx: &mut TestAppContext) {
+    fn the_actions_protect_and_unlock_a_layer(cx: &mut TestAppContext) {
         let window = osm_window(cx, "Boundary", empty_data(), EditMode::Select);
         window
             .update(cx, |view, window, cx| {
                 let id = view.active_layer.unwrap();
-                protect(view, id, true, true);
-                view.on_clear_layer_protection(&ClearLayerProtection { index: 0 }, window, cx);
-                assert!(!view.osm_layer_protection(id).unwrap().1.is_any());
-            })
-            .unwrap();
-    }
-
-    #[gpui::test]
-    fn the_script_action_protects_a_layer(cx: &mut TestAppContext) {
-        let window = osm_window(cx, "Boundary", empty_data(), EditMode::Select);
-        window
-            .update(cx, |view, window, cx| {
-                let id = view.active_layer.unwrap();
-                view.on_protect_layer(
-                    &crate::ProtectLayer {
-                        index: 0,
-                        locked: true,
-                        no_upload: false,
-                    },
-                    window,
-                    cx,
-                );
+                let protect = crate::ProtectLayer {
+                    index: 0,
+                    locked: true,
+                    no_upload: false,
+                };
+                view.on_protect_layer(&protect, window, cx);
                 let (_, p) = view.osm_layer_protection(id).unwrap();
                 assert!(p.locked && !p.no_upload);
+                view.on_clear_layer_protection(&ClearLayerProtection { index: 0 }, window, cx);
+                assert!(!view.osm_layer_protection(id).unwrap().1.is_any());
             })
             .unwrap();
     }

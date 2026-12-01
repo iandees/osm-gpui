@@ -1,6 +1,7 @@
 //! The confirmation before a protected layer is edited or uploaded (see
 //! `layers::osm_layer::LayerProtection`): it names the layer and why it is
 //! protected, and the protection is lifted only by the explicit button.
+//! Escape cancels; Enter does nothing, so lifting a protection is a click.
 
 use gpui::{
     div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
@@ -11,14 +12,8 @@ use gpui_component::{
     ActiveTheme as _,
 };
 
+use crate::tr;
 use crate::ui::modal;
-
-/// What the protection is being lifted for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Purpose {
-    Edit,
-    Upload,
-}
 
 pub enum DialogEvent {
     /// The user chose to override.
@@ -28,11 +23,9 @@ pub enum DialogEvent {
 }
 
 pub struct LayerProtectionDialog {
-    purpose: Purpose,
     title: SharedString,
     message: SharedString,
     confirm_label: SharedString,
-    cancel_label: SharedString,
     focus_handle: FocusHandle,
 }
 
@@ -40,28 +33,20 @@ impl EventEmitter<DialogEvent> for LayerProtectionDialog {}
 
 impl LayerProtectionDialog {
     pub fn new(
-        purpose: Purpose,
         title: impl Into<SharedString>,
         message: impl Into<SharedString>,
         confirm_label: impl Into<SharedString>,
-        cancel_label: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
         Self {
-            purpose,
             title: title.into(),
             message: message.into(),
             confirm_label: confirm_label.into(),
-            cancel_label: cancel_label.into(),
             focus_handle,
         }
-    }
-
-    pub fn purpose(&self) -> Purpose {
-        self.purpose
     }
 
     pub fn message(&self) -> &str {
@@ -76,8 +61,6 @@ impl LayerProtectionDialog {
         cx.emit(DialogEvent::Cancelled);
     }
 
-    /// Escape cancels; Enter does nothing, so lifting a protection is always
-    /// a click.
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if modal::classify_key(ev) == modal::ModalKey::Escape {
             self.cancel(cx);
@@ -98,7 +81,7 @@ impl Render for LayerProtectionDialog {
         let footer = modal::footer_buttons(
             Button::new("layer-protection-cancel")
                 .primary()
-                .label(self.cancel_label.clone())
+                .label(tr!("dialog.cancel"))
                 .on_click(cx.listener(|this, _, _w, cx| this.cancel(cx))),
             Button::new("layer-protection-confirm")
                 .label(self.confirm_label.clone())
