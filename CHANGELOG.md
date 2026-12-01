@@ -7,6 +7,40 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.19.0
+
+### Editing
+
+- JOSM-style MapCSS validator rules can be loaded from a file, a URL, or "Get JOSM's rules" on the new Settings > Validation page. ([#465](https://github.com/iandees/osm-gpui/pull/465))
+
+### Map
+
+- Roads with lane tags can be drawn at metric widths with lane markings, turn arrows and junction geometry when zoomed in, behind the new Show road lanes setting. ([#480](https://github.com/iandees/osm-gpui/pull/480))
+
+### Inspector
+
+- Colour fields have a swatch button that opens a colour picker. ([#464](https://github.com/iandees/osm-gpui/pull/464))
+- Tag key and value suggestions come from watmildon's curated osm-tag-trie data, which leaves out deprecated, discardable, import and identifier keys. ([#482](https://github.com/iandees/osm-gpui/pull/482))
+
+### Interface
+
+- A JOSM-compatible Remote Control listener on 127.0.0.1:8111 lets "Edit in JOSM" buttons on openstreetmap.org, Osmose, MapRoulette and the Tasking Manager open in this app. It is off by default (Settings > Editing). ([#462](https://github.com/iandees/osm-gpui/pull/462))
+- The rest of the Remote Control protocol is supported (import, open_file, load_data, imagery, add_node, add_way, addtags and more), and requests that go beyond downloading, moving the map or selecting ask for consent first. ([#478](https://github.com/iandees/osm-gpui/pull/478))
+- `.osm.pbf`, `.osm.bz2` and `.osm.gz` files open in the background with progress, Cancel and a node limit. ([#463](https://github.com/iandees/osm-gpui/pull/463))
+
+### Fixes
+
+- Panning with tile layers no longer stutters, and memory no longer grows without bound as tiles and photos leave the screen. ([#479](https://github.com/iandees/osm-gpui/pull/479))
+- Large OSM files load with much less memory and build their map layer faster. ([#467](https://github.com/iandees/osm-gpui/pull/467))
+
+### Development
+
+- Release builds use a tuned `dist` profile (fat LTO, one codegen unit, stripped) for a smaller, faster binary. ([#481](https://github.com/iandees/osm-gpui/pull/481))
+
+### Dependencies
+
+- Dependencies are updated. ([#483](https://github.com/iandees/osm-gpui/pull/483)), ([#484](https://github.com/iandees/osm-gpui/pull/484))
+
 ## 0.18.0
 
 ### Editing
