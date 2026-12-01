@@ -353,6 +353,7 @@ panel:
     no_preset: "Keine passende Vorlage."
     no_fields: "Dieser Objekttyp hat keine bearbeitbaren Felder."
     add_field: "Feld hinzufügen (%{count})"
+    add_field_type_hint: "Tippen zum Filtern …"
     # Öffnet die Wertliste eines Mehrfachauswahlfelds.
     multi_add: "+ Hinzufügen"
     # Anzeige in einem Auswahlfeld ohne gesetzten Wert.

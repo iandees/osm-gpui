@@ -41,6 +41,12 @@ pub(crate) struct FieldsState {
     /// Field ids promoted from a preset's `more_fields` into the visible
     /// list for the current editing session. Cleared on selection change.
     pub(crate) fields_promoted_more_fields: std::collections::HashSet<String>,
+    /// What the user has typed into the open "Add field" list to filter it.
+    pub(crate) add_field_query: String,
+    /// Focus target that receives the typing while the "Add field" list is open.
+    pub(crate) add_field_focus: Option<gpui::FocusHandle>,
+    /// A just-added field whose text box should take focus once rendered.
+    pub(crate) pending_field_focus: Option<String>,
     /// Calendar state for each date field's picker popover, keyed by the
     /// feature and field id so a stale entry can never write to another
     /// feature.
