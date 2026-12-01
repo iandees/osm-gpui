@@ -466,6 +466,13 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Turn the JOSM Remote Control listener on or off. The listener thread
+    /// reads the store, so it binds or releases the port within a second.
+    fn set_remote_control(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.commit(|s| s.remote_control = on);
+        cx.notify();
+    }
+
     /// Reverse (or restore) the scroll-zoom direction. Written straight to the
     /// store, which the main window reads on every scroll.
     fn set_invert_scroll_zoom(&mut self, invert: bool, cx: &mut Context<Self>) {
@@ -1109,6 +1116,27 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.editing.auto_fetch_description"));
+        let remote_view = view.clone();
+        let remote_note = match crate::remote_control::status() {
+            crate::remote_control::ServerStatus::PortInUse if self.app_settings.remote_control => {
+                format!(" {}", tr!("settings.editing.remote_control_port_in_use"))
+            }
+            _ => String::new(),
+        };
+        let remote_item = SettingItem::new(
+            tr!("settings.editing.remote_control"),
+            SettingField::switch(
+                |_cx: &App| settings_store::snapshot().remote_control,
+                move |on: bool, cx: &mut App| {
+                    remote_view.update(cx, |this, cx| this.set_remote_control(on, cx));
+                },
+            ),
+        )
+        .description(format!(
+            "{}{}",
+            tr!("settings.editing.remote_control_description"),
+            remote_note
+        ));
         let simplify_view = view.clone();
         let simplify_input = self.edit_simplify_tolerance.clone();
         let simplify_error = self.simplify_tolerance_error.clone();
@@ -1146,6 +1174,9 @@ impl SettingsWindow {
                 SettingGroup::new()
                     .title(tr!("settings.editing.auto_fetch_group"))
                     .item(auto_fetch_item),
+                SettingGroup::new()
+                    .title(tr!("settings.editing.remote_control_group"))
+                    .item(remote_item),
                 SettingGroup::new()
                     .title(tr!("settings.editing.taginfo_group"))
                     .item(taginfo_item),

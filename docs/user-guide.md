@@ -42,6 +42,23 @@ The first time the app starts, a welcome card offers **Download OSM data here** 
 
 Each downloaded or opened file becomes a layer in the side panel, where you can show, hide, reorder and delete layers. Edits go into the **active layer**.
 
+### "Edit in JOSM" buttons (Remote Control)
+
+Many sites (openstreetmap.org, Osmose, MapRoulette, the Tasking Manager) have an "Edit in JOSM" button. It works by sending a request to JOSM's Remote Control, a small web server on `127.0.0.1:8111`. osm-gpui can answer the same requests, so those buttons open here instead.
+
+Turn on **Settings > Editing > Accept JOSM Remote Control requests**. It is **off by default**, because any web page can send requests to your own computer. Only programs on your computer can connect. If JOSM is running it keeps port 8111 and the setting shows that the port is in use; osm-gpui takes over after JOSM quits.
+
+Supported commands:
+
+- `version`: tells the page which protocol version is available (the pages probe this first).
+- `load_and_zoom` (`left`, `right`, `top`, `bottom`, optional `select`): zooms to the box, downloads it and selects the objects named in `select` (for example `way123,n45`).
+- `load_object` (`objects`, optional `relation_members=true`): downloads the objects (a way comes with its nodes, a relation with its members when asked) and zooms to them. Up to 200 objects.
+- `zoom` (`left`, `right`, `top`, `bottom`, optional `select`): zooms and selects without downloading.
+
+Downloads obey the same area limit and progress display as **Download from OSM**, and use the server chosen in Settings. Parameters such as `new_layer`, `layer_name` and `addtags` are ignored; data always merges into the active layer.
+
+For safety, `import`, `open_file`, `load_data`, `add_node`, `add_way` and `imagery` are not carried out (they answer "not supported"): they would let a web page read files or make the app fetch an address of its choosing.
+
 ## 3. Add imagery
 
 Imagery gives you something to trace over. The **Imagery** menu has:
