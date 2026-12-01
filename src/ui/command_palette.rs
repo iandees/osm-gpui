@@ -342,6 +342,10 @@ impl Render for CommandPalette {
             cx.listener(|this, _, _w, cx| this.press_cancel(cx)),
             frame,
         )
+        // Top-aligned, not centred: the card's top edge (and so the search
+        // field) stays put while the list below it grows and shrinks.
+        .items_start()
+        .pt(px(96.0))
     }
 }
 
