@@ -47,12 +47,7 @@ impl OsmLayer {
     /// Why `take_node` refused: the node is in a way or a relation, or does
     /// not exist.
     pub(super) fn why_node_stays(&self, id: NodeId) -> EditError {
-        if self
-            .derived
-            .node_to_ways
-            .get(&id)
-            .is_some_and(|w| !w.is_empty())
-        {
+        if self.derived.node_to_ways.in_any_way(id) {
             EditError::NodeInWay(id)
         } else if let Some(&relation) = self
             .relations_containing(MemberType::Node, id.get())
@@ -151,11 +146,7 @@ impl OsmLayer {
     /// changed) if the node is unknown or still in a way or a relation:
     /// removing it would leave them pointing at nothing, so they let go first.
     pub(super) fn take_node(&mut self, id: NodeId) -> Option<OsmNode> {
-        if self
-            .derived
-            .node_to_ways
-            .get(&id)
-            .is_some_and(|ways| !ways.is_empty())
+        if self.derived.node_to_ways.in_any_way(id)
             || !self
                 .relations_containing(MemberType::Node, id.get())
                 .is_empty()
@@ -259,9 +250,7 @@ impl EditableLayer for OsmLayer {
     fn set_drag_preview(&mut self, node_ids: &HashSet<NodeId>, delta: Point<Pixels>) {
         self.view.drag_ways = node_ids
             .iter()
-            .filter_map(|id| self.derived.node_to_ways.get(id))
-            .flatten()
-            .copied()
+            .flat_map(|&id| self.derived.node_to_ways.ways(id))
             .collect();
         self.view.drag_preview = Some((node_ids.clone(), delta));
     }
@@ -319,9 +308,7 @@ impl EditableLayer for OsmLayer {
         // Only ways through a moved node can have a stale vertex list or bbox.
         let mut touched_ways: HashSet<usize> = HashSet::new();
         for &id in &moved_ids {
-            if let Some(way_idxs) = self.derived.node_to_ways.get(&id) {
-                touched_ways.extend(way_idxs.iter().copied());
-            }
+            touched_ways.extend(self.derived.node_to_ways.ways(id));
         }
         let ways_reprojected: Vec<WayId> = touched_ways
             .iter()
@@ -544,10 +531,8 @@ impl EditableLayer for OsmLayer {
         let mut ids: Vec<WayId> = self
             .derived
             .node_to_ways
-            .get(&node_id)
-            .into_iter()
-            .flatten()
-            .filter_map(|&idx| self.derived.way_ids.get(idx).copied())
+            .ways(node_id)
+            .filter_map(|idx| self.derived.way_ids.get(idx).copied())
             .collect();
         ids.sort_unstable();
         ids
@@ -1034,11 +1019,7 @@ impl EditableLayer for OsmLayer {
             // index instead of a scan of every way: a relation lists many
             // nodes and this runs for each of them every frame.
             data.nodes.get(&NodeId(feature.id))?;
-            let used = self
-                .derived
-                .node_to_ways
-                .get(&NodeId(feature.id))
-                .is_some_and(|ways| !ways.is_empty());
+            let used = self.derived.node_to_ways.in_any_way(NodeId(feature.id));
             return Some(if used {
                 crate::presets::Geometry::Vertex
             } else {

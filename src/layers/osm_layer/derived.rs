@@ -1,5 +1,6 @@
 use super::*;
 use crate::coordinates::Mercator;
+use crate::tags::Tags;
 
 /// Per-way axis-aligned bounding box in Web Mercator meters. Used to cull
 /// offscreen ways with a cheap min/max compare against the viewport's
@@ -74,27 +75,109 @@ pub(super) struct NodeCache {
     /// Flat list of all nodes as `(id, mercator_x, mercator_y)` for cache-
     /// friendly iteration in the node paint loop.
     pub(super) flat: Vec<(NodeId, f64, f64)>,
-    /// Resolved style per node, aligned with `flat` by index.
-    pub(super) styles: Vec<NodeStyle>,
+    /// Resolved style per node, aligned with `flat` by index: an index into
+    /// `palette`, which holds one entry per distinct style rather than one
+    /// per node.
+    pub(super) styles: Vec<u32>,
+    pub(super) palette: StylePalette,
+}
+
+impl NodeCache {
+    /// An empty cache.
+    pub(super) fn new() -> Self {
+        Self {
+            index_by_id: HashMap::new(),
+            flat: Vec::new(),
+            styles: Vec::new(),
+            palette: StylePalette::default(),
+        }
+    }
+
+    /// The resolved style of the node at `idx`.
+    #[inline]
+    pub(super) fn style(&self, idx: usize) -> NodeStyle {
+        self.palette.styles[self.styles[idx] as usize]
+    }
+
+    /// Record `style` as the style of the node at `idx`.
+    pub(super) fn set_style(&mut self, idx: usize, style: NodeStyle) {
+        self.styles[idx] = self.palette.intern(style);
+    }
+
+    /// Append `style` for a node pushed onto `flat`.
+    pub(super) fn push_style(&mut self, style: NodeStyle) {
+        let id = self.palette.intern(style);
+        self.styles.push(id);
+    }
+
+    /// Drop every entry, keeping nothing of the old styles.
+    pub(super) fn clear(&mut self) {
+        *self = Self::new();
+    }
+}
+
+/// The distinct node styles of a layer. A style is fixed by its stylesheet
+/// signature and whether the node is tagged, and a country-sized layer has
+/// a few hundred thousand of those against millions of nodes.
+#[derive(Debug, Clone, Default)]
+pub(super) struct StylePalette {
+    styles: Vec<NodeStyle>,
+    ids: HashMap<(u32, bool), u32>,
+}
+
+impl StylePalette {
+    /// How many distinct styles it holds.
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.styles.len()
+    }
+
+    pub(super) fn intern(&mut self, style: NodeStyle) -> u32 {
+        let styles = &mut self.styles;
+        *self
+            .ids
+            .entry((style.sig, style.tagged))
+            .or_insert_with(|| {
+                styles.push(style);
+                (styles.len() - 1) as u32
+            })
+    }
 }
 
 pub(super) fn compute_node_cache(data: &OsmData, stylesheet: &Stylesheet) -> NodeCache {
-    let mut index_by_id = HashMap::with_capacity(data.nodes.len());
-    let mut flat = Vec::with_capacity(data.nodes.len());
-    let mut styles = Vec::with_capacity(data.nodes.len());
-    for node in data.nodes.values() {
-        if let Some(at) = validate_coords(node.lat_lon()) {
+    use rayon::prelude::*;
+    let mut cache = NodeCache::new();
+    // Every untagged node (most nodes of an extract: plain way vertices)
+    // resolves to the same style, so the stylesheet runs once for all of them.
+    let untagged = cache
+        .palette
+        .intern(stylesheet.node_style_cached(&Tags::new()));
+    let nodes: Vec<&OsmNode> = data.nodes.values().collect();
+    // Projection, and the stylesheet for the tagged nodes, run on every core.
+    let placed: Vec<(&OsmNode, f64, f64)> = nodes
+        .par_iter()
+        .filter_map(|&node| {
+            let at = validate_coords(node.lat_lon())?;
             let Mercator { x, y } = lat_lon_to_mercator(at);
-            index_by_id.insert(node.id, flat.len());
-            flat.push((node.id, x, y));
-            styles.push(stylesheet.node_style_cached(&node.tags));
-        }
+            Some((node, x, y))
+        })
+        .collect();
+    let tagged: Vec<(usize, NodeStyle)> = placed
+        .par_iter()
+        .enumerate()
+        .filter(|(_, (node, _, _))| !node.tags.is_empty())
+        .map(|(i, (node, _, _))| (i, stylesheet.node_style_cached(&node.tags)))
+        .collect();
+    cache.flat = placed.iter().map(|&(n, x, y)| (n.id, x, y)).collect();
+    cache.styles = vec![untagged; placed.len()];
+    for (i, style) in tagged {
+        cache.styles[i] = cache.palette.intern(style);
     }
-    NodeCache {
-        index_by_id,
-        flat,
-        styles,
+    cache.index_by_id.reserve(placed.len());
+    for (i, &(id, _, _)) in cache.flat.iter().enumerate() {
+        cache.index_by_id.insert(id, i);
     }
+    cache
 }
 
 pub(super) fn compute_layer_bbox(node_cache: &NodeCache) -> Option<WayBbox> {
@@ -309,20 +392,31 @@ pub(super) fn compute_way_tables(
     stylesheet: &Stylesheet,
     members: &HashSet<WayId>,
 ) -> WayTables {
-    let mut ids = Vec::with_capacity(data.ways.len());
-    let mut bboxes = Vec::with_capacity(data.ways.len());
-    let mut vertices = Vec::with_capacity(data.ways.len());
-    let mut styles = Vec::with_capacity(data.ways.len());
-    let mut fill_tris = Vec::with_capacity(data.ways.len());
-    for way in sorted_ways(data) {
-        let (verts, bbox) = project_way_vertices(way, node_cache);
-        let style =
-            stylesheet.way_style_cached(&way.tags, way.is_closed(), members.contains(&way.id));
-        fill_tris.push(compute_fill_tris(&verts, &style));
-        ids.push(way.id);
+    use rayon::prelude::*;
+    let ways = sorted_ways(data);
+    // Each way is independent of the others, so they are built on every core;
+    // the collect keeps the sorted-by-id order the tables are aligned to.
+    let rows: Vec<_> = ways
+        .par_iter()
+        .map(|&way| {
+            let (verts, bbox) = project_way_vertices(way, node_cache);
+            let style =
+                stylesheet.way_style_cached(&way.tags, way.is_closed(), members.contains(&way.id));
+            let fill = compute_fill_tris(&verts, &style);
+            (way.id, bbox, verts, style, fill)
+        })
+        .collect();
+    let mut ids = Vec::with_capacity(rows.len());
+    let mut bboxes = Vec::with_capacity(rows.len());
+    let mut vertices = Vec::with_capacity(rows.len());
+    let mut styles = Vec::with_capacity(rows.len());
+    let mut fill_tris = Vec::with_capacity(rows.len());
+    for (id, bbox, verts, style, fill) in rows {
+        ids.push(id);
         bboxes.push(bbox);
         vertices.push(verts);
         styles.push(style);
+        fill_tris.push(fill);
     }
     (ids, bboxes, vertices, styles, fill_tris)
 }
@@ -350,7 +444,7 @@ pub(super) fn apply_style_refresh(
                 return;
             };
             if let Some(&idx) = node_cache.index_by_id.get(&NodeId(id)) {
-                node_cache.styles[idx] = stylesheet.node_style_cached(&node.tags);
+                node_cache.set_style(idx, stylesheet.node_style_cached(&node.tags));
             }
         }
         FeatureKind::Way => {
@@ -385,19 +479,6 @@ pub(super) fn sorted_ways(data: &OsmData) -> Vec<&OsmWay> {
     ways
 }
 
-/// node id -> indices (into `ways`) of every way that references it, so an
-/// edit can find exactly which ways need their cached vertex/bbox tables
-/// recomputed after a node move, instead of rescanning every way.
-pub(super) fn build_node_to_ways(ways: &[&OsmWay]) -> HashMap<NodeId, HashSet<usize>> {
-    let mut map: HashMap<NodeId, HashSet<usize>> = HashMap::new();
-    for (idx, way) in ways.iter().enumerate() {
-        for nid in &way.nodes {
-            map.entry(*nid).or_default().insert(idx);
-        }
-    }
-    map
-}
-
 /// OSM way id -> index into `way_vertices`/`way_bboxes`/`way_styles`. Lets
 /// hot paths (indexed hit-testing, incremental move updates) go straight to
 /// the cached arrays instead of a linear `Vec::iter().find()` scan.
@@ -406,16 +487,6 @@ pub(super) fn build_way_id_index(ways: &[&OsmWay]) -> HashMap<WayId, usize> {
         .enumerate()
         .map(|(idx, w)| (w.id, idx))
         .collect()
-}
-
-/// Bulk-build a point index over every node's mercator position.
-pub(super) fn build_node_index(node_cache: &NodeCache) -> RTree<GeomWithData<[f64; 2], NodeId>> {
-    let items: Vec<_> = node_cache
-        .flat
-        .iter()
-        .map(|&(id, mx, my)| GeomWithData::new([mx, my], id))
-        .collect();
-    RTree::bulk_load(items)
 }
 
 /// Bulk-build a bounding-box index over every way's mercator bbox. Ways with
@@ -461,7 +532,7 @@ pub(super) fn build_caches(osm_data: &OsmData, stylesheet: &Stylesheet) -> Built
     let mut mp = MpCache::default();
     mp.rebuild_all(osm_data, &node_cache, stylesheet);
     let layer_bbox = compute_layer_bbox(&node_cache);
-    let node_index = build_node_index(&node_cache);
+    let node_index = NodeGrid::build(&node_cache);
     let way_index = build_way_index(&way_bboxes, &ways_sorted);
     BuiltCaches {
         derived: Derived {
@@ -472,7 +543,7 @@ pub(super) fn build_caches(osm_data: &OsmData, stylesheet: &Stylesheet) -> Built
             node_index,
             way_index,
             way_id_to_index: build_way_id_index(&ways_sorted),
-            node_to_ways: build_node_to_ways(&ways_sorted),
+            node_to_ways: NodeWays::build(&ways_sorted),
             layer_bbox,
             mp,
         },
@@ -525,7 +596,7 @@ impl OsmLayer {
             .mp
             .rebuild_all(osm_data, &self.derived.node_cache, &self.store.stylesheet);
         self.derived.layer_bbox = compute_layer_bbox(&self.derived.node_cache);
-        self.derived.node_index = build_node_index(&self.derived.node_cache);
+        self.derived.node_index = NodeGrid::build(&self.derived.node_cache);
         self.derived.way_index = build_way_index(&self.derived.way_bboxes, ways_sorted);
     }
 
@@ -556,21 +627,15 @@ impl OsmLayer {
         let Mercator { x: mx, y: my } = lat_lon_to_mercator(at);
         let style = self.store.stylesheet.node_style_cached(&node.tags);
         if let Some(&idx) = self.derived.node_cache.index_by_id.get(&id) {
-            let (_, old_mx, old_my) = self.derived.node_cache.flat[idx];
-            self.derived
-                .node_index
-                .remove(&GeomWithData::new([old_mx, old_my], id));
             self.derived.node_cache.flat[idx] = (id, mx, my);
-            self.derived.node_cache.styles[idx] = style;
+            self.derived.node_cache.set_style(idx, style);
         } else {
             let idx = self.derived.node_cache.flat.len();
             self.derived.node_cache.flat.push((id, mx, my));
-            self.derived.node_cache.styles.push(style);
+            self.derived.node_cache.push_style(style);
             self.derived.node_cache.index_by_id.insert(id, idx);
         }
-        self.derived
-            .node_index
-            .insert(GeomWithData::new([mx, my], id));
+        self.derived.node_index.touch(id);
         self.grow_layer_bbox(WayBbox {
             min_x: mx,
             max_x: mx,
@@ -583,10 +648,7 @@ impl OsmLayer {
     /// `node_to_ways` entry.
     pub(super) fn index_node_removed(&mut self, id: NodeId) {
         if let Some(idx) = self.derived.node_cache.index_by_id.remove(&id) {
-            let (_, mx, my) = self.derived.node_cache.flat[idx];
-            self.derived
-                .node_index
-                .remove(&GeomWithData::new([mx, my], id));
+            self.derived.node_index.touch(id);
             self.derived.node_cache.flat.remove(idx);
             self.derived.node_cache.styles.remove(idx);
             // Removing from the middle shifts every later index.
@@ -596,7 +658,7 @@ impl OsmLayer {
                 }
             }
         }
-        self.derived.node_to_ways.remove(&id);
+        self.derived.node_to_ways.forget(id);
     }
 
     pub(super) fn way_style_of(&self, way: &OsmWay) -> WayStyle {
@@ -637,12 +699,8 @@ impl OsmLayer {
         }
         let way_idx = self.derived.way_vertices.len();
         self.derived.way_id_to_index.insert(way.id, way_idx);
-        for nid in &way.nodes {
-            self.derived
-                .node_to_ways
-                .entry(*nid)
-                .or_default()
-                .insert(way_idx);
+        for &nid in &way.nodes {
+            self.derived.node_to_ways.add(nid, way_idx);
         }
         let style = self.way_style_of(way);
         self.derived.way_ids.push(way.id);
@@ -671,14 +729,7 @@ impl OsmLayer {
                 *v -= 1;
             }
         }
-        for ways in self.derived.node_to_ways.values_mut() {
-            *ways = ways
-                .iter()
-                .filter(|&&w| w != way_idx)
-                .map(|&w| if w > way_idx { w - 1 } else { w })
-                .collect();
-        }
-        self.derived.node_to_ways.retain(|_, ways| !ways.is_empty());
+        self.derived.node_to_ways.way_removed(way_idx);
     }
 
     /// Update `node_to_ways` for the way at `way_idx` after its node list
@@ -690,20 +741,11 @@ impl OsmLayer {
         new: &[NodeId],
     ) {
         let kept: HashSet<NodeId> = new.iter().copied().collect();
-        for dropped in old.iter().filter(|n| !kept.contains(n)) {
-            if let Some(ways) = self.derived.node_to_ways.get_mut(dropped) {
-                ways.remove(&way_idx);
-                if ways.is_empty() {
-                    self.derived.node_to_ways.remove(dropped);
-                }
-            }
+        for &dropped in old.iter().filter(|n| !kept.contains(n)) {
+            self.derived.node_to_ways.remove(dropped, way_idx);
         }
         for &added in new {
-            self.derived
-                .node_to_ways
-                .entry(added)
-                .or_default()
-                .insert(way_idx);
+            self.derived.node_to_ways.add(added, way_idx);
         }
     }
 

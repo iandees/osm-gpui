@@ -226,21 +226,25 @@ impl OsmLayer {
     /// The style of the node at `idx` in the node cache, at `zoom`.
     pub(super) fn node_style_at(&self, idx: usize, zoom: f64) -> NodeStyle {
         let table = self.node_zoom_table(zoom);
-        self.derived.node_cache.styles[idx].at_zoom(table.as_deref().map(Vec::as_slice))
+        self.derived
+            .node_cache
+            .style(idx)
+            .at_zoom(table.as_deref().map(Vec::as_slice))
     }
 
     /// How node `id` (at `idx` in the node cache) is shown at `zoom`: the
     /// one answer behind drawing, hover, click and box select.
     pub(super) fn node_form_at(&self, pins: &Pins, idx: usize, id: NodeId, zoom: f64) -> NodeForm {
-        let in_way = |pred: &dyn Fn(&usize) -> bool| {
-            self.derived
-                .node_to_ways
-                .get(&id)
-                .is_some_and(|ws| ws.iter().any(pred))
-        };
         let pinned = pins.nodes.contains(&id)
-            || (!pins.ways.is_empty() && in_way(&|w| pins.ways.contains(w)));
-        let previewed = pins.preview.is_some_and(|p| in_way(&|w| *w == p));
+            || (!pins.ways.is_empty()
+                && self
+                    .derived
+                    .node_to_ways
+                    .ways(id)
+                    .any(|w| pins.ways.contains(&w)));
+        let previewed = pins
+            .preview
+            .is_some_and(|p| self.derived.node_to_ways.contains(id, p));
         let style = self.node_style_at(idx, zoom);
         let tagged = style.tagged;
         let form = node_markers::node_form_previewed(
@@ -268,7 +272,7 @@ impl OsmLayer {
         if zoom < node_markers::STYLED_MIN_ZOOM || !style.has_custom_marker() {
             return None;
         }
-        let ways = self.derived.node_to_ways.get(&id).map_or(0, |w| w.len());
+        let ways = self.derived.node_to_ways.count(id);
         let visual = style.visual(ways);
         visual.shape.is_custom().then_some(NodeForm::Styled(visual))
     }

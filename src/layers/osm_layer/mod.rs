@@ -39,6 +39,8 @@ mod label_order_tests;
 mod label_pass;
 mod markers;
 mod multipolygon;
+mod node_grid;
+mod node_ways;
 mod scene;
 mod upload;
 
@@ -47,6 +49,8 @@ use self::derived::*;
 use self::hit_test::*;
 use self::markers::*;
 use self::multipolygon::*;
+use self::node_grid::NodeGrid;
+use self::node_ways::NodeWays;
 use self::scene::*;
 
 /// Highlight color of the members of a selected relation; apart from the
@@ -123,7 +127,7 @@ struct Derived {
     /// Spatial index of all nodes (mercator x/y -> node id), rebuilt whenever
     /// data changes. Used by box-select (`hit_test_rect`) and indexed
     /// point-click hit-testing (`hit_test`).
-    node_index: RTree<GeomWithData<[f64; 2], NodeId>>,
+    node_index: NodeGrid,
     /// Spatial index of all way bounding boxes (mercator meters -> way id),
     /// rebuilt whenever data changes. `locate_in_envelope` on this index
     /// returns ways whose bbox is fully contained in the query rect, which is
@@ -137,7 +141,7 @@ struct Derived {
     /// node id -> indices of ways (into `way_vertices`/`way_bboxes`) that
     /// reference it; lets an edit recompute only the affected ways' caches
     /// instead of every way.
-    node_to_ways: HashMap<NodeId, HashSet<usize>>,
+    node_to_ways: NodeWays,
     /// Union AABB (mercator) of every node in this layer. Used as a cheap
     /// early-out in `render_canvas` so off-screen datasets do zero
     /// per-vertex work. `None` when there's no data.
@@ -267,6 +271,14 @@ fn compute_next_way_id(data: &OsmData) -> i64 {
         - 1
 }
 
+/// Whether `data` holds an element created locally (negative id), which a
+/// loaded file's baseline leaves out.
+fn has_new_elements(data: &OsmData) -> bool {
+    data.nodes.keys().any(|id| id.is_new())
+        || data.ways.keys().any(|id| id.is_new())
+        || data.relations.iter().any(|r| r.id.is_new())
+}
+
 impl OsmLayer {
     /// An empty layer using the built-in default stylesheet. For tests,
     /// examples and benches; the app builds layers with `new_styled` and the
@@ -295,15 +307,11 @@ impl OsmLayer {
                 way_ids: Vec::new(),
                 way_bboxes: Vec::new(),
                 way_vertices: Vec::new(),
-                node_cache: NodeCache {
-                    index_by_id: HashMap::new(),
-                    flat: Vec::new(),
-                    styles: Vec::new(),
-                },
-                node_index: RTree::new(),
+                node_cache: NodeCache::new(),
+                node_index: NodeGrid::default(),
                 way_index: RTree::new(),
                 way_id_to_index: HashMap::new(),
-                node_to_ways: HashMap::new(),
+                node_to_ways: NodeWays::default(),
                 layer_bbox: None,
                 mp: MpCache::default(),
             },
@@ -353,11 +361,11 @@ impl OsmLayer {
         mp.rebuild_all(&osm_data, &node_cache, &stylesheet);
         crate::frame_stats::lap("cache.mp_rebuild_all", fs_phase);
         let layer_bbox = compute_layer_bbox(&node_cache);
-        let node_index = build_node_index(&node_cache);
+        let node_index = NodeGrid::build(&node_cache);
         let ways_sorted = sorted_ways(&osm_data);
         let way_index = build_way_index(&way_bboxes, &ways_sorted);
         let way_id_to_index = build_way_id_index(&ways_sorted);
-        let node_to_ways = build_node_to_ways(&ways_sorted);
+        let node_to_ways = NodeWays::build(&ways_sorted);
         let next_new_id = compute_next_new_id(&osm_data);
         let next_placeholder_way_id = compute_next_way_id(&osm_data);
         let osm_data_bounds = osm_data.bounds.clone();
@@ -428,6 +436,15 @@ impl OsmLayer {
         edits: &FileEdits,
         stylesheet: Arc<Stylesheet>,
     ) -> Self {
+        // A file with no recorded edits and no locally created (negative id)
+        // elements has a baseline identical to its data. Leave the layer
+        // sharing one `Arc` for both: the first edit's `Arc::make_mut` then
+        // copies the dataset, which is when the separate baseline appears.
+        if edits.is_empty() && !has_new_elements(&osm_data) {
+            let mut layer = Self::new_with_data_styled(id, name, osm_data, stylesheet);
+            layer.store.revision += 1;
+            return layer;
+        }
         let baseline = baseline_for_loaded_file(&osm_data, edits);
         let mut layer = Self::new_with_data_styled(id, name, osm_data.clone(), stylesheet);
         layer.store.modified = !diff_osm_data(&baseline, &osm_data).is_empty();
@@ -552,13 +569,11 @@ impl OsmLayer {
         };
         self.derived.layer_bbox = None;
         self.render.download_rects.clear();
-        self.derived.node_cache.index_by_id.clear();
-        self.derived.node_cache.flat.clear();
-        self.derived.node_cache.styles.clear();
-        self.derived.node_index = RTree::new();
+        self.derived.node_cache.clear();
+        self.derived.node_index = NodeGrid::default();
         self.derived.way_index = RTree::new();
         self.derived.way_id_to_index.clear();
-        self.derived.node_to_ways.clear();
+        self.derived.node_to_ways = NodeWays::default();
         self.view.drag_preview = None;
         self.view.drag_ways.clear();
         self.store.modified = false;
@@ -713,7 +728,10 @@ impl MapLayer for OsmLayer {
             nodes_in_view += 1;
             // Selected and hovered nodes and selected ways' nodes are painted
             // in full by `render_highlight`, so only the zoom rule applies.
-            let style = self.derived.node_cache.styles[idx]
+            let style = self
+                .derived
+                .node_cache
+                .style(idx)
                 .at_zoom(node_zoom_table.as_deref().map(Vec::as_slice));
             // An untagged vertex of a way is never drawn here (only the
             // highlight pass draws it, when selected): the way lookup runs

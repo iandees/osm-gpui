@@ -570,22 +570,15 @@ fn adjacent_closed_ways_sharing_two_nodes_keep_node_to_ways_consistent() {
     // Every node id must map to exactly the way indices that actually
     // reference it, with no duplicates and none dropped, despite each
     // way listing its ring-closing node twice.
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(1)).cloned(),
-        Some([0usize, 1usize].into_iter().collect())
-    );
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(2)).cloned(),
-        Some([0usize, 1usize].into_iter().collect())
-    );
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(3)).cloned(),
-        Some([0usize].into_iter().collect())
-    );
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(4)).cloned(),
-        Some([1usize].into_iter().collect())
-    );
+    let ways_of = |id: i64| -> Vec<usize> {
+        let mut v: Vec<usize> = layer.derived.node_to_ways.ways(NodeId(id)).collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(ways_of(1), vec![0, 1]);
+    assert_eq!(ways_of(2), vec![0, 1]);
+    assert_eq!(ways_of(3), vec![0]);
+    assert_eq!(ways_of(4), vec![1]);
 }
 
 #[test]
@@ -749,14 +742,57 @@ fn set_tag_refreshes_cached_node_style() {
         .index_by_id
         .get(&NodeId(1))
         .unwrap();
-    let default_style = layer.derived.node_cache.styles[idx];
+    let default_style = layer.derived.node_cache.style(idx);
     layer
         .set_tag(FeatureKind::Node, 1, "amenity", "cafe")
         .unwrap();
-    let updated_style = layer.derived.node_cache.styles[idx];
+    let updated_style = layer.derived.node_cache.style(idx);
 
     assert_ne!(
         default_style, updated_style,
         "cached node style must be re-resolved after a tag edit, not left stale"
     );
+}
+
+#[test]
+fn nodes_with_the_same_look_share_one_cached_style() {
+    let node_with = |id: i64, tag: Option<(&str, &str)>| OsmNode {
+        id: NodeId(id),
+        lat: 40.0 + id as f64 * 0.001,
+        lon: -74.0,
+        tags: tag.map_or_else(empty_tags, |(k, v)| {
+            let mut t = empty_tags();
+            t.insert(k.to_string(), v.to_string());
+            t
+        }),
+        version: 1,
+    };
+    let nodes = vec![
+        node_with(1, None),
+        node_with(2, None),
+        node_with(3, None),
+        node_with(4, Some(("amenity", "cafe"))),
+        node_with(5, Some(("amenity", "cafe"))),
+        node_with(6, Some(("shop", "bakery"))),
+    ];
+    let mut layer = OsmLayer::new_with_data(LayerId(1), "L", data_with(nodes, vec![]));
+    let cache = &layer.derived.node_cache;
+    assert_eq!(cache.palette.len(), 3, "untagged, cafe and bakery");
+    let style_of = |l: &OsmLayer, id: i64| {
+        let idx = l.derived.node_cache.index_by_id[&NodeId(id)];
+        l.derived.node_cache.style(idx)
+    };
+    assert_eq!(style_of(&layer, 1), style_of(&layer, 3));
+    assert_eq!(style_of(&layer, 4), style_of(&layer, 5));
+    assert!(!style_of(&layer, 1).tagged);
+    assert!(style_of(&layer, 4).tagged);
+
+    // An edit that gives a node a look others already have adds no entry.
+    layer
+        .set_tag(FeatureKind::Node, 1, "amenity", "cafe")
+        .unwrap();
+    assert_eq!(layer.derived.node_cache.palette.len(), 3);
+    assert_eq!(style_of(&layer, 1), style_of(&layer, 4));
+    assert!(!style_of(&layer, 2).tagged);
+    super::fresh_rebuild::assert_fresh(&layer, "retagged node");
 }
