@@ -7,6 +7,45 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.18.0
+
+### Editing
+
+- Circle mode makes a way into a circle. ([#443](https://github.com/iandees/osm-gpui/pull/443))
+- Create Junction action. ([#444](https://github.com/iandees/osm-gpui/pull/444))
+- Terrace action cuts a four-cornered way into equal strips. ([#446](https://github.com/iandees/osm-gpui/pull/446))
+- Download Missing Members is in the relation right-click menu. ([#445](https://github.com/iandees/osm-gpui/pull/445))
+- Changing a feature's type removes the old preset's tags, as iD does. ([#439](https://github.com/iandees/osm-gpui/pull/439))
+- Pasting lane tags no longer deletes the target's oneway, cycleway and parking tags. ([#437](https://github.com/iandees/osm-gpui/pull/437))
+- The first Add click on an existing node starts the way from that node instead of splicing a duplicate node on top of it. ([#435](https://github.com/iandees/osm-gpui/pull/435))
+- Add, Building and Extrude no longer create zero-length or coincident-node ways, and way edits refuse consecutive duplicate nodes. ([#436](https://github.com/iandees/osm-gpui/pull/436)), ([#441](https://github.com/iandees/osm-gpui/pull/441))
+- Tags, roles and changeset tags have XML-illegal control characters stripped, never written, and flagged by the validator. ([#438](https://github.com/iandees/osm-gpui/pull/438))
+- New-object placeholder ids are unique across all OSM layers, and an upload that edits the same server object in two layers is refused. ([#442](https://github.com/iandees/osm-gpui/pull/442))
+
+### Inspector
+
+- Alt-A adds a tag, Tab moves from key to value, and adding an existing key edits its current value. ([#448](https://github.com/iandees/osm-gpui/pull/448))
+- URL fields open in the browser, date fields have a calendar picker, and phone numbers are formatted. ([#447](https://github.com/iandees/osm-gpui/pull/447))
+- The Add field list filters as you type, and a newly added text field takes focus. ([#452](https://github.com/iandees/osm-gpui/pull/452))
+
+### Interface
+
+- A Cmd/Ctrl-Shift-P command palette fuzzy-searches every menu command and mode. ([#449](https://github.com/iandees/osm-gpui/pull/449))
+- Bing aerial imagery is added through the AerialOSM metadata API. ([#434](https://github.com/iandees/osm-gpui/pull/434))
+
+### Extensions
+
+- A 3D building viewer and editor extension with imagery, on extension API 0.5. ([#433](https://github.com/iandees/osm-gpui/pull/433))
+- Extension edits reject invalid relation members, over-long or empty tags, and colliding handles. ([#440](https://github.com/iandees/osm-gpui/pull/440))
+
+### Fixes
+
+- Panning no longer stutters: the extension viewport timer storm is gone and download merging runs off the UI thread. ([#432](https://github.com/iandees/osm-gpui/pull/432))
+
+### Dependencies
+
+- Direct dependencies are updated to their latest versions, and the local xattr patch is dropped by returning to wasmtime 50 and libc 0.2.186. ([#459](https://github.com/iandees/osm-gpui/pull/459)), ([#460](https://github.com/iandees/osm-gpui/pull/460))
+
 ## 0.17.0
 
 ### Editing
