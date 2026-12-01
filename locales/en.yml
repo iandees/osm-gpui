@@ -75,6 +75,7 @@ menu:
     show_street_names: "Show Street Names"
     show_area_labels: "Show Area Labels"
     toggle_debug_overlay: "Toggle Debug Overlay"
+    command_palette: "Command Palette"
   window:
     title: "Window"
     minimize: "Minimize"
@@ -695,6 +696,7 @@ object_history:
 
 shortcut:
   open_settings: "Settings…"
+  command_palette: "Command Palette"
   quit: "Quit"
   open_osm_file: "Open…"
   download_osm: "Download from OSM"
@@ -1243,6 +1245,10 @@ dialog:
     years:
       one: "%{count} year ago"
       other: "%{count} years ago"
+  palette:
+    title: "Command Palette"
+    placeholder: "Type a command or mode…"
+    empty: "No matching commands"
   find:
     title: "Find"
     placeholder: "Search tags, types and states, e.g. amenity=cafe"

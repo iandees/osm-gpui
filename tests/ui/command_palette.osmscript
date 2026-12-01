@@ -1,0 +1,26 @@
+# Cmd+Shift+P opens the command palette; typing narrows the list to the
+# commands (modes included) that match, and Enter runs the top one.
+
+window 1200 800
+wait_idle 5s
+load_osm docs/screenshots/fixtures/select.osm
+wait_idle 5s
+assert_mode select
+
+key cmd+shift+p
+wait 300ms
+type mode add
+wait 300ms
+key enter
+wait_idle 1s
+assert_mode add
+
+# Escape closes the palette without running anything.
+key cmd+shift+p
+wait 300ms
+type select
+key escape
+wait 300ms
+assert_mode add
+
+log command_palette: shortcut, filtering, Enter and Escape behave

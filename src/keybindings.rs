@@ -92,6 +92,11 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         category: ShortcutCategory::General,
     },
     ShortcutDef {
+        id: "command_palette",
+        default_spec: "secondary-shift-p",
+        category: ShortcutCategory::General,
+    },
+    ShortcutDef {
         id: "quit",
         default_spec: "secondary-q",
         category: ShortcutCategory::General,

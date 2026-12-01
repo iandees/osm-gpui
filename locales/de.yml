@@ -72,6 +72,7 @@ menu:
     show_street_names: "Straßennamen anzeigen"
     show_area_labels: "Flächenbeschriftungen anzeigen"
     toggle_debug_overlay: "Debug-Overlay ein-/ausblenden"
+    command_palette: "Befehlspalette …"
   window:
     title: "Fenster"
     minimize: "Im Dock ablegen"
@@ -674,6 +675,7 @@ object_history:
 # `keybindings::SHORTCUTS`. Die IDs selbst sind stabil und nicht übersetzt.
 shortcut:
   open_settings: "Einstellungen …"
+  command_palette: "Befehlspalette"
   quit: "Beenden"
   open_osm_file: "Öffnen …"
   download_osm: "Von OSM herunterladen"
@@ -1194,6 +1196,10 @@ dialog:
     years:
       one: "vor %{count} Jahr"
       other: "vor %{count} Jahren"
+  palette:
+    title: "Befehlspalette"
+    placeholder: "Befehl oder Modus eingeben …"
+    empty: "Keine passenden Befehle"
   find:
     title: "Suchen"
     placeholder: "Tags, Typen und Zustände suchen, z. B. amenity=cafe"
