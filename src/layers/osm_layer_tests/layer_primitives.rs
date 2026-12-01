@@ -180,7 +180,10 @@ fn purge_removes_objects_from_data_and_baseline_without_marking_them_deleted() {
     assert_eq!(l.relation_ids(), vec![RelationId(50), RelationId(52)]);
     assert_eq!(l.node_lat_lon(NodeId(4)), None);
     assert!(
-        l.derived.node_index.iter().all(|g| g.data != NodeId(4)),
+        !l.derived
+            .node_index
+            .all(&l.derived.node_cache)
+            .contains(&NodeId(4)),
         "a purged node is not in the spatial index"
     );
 }
@@ -237,7 +240,10 @@ fn restore_purged_puts_everything_back_in_place_and_in_the_baseline() {
     assert!(l.diff_for_upload().is_empty(), "back in the baseline too");
     assert!(!l.has_pending_edit(Node, 4));
     assert!(
-        l.derived.node_index.iter().any(|g| g.data == NodeId(4)),
+        l.derived
+            .node_index
+            .all(&l.derived.node_cache)
+            .contains(&NodeId(4)),
         "and in the spatial index"
     );
 }

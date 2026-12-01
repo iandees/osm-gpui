@@ -570,22 +570,15 @@ fn adjacent_closed_ways_sharing_two_nodes_keep_node_to_ways_consistent() {
     // Every node id must map to exactly the way indices that actually
     // reference it, with no duplicates and none dropped, despite each
     // way listing its ring-closing node twice.
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(1)).cloned(),
-        Some([0usize, 1usize].into_iter().collect())
-    );
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(2)).cloned(),
-        Some([0usize, 1usize].into_iter().collect())
-    );
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(3)).cloned(),
-        Some([0usize].into_iter().collect())
-    );
-    assert_eq!(
-        layer.derived.node_to_ways.get(&NodeId(4)).cloned(),
-        Some([1usize].into_iter().collect())
-    );
+    let ways_of = |id: i64| -> Vec<usize> {
+        let mut v: Vec<usize> = layer.derived.node_to_ways.ways(NodeId(id)).collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(ways_of(1), vec![0, 1]);
+    assert_eq!(ways_of(2), vec![0, 1]);
+    assert_eq!(ways_of(3), vec![0]);
+    assert_eq!(ways_of(4), vec![1]);
 }
 
 #[test]

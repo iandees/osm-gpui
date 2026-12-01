@@ -460,19 +460,6 @@ pub(super) fn sorted_ways(data: &OsmData) -> Vec<&OsmWay> {
     ways
 }
 
-/// node id -> indices (into `ways`) of every way that references it, so an
-/// edit can find exactly which ways need their cached vertex/bbox tables
-/// recomputed after a node move, instead of rescanning every way.
-pub(super) fn build_node_to_ways(ways: &[&OsmWay]) -> HashMap<NodeId, HashSet<usize>> {
-    let mut map: HashMap<NodeId, HashSet<usize>> = HashMap::new();
-    for (idx, way) in ways.iter().enumerate() {
-        for nid in &way.nodes {
-            map.entry(*nid).or_default().insert(idx);
-        }
-    }
-    map
-}
-
 /// OSM way id -> index into `way_vertices`/`way_bboxes`/`way_styles`. Lets
 /// hot paths (indexed hit-testing, incremental move updates) go straight to
 /// the cached arrays instead of a linear `Vec::iter().find()` scan.
@@ -481,16 +468,6 @@ pub(super) fn build_way_id_index(ways: &[&OsmWay]) -> HashMap<WayId, usize> {
         .enumerate()
         .map(|(idx, w)| (w.id, idx))
         .collect()
-}
-
-/// Bulk-build a point index over every node's mercator position.
-pub(super) fn build_node_index(node_cache: &NodeCache) -> RTree<GeomWithData<[f64; 2], NodeId>> {
-    let items: Vec<_> = node_cache
-        .flat
-        .iter()
-        .map(|&(id, mx, my)| GeomWithData::new([mx, my], id))
-        .collect();
-    RTree::bulk_load(items)
 }
 
 /// Bulk-build a bounding-box index over every way's mercator bbox. Ways with
@@ -536,7 +513,7 @@ pub(super) fn build_caches(osm_data: &OsmData, stylesheet: &Stylesheet) -> Built
     let mut mp = MpCache::default();
     mp.rebuild_all(osm_data, &node_cache, stylesheet);
     let layer_bbox = compute_layer_bbox(&node_cache);
-    let node_index = build_node_index(&node_cache);
+    let node_index = NodeGrid::build(&node_cache);
     let way_index = build_way_index(&way_bboxes, &ways_sorted);
     BuiltCaches {
         derived: Derived {
@@ -547,7 +524,7 @@ pub(super) fn build_caches(osm_data: &OsmData, stylesheet: &Stylesheet) -> Built
             node_index,
             way_index,
             way_id_to_index: build_way_id_index(&ways_sorted),
-            node_to_ways: build_node_to_ways(&ways_sorted),
+            node_to_ways: NodeWays::build(&ways_sorted),
             layer_bbox,
             mp,
         },
@@ -600,7 +577,7 @@ impl OsmLayer {
             .mp
             .rebuild_all(osm_data, &self.derived.node_cache, &self.store.stylesheet);
         self.derived.layer_bbox = compute_layer_bbox(&self.derived.node_cache);
-        self.derived.node_index = build_node_index(&self.derived.node_cache);
+        self.derived.node_index = NodeGrid::build(&self.derived.node_cache);
         self.derived.way_index = build_way_index(&self.derived.way_bboxes, ways_sorted);
     }
 
@@ -631,10 +608,6 @@ impl OsmLayer {
         let Mercator { x: mx, y: my } = lat_lon_to_mercator(at);
         let style = self.store.stylesheet.node_style_cached(&node.tags);
         if let Some(&idx) = self.derived.node_cache.index_by_id.get(&id) {
-            let (_, old_mx, old_my) = self.derived.node_cache.flat[idx];
-            self.derived
-                .node_index
-                .remove(&GeomWithData::new([old_mx, old_my], id));
             self.derived.node_cache.flat[idx] = (id, mx, my);
             self.derived.node_cache.set_style(idx, style);
         } else {
@@ -643,9 +616,7 @@ impl OsmLayer {
             self.derived.node_cache.push_style(style);
             self.derived.node_cache.index_by_id.insert(id, idx);
         }
-        self.derived
-            .node_index
-            .insert(GeomWithData::new([mx, my], id));
+        self.derived.node_index.touch(id);
         self.grow_layer_bbox(WayBbox {
             min_x: mx,
             max_x: mx,
@@ -658,10 +629,7 @@ impl OsmLayer {
     /// `node_to_ways` entry.
     pub(super) fn index_node_removed(&mut self, id: NodeId) {
         if let Some(idx) = self.derived.node_cache.index_by_id.remove(&id) {
-            let (_, mx, my) = self.derived.node_cache.flat[idx];
-            self.derived
-                .node_index
-                .remove(&GeomWithData::new([mx, my], id));
+            self.derived.node_index.touch(id);
             self.derived.node_cache.flat.remove(idx);
             self.derived.node_cache.styles.remove(idx);
             // Removing from the middle shifts every later index.
@@ -671,7 +639,7 @@ impl OsmLayer {
                 }
             }
         }
-        self.derived.node_to_ways.remove(&id);
+        self.derived.node_to_ways.forget(id);
     }
 
     pub(super) fn way_style_of(&self, way: &OsmWay) -> WayStyle {
@@ -712,12 +680,8 @@ impl OsmLayer {
         }
         let way_idx = self.derived.way_vertices.len();
         self.derived.way_id_to_index.insert(way.id, way_idx);
-        for nid in &way.nodes {
-            self.derived
-                .node_to_ways
-                .entry(*nid)
-                .or_default()
-                .insert(way_idx);
+        for &nid in &way.nodes {
+            self.derived.node_to_ways.add(nid, way_idx);
         }
         let style = self.way_style_of(way);
         self.derived.way_ids.push(way.id);
@@ -746,14 +710,7 @@ impl OsmLayer {
                 *v -= 1;
             }
         }
-        for ways in self.derived.node_to_ways.values_mut() {
-            *ways = ways
-                .iter()
-                .filter(|&&w| w != way_idx)
-                .map(|&w| if w > way_idx { w - 1 } else { w })
-                .collect();
-        }
-        self.derived.node_to_ways.retain(|_, ways| !ways.is_empty());
+        self.derived.node_to_ways.way_removed(way_idx);
     }
 
     /// Update `node_to_ways` for the way at `way_idx` after its node list
@@ -765,20 +722,11 @@ impl OsmLayer {
         new: &[NodeId],
     ) {
         let kept: HashSet<NodeId> = new.iter().copied().collect();
-        for dropped in old.iter().filter(|n| !kept.contains(n)) {
-            if let Some(ways) = self.derived.node_to_ways.get_mut(dropped) {
-                ways.remove(&way_idx);
-                if ways.is_empty() {
-                    self.derived.node_to_ways.remove(dropped);
-                }
-            }
+        for &dropped in old.iter().filter(|n| !kept.contains(n)) {
+            self.derived.node_to_ways.remove(dropped, way_idx);
         }
         for &added in new {
-            self.derived
-                .node_to_ways
-                .entry(added)
-                .or_default()
-                .insert(way_idx);
+            self.derived.node_to_ways.add(added, way_idx);
         }
     }
 

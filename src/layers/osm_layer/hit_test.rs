@@ -16,12 +16,16 @@ impl OsmLayer {
         self.derived
             .way_id_to_index
             .get(&way_id)
-            .is_some_and(|idx| {
-                self.derived
-                    .node_to_ways
-                    .get(&node_id)
-                    .is_some_and(|ws| ws.contains(idx))
-            })
+            .is_some_and(|&idx| self.derived.node_to_ways.contains(node_id, idx))
+    }
+
+    /// The nodes whose position is inside `envelope` (Web Mercator meters).
+    fn nodes_in(&self, envelope: &AABB<[f64; 2]>) -> Vec<NodeId> {
+        self.derived.node_index.in_rect(
+            &self.derived.node_cache,
+            envelope.lower(),
+            envelope.upper(),
+        )
     }
 
     /// Distance in pixels from `pt` to the polyline of way `way_id`.
@@ -54,11 +58,7 @@ impl OsmLayer {
     pub(super) fn is_standalone(&self, tagged: bool, id: NodeId, zoom: f64) -> bool {
         !tagged
             && zoom >= node_markers::TAGGED_MIN_ZOOM
-            && self
-                .derived
-                .node_to_ways
-                .get(&id)
-                .is_none_or(|ways| ways.is_empty())
+            && !self.derived.node_to_ways.in_any_way(id)
     }
 
     /// The node nearest `screen_pt` within `tol_px`, whether or not its
@@ -91,8 +91,7 @@ impl OsmLayer {
         let envelope =
             AABB::from_corners([ex1.min(ex2), ey1.min(ey2)], [ex1.max(ex2), ey1.max(ey2)]);
         let mut best: Option<(f32, NodeId)> = None;
-        for item in self.derived.node_index.locate_in_envelope(envelope) {
-            let id = item.data;
+        for id in self.nodes_in(&envelope) {
             if !accept(id) {
                 continue;
             }
@@ -305,14 +304,13 @@ impl OsmLayer {
         let envelope =
             AABB::from_corners([ex1.min(ex2), ey1.min(ey2)], [ex1.max(ex2), ey1.max(ey2)]);
 
-        // Phase 1: nodes within NODE_TOL. Candidates come from the point
-        // R-tree; refinement reads the cached mercator position and projects
+        // Phase 1: nodes within NODE_TOL. Candidates come from the node
+        // grid; refinement reads the cached mercator position and projects
         // with `mercator_to_screen` (no trig) instead of `geo_to_screen`.
         let mut node_hits: Vec<HitCandidate> = Vec::new();
         let zoom = viewport.zoom_level();
         let pins = self.pins();
-        for item in self.derived.node_index.locate_in_envelope(envelope) {
-            let id = item.data;
+        for id in self.nodes_in(&envelope) {
             let Some(&idx) = self.derived.node_cache.index_by_id.get(&id) else {
                 continue;
             };
@@ -505,8 +503,7 @@ impl OsmLayer {
         // ways it encloses and the tagged nodes, not the hidden vertices.
         let zoom = viewport.zoom_level();
         let pins = self.pins();
-        for item in self.derived.node_index.locate_in_envelope(envelope) {
-            let id = item.data;
+        for id in self.nodes_in(&envelope) {
             let shown = self
                 .derived
                 .node_cache

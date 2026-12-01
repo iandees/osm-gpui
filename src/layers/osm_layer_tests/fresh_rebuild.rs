@@ -186,13 +186,8 @@ fn tables(l: &OsmLayer) -> Vec<(&'static str, String)> {
         .map(|(i, &(id, x, y))| (id, (x, y, cache.style(i))))
         .collect();
 
-    let mut node_index: Vec<_> = l
-        .derived
-        .node_index
-        .iter()
-        .map(|g| (g.data, g.geom()[0], g.geom()[1]))
-        .collect();
-    node_index.sort_by_key(|e| e.0);
+    let mut node_index = l.derived.node_index.all(&l.derived.node_cache);
+    node_index.sort_unstable();
     let mut way_index: Vec<_> = l
         .derived
         .way_index
@@ -204,9 +199,9 @@ fn tables(l: &OsmLayer) -> Vec<(&'static str, String)> {
     let node_to_ways: BTreeMap<NodeId, BTreeSet<WayId>> = l
         .derived
         .node_to_ways
-        .iter()
-        .filter(|(_, idx)| !idx.is_empty())
-        .map(|(node, idx)| (*node, idx.iter().map(|&i| l.derived.way_ids[i]).collect()))
+        .entries()
+        .into_iter()
+        .map(|(node, idx)| (node, idx.iter().map(|&i| l.derived.way_ids[i]).collect()))
         .collect();
 
     let member_ways: BTreeSet<WayId> = l.render.member_ways.iter().copied().collect();
