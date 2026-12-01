@@ -567,7 +567,10 @@ struct Taper {
 
 /// One of a way's edge lines (`sign` -1 left, +1 right of travel), at half
 /// width `hw` px, following the flare of any `tapers` at its ends.
-fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> Vec<V> {
+/// Also returns, for each vertex, how far along the *centre line* it is, so
+/// stretches can be cut by centre-line position: the edge's own length drifts
+/// from the centre's on a curve.
+fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> (Vec<V>, Vec<f32>) {
     let cum = cumulative(centre);
     let total = *cum.last().unwrap_or(&0.0);
     // Where the flares end, so the edge bends there.
@@ -594,7 +597,7 @@ fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> Vec<V> {
         .map(|((p, u), &s)| p.add(u.sub(*p).mul(sign * hw_at(s))))
         .collect();
     defold(&pts, &mut edge);
-    edge
+    (edge, stops)
 }
 
 /// A road's asphalt outline, with its bounding box, that markings of other
@@ -703,6 +706,12 @@ fn junction_cuts(ways: &[LaneWay], half_px: &[f32]) -> Vec<Vec<(f32, f32)>> {
 
 /// Ground radius of the rounded corners between roads at a junction.
 pub const CORNER_RADIUS_M: f32 = 5.0;
+/// Corners between arms closer than this (radians) are not rounded: the
+/// roads are effectively one.
+const MIN_CORNER_ANGLE: f32 = 0.08;
+/// How far past the tip of a gap a corner's tangent points may be, per pixel
+/// of the two roads' half-widths added together.
+const MAX_TANGENT_PER_WIDTH: f32 = 4.0;
 /// Smallest turning circle radius (the cul-de-sac head), in metres.
 pub const TURNING_CIRCLE_M: f32 = 8.0;
 
@@ -794,7 +803,7 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
             let dot = a.u.0 * b.u.0 + a.u.1 * b.u.1;
             // Corner angle between the arms, on the side `b` is on.
             let theta = cross.atan2(dot);
-            if theta <= 0.2 || theta >= std::f32::consts::PI - 0.2 {
+            if theta <= MIN_CORNER_ANGLE || theta >= std::f32::consts::PI - 0.2 {
                 continue;
             }
             // Unit normals pointing out of each road into the gap.
@@ -808,7 +817,12 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
             }
             let tan_half = (theta / 2.0).tan();
             let want = CORNER_RADIUS_M * px_per_m / tan_half;
-            let d = want.min(a.len * 0.5 - x).min(b.len * 0.5 - y);
+            // Where the arms are nearly parallel (a ramp splitting off, two
+            // carriageways diverging) the tangent points of a full-radius
+            // curve are far out and it would fill the whole gap. Keep the
+            // rounding near the tip, in proportion to the roads' width.
+            let near_tip = MAX_TANGENT_PER_WIDTH * (a.hw + b.hw);
+            let d = want.min(near_tip).min(a.len * 0.5 - x).min(b.len * 0.5 - y);
             if d < 2.0 {
                 continue;
             }
@@ -862,6 +876,16 @@ fn fillets(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> (Vec<Fillet>, Ed
         }
     }
     (out, cuts)
+}
+
+/// A circle of radius `r` around `c`, as a polygon.
+fn disc(c: V, r: f32) -> Vec<V> {
+    (0..24)
+        .map(|i| {
+            let t = i as f32 / 24.0 * std::f32::consts::TAU;
+            V(c.0 + r * t.cos(), c.1 + r * t.sin())
+        })
+        .collect()
 }
 
 /// Turning circle discs: for each way, a polygon around each of its nodes
@@ -918,6 +942,19 @@ pub fn paint_all(
     let tapers = tapers(ways, &half_px, px_per_m);
     for t in &tapers {
         fill(window, o, &t.poly, ASPHALT);
+    }
+    // A patch at each junction node closes the slivers left where the roads'
+    // square-cut ends meet at different angles.
+    for entries in node_index(ways).values().filter(|e| e.len() > 1) {
+        let r = entries
+            .iter()
+            .map(|&(w, _)| half_px[w])
+            .fold(f32::MAX, f32::min)
+            * 0.98;
+        let (w0, v0) = entries[0];
+        if r > 1.0 && r.is_finite() {
+            fill(window, o, &disc(ways[w0].centre[v0], r), ASPHALT);
+        }
     }
     let (corners, edge_cuts) = fillets(ways, &half_px, px_per_m);
     for f in &corners {
@@ -1056,13 +1093,15 @@ fn paint_markings(
     // Road edges follow any flare and stop at other roads' asphalt.
     let hw = (last.to - first.from) * px_per_m / 2.0;
     for sign in [-1.0f32, 1.0] {
-        let line = edge_line(centre, sign, hw, tapers);
+        let (line, along) = edge_line(centre, sign, hw, tapers);
         let drop: Vec<(f32, f32)> = edge_cuts
             .iter()
             .filter(|c| c.0 == sign)
             .map(|c| (c.1, c.2))
             .collect();
-        for piece in without(&line, &cumulative(&line), &drop) {
+        // Cut by position along the centre line, which is what the ranges
+        // are measured in.
+        for piece in without(&line, &along, &drop) {
             for p in outside(&piece, clips) {
                 stroke(window, o, &p, 1.0, LANE_LINE);
             }
@@ -1225,11 +1264,49 @@ mod tests {
         let ways = [wide, narrow];
         let t = tapers(&ways, &[12.0, 6.0], 2.0);
         let own: Vec<&Taper> = t.iter().collect();
-        let edge = edge_line(&ways[1].centre, 1.0, 6.0, &own);
+        let (edge, _) = edge_line(&ways[1].centre, 1.0, 6.0, &own);
         // Wide at the shared node, back to the narrow width past the taper.
         assert!((edge[0].1 - 12.0).abs() < 1e-3);
         assert!((edge.last().unwrap().1 - 6.0).abs() < 1e-3);
         assert!(edge.windows(2).all(|w| w[1].1 <= w[0].1 + 1e-3));
+    }
+
+    #[test]
+    fn edge_cuts_are_measured_along_the_centre_line_even_on_a_curve() {
+        // A quarter turn of radius 120 then a straight run; the outer edge
+        // (half-width 40) is much longer than the centre line round the bend.
+        let mut centre: Vec<V> = (0..=12)
+            .map(|k| {
+                let t = k as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
+                V(120.0 * t.sin(), 120.0 - 120.0 * t.cos())
+            })
+            .collect();
+        centre.push(V(120.0, 400.0));
+        let cum = cumulative(&centre);
+        // Turning left on screen: the outside is the right of travel here.
+        let (edge, along) = edge_line(&centre, -1.0, 40.0, &[]);
+        let (inside, _) = edge_line(&centre, 1.0, 40.0, &[]);
+        let outer = if cumulative(&edge).last() > cumulative(&inside).last() {
+            edge
+        } else {
+            inside
+        };
+        let outer_along = along;
+        // Cut everything from the end of the bend to the end of the road.
+        let s_bend_end = cum[12];
+        let total = *cum.last().unwrap();
+        let pieces = without(&outer, &outer_along, &[(s_bend_end, total + 1.0)]);
+        assert_eq!(pieces.len(), 1);
+        // The kept piece ends exactly at the edge vertex opposite the bend's
+        // end, not somewhere along it as the edge's own length would say.
+        let end = pieces[0].last().unwrap();
+        let want = outer[12];
+        assert!(
+            (end.0 - want.0).hypot(end.1 - want.1) < 1.0,
+            "ended at {:?}, wanted {:?}",
+            (end.0, end.1),
+            (want.0, want.1)
+        );
     }
 
     #[test]
@@ -1307,6 +1384,22 @@ mod tests {
         // The gap between the loop's own two arms is rounded too (it faces
         // away from the cross road, so only the loop's arms bound it).
         assert!(f.len() >= 2);
+    }
+
+    #[test]
+    fn a_shallow_split_is_rounded_at_its_tip_not_filled_across() {
+        // A ramp leaving a road at about 13 degrees, both 10 px half-width.
+        let main = way(&[1, 2, 3], &[(-2000.0, 0.0), (0.0, 0.0), (2000.0, 0.0)]);
+        let ramp = way(&[2, 9], &[(0.0, 0.0), (1950.0, 450.0)]);
+        let (f, _) = fillets(&[main, ramp], &[10.0, 10.0], 2.0);
+        assert!(!f.is_empty());
+        for fl in &f {
+            // The rounded notch stays within a few road-widths of the node
+            // along the road, and so never closes up the gap between the two
+            // roads further out.
+            let far = fl.poly.iter().map(|p| p.0).fold(f32::MIN, f32::max);
+            assert!(far < 4.0 * 20.0 + 400.0, "fillet reaches {far} px out");
+        }
     }
 
     #[test]
