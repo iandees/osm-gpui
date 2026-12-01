@@ -275,6 +275,11 @@ status:
     done: "Mitglieder der Relation %{id} heruntergeladen: %{summary}"
     none: "Alle Mitglieder der Relation %{id} sind bereits heruntergeladen"
     failed: "Mitglieder der Relation %{id} konnten nicht heruntergeladen werden: %{detail}"
+  remote_control:
+    loading: "Fernsteuerung: %{count} Objekt(e) werden heruntergeladen …"
+    failed: "Fernsteuerung: Objekte konnten nicht heruntergeladen werden: %{detail}"
+    none_found: "Fernsteuerung: keines der angeforderten Objekte konnte angezeigt werden"
+    not_loaded: "Fernsteuerung: die angeforderten Objekte sind nicht in den geladenen Daten"
   # Die Teile der obigen Zusammenfassung, verbunden mit `separator`.
   merge:
     nothing_new: "nichts Neues"
@@ -544,6 +549,10 @@ settings:
     auto_fetch_group: "Herunterladen"
     auto_fetch: "Daten automatisch herunterladen"
     auto_fetch_description: "Wenn die Karte kurz stillsteht und auf Stufe 16 oder höher vergrößert ist, wird der sichtbare Bereich vom OpenStreetMap-Server heruntergeladen, sofern er nicht schon geladen ist. Die Daten werden in die aktuelle Ebene eingefügt, Ihre Änderungen bleiben erhalten. Standardmäßig aus; Downloads sind außerdem durch die maximale Fläche des Servers begrenzt."
+    remote_control_group: "Fernsteuerung"
+    remote_control: "JOSM-Fernsteuerungsanfragen annehmen"
+    remote_control_description: "Auf 127.0.0.1:8111 lauschen, dem Port von JOSM, damit die Schaltflächen „In JOSM bearbeiten“ von openstreetmap.org, Osmose, MapRoulette und ähnlichen Seiten hier öffnen. Eine Anfrage kann einen Bereich oder Objekte vom OpenStreetMap-Server laden, die Karte verschieben und Objekte auswählen; mehr wird nicht ausgeführt (kein Dateizugriff, kein Import von anderen Webadressen). Nur Programme auf diesem Computer können sich verbinden. Standardmäßig aus; läuft JOSM, behält es den Port und dies bleibt untätig, bis JOSM beendet wird."
+    remote_control_port_in_use: "Port 8111 wird von einem anderen Programm benutzt (JOSM?); neuer Versuch folgt."
     taginfo_group: "Tag-Vorschläge"
     taginfo: "Verwandte Tags von taginfo vorschlagen"
     taginfo_description: "Schlüssel und Werte werden aus einem mitgelieferten taginfo-Abzug, den geladenen Daten und dem Tagging-Schema vorgeschlagen, ohne etwas zu senden. Ist dies aktiviert, wird der Haupt-Tag des gewählten Objekts (z. B. amenity=bank) an taginfo.openstreetmap.org gesendet, um Schlüssel vorzuschlagen, die üblicherweise dazugehören, und Beschreibungen der Werte eines Feldes werden abgerufen. Freitext-Schlüssel wie name oder addr:* werden nie gesendet."

@@ -178,6 +178,10 @@ pub struct AppSettings {
     /// in the status bar when there is one. On by default; Help > Check for
     /// Updates works either way.
     pub check_for_updates: bool,
+    /// Listen on 127.0.0.1:8111 for JOSM Remote Control requests from the
+    /// "Edit in JOSM" buttons of web sites (see `crate::remote_control`).
+    /// Off by default: any web page can send requests to localhost.
+    pub remote_control: bool,
 }
 
 /// A saved window placement in logical pixels (screen coordinates).
@@ -304,6 +308,7 @@ impl Default for AppSettings {
             gps_trace_style: Default::default(),
             street_imagery_notice_shown: false,
             check_for_updates: true,
+            remote_control: false,
         }
     }
 }
@@ -797,6 +802,7 @@ mod tests {
             },
             street_imagery_notice_shown: true,
             check_for_updates: false,
+            remote_control: true,
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);
@@ -1021,6 +1027,7 @@ mod tests {
             gps_trace_style: Default::default(),
             street_imagery_notice_shown: false,
             check_for_updates: true,
+            remote_control: false,
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);

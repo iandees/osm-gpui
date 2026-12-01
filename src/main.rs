@@ -51,6 +51,7 @@ mod modes;
 mod panel_zoom;
 mod photo_overlay_ui;
 mod relation_download;
+mod remote_control_ui;
 mod road_paint;
 use modes::AddProgress;
 #[cfg(test)]
@@ -933,6 +934,9 @@ struct MapViewer {
     /// Tiles automatic download still has to fetch, nearest the view centre
     /// first; each finished download starts the next.
     auto_fetch_queue: std::collections::VecDeque<GeoBounds>,
+    /// What to select (and zoom to) once the download a Remote Control
+    /// request started finishes (see `remote_control_ui.rs`).
+    remote_pending: Option<remote_control_ui::RemotePending>,
     /// The changeset comment typed in the upload dialog, kept when the dialog
     /// closes without uploading (Cancel, or Show on a conflict) and put back
     /// when it reopens. Cleared after a successful upload.
@@ -1181,6 +1185,7 @@ impl MapViewer {
             validation: None,
             auto_fetch: Default::default(),
             auto_fetch_queue: Default::default(),
+            remote_pending: None,
             upload_comment_draft: String::new(),
             last_uploaded_changeset: None,
             upload_source_draft: None,
@@ -7033,6 +7038,7 @@ impl MapViewer {
         if self.shows_notes() {
             self.refresh_notes(cx);
         }
+        self.apply_remote_pending();
         self.auto_fetch_next(cx);
         cx.notify();
     }
@@ -8059,6 +8065,7 @@ fn main() {
         // serving files that arrive while the app runs. They become
         // layers of this window; no second window is ever opened.
         open_queue.lock().unwrap().mark_ready();
+        remote_control_ui::start(cx);
         cx.spawn(async move |cx| {
             use futures::StreamExt;
             while open_wake_rx.next().await.is_some() {
