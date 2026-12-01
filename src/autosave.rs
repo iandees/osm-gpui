@@ -24,37 +24,28 @@
 //!
 //! # What is stored, and why it is enough
 //!
-//! The `.osm` file is the same document File > Export writes
-//! (`osm_export`): the layer's current data, `action="modify"` on created and
-//! changed elements (created ones have negative ids and no version),
-//! `action="delete"` on removed ones (with the version they had), the
-//! downloaded `<bounds>`. Opening it with `OsmParser::parse_str_with_edits`
-//! and `baseline_for_loaded_file` rebuilds a baseline against which
-//! `diff_osm_data` yields exactly the creates, modifies and deletes (and
-//! base versions) the layer had, which is all an upload reads. The
-//! baseline's copy of a *modified* element is a placeholder (it only has to
-//! differ), so after a restore, reverting such an element by hand leaves it
-//! pending instead of dropping it from the diff; that is the same behaviour
-//! as reopening an exported file.
+//! The `.osm` file is the same document File > Export writes (`osm_export`), with
+//! `action="modify"`/`action="delete"` markers and the downloaded `<bounds>`. Reading it with
+//! `OsmParser::parse_str_with_edits` and `baseline_for_loaded_file` rebuilds a baseline against
+//! which `diff_osm_data` yields exactly the creates, modifies, deletes and base versions the layer
+//! had, which is all an upload reads. The baseline's copy of a *modified* element is only a
+//! placeholder, so after a restore, reverting such an element by hand leaves it pending (same as
+//! reopening an exported file).
 //!
 //! # Sessions and the lock
 //!
-//! Each running instance owns one session directory and holds an exclusive
-//! OS advisory lock (`File::try_lock`) on its `session.lock` for as long as
-//! it lives. The kernel drops the lock when the process dies, however it
-//! dies, so there is no pid to go stale or be reused: a session is crashed
-//! if and only if its lock can be taken. Where the file system does not
-//! support locks (some network and synced folders) the `heartbeat` file's
-//! age decides instead. Whoever finds a crashed session keeps its lock while
-//! it asks the user, so two instances starting together cannot both
-//! "recover" the same files.
+//! Each running instance owns one session directory and holds an exclusive OS advisory lock
+//! (`File::try_lock`) on its `session.lock`. The kernel drops the lock however the process dies,
+//! so a session is crashed if and only if its lock can be taken. Where the file system does not
+//! support locks (some network and synced folders) the `heartbeat` file's age decides instead.
+//! Whoever finds a crashed session keeps its lock while it asks the user, so two instances
+//! starting together cannot both recover the same files.
 //!
 //! # Writing
 //!
-//! Files are written to a temporary name, flushed to disk, and renamed over
-//! the old file, so a crash mid-write leaves the previous autosave intact.
-//! Callers do this on a background thread from a [`Snapshot`], which holds
-//! the layer's data by `Arc` (no copy on the UI thread).
+//! Files are written to a temporary name, flushed, and renamed over the old file, so a crash
+//! mid-write leaves the previous autosave intact. Writes run on a background thread from a
+//! [`Snapshot`], which holds the layer's data by `Arc` (no copy on the UI thread).
 //!
 //! # What "saved" means
 //!
@@ -102,10 +93,8 @@ const CARRIED_MARKERS_FILE: &str = "upload-carried";
 /// Bumped if the marker's meaning changes incompatibly.
 const MARKER_FORMAT: u32 = 1;
 
-/// The directory autosaves live in by default, or `None` where the platform
-/// has no per-user data directory. `None` unless the persistence policy is
-/// `Normal` (the default is not, so no test reaches the user's real files; the
-/// app's binary passes its directory in explicitly; see [`resolve_root`]).
+/// The default autosave directory, or `None` where the platform has none. `None` unless the
+/// persistence policy is `Normal`, so no test reaches the user's real files.
 pub fn default_root() -> Option<PathBuf> {
     if crate::persist::policy() != crate::persist::Policy::Normal {
         return None;
@@ -158,16 +147,12 @@ pub struct Manifest {
 
 /// A changeset was about to be sent, or is being sent, from this session.
 ///
-/// Kept in a file of its own beside the layers rather than in their
-/// manifests: an upload spans layers, and the manifests are rewritten by
-/// concurrent background writes that would have to carry it and could drop it.
-/// Builds without this file ignore it (they neither delete nor misread it;
-/// `FORMAT` is unchanged). Every field has a default so a marker written by a
-/// build with more or fewer fields still reads; one that does not parse at all
-/// still counts as a marker (see [`read_upload_marker`]).
+/// Kept in its own file rather than in the layer manifests: an upload spans layers, and the
+/// manifests are rewritten by concurrent background writes that could drop it. Builds without
+/// this file ignore it. Every field has a default so markers from builds with other fields still
+/// read; one that does not parse at all still counts (see [`read_upload_marker`]).
 ///
-/// While it is present, the server may hold some of the edits that the
-/// layers' autosaves still list as pending.
+/// While it is present, the server may hold some edits the autosaves still list as pending.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UploadMarker {
     #[serde(default)]

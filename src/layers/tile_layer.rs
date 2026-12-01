@@ -17,8 +17,7 @@ use crate::viewport::Viewport;
 /// The built-in OpenStreetMap Carto tile URL template.
 pub const OSM_CARTO_TEMPLATE: &str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-/// Attribution text required for the built-in OpenStreetMap Carto base
-/// layer. This is not sourced from the ELI index, so it's hardcoded here.
+/// Attribution text required for the built-in OSM Carto layer, which is not in the ELI index.
 pub const OSM_CARTO_ATTRIBUTION: &str = "© OpenStreetMap contributors";
 
 /// The imagery id under which the built-in OSM Carto layer's offset is kept.
@@ -322,15 +321,9 @@ const TILE_OVERLAP_PX: f32 = 0.5;
 /// box on every side, so the box's clip removes the image's outermost
 /// half-texel.
 ///
-/// The GPU samples tile images from a texture atlas with bilinear
-/// filtering. Within half a texel of the image edge a sample blends the
-/// edge texel with the atlas padding (transparent black), giving a dark,
-/// semi-transparent edge row. That row is half a texel thick, i.e.
-/// `0.5 * tile_width / tile_texels` screen pixels, so it is negligible at 1x but
-/// grows when tiles are magnified (overzoomed) and shows as a dark seam
-/// along every tile boundary. Extending the image by that much and clipping
-/// it back to the tile box discards the blended row at the cost of
-/// stretching the content by at most half a source texel at the edges.
+/// Bilinear sampling from the texture atlas blends the edge texel with transparent padding,
+/// giving a dark edge row half a texel thick. That is negligible at 1x but shows as a seam
+/// when tiles are overzoomed; extending and clipping discards it.
 fn edge_bleed_margin(tile_width_px: f32, tile_texels: u32) -> f32 {
     (0.5 * tile_width_px / tile_texels as f32).clamp(0.0, 16.0)
 }
@@ -345,12 +338,10 @@ fn tile_screen_rect(viewport: &Viewport, tile: &TileCoord) -> (Pixels, Pixels, P
 /// `offset` (Web Mercator metres) away from where the tile says it is
 /// (the layer's imagery offset).
 ///
-/// Each tile is projected independently at its exact sub-pixel position,
-/// deliberately not rounded, so tiles move in lockstep as the viewport pans
-/// or zooms. The box is then grown by `TILE_OVERLAP_PX` split evenly on all
-/// four sides: one-sided growth would overlap the right/bottom neighbour only,
-/// leaving the corner shared by a 2×2 block uncovered (a faint cross where
-/// the dark fallback shows through).
+/// Each tile is projected independently at its exact sub-pixel position, not rounded, so
+/// tiles move in lockstep as the viewport pans or zooms. The box is grown by
+/// `TILE_OVERLAP_PX` split evenly on all four sides; one-sided growth would leave the corner
+/// shared by a 2×2 block uncovered.
 fn tile_screen_rect_shifted(
     viewport: &Viewport,
     tile: &TileCoord,
@@ -500,10 +491,8 @@ impl MapLayer for TileLayer {
                 source_key: self.source_key.clone(),
             };
 
-            // Probe the child tile first: the parent fallback is only built
-            // (and its asset only requested) until the child has fully faded
-            // in, so the parent shows through the fade instead of the bare
-            // placeholder.
+            // Probe the child tile first: the parent fallback is only built (and requested)
+            // until the child has fully faded in.
             let child_ready = window
                 .use_asset::<crate::tile_cache::TileAsset>(&asset_key, cx)
                 .is_some();
@@ -754,10 +743,8 @@ mod tests {
         let a = tiles[0].mercator_bounds();
         let corner = viewport.mercator_to_screen(Mercator::new(a.max_x, a.min_y));
 
-        // The corner must be a comfortable *interior* point of each tile's
-        // box, not merely on its boundary — an edge that only touches the
-        // corner (margin == 0) is exactly the exact-abutment case that
-        // causes an antialiased seam. Require a minimum real margin.
+        // The corner must be interior to each box: exact abutment (margin == 0) causes an
+        // antialiased seam.
         let min_margin = 0.2;
         for (i, tile) in tiles.iter().enumerate() {
             let (x, y, w, h) = tile_screen_rect(&viewport, tile);
@@ -789,8 +776,6 @@ mod tests {
         let (x_a, _, width_a, _) = tile_screen_rect(&viewport, &tiles[0]);
         let (x_b, _, _, _) = tile_screen_rect(&viewport, &tiles[1]);
 
-        // tile_a's right edge must reach at least as far as tile_b's left
-        // edge (overlap allowed, gap is not).
         assert!(
             (x_a + width_a).as_f32() >= x_b.as_f32(),
             "adjacent tiles must overlap or touch, not leave a gap: \
@@ -798,8 +783,6 @@ mod tests {
             x_a + width_a,
             x_b
         );
-        // ...and the overlap shouldn't be more than the deliberate margin
-        // plus a small tolerance for floating point error.
         assert!(
             (x_a + width_a).as_f32() - x_b.as_f32() <= TILE_OVERLAP_PX + 0.01,
             "overlap is larger than the deliberate margin — likely a real position bug"
@@ -846,12 +829,9 @@ mod tests {
         }
     }
 
-    /// During a slow zoom, a tile's position must change *smoothly*. Zooming
-    /// moves different tiles by different amounts (distances from the
-    /// viewport center scale), so the equal-delta check of the pan test does
-    /// not apply; each small zoom step must just produce a small position
-    /// change. The tile is several tiles from the center, where an
-    /// anchor-plus-rounded-size scheme would jump the most.
+    /// During a slow zoom, each small step must produce a small position change. The tile is
+    /// several tiles from the center, where an anchor-plus-rounded-size scheme would jump the
+    /// most.
     #[test]
     fn tiles_zoom_smoothly_without_disproportionate_jumps() {
         let screen_size = size(px(801.0), px(600.0));

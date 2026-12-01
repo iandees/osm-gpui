@@ -91,7 +91,6 @@ impl GeoBounds {
     }
 }
 
-/// Web Mercator projection utilities
 pub fn lat_lon_to_mercator(at: LatLon) -> Mercator {
     // Clamp latitude to avoid projection issues at poles
     let clamped_lat = at.lat.clamp(-85.051128779807, 85.051128779807);
@@ -154,8 +153,7 @@ fn unproject(at: Mercator) -> LatLon {
     LatLon { lat, lon }
 }
 
-/// Coordinate transformation system for converting between geographic and screen coordinates
-/// Uses Web Mercator projection (EPSG:3857)
+/// Converts between geographic and screen coordinates via Web Mercator (EPSG:3857).
 #[derive(Debug, Clone)]
 pub struct CoordinateTransform {
     pub bounds: GeoBounds,
@@ -266,7 +264,6 @@ impl CoordinateTransform {
         LatLon::new(self.center_lat, self.center_lon)
     }
 
-    /// Convert a geographic position to screen coordinates
     pub fn geo_to_screen(&self, at: LatLon) -> GpuiPoint<Pixels> {
         let Mercator {
             x: merc_x,
@@ -289,7 +286,6 @@ impl CoordinateTransform {
         GpuiPoint { x, y }
     }
 
-    /// Convert screen coordinates to a geographic position
     pub fn screen_to_geo(&self, point: GpuiPoint<Pixels>) -> LatLon {
         let Mercator {
             x: center_merc_x,
@@ -338,7 +334,6 @@ impl CoordinateTransform {
         Mercator::new(merc_x, merc_y)
     }
 
-    /// Update the transform for a new center point (for panning)
     pub fn pan_to(&mut self, new_center: LatLon) {
         let lat = if new_center.lat.is_finite() {
             new_center.lat.clamp(-85.0, 85.0)
@@ -354,7 +349,6 @@ impl CoordinateTransform {
         *self = Self::new(LatLon::new(lat, lon), self.zoom_level, self.screen_size);
     }
 
-    /// Update the transform for a new zoom level
     pub fn zoom_to(&mut self, new_zoom_level: f64) {
         let zoom = if new_zoom_level.is_finite() {
             new_zoom_level.clamp(1.0, MAX_MAP_ZOOM)
@@ -396,7 +390,6 @@ impl CoordinateTransform {
         *self = Self::new(new_center, new_zoom, self.screen_size);
     }
 
-    /// Pan by a screen pixel offset
     pub fn pan_by_pixels(&mut self, dx: Pixels, dy: Pixels) {
         if !dx.as_f32().is_finite() || !dy.as_f32().is_finite() {
             return;
@@ -452,9 +445,6 @@ pub const MAX_MAP_ZOOM: f64 = 23.0;
 /// Degenerate bounds: with no extent on one axis (all data at one latitude)
 /// only the other axis decides the zoom; with none on either (a single
 /// point) the result is centred on it at [`POINT_ZOOM`].
-///
-/// The caller (`MapViewer::fit_to_osm_data`) is responsible for first
-/// reducing a dataset's nodes down to a min/max lat/lon bounding box.
 pub fn fit_bounds_to_viewport(
     bounds: GeoBounds,
     screen_width: f64,

@@ -468,14 +468,9 @@ impl crate::MapViewer {
 
     /// Compute the far 2 corners of a rectangle whose near edge is
     /// `a`..`b` (geo coordinates), offset by `cursor`'s perpendicular
-    /// distance from that edge. The offset math is done in screen-pixel
-    /// space rather than raw lat/lon: longitude degrees are foreshortened
-    /// relative to latitude degrees (Web Mercator), so a "perpendicular"
-    /// vector computed from raw lat/lon deltas is only actually
-    /// perpendicular on screen for edges running exactly north-south or
-    /// east-west — for any other edge it renders as a trapezoid. Screen
-    /// pixels (and Mercator meters) are isotropic here, so doing the offset
-    /// there and converting back yields a true rectangle on screen.
+    /// distance from that edge. The offset is computed in screen pixels, not
+    /// lat/lon: degrees are anisotropic, so a raw lat/lon perpendicular turns
+    /// any diagonal edge into a trapezoid on screen.
     pub(crate) fn rectangle_from_geo_edge(
         &self,
         a: LatLon,

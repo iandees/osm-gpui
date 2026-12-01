@@ -17,11 +17,9 @@ use osm_gpui::ui::{
 /// all in mount order.
 #[derive(Default)]
 pub(crate) struct Dialogs {
-    /// Active custom imagery dialog, if open.
     pub(crate) custom_imagery_dialog: Option<gpui::Entity<CustomImageryDialog>>,
     /// Active Esri (ArcGIS REST) layer browser, if open.
     pub(crate) esri_layer_dialog: Option<gpui::Entity<EsriLayerDialog>>,
-    /// Active PMTiles vector layer dialog, if open.
     pub(crate) pmtiles_dialog: Option<gpui::Entity<PmtilesDialog>>,
     /// Active "unsaved changes" quit-confirmation dialog, if open.
     pub(crate) quit_confirm_dialog: Option<gpui::Entity<QuitConfirmDialog>>,
@@ -30,14 +28,12 @@ pub(crate) struct Dialogs {
     pub(crate) restore_dialog: Option<gpui::Entity<RestoreDialog>>,
     /// Edit > Find, while open.
     pub(crate) find_dialog: Option<gpui::Entity<FindDialog>>,
-    /// The command palette, while open.
     pub(crate) command_palette: Option<gpui::Entity<CommandPalette>>,
     pub(crate) about_dialog: Option<gpui::Entity<AboutDialog>>,
     /// Check for Updates, while open.
     pub(crate) update_dialog: Option<gpui::Entity<UpdateDialog>>,
     /// Settings, drawn inside the main window, while open.
     pub(crate) settings: Option<gpui::Entity<osm_gpui::ui::settings_window::SettingsWindow>>,
-    /// Active upload-review dialog, if open.
     pub(crate) upload_dialog: Option<gpui::Entity<UploadDialog>>,
     pub(crate) sign_in_dialog: Option<gpui::Entity<SignInDialog>>,
     /// Active "can't do that" notice (an upload refused for a server size
@@ -61,18 +57,15 @@ pub(crate) struct Dialogs {
     /// Set by "Add to Relation…"; `render` opens the picker (it needs the
     /// window) and clears it.
     pub(crate) pending_relation_picker: bool,
-    /// Active "add to relation" picker dialog, if open.
     pub(crate) relation_picker_dialog: Option<gpui::Entity<RelationPickerDialog>>,
     /// Set by "Create Parallel Way…"; `render` opens the dialog and clears it.
     pub(crate) pending_parallel_dialog: bool,
-    /// Active "create parallel way" dialog, if open.
     pub(crate) parallel_dialog: Option<gpui::Entity<ParallelDialog>>,
     /// What the parallel-way dialog was last submitted with, offered again
     /// next time (this session only).
     pub(crate) parallel_params: osm_gpui::parallel::ParallelParams,
     /// Set by "Terrace…"; `render` opens the dialog and clears it.
     pub(crate) pending_terrace_dialog: bool,
-    /// Active "terrace" dialog, if open.
     pub(crate) terrace_dialog: Option<gpui::Entity<TerraceDialog>>,
     /// The part count the terrace dialog was last submitted with.
     pub(crate) terrace_parts: usize,
@@ -81,7 +74,6 @@ pub(crate) struct Dialogs {
     pub(crate) pending_revert_dialog: bool,
     /// What a script asked the revert dialog to be answered with.
     pub(crate) pending_revert_text: Option<String>,
-    /// Active "revert changeset" dialog, if open.
     pub(crate) revert_dialog: Option<gpui::Entity<RevertChangesetDialog>>,
     /// A notice (title, message) a background task wants shown; `render` opens
     /// it (it needs the window) and clears it.

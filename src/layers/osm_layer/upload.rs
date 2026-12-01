@@ -2,9 +2,8 @@ use super::*;
 
 impl OsmLayer {
     /// The layer's current data and its server baseline, for the autosave to
-    /// serialize elsewhere. Cheap: two reference-count bumps, nothing is
-    /// copied (an edit made while the other side still holds them pays one
-    /// copy-on-write of the data instead). `None` for a layer with no data.
+    /// serialize elsewhere. Cheap: two reference-count bumps (a concurrent edit
+    /// pays one copy-on-write instead). `None` for a layer with no data.
     pub fn autosave_snapshot(&self) -> Option<(Arc<OsmData>, Arc<OsmData>)> {
         let current = self.store.osm_data.clone()?;
         let original = self
@@ -41,11 +40,9 @@ impl OsmLayer {
         true
     }
 
-    /// Compute the diff between this layer's original (last-synced)
-    /// snapshot and its current data — see `diff::diff_osm_data`. Returns
-    /// an all-empty `LayerDiff` if there's no data. Without an original
-    /// snapshot (which loading always sets) everything current counts as
-    /// newly created.
+    /// The diff between this layer's last-synced snapshot and its current data
+    /// (see `diff::diff_osm_data`); empty if there's no data. Without a snapshot
+    /// everything current counts as newly created.
     pub fn diff_for_upload(&self) -> LayerDiff {
         let Some(current) = &self.store.osm_data else {
             return LayerDiff::default();
@@ -64,18 +61,13 @@ impl OsmLayer {
         }
     }
 
-    /// Reconcile this layer's data with a successful changeset upload:
-    /// remap any locally-created node/way ids (including in a way's `nodes`
-    /// list, so a way that referenced a newly-created node's placeholder id
-    /// doesn't end up pointing at a now-meaningless id) to their real
-    /// server-assigned ids, and update every affected node/way's `version`.
-    /// Then rebuilds every derived cache from scratch via `set_osm_data`
-    /// (which also resets `original_data` to this reconciled state and
-    /// clears `modified`).
+    /// Reconcile this layer's data with a successful changeset upload: remap
+    /// placeholder ids (including references in way node lists) to the
+    /// server-assigned ones and update versions, then rebuild every derived cache
+    /// via `set_osm_data`, which also resets `original_data` and clears `modified`.
     ///
-    /// A full rebuild rather than incremental patching, deliberately: this
-    /// runs once per upload (not a per-frame/per-drag hot path), and a bulk
-    /// id remap can touch an unbounded number of nodes/ways/index entries.
+    /// A full rebuild rather than incremental patching, deliberately: this runs
+    /// once per upload, and a bulk id remap can touch unboundedly many entries.
     pub fn apply_upload_result(&mut self, result: &UploadResult) {
         let Some(current) = self.store.osm_data.clone() else {
             return;
@@ -85,15 +77,11 @@ impl OsmLayer {
         self.set_osm_data(Arc::new(data));
     }
 
-    /// Reconcile this layer with ONE accepted chunk of an upload that is
-    /// still going (or stopped part way), leaving the edits of the chunks not
-    /// yet accepted pending: `result`'s ids and versions are applied to the
-    /// data as in `apply_upload_result`, and the server baseline is advanced
-    /// by exactly the objects in `chunk` (created ones added under their new
-    /// ids, modified ones replaced, deleted ones removed), so the next
-    /// `diff_for_upload` is what remains to be sent. `chunk` is the diff
-    /// that was sent for `result` (placeholder ids as the layer still holds
-    /// them for its own new objects).
+    /// Reconcile this layer with ONE accepted chunk of a multi-chunk upload,
+    /// leaving later chunks' edits pending: `result`'s ids and versions are
+    /// applied as in `apply_upload_result`, and the server baseline advances by
+    /// exactly the objects in `chunk`, so the next `diff_for_upload` is what
+    /// remains. `chunk` is the diff sent for `result`, still on placeholder ids.
     pub fn apply_chunk_result(&mut self, result: &UploadResult, chunk: &LayerDiff) {
         let (Some(current), Some(original)) = (
             self.store.osm_data.clone(),
@@ -202,11 +190,9 @@ impl OsmLayer {
             }
         }
 
-        // Remap way ids/versions (same create-vs-modify unification as
-        // nodes). Since a way's id is also its `data.ways` key, this must
-        // remove-then-reinsert under the new id rather than mutating
-        // `way.id` in place through `values_mut()`, which would leave the
-        // entry keyed under the stale id.
+        // Remap way ids/versions as for nodes. A way's id is also its
+        // `data.ways` key, so remove and reinsert under the new id rather than
+        // mutating `way.id` in place, which would leave it keyed by the stale id.
         let way_updates: Vec<(WayId, WayId, i32)> = data
             .ways
             .keys()

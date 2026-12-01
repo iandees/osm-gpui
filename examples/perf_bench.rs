@@ -488,13 +488,9 @@ fn main() {
     });
 
     println!("\n-- edit commit path --");
-    // `data` (this closure's captured outer Arc) stays alive for the rest of
-    // `main`, so every `data.clone()` here makes the fresh layer's Arc the
-    // *second* live reference to the same OsmData -> Arc::make_mut can't
-    // mutate in place and clones once per call, same cost profile as the
-    // old always-full-clone code. This is the pessimistic case: some other
-    // long-lived Arc (a snapshot, an in-flight export) is alive across the
-    // edit.
+    // `data` stays alive for the rest of `main`, so the fresh layer's Arc is
+    // shared and Arc::make_mut clones once per call: the pessimistic case
+    // where another long-lived Arc (a snapshot, an export) spans the edit.
     bench(
         "commit_node_moves: 1 node, Arc SHARED (make_mut clones once)",
         10,
@@ -505,12 +501,9 @@ fn main() {
             l.is_modified() as u64
         },
     );
-    // Production reality: nothing outside tests ever holds a second
-    // Arc<OsmData> clone across an edit (see OsmLayer::get_osm_data's doc
-    // comment), so the layer's Arc is uniquely held -> Arc::make_mut
-    // mutates in place, no dataset clone at all. Give this bench its own
-    // OsmData (a one-time deep clone, not timed) so it's fully decoupled
-    // from the `data` Arc kept alive elsewhere in `main`.
+    // In production the layer's Arc is uniquely held across an edit (see
+    // OsmLayer::get_osm_data), so Arc::make_mut mutates in place. Give this
+    // bench its own OsmData (an untimed deep clone) to match.
     let unique_data: Arc<OsmData> = Arc::new((*data).clone());
     let mut l_unique = OsmLayer::new_with_data(LayerId(1), "bench-unique", unique_data);
     bench(
@@ -968,10 +961,8 @@ const HUGE_RELATION: i64 = 9_999;
 /// allocates after the 200 small relations' 200 x 160 nodes).
 const HUGE_RING_NODE: i64 = 10_000_000 + 200 * 160 + 17;
 
-/// The "before" and "after" for multipolygon rendering. `main` before this
-/// change parsed relations and drew none of them, so a layer built from data
-/// with its relations stripped does exactly the work `main` did; the layer
-/// built from the full data adds assembly, triangulation and the fill pass.
+/// Multipolygon rendering cost: a layer with relations stripped is the
+/// baseline; the full layer adds assembly, triangulation and the fill pass.
 fn multipolygon_section(base: &Arc<OsmData>) {
     let full = Arc::new(with_multipolygons(base));
     let stripped = {

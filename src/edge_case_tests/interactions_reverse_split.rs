@@ -1,6 +1,6 @@
-//! Further situations (batch A): reverse with shared nodes, closed ways and
-//! area combos; splits of ways with several relation roles; duplicate
-//! consecutive nodes; one member listed under different roles.
+//! Reverse with shared nodes, closed ways and area combos; splits of ways
+//! with several relation roles; duplicate consecutive nodes; one member
+//! listed under different roles.
 
 use super::*;
 

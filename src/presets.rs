@@ -50,9 +50,8 @@ pub enum Geometry {
 }
 
 impl Geometry {
-    /// Name used when no preset matches at all (should be rare in
-    /// practice, since the vendored schema itself includes a
-    /// geometry-only fallback preset per `Geometry` variant).
+    /// Name used when no preset matches at all (rare: the vendored schema has
+    /// a geometry-only fallback preset per variant).
     pub fn fallback_name(&self) -> gpui::SharedString {
         match self {
             Geometry::Point => crate::tr!("geometry.point"),
@@ -423,10 +422,9 @@ impl PresetIndex {
 }
 
 /// Look up a friendly `(name, icon)` pair for a feature. Always returns a
-/// name: falls back to the geometry's generic name (e.g. "Point") if
-/// nothing in `index` matches at all, which should only happen if `index`
-/// is missing the vendored schema's own geometry-only fallback presets
-/// (e.g. in a minimal test fixture).
+/// name: falls back to the geometry's generic name (e.g. "Point") if nothing
+/// matches, which only happens without the schema's fallback presets (as in
+/// a minimal test fixture).
 pub fn describe_feature(
     index: &PresetIndex,
     tags: &Tags,
@@ -475,12 +473,10 @@ pub fn icon_svg(icon_name: &str) -> Option<&'static str> {
         .map(|i| PRESET_ICONS[i].1)
 }
 
-/// Resolve a preset's `icon` field (e.g. `"maki-cafe"`, `"temaki-bench"`,
-/// `"iD-highway-residential"`) to the asset path GPUI loads it from
-/// (`preset-icons/<name>.svg`, served from memory by `AppAssets`), if the
-/// icon is embedded. Returns `None` for names with an unknown set prefix and
-/// for icons that could not be vendored, so callers render no icon (see
-/// [`icon_path_or_fallback`]) rather than pointing GPUI at a missing asset.
+/// Resolve a preset's `icon` field (e.g. `"maki-cafe"`) to the asset path GPUI
+/// loads it from (`preset-icons/<name>.svg`, served by `AppAssets`). `None` for
+/// an unknown set prefix or an icon that isn't embedded, so callers never
+/// point GPUI at a missing asset (see [`icon_path_or_fallback`]).
 pub fn icon_path(icon_name: &str) -> Option<gpui::SharedString> {
     if !ICON_PREFIXES.iter().any(|p| icon_name.starts_with(p)) {
         return None;
@@ -490,10 +486,8 @@ pub fn icon_path(icon_name: &str) -> Option<gpui::SharedString> {
 }
 
 /// Whether the icon behind this asset path is a multi-colour illustration
-/// (every iD icon: road and water pictograms with several fills, grey
-/// shading and `currentColor` parts). GPUI's `svg()` paints an SVG as a
-/// single-colour alpha mask, which turns those into solid blobs, so they are
-/// drawn through `img()` instead, which rasterises the SVG in full colour.
+/// (every iD icon). GPUI's `svg()` paints a single-colour alpha mask, turning
+/// those into solid blobs, so they are drawn through `img()` instead.
 pub fn is_colour_icon(asset_path: &str) -> bool {
     asset_path
         .strip_prefix(ICON_ASSET_DIR)
@@ -545,11 +539,9 @@ pub fn icon_asset(asset_path: &str) -> Option<&'static [u8]> {
 }
 
 /// The generic icon shown for a feature of this geometry when its preset has
-/// no icon (or its icon is not embedded). Mirrors iD, which falls back to a
-/// point / vertex / line / area / relation glyph. The line glyph is Font
-/// Awesome's bezier curve (a drawn line with its handles): iD's own
-/// `iD-other-line` is a small road-perspective tile that reads as a blob at
-/// 24px, and no Maki/Temaki/Röntgen icon is a neutral line.
+/// no icon (or its icon is not embedded), as in iD. The line glyph is Font
+/// Awesome's bezier curve: iD's `iD-other-line` reads as a blob at 24px, and
+/// no Maki/Temaki/Röntgen icon is a neutral line.
 pub fn fallback_icon_name(geometry: Geometry) -> &'static str {
     match geometry {
         Geometry::Point => "maki-marker-stroked",
@@ -583,9 +575,8 @@ pub fn icon_path_or_fallback(
 }
 
 /// Vendored copy of iD's `areaKeys.json`: which tag keys imply an area for
-/// a *closed* way, and which specific values of those keys are excluded
-/// (i.e. still imply a line even when the way is closed). A key mapped to
-/// an empty inner map means every value of that key implies area.
+/// a *closed* way, minus excluded values that still imply a line. An empty
+/// inner map means every value of that key implies area.
 pub struct AreaKeys(HashMap<String, HashMap<String, bool>>);
 
 impl AreaKeys {
@@ -620,9 +611,7 @@ impl AreaKeys {
 /// The geometry a way is treated as for preset matching. An open way is a
 /// `Line`. A closed way is an `Area` when its tags say so (see
 /// [`AreaKeys::closed_way_is_area`]), a `Line` when they say otherwise, and
-/// an `Area` when it has no tags at all: that is a freshly drawn closed
-/// shape, and the generic Area preset (with the area presets reachable from
-/// the picker) is the least surprising reading of it.
+/// an `Area` when it has no tags at all (a freshly drawn closed shape).
 pub fn way_geometry(tags: &Tags, closed: bool, area_keys: &AreaKeys) -> Geometry {
     if !closed {
         Geometry::Line
@@ -1239,9 +1228,8 @@ mod tests {
     #[test]
     fn match_feature_respects_geometry_filter() {
         let index = PresetIndex::from_json(MATCH_FIXTURE).unwrap();
-        // "amenity/cafe" doesn't list "line" in its geometry, so a line
-        // with the same tags should fall through to no match at all
-        // (there's no generic "line" fallback in this fixture).
+        // "amenity/cafe" isn't a line preset, and this fixture has no
+        // generic "line" fallback.
         let tags = Tags::from([("amenity", "cafe")]);
         assert!(index.match_feature(&tags, Geometry::Line).is_none());
     }
@@ -1296,9 +1284,7 @@ mod tests {
 
     #[test]
     fn icon_path_returns_some_for_vendored_icon() {
-        // "maki-cafe" is the icon used by the vendored "Cafe" preset
-        // (asserted to exist by vendored_preset_index_loads_and_contains_cafe
-        // in the loader tests); its SVG should be embedded too.
+        // "maki-cafe" is the vendored "Cafe" preset's icon.
         assert_eq!(
             icon_path("maki-cafe").as_deref(),
             Some("preset-icons/maki-cafe.svg")
@@ -1834,10 +1820,8 @@ mod tests {
             index.match_feature(&plaza, g).unwrap().id,
             "highway/pedestrian_area"
         );
-        // Untagged closed way is an Area: no schema preset matches empty
-        // tags for it (the generic "area" preset needs area=yes), so it is
-        // described by the geometry name rather than as "Line". An open one
-        // is a Line.
+        // Untagged closed way is an Area (no preset matches empty tags, so it
+        // gets the geometry name); an open one is a Line.
         let g = way_geometry(&t(&[]), true, keys);
         assert_eq!(g, Geometry::Area);
         assert!(index.match_feature(&t(&[]), g).is_none());

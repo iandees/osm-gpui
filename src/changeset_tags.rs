@@ -117,13 +117,10 @@ fn join_semicolon_capped<'a>(items: impl IntoIterator<Item = &'a str>) -> String
 /// The `#hashtags` in `comment`, in order of first appearance, without
 /// duplicates (compared ignoring case), each with its leading `#`.
 ///
-/// The rule follows iD: a `#` followed by one or more characters that are
-/// Unicode letters, digits, `_` or `-` starts a hashtag, which ends at the
-/// first other character (space, punctuation). Differences from "any run of
-/// non-space characters": trailing punctuation (`#fix,`) is not part of the
-/// tag. A `#` with nothing valid after it, or followed only by `-`/`_`, is
-/// not a hashtag. Digit-only tags such as `#123` are accepted (iD does not
-/// require a letter). A `#` in the middle of a word still starts a hashtag.
+/// The rule follows iD: `#` plus a run of Unicode letters, digits, `_` or `-`,
+/// ending at the first other character (so `#fix,` is `#fix`). A run of only
+/// `-`/`_` is not a hashtag; digit-only ones (`#123`) are, and a `#` inside a
+/// word still starts one.
 pub fn extract_hashtags(comment: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut chars = comment.char_indices();

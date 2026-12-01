@@ -30,21 +30,18 @@ impl Viewport {
         }
     }
 
-    /// Handle mouse down event for starting drag operations
     pub fn handle_mouse_down(&mut self, position: Point<Pixels>) {
         self.is_dragging = true;
         self.last_mouse_position = Some(position);
         self.drag_start_position = Some(position);
     }
 
-    /// Handle mouse up event for ending drag operations
     pub fn handle_mouse_up(&mut self) {
         self.is_dragging = false;
         self.last_mouse_position = None;
         self.drag_start_position = None;
     }
 
-    /// Handle mouse move event for panning
     pub fn handle_mouse_move(&mut self, position: Point<Pixels>) -> bool {
         if let Some(last_pos) = self.last_mouse_position {
             if self.is_dragging {
@@ -74,8 +71,8 @@ impl Viewport {
 
     /// The scroll amount that drives zooming, given the raw vertical scroll
     /// amount (lines for a wheel, pixels for a trackpad) and the "invert
-    /// scroll zoom" setting. Inverting flips the sign, so what zooms in zooms
-    /// out. Only scroll zoom uses this: pinch, keys and menus do not.
+    /// scroll zoom" setting, which flips the sign. Pinch, keys and menus do
+    /// not use this.
     ///
     /// The base convention matches Leaflet (OSM website), iD and JOSM: GPUI
     /// reports positive vertical deltas when content is scrolled down (wheel
@@ -124,7 +121,6 @@ impl Viewport {
         true
     }
 
-    /// Update viewport size when window is resized
     pub fn update_size(&mut self, new_size: Size<Pixels>) {
         self.transform =
             CoordinateTransform::new(self.transform.center(), self.transform.zoom_level, new_size);
@@ -138,7 +134,6 @@ impl Viewport {
         );
     }
 
-    /// Pan to a specific geographic location
     pub fn pan_to(&mut self, at: LatLon) {
         self.transform =
             CoordinateTransform::new(at, self.transform.zoom_level, self.transform.screen_size);
@@ -156,7 +151,6 @@ impl Viewport {
         self.transform.is_visible(at)
     }
 
-    /// Convert geographic coordinates to screen coordinates
     pub fn geo_to_screen(&self, at: LatLon) -> Point<Pixels> {
         self.transform.geo_to_screen(at)
     }
@@ -194,7 +188,6 @@ impl Viewport {
         crate::download_bounds::MercRect::new(min_x, max_x, min_y, max_y)
     }
 
-    /// Convert screen coordinates to geographic coordinates
     pub fn screen_to_geo(&self, point: Point<Pixels>) -> LatLon {
         self.transform.screen_to_geo(point)
     }
@@ -209,12 +202,11 @@ impl Viewport {
         self.transform.visible_bounds()
     }
 
-    /// Get the zoom level as used by tile servers
+    /// The zoom level as used by tile servers.
     pub fn tile_zoom_level(&self) -> u32 {
         self.transform.tile_zoom_level()
     }
 
-    /// Reset viewport to initial state
     pub fn reset(&mut self, center: LatLon, zoom_level: f64) {
         self.is_dragging = false;
         self.last_mouse_position = None;

@@ -113,11 +113,9 @@ pub use osm::{MemberType, OsmBounds, OsmData, OsmMember, OsmNode, OsmParser, Osm
 
 pub use version::{CREATED_BY, USER_AGENT, VERSION};
 
-/// Predicate for whether an HTTP status code from an idempotent GET is worth
-/// retrying: 429 (rate limited), 509 (bandwidth limit exceeded, used by the
-/// OSM API), and any 5xx server error. Other 4xx errors are not retried since
-/// they indicate a request that won't succeed no matter how many times it's
-/// repeated.
+/// Whether an HTTP status from an idempotent GET is worth retrying: 429, 509
+/// (bandwidth limit exceeded, used by the OSM API), and any 5xx. Other 4xx
+/// errors won't succeed on retry.
 pub fn is_retryable_status(status: u16) -> bool {
     status == 429 || status == 509 || (500..600).contains(&status)
 }

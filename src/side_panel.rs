@@ -426,14 +426,12 @@ impl MapViewer {
                             ),
                     ),
             )
-            // Validation, only after a validation was run: directly above
-            // History, and like it able to shrink to its header.
-            // The to-do list, then Validation: both only when shown.
+            // The to-do list, then Validation (only after a run): both only
+            // when shown, directly above History.
             .children(todo_section)
             .children(validation_section)
-            // Pinned to the bottom. It is the only zone besides the
-            // selection and Validation that may shrink (to its header) when
-            // the window is very short.
+            // Pinned to the bottom; may shrink to its header in a very short
+            // window.
             .child(
                 self.collapsible_section_with(
                     tr!("panel.history.title"),
@@ -659,13 +657,11 @@ impl MapViewer {
                         .xsmall()
                         .tooltip(tip)
                 };
-                // Quiet until the row is hovered or focus is on one of its
-                // buttons (still in the layout and clickable, so the row
-                // doesn't shift and the buttons stay reachable). The three
-                // buttons are ordinary tab stops; this container's handle is
-                // not one, it only groups them so `contains_focused` can say
-                // whether focus is inside the row. (gpui's `in_focus` style
-                // means the opposite: "inside a focused element".)
+                // Quiet until the row is hovered or one of its buttons has
+                // focus (still laid out and clickable, so nothing shifts). This
+                // container's handle is not a tab stop; it only lets
+                // `contains_focused` see focus inside the row. (gpui's
+                // `in_focus` style means the opposite.)
                 let group_name = SharedString::from(format!("member-row-{i}"));
                 let controls_focus = {
                     let mut handles = self.tag_edit.member_controls_focus.borrow_mut();
@@ -1007,10 +1003,8 @@ impl MapViewer {
         content: gpui::AnyElement,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        // Layers, History, Validation and To-do are zones of their own, like
-        // the selection: their headers are full-width tinted strips (see
-        // `zone_strip`). Sections inside the selection zone keep the plain
-        // header and a hairline.
+        // Zone headers are full-width tinted strips (see `zone_strip`);
+        // sections inside the selection zone get a plain header and hairline.
         let document_level = section.is_document_level();
         let title_label = if document_level {
             Label::new(title)
@@ -1096,9 +1090,8 @@ impl MapViewer {
     }
 
     /// Resolve the friendly `(name, icon_svg_path)` for a selected feature,
-    /// or `None` if the feature's layer/tags/geometry can't be found (e.g.
-    /// it was deleted since selection). `icon_svg_path` is `None` when the
-    /// matched preset has no icon or the icon file isn't vendored.
+    /// or `None` if it can't be found (e.g. deleted since selection).
+    /// `icon_svg_path` is `None` when the preset has no vendored icon.
     pub(crate) fn describe_selected_feature(
         &self,
         feat: &osm_gpui::selection::FeatureRef,
@@ -1325,17 +1318,14 @@ impl MapViewer {
     }
 
     /// The Layers accordion section: one row per layer, with an eye toggle
-    /// for visibility on the left and, for OSM layers, click-to-activate on
-    /// the rest of the row. The active layer — the one the drawing modes
-    /// write into — is the highlighted row carrying the "editing" badge. A
-    /// right-click context menu offers the same actions plus reordering and
-    /// delete.
+    /// and, for OSM layers, click-to-activate on the rest of the row. The
+    /// active layer (the one edits go into) carries the "editing" badge. A
+    /// context menu adds reordering and delete.
     ///
     /// Both click targets are plain `on_mouse_down` listeners rather than
-    /// `Button`/`Checkbox::on_click`: `.context_menu(...)` wraps the row in
-    /// an extra hitbox layer, and gpui's paired mouse-down/mouse-up click
-    /// detection through it proved fragile (first click ignored, menu
-    /// dismissing itself on mouse move).
+    /// `Button`/`Checkbox::on_click`: `.context_menu(...)` adds a hitbox layer
+    /// through which gpui's down/up click detection proved fragile (first
+    /// click ignored, menu dismissing itself on mouse move).
     fn render_layers_section(
         &self,
         layer_info: &[LayerRowInfo],
@@ -1598,18 +1588,13 @@ impl MapViewer {
 
     /// One cell of the Tags table while it is being edited in place.
     ///
-    /// The cell must not change size when it switches between showing text
-    /// and editing it, so the layout is still driven by text: `sizing_text`
-    /// (the cell's text as it was before the edit, or a placeholder for a
-    /// new row) is laid out invisibly, and the input is positioned on top
-    /// of it, filling exactly that box. The input is borderless, set in the
-    /// table's own text size, and shifted left by its built-in padding so
-    /// its text starts where the plain text did; a ring drawn as a shadow
-    /// (which takes no layout space) marks it as the field being edited.
+    /// So the cell doesn't change size when editing starts, `sizing_text` (the
+    /// pre-edit text, or a placeholder for a new row) is laid out invisibly and
+    /// the borderless input is overlaid on that box, shifted left by its
+    /// built-in padding. A shadow ring (no layout space) marks it as editing.
     ///
-    /// The wrapper also turns Escape into "abandon the edit". (Enter and
-    /// loss of focus commit; those arrive as `InputEvent`s — see
-    /// `MapViewer::on_tag_input_event`.)
+    /// Escape abandons the edit; Enter and blur commit via `InputEvent`s (see
+    /// `MapViewer::on_tag_input_event`).
     ///
     /// `target` says which input this is, for the autocomplete list that
     /// drops down from it (see `tag_suggest_ui`).
@@ -1832,11 +1817,9 @@ impl MapViewer {
                     _ => div()
                         .id(SharedString::from(format!("tag-value-{k}")))
                         .flex_1()
-                        // Flex items default to a min-width equal to
-                        // their content's natural width, which blocks
-                        // wrapping for long unbroken values (e.g. a
-                        // URL) and forces them to overflow instead.
-                        // Zero it out so long values wrap.
+                        // Flex items default to min-width = content width,
+                        // which makes long unbroken values overflow instead
+                        // of wrapping.
                         .min_w(px(0.))
                         .cursor_text()
                         .child(value_text.clone())
@@ -1861,11 +1844,9 @@ impl MapViewer {
                     .w_full()
                     .child(value_cell)
                     .child(
-                        // No danger hover colour on this delete icon:
-                        // `ButtonVariant::Custom` fixes the foreground in all
-                        // states and ignores its own hover background, and a
-                        // second `.hover(...)` on the Button panics in debug
-                        // builds (`hover style already set`) because
+                        // No danger hover colour: `ButtonVariant::Custom`
+                        // ignores its hover background, and a second
+                        // `.hover(...)` panics in debug builds because
                         // `Button::render` already sets one.
                         Button::new(SharedString::from(format!("tag-delete-{k}")))
                             .icon(IconName::Close)
@@ -2125,10 +2106,8 @@ mod preset_label_tests {
         (manager, feature)
     }
 
-    // MapViewer::describe_selected_feature needs a full `MapViewer` (a GPUI
-    // `Context`-bound struct), which isn't practical to construct outside a
-    // running app. Test the same lookup path directly instead, exercising
-    // exactly what describe_selected_feature does internally.
+    // MapViewer::describe_selected_feature needs a running GPUI app, so test
+    // the same lookup path directly.
     #[test]
     fn cafe_node_resolves_to_cafe_label() {
         let (manager, feature) = manager_with_cafe_node();

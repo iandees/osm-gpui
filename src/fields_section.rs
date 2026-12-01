@@ -401,13 +401,10 @@ impl MapViewer {
             .into_any_element()
     }
 
-    /// Get or create the `InputState` entity for a text field, seeded from
-    /// `current_value` only on creation (an existing entity keeps whatever
-    /// the user has typed, even if `current_value` hasn't changed — it's
-    /// re-read from `self.fields_panel.fields_text_inputs`, not rebuilt every render).
-    /// Subscribes to `InputEvent` (committing on Blur/Enter) only the first
-    /// time an entity is created for `field_id`, so re-renders never leak
-    /// duplicate subscriptions.
+    /// Get or create the `InputState` entity for a text field. It is seeded
+    /// from `current_value` and subscribed to `InputEvent` (committing on
+    /// Blur/Enter) only on creation, so an existing entity keeps what the
+    /// user typed and re-renders never add duplicate subscriptions.
     #[allow(clippy::too_many_arguments)]
     fn text_field_input(
         &mut self,
@@ -455,10 +452,8 @@ impl MapViewer {
         entity
     }
 
-    /// Render a single `Field` with the widget matching its `FieldType`.
-    /// Shared by both the preset's default `fields` and any promoted
-    /// `more_fields`, so there is exactly one per-type dispatch in this
-    /// module.
+    /// Render a single `Field` with the widget matching its `FieldType`, for
+    /// both the preset's `fields` and promoted `more_fields`.
     fn render_one_field(
         &mut self,
         field: &osm_gpui::fields::Field,
@@ -1257,8 +1252,6 @@ impl MapViewer {
 
         let feature = self.selected[0];
 
-        // (The feature's name and the change-type control are in the
-        // selection header above the sections.)
         let Some((preset, tags, geometry)) = self.matched_preset_for_field_editing(&feature) else {
             return Label::new(tr!("panel.fields.no_preset"))
                 .text_color(cx.theme().muted_foreground)
@@ -1298,9 +1291,7 @@ impl MapViewer {
 
         if !addable.is_empty() {
             // One "Add field" control instead of a row per optional field
-            // (a cafe has fifteen), so the Tags and History sections below
-            // stay on screen. Its list opens on demand and closes again
-            // once a field is picked.
+            // (a cafe has fifteen), so the sections below stay on screen.
             let more_open = self.fields_panel.fields_more_open_for == Some(feature);
             // Made up front so the button's click can focus it even on the
             // first open, before the list has rendered.

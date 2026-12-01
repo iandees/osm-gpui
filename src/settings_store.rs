@@ -109,10 +109,8 @@ pub struct AppSettings {
     pub cache_budget_mb: u64,
     /// User overrides for customizable keyboard shortcuts, keyed by the
     /// shortcut id (see `crate::keybindings::SHORTCUTS`), valued by a gpui
-    /// keystroke spec (e.g. `"cmd-o"`). Sparse: only overridden shortcuts
-    /// appear here — everything else uses its built-in default, so a future
-    /// default change isn't silently frozen for users who never touched
-    /// this setting.
+    /// keystroke spec (e.g. `"cmd-o"`). Sparse, so later default changes still
+    /// reach users who never overrode a shortcut.
     pub keybindings: HashMap<String, String>,
     /// Width of the main window's side panel in pixels, if the user has
     /// resized it; `None` means the default width.

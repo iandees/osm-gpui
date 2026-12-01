@@ -28,10 +28,8 @@ pub const MIN_ZOOM: f64 = 16.0;
 /// even in dense cities.
 pub const TILE_ZOOM: u32 = 16;
 
-/// The most tiles a view may touch before nothing is fetched for it. A view
-/// that spans more is zoomed out too far (or on a very large window) to
-/// download tile by tile without a burst of requests, so it waits until the
-/// user zooms in. The whole view is skipped, not just its far tiles, so a
+/// The most tiles a view may touch before nothing is fetched for it, to avoid a
+/// burst of requests. The whole view is skipped, not just its far tiles, so a
 /// pan across a too-large view never trickles requests either.
 pub const MAX_TILES: usize = 36;
 

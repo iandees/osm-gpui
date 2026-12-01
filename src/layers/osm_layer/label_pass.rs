@@ -228,12 +228,10 @@ impl OsmLayer {
     }
 
     /// The named areas in view as placement items (`Anchor::Center`, no
-    /// marker). Cheap for what is skipped: tiny areas are dropped on their
-    /// cached bounding box before any lookup, labels and geometry are cached
-    /// across placements, and only the top `MAX_AREA_CANDIDATES` by priority
-    /// are located and shaped. An area whose text equals that of a node label
-    /// inside it (a building and its own POI node) is dropped: the point
-    /// label is the better one.
+    /// marker). Tiny areas are dropped on their cached bounding box before any
+    /// lookup, and only the top `MAX_AREA_CANDIDATES` are located and shaped.
+    /// An area whose text repeats a node label inside it (a building and its
+    /// POI) is dropped in favour of the point label.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn area_items(
         &self,

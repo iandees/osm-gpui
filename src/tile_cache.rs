@@ -10,15 +10,10 @@ use std::time::{Instant, SystemTime};
 
 use crate::idle_tracker::IdleTracker;
 
-/// Default cache budget (500 MB), used until overridden by
-/// `set_budget_mb` (normally seeded from persisted `AppSettings.cache_budget_mb`
-/// at startup).
+/// Default cache budget (500 MB), until `set_budget_mb` applies the saved setting.
 const DEFAULT_CACHE_BUDGET_BYTES: u64 = 500 * 1024 * 1024;
 
-/// After this many tile writes since the last eviction sweep, re-scan the
-/// cache directory to check whether it's over budget. Avoids doing a full
-/// `read_dir` walk on every single tile write while still keeping the cache
-/// bounded in practice.
+/// Tile writes between rescans of the cache directory for budget, so not every write walks it.
 const WRITES_BETWEEN_EVICTION_CHECKS: u64 = 25;
 
 /// How long a file count / usage summary scan is reused. The tile layer polls
@@ -63,12 +58,9 @@ impl TileErrors {
 /// Most cancelled tiles remembered (see `CancelledTiles`).
 const MAX_CANCELLED_TILES: usize = 512;
 
-/// Most decoded tiles kept in memory that no layer currently wants (they
-/// scrolled or zoomed off the map). A decoded 256px tile is about 256 KB, and
-/// gpui's asset cache never drops one on its own, so without a cap the
-/// process grows with every pan. Tiles still wanted are always kept; the
-/// unwanted ones left are the most recently loaded, which are the likeliest
-/// to be panned back to (and serve as parent-tile fallbacks).
+/// Most decoded tiles kept in memory that no layer currently wants. A decoded 256px tile is about
+/// 256 KB and gpui's asset cache never drops one itself, so without a cap memory grows with every
+/// pan. The most recently loaded unwanted tiles are kept (likeliest to be panned back to).
 const MAX_UNWANTED_LOADED_TILES: usize = 128;
 
 /// Tiles whose download was cancelled, oldest first. gpui caches the failed
@@ -124,9 +116,7 @@ impl CancelledTiles {
 /// reach a `TileCache`, so there is one shared store (see `shared_store`) and
 /// `TileCache` is a handle to it.
 struct TileStore {
-    /// Live cache size budget in bytes. Changing it never triggers an
-    /// eviction sweep itself: it only changes what the next sweep evicts down
-    /// to, so shrinking the budget doesn't cause an immediate mass deletion.
+    /// Live cache size budget in bytes. Changing it doesn't sweep; the next sweep evicts down to it.
     budget_bytes: AtomicU64,
     /// Tile writes since the last eviction sweep check.
     writes_since_eviction: AtomicU64,
@@ -182,14 +172,9 @@ impl TileStore {
         self.budget_bytes.load(Ordering::Relaxed)
     }
 
-    /// Called after every tile write. Bumps the running write counter and, once
-    /// every `WRITES_BETWEEN_EVICTION_CHECKS` writes, performs a directory scan
-    /// and evicts oldest-by-mtime files if the cache is over its budget.
-    ///
-    /// We deliberately scan on a write-count cadence rather than tracking a
-    /// live running-size total: a live total would need to be correct across
-    /// process restarts (files already on disk from a previous run) and after
-    /// external deletion, which a periodic authoritative scan handles for free.
+    /// Called after every tile write. Every `WRITES_BETWEEN_EVICTION_CHECKS` writes, scans the
+    /// directory and evicts oldest-by-mtime files if over budget. A periodic scan, unlike a
+    /// running total, stays correct across restarts and external deletion.
     fn maybe_evict(&self, dir: &Path) {
         let count = self.writes_since_eviction.fetch_add(1, Ordering::Relaxed) + 1;
         if count.is_multiple_of(WRITES_BETWEEN_EVICTION_CHECKS) {
@@ -262,11 +247,8 @@ impl TileStore {
         let revived: Vec<TileAssetKey> = {
             let mut cancelled = self.cancelled.lock().unwrap();
             let mut revived = cancelled.take_wanted(source_key, &urls);
-            // Also hand back the oldest cancelled tiles beyond the cap. Their
-            // failed asset is removed from gpui's cache now, rather than when
-            // they next scroll into view, so forgetting them can never leave a
-            // cached failure behind; if one scrolls back it is simply loaded
-            // as a fresh tile.
+            // Also hand back the oldest cancelled tiles beyond the cap, so their failed asset is
+            // removed now and forgetting them never leaves a cached failure behind.
             revived.extend(cancelled.take_overflow());
             revived
         };
@@ -342,9 +324,8 @@ impl TileStore {
         self.cancelled.lock().unwrap().keys.len()
     }
 
-    /// The error log is a bounded cache of display strings that is only ever
-    /// shown to the user, so poison from a panic elsewhere is recovered rather
-    /// than silently dropping every later tile error.
+    /// The error log only holds display strings, so poison is recovered rather than dropping
+    /// every later tile error.
     fn errors(&self) -> std::sync::MutexGuard<'_, TileErrors> {
         self.errors.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -422,11 +403,8 @@ fn cache_filename(url: &str) -> String {
     )
 }
 
-/// Derive a stable, human-legible cache subdirectory name from an imagery
-/// source's URL *template* (e.g. `https://tile.openstreetmap.org/{z}/{x}/{y}.png`),
-/// not a resolved per-tile URL. Using the template means a `{switch:a,b,c}`
-/// rotating-subdomain source always maps to one stable key, regardless of
-/// which subdomain a given tile happens to resolve to.
+/// Derive a stable, human-legible cache subdirectory name from an imagery source's URL
+/// *template*, not a per-tile URL, so a `{switch:a,b,c}` source maps to one key.
 pub(crate) fn source_key_for_template(template: &str) -> String {
     let mut normalized = template.to_string();
 
@@ -443,9 +421,7 @@ pub(crate) fn source_key_for_template(template: &str) -> String {
         .or_else(|| normalized.strip_prefix("http://"))
         .unwrap_or(&normalized);
 
-    // Sanitize into a filesystem-safe slug: keep alphanumerics, collapse
-    // every run of other characters (dots, slashes, query separators, …)
-    // into a single underscore.
+    // Filesystem-safe slug: alphanumerics kept, other runs collapsed to one underscore.
     let mut slug = String::with_capacity(without_scheme.len());
     let mut last_was_sep = false;
     for c in without_scheme.chars() {
@@ -460,9 +436,7 @@ pub(crate) fn source_key_for_template(template: &str) -> String {
     let slug = slug.trim_matches('_');
     let slug: String = slug.chars().take(60).collect();
 
-    // Short hash suffix of the *original* template guarantees uniqueness
-    // even if two different templates sanitize to the same slug, or the
-    // slug was truncated.
+    // A hash of the original template keeps keys unique when slugs collide or are truncated.
     let mut hasher = Sha256::new();
     hasher.update(template.as_bytes());
     let digest = hasher.finalize();
@@ -509,10 +483,8 @@ fn collect_cache_files(dir: &Path, files: &mut Vec<(PathBuf, u64, SystemTime)>, 
     }
 }
 
-/// Scan `dir` and, if its total size exceeds `max_bytes`, delete
-/// oldest-by-mtime files until it's back under budget. Entries whose
-/// metadata/mtime can't be read are treated as newest (kept) rather than
-/// causing a hard failure, since a partial cleanup is preferable to none.
+/// If `dir` exceeds `max_bytes`, delete oldest-by-mtime files until it's under budget. Entries
+/// whose mtime can't be read are treated as newest (kept).
 fn evict_if_over_budget(dir: &Path, max_bytes: u64) {
     let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
     let mut total: u64 = 0;
@@ -566,9 +538,7 @@ pub fn last_error(url: &str) -> Option<String> {
     shared_store().last_error(url)
 }
 
-/// Truncate `s` to at most `max` characters, replacing the middle with "..."
-/// when the string is over budget. Operates on chars, not bytes, so it is
-/// safe for non-ASCII inputs.
+/// Truncate `s` to at most `max` chars (not bytes), replacing the middle with "...".
 pub fn truncate_middle(s: &str, max: usize) -> String {
     let count = s.chars().count();
     if count <= max {
@@ -585,9 +555,7 @@ pub fn truncate_middle(s: &str, max: usize) -> String {
     format!("{head_str}...{tail_str}")
 }
 
-/// Typed error for the synchronous tile fetch path. The `Display` impl is
-/// designed to render compactly inside a tile (e.g. "HTTP 404",
-/// "Transport: Dns", "Empty body").
+/// Tile fetch error. `Display` is compact enough to render inside a tile ("HTTP 404").
 #[derive(Debug)]
 pub enum TileFetchError {
     Http {
@@ -627,9 +595,7 @@ impl std::error::Error for TileFetchError {}
 
 pub struct TileAsset;
 
-/// Identifies both the concrete tile URL to fetch and the cache
-/// subdirectory (derived from the source's URL template via
-/// `source_key_for_template`) it belongs in.
+/// A tile URL to fetch and the cache subdirectory (`source_key_for_template`) it belongs in.
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct TileAssetKey {
     pub url: String,
@@ -1011,10 +977,8 @@ pub struct CacheSourceUsage {
     pub file_count: usize,
 }
 
-/// Aggregate tile cache usage across every source, plus a per-source
-/// breakdown. Computed via a fresh, on-demand directory scan — safe to call
-/// only occasionally (e.g. when a settings panel is open), not on a hot
-/// per-frame path (see `cached_file_count` for that).
+/// Aggregate tile cache usage, plus a per-source breakdown. Computed by a directory scan, so not
+/// for a per-frame path (see `cached_file_count`).
 #[derive(Clone)]
 pub struct CacheSummary {
     pub total_bytes: u64,
@@ -1116,10 +1080,8 @@ fn clear_source_at(dir: &Path, key: &str) -> std::io::Result<()> {
         return Ok(());
     }
 
-    // Defense in depth: keys normally come from `cache_summary()` (sanitized
-    // directory names, see `source_key_for_template`), but never join a path
-    // separator or traversal sequence onto the cache directory before
-    // `remove_dir_all`.
+    // Defense in depth: keys are normally sanitized, but never join a separator or traversal
+    // onto the cache directory before `remove_dir_all`.
     if key.contains('/') || key.contains('\\') || key.contains("..") {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -1629,9 +1591,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        // Three 100-byte files, written with explicit, distinct mtimes so
-        // ordering is deterministic (no reliance on sleeping/wall-clock
-        // timing between writes).
+        // Explicit, distinct mtimes so ordering is deterministic.
         let now = SystemTime::now();
         let paths = ["oldest.png", "middle.png", "newest.png"];
         for (i, name) in paths.iter().enumerate() {
@@ -2347,10 +2307,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// The process-wide client can be installed only once, so this does not
-    /// install a fake. It checks the other half: `TileAsset::load` takes
-    /// `default_client()`, which in tests is the offline client, so a tile load
-    /// fails with a recorded transport error instead of reaching the network.
+    /// The process-wide client can be installed only once, so this checks that
+    /// `TileAsset::load` uses `default_client()`, which in tests is offline and records a
+    /// transport error instead of reaching the network.
     #[test]
     fn load_tile_through_the_default_client_stays_offline_in_tests() {
         let dir = temp_dir("load-tile-default-client");

@@ -194,10 +194,8 @@ impl FeatureClipboard {
         &self.relations
     }
 
-    /// The centre of the copied nodes' bounding box; `None`
+    /// The centre of the copied nodes' bounding box in Web Mercator; `None`
     /// when no node was copied (a lone relation has no position of its own).
-    /// The box is taken in Web Mercator, so "centre" means the middle of what
-    /// the map shows.
     pub fn center(&self) -> Option<LatLon> {
         self.mercator_center().map(mercator_to_lat_lon_wrapped)
     }

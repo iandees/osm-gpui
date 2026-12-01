@@ -1,14 +1,11 @@
 //! OAuth2 (PKCE) login against an OpenStreetMap server.
 //!
-//! Access/refresh tokens are secrets and are stored in the platform credential store
-//! (macOS Keychain / Secret Service / Windows Credential Manager) via the `keyring`
-//! crate, keyed by the OAuth server's base URL so switching between the primary and dev
-//! API servers keeps separate logins and switching servers can't collide tokens.
+//! Access/refresh tokens are stored in the platform credential store via the `keyring`
+//! crate, keyed by the OAuth server's base URL so each server keeps a separate login.
 //! Non-secret bookkeeping (display name, user id, expiry) is cached as JSON in
 //! `<config_dir>/osm-gpui/oauth.json`. If the platform keyring is unavailable, the
-//! access/refresh tokens fall back to that same file, written with restrictive (0600)
-//! permissions. See https://wiki.openstreetmap.org/wiki/OAuth for the flow this
-//! implements.
+//! tokens fall back to that same file, written with 0600 permissions. See
+//! https://wiki.openstreetmap.org/wiki/OAuth for the flow.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -24,18 +21,12 @@ use crate::tr;
 /// `client_id_for`). Registered on the primary OSM instance; the dev instance has its
 /// own separate app database and generally needs its own registered client_id.
 const DEFAULT_CLIENT_ID: &str = "8cdZSV_ejt5jaqy4MYOMFrlOQgsR56PpIVI3RK0knf4";
-// This is a PKCE loopback flow, i.e. a public client: the code_verifier already proves
-// possession of the authorization code, so no client_secret is needed (and one embedded
-// in a public repo would protect nothing anyway). If OSM's token endpoint ever rejects
-// requests for lack of a client_secret, the fix is to re-register the OSM OAuth
-// application as a public/PKCE client, not to bring the secret back.
+// This is a PKCE loopback flow (a public client), so no client_secret is needed. If OSM's
+// token endpoint ever demands one, re-register the app as a public/PKCE client rather than
+// bringing a secret back.
 //
-// `write_api` is required to create/upload/close changesets (see `osm_upload.rs`).
-// A login granted without it can't upload; signing in again grants it.
-//
-// `write_notes` is required to comment on, close, reopen and create notes (see
-// `notes.rs`). A login granted without it gets 403 on a note write, the note panel
-// says so, and signing in again grants it.
+// `write_api` is required for changesets (see `osm_upload.rs`) and `write_notes` for note
+// writes (see `notes.rs`). A login granted without one of them must sign in again.
 const SCOPES: &str = "read_prefs write_api write_notes";
 
 /// The client_id to use for a given OAuth base URL: the user's configured override for
@@ -378,10 +369,8 @@ fn refresh_from(
 }
 
 /// Return the current token for `oauth_base_url`, transparently refreshing it first if
-/// it's expired and a refresh token is available. Callers that need a valid bearer token
-/// (e.g. the upload path in main.rs) should use this instead of `try_current_token`
-/// directly, which never refreshes. May block on the system keychain prompt the first
-/// time (see `keyring_read_pending`).
+/// it's expired and a refresh token is available (`try_current_token` never refreshes).
+/// May block on the system keychain prompt the first time (see `keyring_read_pending`).
 pub fn ensure_fresh_token(
     client: &dyn HttpClient,
     oauth_base_url: &str,
@@ -567,11 +556,8 @@ impl TokenSecret {
 }
 
 fn keyring_entry(oauth_base_url: &str) -> Option<keyring::Entry> {
-    // Never touch the real platform keyring from unit tests: on macOS,
-    // accessing it from a freshly-built (unsigned) test binary can trigger a
-    // Keychain access prompt that blocks forever in a non-interactive test
-    // run. Tests exercise the fallback-file path instead, which is what they
-    // actually mean to cover.
+    // Never touch the real platform keyring from unit tests: on macOS, an unsigned test
+    // binary can trigger a Keychain prompt that blocks forever. Tests use the fallback file.
     //
     // `cfg(test)` only covers the library's own tests; the binary's tests link
     // the library without it, so the persistence policy (which only the real
@@ -736,12 +722,9 @@ struct PersistedStore {
 #[derive(Debug, Clone, Default)]
 pub struct TokenStore {
     tokens: HashMap<String, StoredToken>,
-    /// OAuth base URLs whose `access_token`/`refresh_token` in `tokens` are
-    /// placeholder-empty and still need a one-time platform-keyring read.
-    /// Populated by `load()` for entries with no on-disk fallback secret;
-    /// drained lazily by `try_current_token` the first time each URL is
-    /// actually looked up, so a plain app launch that never needs auth
-    /// (e.g. just viewing tiles) never triggers a keychain prompt.
+    /// OAuth base URLs whose tokens in `tokens` are empty placeholders still needing a
+    /// one-time keyring read. Populated by `load()`, drained lazily by `try_current_token`,
+    /// so a launch that never needs auth never triggers a keychain prompt.
     pending_keyring: std::collections::HashSet<String>,
     /// OAuth base URLs whose secret is kept in `oauth.json` because the keychain
     /// refused it. Every other resolved entry's secret is already in the keychain, so
@@ -803,10 +786,8 @@ pub fn logout(oauth_base_url: &str) {
     );
 }
 
-/// The display name of the account logged in at the given OAuth base URL, if
-/// any. Unlike `try_current_token`, this never touches the platform keyring (the
-/// display name is part of the on-disk metadata), so it's safe to call every
-/// frame — e.g. from the status bar.
+/// The display name of the account logged in at the given OAuth base URL, if any.
+/// Never touches the platform keyring, so it's safe to call every frame.
 pub fn stored_display_name(oauth_base_url: &str) -> Option<String> {
     TOKEN_STORE
         .read("auth", |g| {
@@ -931,14 +912,10 @@ pub fn default_path() -> Option<PathBuf> {
     crate::persist::config_file("oauth.json")
 }
 
-/// Load persisted OAuth bookkeeping into an in-memory `TokenStore`, without
-/// touching the platform keyring. Entries whose secret lives only in the
-/// keyring (i.e. no on-disk fallback) are populated with an empty
-/// `access_token`/`refresh_token` and flagged in `pending_keyring`;
-/// `try_current_token` resolves them from the keyring on first actual use.
-/// This keeps a plain app launch from prompting for the keychain password
-/// once per logged-in server before the user has done anything that needs
-/// auth.
+/// Load persisted OAuth bookkeeping into an in-memory `TokenStore`, without touching
+/// the platform keyring. Keyring-only secrets are left empty and flagged in
+/// `pending_keyring` for `try_current_token` to resolve on first use, so launch never
+/// prompts for the keychain password.
 pub fn load() -> TokenStore {
     let persisted = match default_path() {
         Some(p) => load_from(&p),
@@ -947,10 +924,8 @@ pub fn load() -> TokenStore {
     build_token_store(persisted)
 }
 
-/// Pure conversion from on-disk bookkeeping to an in-memory `TokenStore`,
-/// with no filesystem or keyring access — the actual "defer to keyring"
-/// decision `load()` documents, factored out so it's unit-testable without
-/// touching the platform keyring.
+/// Pure conversion from on-disk bookkeeping to an in-memory `TokenStore`: the
+/// "defer to keyring" decision `load()` documents, testable without the keyring.
 fn build_token_store(persisted: PersistedStore) -> TokenStore {
     let mut tokens = HashMap::new();
     let mut pending_keyring = std::collections::HashSet::new();

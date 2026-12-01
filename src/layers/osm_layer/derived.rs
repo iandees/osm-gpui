@@ -2,9 +2,7 @@ use super::*;
 use crate::coordinates::Mercator;
 use crate::tags::Tags;
 
-/// Per-way axis-aligned bounding box in Web Mercator meters. Used to cull
-/// offscreen ways with a cheap min/max compare against the viewport's
-/// mercator-space view bounds — no trig per frame.
+/// Per-way axis-aligned bounding box in Web Mercator meters, for culling without trig per frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct WayBbox {
     pub(super) min_x: f64,
@@ -61,29 +59,20 @@ pub(super) fn way_rtree_entry(
     )
 }
 
-/// Pre-projected node coordinates (Web Mercator meters) aligned with the
-/// iteration order used by the render loops. Computing this once when the
-/// data is loaded eliminates the per-frame `lat_lon_to_mercator` (tan+ln)
-/// from every node and way vertex. Also caches each node's resolved style
-/// (color/size), resolved once from the stylesheet + tags here instead of
-/// every frame in the render loop.
+/// Pre-projected node coordinates (Web Mercator meters) and resolved node styles, computed at
+/// load/edit time so the render loops do no projection or stylesheet lookups per frame.
 #[derive(Debug, Clone)]
 pub(super) struct NodeCache {
-    /// node id -> index into `flat`/`styles`. Used by the way-vertex build
-    /// pass and by incremental cache updates (`index_node_set`).
+    /// node id -> index into `flat`/`styles`.
     pub(super) index_by_id: HashMap<NodeId, usize>,
-    /// Flat list of all nodes as `(id, mercator_x, mercator_y)` for cache-
-    /// friendly iteration in the node paint loop.
+    /// `(id, mercator_x, mercator_y)` for cache-friendly iteration in the node paint loop.
     pub(super) flat: Vec<(NodeId, f64, f64)>,
-    /// Resolved style per node, aligned with `flat` by index: an index into
-    /// `palette`, which holds one entry per distinct style rather than one
-    /// per node.
+    /// Per node, aligned with `flat`: an index into `palette` (one entry per distinct style).
     pub(super) styles: Vec<u32>,
     pub(super) palette: StylePalette,
 }
 
 impl NodeCache {
-    /// An empty cache.
     pub(super) fn new() -> Self {
         Self {
             index_by_id: HashMap::new(),
@@ -211,13 +200,9 @@ pub(super) fn compute_layer_bbox(node_cache: &NodeCache) -> Option<WayBbox> {
     }
 }
 
-/// Project one way's member nodes into mercator-space vertices (paired with
-/// their node ids, so callers can match against an active `drag_preview`
-/// set) and compute its bbox, both from `node_cache` in a single pass. Node
-/// ids not present in `node_cache` (invalid coords, or a currently-deleted
-/// node) are skipped. Shared by `compute_way_tables` (full rebuild),
-/// `reproject_way` (per-touched-way patch) and `index_way_added` (one new
-/// way) so the projection math lives in exactly one place.
+/// Project one way's member nodes into mercator-space vertices (paired with node ids, to match
+/// against `drag_preview`) and compute its bbox, in one pass over `node_cache`. Nodes missing from
+/// the cache (invalid coords, deleted) are skipped.
 pub(super) fn project_way_vertices(
     way: &OsmWay,
     node_cache: &NodeCache,
@@ -258,18 +243,13 @@ pub(super) fn project_way_vertices(
     (WayGeom::new(verts), bbox)
 }
 
-/// A way's projected vertices (`(node id, x, y)`, Web Mercator meters) with
-/// each vertex's *significance*: the Douglas-Peucker deviation, in meters, at
-/// which the vertex first becomes necessary. Dropping every vertex whose
-/// significance is under a tolerance gives exactly the Douglas-Peucker
-/// simplification at that tolerance, so the renderer can simplify a way to
-/// any zoom with one compare per vertex (and project only the survivors).
+/// A way's projected vertices (`(node id, x, y)`, Web Mercator meters) with each vertex's
+/// *significance*: the Douglas-Peucker deviation, in meters, at which it first becomes necessary.
+/// Dropping vertices under a tolerance gives exactly the Douglas-Peucker simplification at that
+/// tolerance, so the renderer simplifies to any zoom with one compare per vertex.
 ///
-/// Built only by [`WayGeom::new`], which every path that (re)projects a way
-/// goes through (`compute_way_tables`, `reproject_way`, `index_way_added`),
-/// so the significance is always that of the current geometry: an edit
-/// replaces the whole `WayGeom` of each way it touches.
-/// Derefs to the vertex slice for everything that does not care.
+/// Only built by [`WayGeom::new`], and an edit replaces the whole `WayGeom` of each way it
+/// touches, so the significance always matches the current geometry. Derefs to the vertex slice.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct WayGeom {
     pub(super) verts: Vec<(NodeId, f64, f64)>,
@@ -353,14 +333,10 @@ pub(super) type WayTables = (
     Vec<Option<Vec<u32>>>,
 );
 
-/// Earcut triangle indices for a closed, fill-styled way's projected ring,
-/// or `None` when the way shouldn't be filled (open ring, no fill style,
-/// degenerate geometry). Indices reference `verts[..verts.len()-1]` — the
-/// duplicated closing vertex is excluded. Never panics: earcut failure or
-/// an empty result just means no fill. The ring check runs on the
-/// *projected* vertex list, not the raw node refs — if a member node failed
-/// to resolve, `verts` may be shorter and no longer ring-shaped, and the
-/// node-id equality check catches that safely.
+/// Earcut triangle indices for a closed, fill-styled way's projected ring, or `None` when it
+/// shouldn't be filled. Indices reference `verts[..verts.len()-1]` (closing vertex excluded). The
+/// ring check runs on the *projected* vertices, so a way with an unresolved member node that is no
+/// longer ring-shaped is safely not filled.
 pub(super) fn compute_fill_tris(
     verts: &[(NodeId, f64, f64)],
     style: &WayStyle,
@@ -382,10 +358,8 @@ pub(super) fn compute_fill_tris(
     Some(tris.into_iter().map(|i| i as u32).collect())
 }
 
-/// Build per-way bboxes, pre-projected vertex lists, resolved styles, and
-/// fill triangulations in a single pass so neither the bbox pass nor the
-/// render path has to walk the node HashMap (or the stylesheet, or the
-/// tessellator) per vertex/way.
+/// Build per-way bboxes, projected vertices, resolved styles and fill triangulations in one pass,
+/// so the render path never touches the node HashMap, stylesheet or tessellator.
 pub(super) fn compute_way_tables(
     data: &OsmData,
     node_cache: &NodeCache,
@@ -466,22 +440,15 @@ pub(super) fn apply_style_refresh(
     }
 }
 
-/// Return every way in `data.ways` sorted by id. `OsmData.ways` is a
-/// `HashMap` (for O(1) lookup by id), whose iteration order is unspecified;
-/// every derived cache that must line up index-for-index with another
-/// derived cache (`way_bboxes`/`way_vertices`/`way_styles`/`way_id_to_index`/
-/// `node_to_ways`, and the `way_index` R-tree build) is built by walking this
-/// same sorted-by-id order, so rendering/iteration stays deterministic across
-/// runs and reloads of the same data.
+/// Every way in `data.ways` sorted by id. All index-aligned derived caches are built in this
+/// order (a `HashMap`'s is unspecified), so they line up and rendering stays deterministic.
 pub(super) fn sorted_ways(data: &OsmData) -> Vec<&OsmWay> {
     let mut ways: Vec<&OsmWay> = data.ways.values().collect();
     ways.sort_unstable_by_key(|w| w.id);
     ways
 }
 
-/// OSM way id -> index into `way_vertices`/`way_bboxes`/`way_styles`. Lets
-/// hot paths (indexed hit-testing, incremental move updates) go straight to
-/// the cached arrays instead of a linear `Vec::iter().find()` scan.
+/// OSM way id -> index into `way_vertices`/`way_bboxes`/`way_styles`.
 pub(super) fn build_way_id_index(ways: &[&OsmWay]) -> HashMap<WayId, usize> {
     ways.iter()
         .enumerate()
@@ -749,10 +716,7 @@ impl OsmLayer {
         }
     }
 
-    /// Replace the stylesheet used for per-feature styling. Re-resolves
-    /// every cached per-feature style against the new stylesheet (a full
-    /// pass over the data, but this is a rare/explicit action, not a
-    /// per-frame or per-drag hot path).
+    /// Replace the stylesheet and re-resolve every cached per-feature style (a full pass, but rare).
     pub fn set_stylesheet(&mut self, stylesheet: Arc<Stylesheet>) {
         self.store.stylesheet = stylesheet;
         self.store.revision += 1;

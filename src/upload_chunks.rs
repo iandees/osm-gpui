@@ -36,11 +36,9 @@
 //!
 //! To keep a new way next to its new nodes in the history, created nodes are
 //! laid out just before the first way that uses them rather than all at the
-//! front. That is still "every node before the way that uses it", and the
-//! chunk count is the same either way (chunks are cut by element count), so
-//! it costs nothing. Nodes no new way uses come after the ways, before the
-//! relations. When everything fits in one chunk the diffs are passed through
-//! untouched.
+//! front; the chunk count is the same either way. Nodes no new way uses come
+//! after the ways, before the relations. When everything fits in one chunk the
+//! diffs are passed through untouched.
 //!
 //! A new object keeps a negative placeholder id until the server answers, and
 //! the answer to chunk *k* is the first time later chunks can learn the real
@@ -447,10 +445,8 @@ pub struct CompletedChunk {
 }
 
 /// Reflect an accepted chunk in `layer`, right away. The last chunk goes
-/// through the layer's ordinary post-upload reconciliation (the path a
-/// single-changeset upload takes); an earlier one
-/// advances the layer's baseline by just its own objects and leaves the rest
-/// pending.
+/// through the layer's ordinary post-upload reconciliation; an earlier one
+/// advances the baseline by just its own objects and leaves the rest pending.
 pub fn apply_to_layer(layer: &mut dyn crate::layers::MapLayer, done: &CompletedChunk) {
     let Some(osm) = layer.as_osm_mut() else {
         return;

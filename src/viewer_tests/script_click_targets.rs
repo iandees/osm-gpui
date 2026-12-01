@@ -318,7 +318,7 @@ fn more_actions_script_targets_hit_their_features_and_actions_apply() {
     }
 
     // Split at the middle node: the halves tie, so the original keeps the
-    // first; the new way gets a placeholder id and holds the part the script clicks at 700.
+    // first; the new way holds the part the script clicks at 700.
     run(&mut layers, "split", &[feature(Node, 7103)]);
     let new_way = hit_at(&layers, 700.0, 120.0).expect("the new way is hit");
     assert!(new_way.0 == Way && new_way.1 < 0);

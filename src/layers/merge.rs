@@ -101,11 +101,8 @@ fn merge_map<K, V>(
     }
 }
 
-/// Merge relations by id, like `merge_map`: unknown ones are added to both
-/// snapshots, untouched ones are replaced in both, and one whose members or
-/// tags were edited locally is left alone (so its edit stays pending and the
-/// upload is checked against the base version). Relations don't count
-/// towards `added`/`updated`, only towards `kept_local`.
+/// Merge relations by id with the same rules as `merge_map`. Relations don't count towards
+/// `added`/`updated`, only towards `kept_local`.
 fn merge_relations(
     original: &mut Vec<OsmRelation>,
     current: &mut Vec<OsmRelation>,

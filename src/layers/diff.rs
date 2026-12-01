@@ -11,12 +11,10 @@ use crate::osm::{FileEdits, OsmData, OsmNode, OsmRelation, OsmWay};
 use std::collections::HashMap;
 
 /// Tag placed on the *baseline* copy of an element that a loaded file marks
-/// as modified. Such a file records the element's edited state and base
-/// version but not what it looked like on the server, so its real baseline
-/// is unknown; all that matters is that the baseline copy differs from the
-/// current one, which makes the element count as locally modified for both
-/// upload diffing and download merging. The baseline is never rendered,
-/// exported, or uploaded, so this tag never leaves this process.
+/// as modified. The file doesn't record the server state, so this just makes
+/// the baseline differ from the current copy, so the element counts as
+/// locally modified. The baseline is never rendered, exported, or uploaded,
+/// so this tag never leaves this process.
 pub const UNKNOWN_BASELINE_TAG: &str = "osm-gpui:unknown-baseline";
 
 /// Reconstruct the server baseline for data loaded from a JOSM-style file,
@@ -71,9 +69,8 @@ pub fn baseline_for_loaded_file(current: &OsmData, edits: &FileEdits) -> OsmData
 }
 
 /// The set of changes needed to bring the server's view of a layer's data up
-/// to date with the current in-memory state. Pure data — no gpui/network
-/// dependencies — so it can be built and tested independent of `OsmLayer`'s
-/// rendering/indexing machinery.
+/// to date with the current in-memory state. Pure data, testable without
+/// `OsmLayer`.
 #[derive(Debug, Clone, Default)]
 pub struct LayerDiff {
     pub created_nodes: Vec<OsmNode>,

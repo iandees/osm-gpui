@@ -1,12 +1,10 @@
 //! CPU time of the way pass on a real extract, without a window. Run with:
 //!   cargo run --release --example way_bench -- path/to/extract.osm LAT LON
 //!
-//! Loads the file, builds the layer, then for a set of zooms builds the way
-//! scene (`OsmLayer::build_way_scene`: cull, project, merge, batch into
-//! paths) and prints the median and p95 of 30 builds in milliseconds and
-//! the number of path vertices the scene hands to the GPU. The view is the
-//! 1064 x 876 point map area of a 1400 x 900 window. This covers the CPU
-//! half only; painting the paths and the GPU work are not included (use the
+//! For a set of zooms, builds the way scene (`OsmLayer::build_way_scene`)
+//! and prints the median and p95 of 30 builds in milliseconds and the number
+//! of path vertices. The view is the 1064 x 876 point map area of a
+//! 1400 x 900 window. Painting and GPU work are not included (use the
 //! `frame_stats` script op in the real app for those).
 
 use gpui::{point, px, size, Bounds};

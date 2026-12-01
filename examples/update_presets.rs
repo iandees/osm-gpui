@@ -321,12 +321,9 @@ fn preset_names(body: &str) -> HashMap<String, String> {
     names
 }
 
-/// Extract only the fields our `Preset` type keeps, from upstream's full
-/// `presets.json` object-of-objects shape, and collect every referenced
-/// icon name along the way. `names` is the translations lookup from
-/// `preset_names`, used when a preset has no inline `name` field (the
-/// common case — only a minority of upstream presets embed their name
-/// directly).
+/// Extract the fields our `Preset` type keeps from upstream's `presets.json`,
+/// collecting every referenced icon name. `names` (from `preset_names`)
+/// supplies the name for the many presets without an inline `name`.
 fn trim_presets(root: &Value, names: &HashMap<String, String>) -> (Vec<Value>, HashSet<String>) {
     let Some(obj) = root.as_object() else {
         panic!("presets.json root is not an object");
@@ -386,10 +383,8 @@ fn trim_presets(root: &Value, names: &HashMap<String, String>) -> (Vec<Value>, H
                 Value::Number(serde_json::Number::from_f64(score).unwrap()),
             );
         }
-        // Carry the raw (unfiltered) field-id lists through under their
-        // upstream key names; `main` filters them down to surviving field
-        // ids (via `trim_fields`) and renames `moreFields` to `more_fields`
-        // when it writes the final presets.json.
+        // Raw field-id lists under their upstream names; `main` renames
+        // `moreFields` to `more_fields`.
         if let Some(f) = entry.get("fields") {
             trimmed.insert("fields".to_string(), f.clone());
         }
@@ -402,15 +397,12 @@ fn trim_presets(root: &Value, names: &HashMap<String, String>) -> (Vec<Value>, H
     (out, icon_names)
 }
 
-/// Derive `area_keys.json`'s content directly from the full upstream
-/// `presets.json`, replicating iD's own `areaKeys()` function
-/// (`modules/presets/index.js`): a key becomes an area key if some
-/// non-suggestion, non-replacement preset's *first* tag key is that key and
-/// that preset's `geometry` includes `"area"` (and the key isn't in
-/// `AREA_IGNORE_KEYS`). A specific value is then excluded from that key's
-/// area-implying set if some preset also supporting `"line"` geometry sets
-/// that exact key/value via `addTags`. Returns a JSON object shaped exactly
-/// like `AreaKeys::from_json` expects: key -> { excluded_value: true, ... }.
+/// Derive `area_keys.json` from upstream `presets.json`, replicating iD's
+/// `areaKeys()` (`modules/presets/index.js`): a key is an area key if some
+/// non-suggestion, non-replacement preset with `"area"` geometry has it as its
+/// *first* tag key (and it isn't in `AREA_IGNORE_KEYS`). A value is excluded
+/// if a `"line"`-capable preset sets that key/value via `addTags`. Shaped as
+/// `AreaKeys::from_json` expects: key -> { excluded_value: true, ... }.
 fn compute_area_keys(root: &Value) -> serde_json::Map<String, Value> {
     let obj = root
         .as_object()

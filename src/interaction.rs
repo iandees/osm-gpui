@@ -1,13 +1,9 @@
 //! Pure mouse-interaction state machine for the map view.
 //!
-//! [`Interaction`] is a single enum for click vs drag vs box-select vs
-//! move-drag, so illegal combinations (a box-select *and* a move-drag) cannot
-//! be represented, and the free functions in this module implement the
-//! decision tree as pure transitions over plain `(f32, f32)` points, testable
-//! without gpui event or context types. `MapViewer`'s gpui
-//! handlers are thin adapters: convert event coordinates, call these
-//! functions, and act on the result (hit-test, mutate layers, push undo,
-//! `cx.notify()`).
+//! [`Interaction`] is a single enum for click vs drag vs box-select vs move-drag, so illegal
+//! combinations cannot be represented. The free functions are pure transitions over plain
+//! `(f32, f32)` points, testable without gpui; `MapViewer`'s handlers are thin adapters around
+//! them.
 //!
 //! A movement of exactly the drag threshold counts as a drag (it starts a
 //! box-select or commits a move), not as a click. The machine tracks the left
@@ -16,9 +12,7 @@
 
 use crate::layers::LayerId;
 
-/// A screen-space point as a plain pair, mirroring `gpui::Point<Pixels>`
-/// after reducing each axis to `f32` — kept free of gpui types so this
-/// module can be unit tested without a gpui context.
+/// A screen-space point as a plain pair, free of gpui types so this module is testable.
 pub type Pt = (f32, f32);
 
 /// Minimum screen-pixel distance between a mouse-down and the current
@@ -99,10 +93,8 @@ impl Interaction {
 }
 
 /// Left-button mouse-down: a move-drag when the press hit the selection,
-/// else a pending click. `hit_move_targets` is the result of hit-testing the
-/// press against the current selection and resolving it via
-/// `resolve_move_targets` (both impure, done by the caller) — `Some` only
-/// when non-empty.
+/// else a pending click. `hit_move_targets` is the caller's hit test of the press against
+/// the selection, resolved via `resolve_move_targets`; `Some` only when non-empty.
 pub fn on_left_mouse_down(pos: Pt, hit_move_targets: Option<NodeMoveTargets>) -> Interaction {
     match hit_move_targets {
         Some(targets) => Interaction::MoveDrag { down: pos, targets },
@@ -154,9 +146,8 @@ pub enum Gesture {
     MoveCancelledAsClick { targets: NodeMoveTargets, at: Pt },
     /// A box-select was released: hit-test this (start, current) rect.
     BoxSelected { rect: (Pt, Pt) },
-    /// Nothing tracked (interaction was already `Idle`, or a `Pending`
-    /// press that moved past the threshold without ever becoming a
-    /// box-select — e.g. a right-button-only press).
+    /// Nothing tracked: already `Idle`, or a `Pending` press that moved past the threshold
+    /// without becoming a box-select.
     None,
 }
 
@@ -203,8 +194,7 @@ pub fn cancel_move_drag(interaction: &mut Interaction) -> Option<NodeMoveTargets
     }
 }
 
-/// A normalized axis-aligned rect: non-negative size, top-left origin,
-/// regardless of which corner `a`/`b` represent.
+/// A normalized axis-aligned rect: non-negative size, top-left origin.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -213,8 +203,7 @@ pub struct Rect {
     pub height: f32,
 }
 
-/// Normalize two arbitrary screen points into a rect with a top-left origin
-/// and non-negative size, regardless of drag direction.
+/// Normalize two screen points into a [`Rect`], regardless of drag direction.
 pub fn normalize_rect(a: Pt, b: Pt) -> Rect {
     let min_x = a.0.min(b.0);
     let max_x = a.0.max(b.0);
@@ -229,9 +218,7 @@ pub fn normalize_rect(a: Pt, b: Pt) -> Rect {
 }
 
 /// Deduplicate a sequence of (attribution text, optional link URL) pairs by
-/// text, keeping the first occurrence's URL and original order — e.g. two
-/// visible layers sharing an "© OpenStreetMap contributors" credit collapse
-/// to one entry.
+/// text, keeping the first occurrence's URL and original order.
 pub fn dedupe_attributions(
     items: impl IntoIterator<Item = (String, Option<String>)>,
 ) -> Vec<(String, Option<String>)> {

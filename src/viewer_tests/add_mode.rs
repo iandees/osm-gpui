@@ -76,11 +76,9 @@ fn second_click_snaps_and_folds_with_compound_undo(cx: &mut TestAppContext) {
                 vec![node_a.get(), node_b]
             );
 
-            // Undo reverses both mutations from that single click: the
-            // drawn way goes away entirely (it was created by this
-            // click), way 10 reverts, and node B is deleted — but node A
-            // (created by the *first* click, a separate undo entry) is
-            // untouched.
+            // Undo reverses both mutations of that click (the drawn way goes,
+            // way 10 reverts, node B is deleted); node A, from the first
+            // click's separate undo entry, stays.
             let action = view.undo_stack.undo().expect("expected an undo entry");
             view.apply_undo_action(&action, false);
             assert_eq!(way_nodes(view, layer_id, 10), vec![1, 2]);
@@ -131,15 +129,12 @@ fn ctrl_held_bypasses_both_node_and_way_snap(cx: &mut TestAppContext) {
                 .viewport
                 .geo_to_screen(LatLon::new(CENTER_LAT, CENTER_LON - 0.001));
 
-            // First click: a free node A, far from way 10 (Ctrl
-            // irrelevant here — nothing nearby to snap to).
+            // First click: a free node A, far from way 10.
             view.handle_add_click(point(px(50.0), px(50.0)), false);
             let node_a = view.add_progress().unwrap().last_node_id;
 
-            // Second click, Ctrl held, exactly on top of existing node 1:
-            // without Ctrl this would connect to node 1 (see the "click
-            // hits an existing node" path); with Ctrl it must create a
-            // brand-new independent node instead.
+            // Second click, Ctrl held, exactly on node 1: Ctrl creates a new
+            // independent node instead of connecting to it.
             view.handle_add_click(n1_screen, true);
             let node_b = view.add_progress().unwrap().last_node_id;
             assert_ne!(node_b.get(), 1, "Ctrl should not have connected to node 1");
@@ -149,9 +144,8 @@ fn ctrl_held_bypasses_both_node_and_way_snap(cx: &mut TestAppContext) {
                 "way 10 untouched"
             );
 
-            // Third click, Ctrl held, on way 10's line: without Ctrl this
-            // would snap into way 10 (as in the sibling tests above);
-            // with Ctrl it must stay a free node.
+            // Third click, Ctrl held, on way 10's line: stays a free node
+            // instead of snapping into the way.
             view.handle_add_click(point(px(400.0), px(300.0)), true);
             let node_c = view.add_progress().unwrap().last_node_id;
             assert_eq!(

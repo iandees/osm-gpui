@@ -222,7 +222,6 @@ pub(crate) fn add_osm_layer(view: &mut MapViewer, name: &str, data: OsmData) -> 
     id
 }
 
-/// An OSM data set with nothing in it.
 pub(crate) fn empty_data() -> OsmData {
     Build::new().done()
 }
@@ -263,7 +262,6 @@ pub(crate) fn with_session(
     with_session_in(cx, data, EditMode::Select, f);
 }
 
-/// The editable layer `layer` of `view`.
 pub(crate) fn editable_layer(view: &MapViewer, layer: LayerId) -> &dyn EditableLayer {
     view.layer_manager
         .find_layer(layer)
@@ -272,7 +270,6 @@ pub(crate) fn editable_layer(view: &MapViewer, layer: LayerId) -> &dyn EditableL
         .unwrap()
 }
 
-/// The editable layer `layer` of `view`, mutably.
 pub(crate) fn editable_layer_mut(view: &mut MapViewer, layer: LayerId) -> &mut dyn EditableLayer {
     view.layer_manager
         .find_layer_mut(layer)
@@ -297,7 +294,6 @@ pub(crate) fn sorted_tags(
         .map(|tags| tags.to_sorted_vec())
 }
 
-/// The ids of the ways in `layer` that use node `node`.
 pub(crate) fn ways_using_node(view: &MapViewer, layer: LayerId, node: i64) -> Vec<i64> {
     editable_layer(view, layer)
         .ways_using_node(NodeId(node))
@@ -344,7 +340,6 @@ pub(crate) fn select_features(view: &mut MapViewer, layer: LayerId, items: &[(Fe
     view.set_selection(list);
 }
 
-/// The text of the status bar message, if any.
 pub(crate) fn status_message(view: &MapViewer) -> Option<&str> {
     view.status_message.as_ref().map(|(m, _)| m.as_str())
 }
@@ -361,14 +356,12 @@ pub(crate) fn redo_step(view: &mut MapViewer) {
     view.apply_undo_action(&action, true);
 }
 
-/// The node ids of way `way` in `layer`.
 pub(crate) fn way_node_ids(view: &MapViewer, layer: LayerId, way: i64) -> Option<Vec<i64>> {
     editable_layer(view, layer)
         .way_node_ids(WayId(way))
         .map(|nodes| NodeId::to_raw_vec(&nodes))
 }
 
-/// The position of node `id` in `layer`.
 pub(crate) fn node_lat_lon(
     view: &MapViewer,
     layer: LayerId,

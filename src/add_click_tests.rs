@@ -88,9 +88,8 @@ fn is_modified(view: &MapViewer, layer: LayerId) -> bool {
         .is_modified()
 }
 
-/// The screen position of the data's centre. The test window is laid out
-/// (and the viewport resized) after the first update, so positions are always
-/// taken relative to this rather than as absolute pixels.
+/// The screen position of the data's centre. The viewport is resized after the first update, so
+/// positions are relative to this, not absolute pixels.
 fn center(view: &MapViewer) -> gpui::Point<gpui::Pixels> {
     view.viewport.geo_to_screen(LatLon::new(LAT, LON))
 }

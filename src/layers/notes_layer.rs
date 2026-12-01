@@ -1,10 +1,9 @@
 //! The Notes layer: OSM notes drawn as small pin markers above the data.
 //!
-//! Notes are not OSM data. This layer is not editable, never modified, has no
-//! upload diff, no export and no autosave snapshot, so it cannot reach pending
-//! edits, the upload, autosave, the validator or search (which all work from
-//! `as_editable`/`is_modified`/`autosave_snapshot`); its pins are found by
-//! `MapLayer::hit_test_point` here and by nothing else.
+//! Notes are not OSM data. This layer is not editable, never modified, and has
+//! no upload diff, export or autosave snapshot, so it never reaches the upload,
+//! autosave, the validator or search. Its pins are found only by
+//! `MapLayer::hit_test_point`.
 
 use gpui::{AnyElement, Bounds, Pixels, Point, Window};
 

@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-/// HTTP method used by a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
@@ -197,14 +196,11 @@ pub fn default_client() -> std::sync::Arc<dyn HttpClient> {
         .unwrap_or_else(|| std::sync::Arc::new(OfflineClient))
 }
 
-/// Cap on how much of an *error* response body is read into memory: error pages are
-/// occasionally large HTML documents and the body is only ever used for diagnostics.
-/// Successful responses (tile bytes, OSM XML, JSON) are read in full.
+/// Cap on how much of an *error* response body is read; it is only used for diagnostics.
+/// Successful responses are read in full.
 const MAX_ERROR_BODY_BYTES: u64 = 16 * 1024;
 
-/// Production `HttpClient` backed by `ureq`. Sends the app-wide User-Agent
-/// (`crate::USER_AGENT`) on every request so all outgoing HTTP identifies itself
-/// consistently regardless of which module made the request.
+/// Production `HttpClient` backed by `ureq`. Sends `crate::USER_AGENT` on every request.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct UreqClient;
 

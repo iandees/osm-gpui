@@ -51,10 +51,8 @@ fn remove_node_drops_it_from_data_and_index() {
 fn add_way_creates_closed_building_way_and_is_hit_testable() {
     let mut layer = OsmLayer::new(LayerId(1));
     let viewport = viewport_centered_on(40.0, -74.0);
-    // Straddle the viewport center rather than placing a node exactly on
-    // it (as `hit_test_falls_through_to_way` also does): `hit_test`
-    // returns node hits before even considering ways, so a node sitting
-    // exactly at the click point would shadow the way we're testing.
+    // Straddle the viewport center: `hit_test` returns node hits before
+    // ways, so a node at the click point would shadow the way under test.
     let n1 = layer.add_node(LatLon::new(40.0, -74.001));
     let n2 = layer.add_node(LatLon::new(40.0, -73.999));
     let way_id = layer.add_way(vec![n1, n2, n1], Tags::from([("building", "yes")]));

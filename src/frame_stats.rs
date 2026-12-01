@@ -1,12 +1,8 @@
 //! Opt-in timing statistics for the render path and the edit-time caches.
 //!
-//! Off by default and free when off: [`start`] returns `None` after a single
-//! relaxed-atomic-style `OnceLock` read and [`lap`] does nothing for `None`.
-//! Set `OSM_GPUI_FRAME_STATS=1` to collect. Samples accumulate per phase name
-//! until [`report`] prints (and clears) them: one line per phase with sample
-//! count, min, median, p95, max and mean in milliseconds. The script harness
-//! calls it from the `frame_stats LABEL` op, so each section of a benchmark
-//! script gets its own table.
+//! Off by default and free when off: [`start`] returns `None` after one `OnceLock` read and
+//! [`lap`] does nothing for `None`. Set `OSM_GPUI_FRAME_STATS=1` to collect. Samples accumulate
+//! per phase until [`report`] prints and clears them (the script harness's `frame_stats LABEL` op).
 //!
 //! These are CPU-side wall-clock timings of the code that records draw
 //! commands. GPU rasterisation and presentation are not covered.

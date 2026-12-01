@@ -1,13 +1,10 @@
 //! Pacing for animation frames.
 //!
-//! `Window::request_animation_frame` asks for a frame as soon as the current
-//! one is done, and frames are not tied to the display's refresh: a fade or a
-//! label settle that asks every frame got drawn about 2000 times a second
-//! (measured while panning), flooding the GPU and the compositor with frames
-//! nobody can see. [`request_frame`] is the same request, but no more often
-//! than [`MIN_INTERVAL`] (about 120 a second); a request that comes sooner is
-//! held back until the interval is up, so an animation still gets its last
-//! frame.
+//! `Window::request_animation_frame` is not tied to the display's refresh: an
+//! animation that asks every frame got drawn about 2000 times a second.
+//! [`request_frame`] is the same request, at most once per [`MIN_INTERVAL`];
+//! a request that comes sooner is held back, so an animation still gets its
+//! last frame.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

@@ -17,11 +17,9 @@ use gpui_component::{
 use crate::ui::style::muted_text_size;
 
 /// A modal dialog the host (`MapViewer::render`) keeps focused while it is
-/// open. Dialogs focus themselves when built, but something can take the
-/// focus back before the next frame: choosing an item of the in-window menu
-/// bar restores focus to whatever held it before the menu opened. The host
-/// then calls [`ModalDialog::initial_focus`] again, so Escape, Enter, Tab and
-/// typing reach the dialog however it was opened.
+/// open. Something can take focus back before the next frame (the in-window
+/// menu bar restores focus to its previous holder), so the host calls
+/// [`ModalDialog::initial_focus`] again to keep keys reaching the dialog.
 pub trait ModalDialog: gpui::Focusable {
     /// The handle that holds focus when the dialog opens: the dialog's own
     /// handle by default, or its first text field.
@@ -296,11 +294,10 @@ pub fn move_selection(selected: usize, count: usize, key: &str) -> Option<usize>
 /// Classify a key-down event's key as [`ModalKey::Escape`],
 /// [`ModalKey::Enter`], or [`ModalKey::Other`].
 ///
-/// Each dialog defines its own tiny `on_key_down` rather than sharing one
-/// dispatcher parameterized by cancel/submit callbacks: `cx.listener`
-/// closures each capture `&mut Self` uniquely, so passing both a cancel and
-/// a confirm closure to one shared function would need two simultaneous
-/// mutable borrows of `self`. Only the key classification is shared.
+/// Each dialog defines its own `on_key_down` rather than sharing a dispatcher
+/// with cancel/confirm callbacks: two `cx.listener` closures would need two
+/// simultaneous mutable borrows of `self`. Only the key classification is
+/// shared.
 pub fn classify_key(ev: &KeyDownEvent) -> ModalKey {
     match ev.keystroke.key.as_str() {
         "escape" => ModalKey::Escape,

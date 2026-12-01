@@ -1182,14 +1182,10 @@ fn simplify_pins(
         .collect()
 }
 
-/// Simplify Way: drop the vertices of each selected way that sit within the
-/// tolerance (default `geometry::SIMPLIFY_TOLERANCE_M`) of the line through
-/// their neighbours (Douglas-Peucker). A vertex stays if it is an end node,
-/// shared with another way, tagged, or a relation member, or if dropping it
-/// would leave a closed way under 4 entries. The dropped nodes were used by
-/// nothing else, so they are deleted. One undo step: the way edits come first,
-/// then the node deletions. The tolerance is the "Simplify Way tolerance"
-/// setting, read on every run.
+/// Simplify Way: Douglas-Peucker-drop the vertices of each selected way within the "Simplify Way
+/// tolerance" setting (read on every run) of the line through their neighbours, keeping those
+/// `simplify_pins` marks and enough for a closed way to keep 4 entries. Dropped nodes are deleted.
+/// One undo step: the way edits, then the node deletions.
 fn apply_simplify(
     layers: &mut LayerManager,
     selection: &[FeatureRef],
@@ -1979,15 +1975,11 @@ fn apply_separate(
     separate_node(layers, selection, active, false)
 }
 
-/// Unjoin Node from Way: the selected way gets a fresh untagged node at the
-/// same spot in place of the selected node (at every place the way uses it),
-/// so the other ways keep the original, which also keeps its tags and
-/// relation memberships. It is Disconnect with a way selected, with two
-/// differences: the way must be named, and the node must be a vertex of it,
-/// not an end node of an open way (an end node is where the way stops, so
-/// there is nothing to pull it away from; Disconnect still handles that
-/// case). A node only this way uses is refused as well. The turn restriction
-/// guard is Disconnect's. One undo step: the new node, then the modified way.
+/// Unjoin Node from Way: the selected way gets a fresh untagged node at the same spot in place of
+/// the selected node, so the other ways keep the original with its tags and relation memberships.
+/// Like Disconnect with a way selected, except the node must be an inner vertex of the way (not an
+/// end node of an open way) and used by another way too. One undo step: the new node, then the
+/// modified way.
 fn apply_unjoin(
     layers: &mut LayerManager,
     selection: &[FeatureRef],
@@ -2598,20 +2590,14 @@ fn segment_plan(
     }
 }
 
-/// Delete Way Segment: the way is cut at the segment between the two selected
-/// nodes and the segment is thrown away. An open way becomes the part before
-/// and the part after (the original way keeps the longer one and its id; the
-/// other becomes a new way with a copy of the tags); a segment at an end just
-/// shortens the way; a closed way is opened there. Relations follow
-/// `relations::split_members` exactly as for Split Way (the piece that is
-/// thrown away is removed from them again, and a turn restriction that can't
-/// tell which half to follow refuses). A node of the segment that no remaining piece uses is deleted
-/// when it is untagged, in no other way and no relation. Refused when the
-/// nodes are not adjacent in exactly one way, when the way runs along the
-/// segment twice, when nothing but the segment would be left (delete the
-/// way instead), when a relation would grow past the member limit, and when a
-/// turn restriction would lose its way. One undo step: new way, the original's
-/// nodes, relation members, deleted nodes.
+/// Delete Way Segment: cut the way at the segment between the two selected nodes and throw the
+/// segment away. An open way splits in two (the original keeps the longer part and its id); a
+/// segment at an end just shortens it; a closed way is opened there. Relations follow
+/// `relations::split_members` as for Split Way, minus the discarded piece. A segment node no
+/// remaining piece uses is deleted if untagged and in no other way or relation. Refused when the
+/// nodes are not adjacent in exactly one way, the way runs along the segment twice, nothing else
+/// would be left, a relation would exceed the member limit, or a turn restriction would lose its
+/// way. One undo step: new way, the original's nodes, relation members, deleted nodes.
 fn apply_delete_segment(
     layers: &mut LayerManager,
     selection: &[FeatureRef],
@@ -2784,12 +2770,6 @@ fn merge_nodes_in(
     nodes
 }
 
-/// Merge the selected nodes into one (JOSM "Merge Nodes"). See
-/// `topology::plan_merge_nodes` for the survivor, tag, way-rewrite and refusal
-/// rules. Relations that have a removed node as a member get the survivor
-/// instead (see `relations::merge_node_members`). One undo step: the
-/// survivor's added tags, the rewritten ways, the relations' new member lists,
-/// then the deletion of the other nodes.
 /// One new shared node: where way `a` and way `b` (indices into the plan's
 /// ways) cross.
 struct PlannedJunction {
@@ -2933,6 +2913,12 @@ fn apply_create_junction(
     })
 }
 
+/// Merge the selected nodes into one (JOSM "Merge Nodes"). See
+/// `topology::plan_merge_nodes` for the survivor, tag, way-rewrite and refusal
+/// rules. Relations that have a removed node as a member get the survivor
+/// instead (see `relations::merge_node_members`). One undo step: the
+/// survivor's added tags, the rewritten ways, the relations' new member lists,
+/// then the deletion of the other nodes.
 pub(crate) fn apply_merge(
     layers: &mut LayerManager,
     selection: &[FeatureRef],
@@ -3050,12 +3036,10 @@ fn join_node_way_target(
 }
 
 /// Insert `node` into `way` as a new vertex, moving it onto the way's line.
-/// `segment` picks the segment (the one starting at that index); `None`
-/// takes the nearest. `drop_at` is where the node is being put when that is not
-/// where the layer still has it (a drag is only a preview until it is
-/// released); the node goes to the nearest point of the segment to it, and the
-/// undo move starts from the node's stored position. Used by Join Node to Way
-/// and by snapping on a drag.
+/// `segment` picks the segment starting at that index; `None` takes the nearest. `drop_at` is the
+/// drop point during a drag, where the layer still holds the old position: the node goes to the
+/// nearest point of the segment to it, and the undo move starts from the stored position. Used by
+/// Join Node to Way and by snapping on a drag.
 ///
 /// Checks the way-size limit and that the node is not already in the way, and
 /// changes nothing on refusal. Returns the recorded ops (a move, then the way's
@@ -6757,8 +6741,8 @@ mod tests {
 
     // -- server size limits (default limits: 2,000 way nodes, 32,000 members) --
 
-    /// Way 100 reshaped to `len` nodes that start at node 1 and end at node 3
-    /// (the node it shares with way 101), the middle alternating nodes 2 and 1 (no node twice in a row).
+    /// Way 100 reshaped to `len` nodes from node 1 to node 3 (shared with way 101), the middle
+    /// alternating nodes 2 and 1.
     fn long_way_100(n: &mut Net, len: usize) {
         let mut nodes = vec![1];
         nodes.extend((0..len - 2).map(|i| if i % 2 == 0 { 2 } else { 1 }));

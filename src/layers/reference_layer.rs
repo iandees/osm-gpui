@@ -577,7 +577,7 @@ mod tests {
                 .map(|(c, _)| *c)
                 .collect()
         };
-        // Casing under an opaque magenta line, as before styles.
+        // Casing under an opaque magenta line.
         assert_eq!(colors(&layer), vec![CASING, GPX_LINE]);
         assert_eq!(Style::of(Format::Gpx, layer.trace_style()).line_hw, LINE_HW);
         layer.set_trace_style(TraceStyle {

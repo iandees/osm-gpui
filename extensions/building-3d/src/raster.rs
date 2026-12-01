@@ -79,7 +79,7 @@ pub fn draw(frame: &mut Frame, mesh: &Mesh, view_proj: Mat4) {
         let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
         let (c0, c1, c2) = (clip[i0], clip[i1], clip[i2]);
         // Whole-triangle near rejection (the camera frames the scene from
-        // outside it, so partial clipping is rare; fine for a timing spike).
+        // outside it, so partial clipping is rare).
         if c0.w <= 0.01 || c1.w <= 0.01 || c2.w <= 0.01 {
             continue;
         }

@@ -218,10 +218,8 @@ fn find_opened_from_the_menu_gets_focus_in_its_query_field(cx: &mut TestAppConte
             assert!(query.is_focused(window), "typing reaches the query");
             // Focus already inside: left alone.
             assert!(!view.keep_dialog_focus(window, cx));
-            // Close it again so the window can be drawn at the end of
-            // this update. The Escape keystroke can't be sent either (it
-            // draws): the delete-layer test above covers the keystroke,
-            // the script run covers Find's.
+            // Close it again so the window can be drawn at the end of this
+            // update (an Escape keystroke would draw too).
             view.dialogs.find_dialog = None;
         })
         .unwrap();

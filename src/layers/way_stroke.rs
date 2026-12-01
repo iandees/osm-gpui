@@ -6,14 +6,10 @@
 //! are built by hand here, with the same budget in mind: a bend costs no
 //! extra vertices when it can be mitered.
 //!
-//! * Joins. Each segment is a quad. With joins on, the quads of two
-//!   neighbouring segments share the same end edge, running through the
-//!   vertex along the bisector (a miter), so the outside of the bend is
-//!   filled and the inside does not overlap: no extra triangles at all. Where
-//!   a miter is not possible (the bend is sharper than `MITER_LIMIT` allows,
-//!   or a neighbouring segment is too short for the inner corner) the quads
-//!   end flat and a bevel triangle fills the outside instead; a bend of
-//!   almost 180 degrees gets a round cap on its tip.
+//! * Joins. Each segment is a quad. Neighbouring quads share an end edge along the bisector (a
+//!   miter), with no extra triangles. Where a miter isn't possible (past `MITER_LIMIT`, or a
+//!   segment too short for the inner corner) the quads end flat and a bevel triangle fills the
+//!   outside; a near-180-degree bend gets a round cap on its tip.
 //! * Caps. The first and last vertex of an open polyline get a round cap, a
 //!   half-disc of 2 to 4 triangles. A closed polyline (first point equal to
 //!   the last) is joined at the closing vertex and has no caps.
@@ -34,10 +30,8 @@ pub type Pt = (f32, f32);
 /// a hairline is under a pixel.
 pub const JOIN_MIN_WIDTH_PX: f32 = 1.5;
 
-/// Ways drawn narrower than this get no end caps (on any of their layers:
-/// an even outline needs the caps of the stroke and its casing together).
-/// A cap on a hairline is under two pixels long, and caps are the one part of
-/// a stroke that costs vertices.
+/// Ways drawn narrower than this get no end caps on any layer (an even outline needs the stroke's
+/// and casing's caps together). A hairline cap is under two pixels and caps cost vertices.
 pub const CAP_MIN_WIDTH_PX: f32 = 2.0;
 
 /// Ways whose bounding box is smaller than this many pixels across get

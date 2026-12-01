@@ -226,10 +226,8 @@ impl ChangesetHints {
         self.comment.is_none() && self.source.is_none() && self.hashtags.is_empty()
     }
 
-    /// The comment with the hashtags it does not already contain added at
-    /// the end, which is how the upload dialog's comment field carries them
-    /// (the `hashtags` tag is made from the comment). `None` when there is
-    /// neither.
+    /// The comment with any hashtags it lacks appended, as the upload dialog's comment field
+    /// carries them. `None` when there is neither.
     pub fn comment_with_hashtags(&self) -> Option<String> {
         let mut comment = self.comment.clone().unwrap_or_default();
         for tag in &self.hashtags {

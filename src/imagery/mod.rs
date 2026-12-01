@@ -126,9 +126,7 @@ pub fn fetch_and_cache(client: &dyn crate::http::HttpClient) -> anyhow::Result<S
     }
 }
 
-/// Write `body` to `path` atomically by writing to a sibling temp file first
-/// and renaming into place (rename is atomic on POSIX filesystems). See
-/// `crate::persist::write_atomic` for the shared implementation.
+/// Write `body` to `path` atomically (temp file, then rename); see `crate::persist::write_atomic`.
 fn write_cache_atomic(path: &Path, body: &str) -> std::io::Result<()> {
     crate::persist::write_atomic(path, body.as_bytes(), crate::persist::WriteOpts::default())
 }
@@ -149,9 +147,8 @@ fn read_fresh_cache(path: &PathBuf) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
-/// `GET` the ELI GeoJSON with a small bounded retry on transport errors and
-/// retryable HTTP status codes (see `crate::is_retryable_status`). Other 4xx
-/// responses are returned immediately since retrying won't help.
+/// `GET` the ELI GeoJSON, retrying a few times on transport errors and
+/// `crate::is_retryable_status` codes.
 fn download_with(client: &dyn crate::http::HttpClient) -> anyhow::Result<String> {
     let req = crate::http::HttpRequest::get(ELI_URL);
     let resp = crate::http::fetch_with_retries(client, &req, &crate::http::RetryPolicy::standard())
@@ -247,11 +244,8 @@ fn parse_feature(feature: &serde_json::Value) -> Option<ImageryEntry> {
     })
 }
 
-/// Parse the ELI `properties.attribution` value into an `AttributionInfo`.
-/// Per the ELI schema this is usually an object `{"text": ..., "url": ...}`,
-/// but some entries (or older schema versions) use a plain string instead.
-/// Returns `None` if the value is present but not usable, rather than
-/// failing the whole feature parse.
+/// Parse the ELI `properties.attribution` value: usually `{"text": ..., "url": ...}`, sometimes
+/// a plain string. `None` if unusable, rather than failing the whole feature.
 fn parse_attribution(value: &serde_json::Value) -> Option<AttributionInfo> {
     if let Some(text) = value.as_str() {
         let text = text.trim();
@@ -360,9 +354,8 @@ fn point_in_ring(at: LatLon, ring: &[LatLon]) -> bool {
     inside
 }
 
-/// Return the subset of entries visible for the given viewport center, sorted
-/// `best`-first and then alphabetically by name. Caller should treat the
-/// list's order as display order. The list is capped to avoid an unusable menu.
+/// The entries covering the viewport center, in display order (`best` first, then by name),
+/// capped to keep the menu usable.
 pub fn entries_for_viewport(all: &[ImageryEntry], center: LatLon) -> Vec<ImageryEntry> {
     let mut matched: Vec<ImageryEntry> = all.iter().filter(|e| e.covers(center)).cloned().collect();
 

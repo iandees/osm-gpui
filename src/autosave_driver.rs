@@ -39,10 +39,8 @@ pub(crate) fn finish_clean() {
     }
 }
 
-/// Where a layer's data came from, as far as the app knows. Layers carry
-/// no such identity themselves (the app uploads whatever it holds to
-/// whichever server is selected when the user uploads), so this record
-/// exists for the autosave manifest and the restore dialog's warning.
+/// Where a layer's data came from, for the autosave manifest and the restore
+/// dialog's warning (layers carry no such identity themselves).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LayerOrigin {
     /// The API server a download came from; `None` for a layer loaded from a
@@ -102,9 +100,8 @@ impl MarkerWrite {
     }
 
     /// The server just opened the changeset: rewrite the marker with its id,
-    /// before the request that may be lost is answered. Plain file writes
-    /// behind an `Arc<Session>`, so it runs on the upload's worker thread,
-    /// where the phase callback fires.
+    /// before the request that may be lost is answered. Runs on the upload's
+    /// worker thread, where the phase callback fires.
     pub(crate) fn record_changeset(&self, changeset_id: u64) {
         MarkerWrite {
             session: self.session.clone(),
@@ -246,9 +243,8 @@ impl MapViewer {
     }
 
     /// Once a second: write whichever layers are due (see `Tracker`). Cheap
-    /// when nothing changed: a revision comparison per layer. The writes
-    /// themselves, diff and serialization included, run on the background
-    /// executor from a snapshot that shares the layer's data.
+    /// when nothing changed; the writes run on the background executor from
+    /// a snapshot that shares the layer's data.
     pub(crate) fn autosave_tick(&mut self, cx: &mut Context<Self>) {
         let Some(state) = self.autosave.as_mut() else {
             return;
@@ -332,9 +328,7 @@ impl MapViewer {
     /// Record, durably and before the first request of a changeset is sent,
     /// that an upload is in flight. Returns the write for the caller to run
     /// on a background thread ahead of the request; `None` where autosave is
-    /// off (scripted runs and tests without a directory, or switched off in
-    /// Settings). Starting an upload is also the user acting on a restored
-    /// session's warning, so that warning ends here.
+    /// off. Starting an upload also ends a restored session's warning.
     pub(crate) fn upload_marker_prepare(&mut self, marker: UploadMarker) -> Option<MarkerWrite> {
         let state = self.autosave.as_mut()?;
         if state.broken || !settings_store::snapshot().autosave {
@@ -485,9 +479,8 @@ impl MapViewer {
         self.release_upload_marker_if_settled();
     }
 
-    /// Write every layer's autosave at the next opportunity (now), whatever
-    /// the timers say. Used right after a changeset is applied locally, so
-    /// the autosave never lags behind what the server has accepted.
+    /// Write every layer's autosave now, whatever the timers say, so it never
+    /// lags behind what the server has accepted.
     pub(crate) fn autosave_now(&mut self, cx: &mut Context<Self>) {
         let Some(state) = self.autosave.as_mut() else {
             return;

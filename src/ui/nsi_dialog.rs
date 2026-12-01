@@ -61,9 +61,8 @@ impl NsiPresetDialog {
         }
     }
 
-    /// Current search results for whatever's typed in the query box, cloned
-    /// out of the global index so the dialog doesn't hold onto the Arc's
-    /// borrow across renders.
+    /// Search results for the query box, cloned so the dialog doesn't hold
+    /// the global index's borrow across renders.
     fn results(&self, cx: &Context<Self>) -> Vec<NsiEntry> {
         let text = self.query.read(cx).value().to_string();
         Catalogue::bundled().search_brands(&text, MAX_RESULTS)

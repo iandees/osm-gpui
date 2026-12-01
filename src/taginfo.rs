@@ -38,8 +38,8 @@ pub const FIXTURE_ENV: &str = "OSM_GPUI_TAGINFO_FIXTURE";
 
 /// A routing rule that answers every taginfo request from `fixture`: the first
 /// entry whose key occurs in the request URL supplies the `data` array, and a
-/// request no entry matches gets a 404. It answers by URL text rather than by
-/// a URL prefix, so it is a custom handler instead of a fixtures-manifest rule.
+/// request no entry matches gets a 404. (Matching on URL text, not a prefix, is
+/// why this isn't a fixtures-manifest rule.)
 pub fn fixture_rule(fixture: serde_json::Value) -> crate::http::Rule {
     use crate::http::{HttpResponse, RouteHandler, RouteMatch, Rule};
     Rule {
@@ -292,12 +292,10 @@ pub enum Target {
 /// `None` when nothing may be sent: the setting is off, the text is too
 /// short or odd, or (for a value) the key holds free text.
 ///
-/// `key` is the row's key (only used for values). `related` is the
-/// feature's `primary_tag`: while a key input holds too little text for a
-/// key lookup, the keys that go with that tag are looked up instead. This is
-/// the single gate every request goes through. `object` limits the lookups
-/// that support it (related and popular keys, values) to that kind of OSM
-/// object; the typed-key search cannot be limited.
+/// This is the single gate every request goes through. `key` is the row's key
+/// (values only). `related` is the feature's `primary_tag`, whose related keys
+/// are looked up while a key input holds too little text. `object` limits the
+/// lookups that support it to that kind of OSM object (not typed-key search).
 pub fn plan(
     enabled: bool,
     target: Target,

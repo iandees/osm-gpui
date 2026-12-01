@@ -113,12 +113,10 @@ pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: 
 impl MapViewer {
     /// Add mode: place a node, or extend/connect the in-progress way. See
     /// docs/superpowers/specs/2026-07-07-mode-selector-design.md "Add mode"
-    /// and docs/superpowers/specs/2026-07-08-add-mode-snap-to-way-design.md
-    /// for the snap-to-way behavior. `ctrl_held` (true when a snapping-off
-    /// modifier, Alt or Ctrl, is held; see `osm_gpui::snap`) bypasses both
-    /// snapping onto a nearby existing node and onto a nearby way's line
-    /// geometry, always producing a fully independent node. Only targets
-    /// `osm_gpui::snap::may_snap` allows for the way being drawn qualify.
+    /// and docs/superpowers/specs/2026-07-08-add-mode-snap-to-way-design.md.
+    /// `ctrl_held` (a snapping-off modifier is held) disables all snapping, so
+    /// the node is fully independent. Only targets `osm_gpui::snap::may_snap`
+    /// allows for the way being drawn qualify.
     pub(crate) fn handle_add_click(
         &mut self,
         screen_pt: gpui::Point<gpui::Pixels>,
@@ -404,13 +402,11 @@ impl MapViewer {
             .is_some_and(|nodes| nodes.len() < 3 && nodes.iter().copied().any(near))
     }
 
-    /// Shared by the "continue clicking" and "connect to existing feature"
-    /// paths: start a new 2-node way if none exists yet, or extend the
-    /// existing one, pushing one undo step for the whole click. Returns the
-    /// way id (new or existing). `node_ops` are the ops that made `node_id`
-    /// for this click (empty for an existing node the user clicked to
-    /// connect, which undo must therefore leave alone); `snap` is the way the
-    /// node was spliced into, if any.
+    /// Start a new 2-node way if none exists yet, or extend the existing one,
+    /// pushing one undo step for the whole click. Returns the way id.
+    /// `node_ops` are the ops that made `node_id` for this click (empty for an
+    /// existing node, which undo must leave alone); `snap` is the way the node
+    /// was spliced into, if any.
     pub(crate) fn add_extend_or_start_way(
         &mut self,
         layer_id: LayerId,

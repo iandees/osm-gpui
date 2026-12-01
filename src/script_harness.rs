@@ -23,12 +23,9 @@ use crate::MapViewer;
 pub(crate) static SCRIPT_ACTIVE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// True for the whole process when it was launched with `--script`. Set in
-/// `main` before the window exists (unlike `SCRIPT_ACTIVE`, which the
-/// runner thread flips on a little later and off again when it finishes),
-/// so window setup can ask it. Scripted runs lay the window out from
-/// defaults rather than the user's saved preferences, so that click
-/// coordinates and captures are the same on every machine.
+/// True for the whole process when launched with `--script`. Set in `main` before the window
+/// exists (unlike `SCRIPT_ACTIVE`), so window setup can lay out from defaults rather than saved
+/// preferences, keeping click coordinates and captures the same on every machine.
 pub(crate) static SCRIPT_MODE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -36,24 +33,13 @@ pub(crate) fn script_mode() -> bool {
     SCRIPT_MODE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-// Script commands travel from the background runner thread to the gpui main
-// thread.
+// The runner thread (so `wait_frame` can sleep without blocking gpui) can't hold `AsyncApp`,
+// which is not `Send`. It enqueues `ScriptCommand`s in a mutex-protected slot and waits on a
+// condvar; `MapViewer::render` drains and processes them each frame, then signals completion.
+// A second condvar signals each rendered frame for `wait_frame`.
 //
-// The script runner runs on a background thread (so `std::thread::sleep` in
-// `wait_frame` does not block the gpui event loop). It cannot hold `AsyncApp`
-// because that type uses `Rc`-internals and is not `Send`.
-//
-// Instead the runner enqueues `ScriptCommand` values into a mutex-protected
-// queue and waits for the main thread to execute them (signalled via a condvar).
-//
-// MapViewer's render fn drains this queue each frame and processes the commands
-// directly, then signals completion. A second condvar signals "a frame was
-// rendered" so `wait_frame` can wake up.
-//
-// Frames normally come from the platform, but it stops sending them to a
-// window that cannot be seen, so `spawn_frame_watchdog` draws the window
-// itself when they stop; and the runner gives up with an error, rather than
-// waiting forever, if no frame comes for `FRAME_TIMEOUT`.
+// The platform stops sending frames to a window that can't be seen, so `spawn_frame_watchdog`
+// draws it itself, and the runner fails if no frame comes for `FRAME_TIMEOUT`.
 
 #[derive(Debug)]
 pub(crate) enum ScriptCommand {
@@ -99,10 +85,8 @@ pub(crate) enum ScriptCommand {
     Capture {
         path: std::path::PathBuf,
     },
-    /// Add a parsed OSM dataset as a new layer (parsing itself happens on
-    /// the runner thread, before this is submitted — see `load_osm` below).
-    /// The data and the file's recorded pending edits are boxed to keep
-    /// this enum small.
+    /// Add an OSM dataset (parsed on the runner thread) as a new layer. Boxed to keep this
+    /// enum small.
     LoadOsm {
         name: String,
         loaded: Box<(OsmData, osm_gpui::osm::FileEdits)>,
@@ -197,11 +181,9 @@ fn fail_run_on_frame_timeout(message: &str) -> ! {
 
 /// Decides when the harness has to draw the window itself.
 ///
-/// Script commands are processed in `MapViewer::render`, and the platform
-/// only asks for frames while the window can be seen: macOS stops a window's
-/// display link once it is fully covered, minimised or on another Space, and
-/// then nothing renders and the runner waits forever. The watchdog notices
-/// that no frame has been drawn for `stall` and says to draw one.
+/// Script commands are processed in `MapViewer::render`, but macOS stops a window's display link
+/// once it is covered, minimised or on another Space, so nothing would render. The watchdog says
+/// to draw when no frame has been drawn for `stall`.
 #[derive(Debug)]
 pub(crate) struct FrameWatchdog {
     last_count: u64,
@@ -348,13 +330,11 @@ impl ScriptBus {
         }
     }
 
-    /// How many frames have been rendered so far.
     pub(crate) fn frames(&self) -> u64 {
         *self.frame_count.lock().unwrap()
     }
 
-    /// Called by MapViewer::render to drain and process the pending command.
-    /// Returns the command if any was pending (caller processes it).
+    /// Called by MapViewer::render to take the pending command, if any.
     fn take_pending(&self) -> Option<ScriptCommand> {
         self.pending.lock().unwrap().take()
     }
@@ -590,14 +570,9 @@ impl MapViewer {
                     let click_count = count as usize;
                     let modifiers = script_modifiers(mods);
                     let position = self.script_window_point(at);
-                    // Dispatching synchronously here would double-lease `self`:
-                    // we're already inside `MapViewer::render`'s entity update,
-                    // and any `.on_mouse_down`/`.on_click` listener belonging to
-                    // this same view calls `weak_entity.update(cx, ...)`, which
-                    // panics ("cannot update ... while it is already being
-                    // updated"). `Window::defer` runs the closure at the end of
-                    // the current effect cycle, after this entity is returned to
-                    // the app, avoiding the re-entrant lease.
+                    // Deferred: we're inside `MapViewer::render`'s entity update, and this
+                    // view's own mouse listeners call `weak_entity.update`, which panics on
+                    // a re-entrant lease. `Window::defer` runs after the entity is returned.
                     window.defer(cx, move |window, cx| {
                         let down = MouseDownEvent {
                             button: btn,
@@ -777,30 +752,20 @@ impl MapViewer {
                             let data = json.and_then(|j| serde_json::from_str(&j).ok());
                             match cx.build_action(&qualified, data) {
                                 Ok(action) => {
-                                    // Asked now, in the frame the runner is
-                                    // waiting on, so a missing handler can
-                                    // fail the op; the dispatch itself must
-                                    // wait. Window handlers are looked up on
-                                    // the last rendered frame; the app-level
-                                    // check adds global handlers (it cannot
-                                    // see this window while it is leased).
+                                    // Checked now so a missing handler fails the op;
+                                    // the dispatch itself must wait. The app-level
+                                    // check adds global handlers (it can't see this
+                                    // leased window).
                                     if !window.is_action_available(action.as_ref(), cx)
                                         && !cx.is_action_available(action.as_ref())
                                     {
                                         Err(unhandled_message(&qualified))
                                     } else {
-                                        // `App::dispatch_action`, deferred until this
-                                        // render's window lease is released, is the call
-                                        // the macOS menu bar makes: it dispatches to the
-                                        // active window's focused element (and on to the
-                                        // global handlers).
-                                        //
-                                        // That needs an active window. A scripted run
-                                        // can lose it (a Keychain prompt or another
-                                        // app comes to the front), and then
-                                        // window-scoped handlers such as Select All
-                                        // would never see the action, so in that case
-                                        // it is sent to this window directly.
+                                        // `App::dispatch_action` is what the macOS menu
+                                        // bar calls, but it needs an active window. A
+                                        // scripted run can lose it (e.g. a Keychain
+                                        // prompt), and window-scoped handlers would
+                                        // never fire, so then send it to this window.
                                         let handle = window.window_handle();
                                         cx.defer(move |cx| {
                                             if cx.active_window() == Some(handle) {
@@ -1557,12 +1522,8 @@ impl MapViewer {
     /// Drain the keystroke queue and keep the render loop going while a
     /// script runs.
     fn drain_keystrokes_and_animate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Also drain keystroke queue (processed via Window so needs to be here).
-        // Dispatched via `window.defer` for the same reason `Click` is (see
-        // above): `dispatch_keystroke` can invoke a `cx.listener()` callback
-        // on this same `MapViewer` entity (e.g. the mode-switch shortcuts),
-        // which would double-lease it if dispatched synchronously from
-        // inside `render`.
+        // Deferred like `Click`: `dispatch_keystroke` can call back into this `MapViewer`
+        // (e.g. mode-switch shortcuts), which would double-lease it inside `render`.
         if let Some(ks_queue) = KEYSTROKE_QUEUE.get() {
             let pending = try_drain_queued(ks_queue);
             if !pending.is_empty() {
@@ -1574,9 +1535,8 @@ impl MapViewer {
             }
         }
 
-        // If a script runner thread is active, request an animation frame so
-        // the render loop keeps going. This ensures the background thread never
-        // starves waiting for a render that gpui wouldn't produce on its own.
+        // Keep frames coming so the runner thread never waits on a render gpui wouldn't
+        // produce on its own.
         if SCRIPT_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
             window.request_animation_frame();
         }
@@ -1711,15 +1671,10 @@ impl AppHandle for LiveApp {
     }
 
     fn dispatch_key(&mut self, chord: &script::Chord) {
-        // `Window::dispatch_keystroke` simulates the text a key would type
-        // when `key_char` is unset — which lets `key` type into a focused
-        // input one character at a time, but also turns Enter into a
-        // literal "\n" inserted into whatever input still has focus after
-        // the key-down. A real Return never inserts text into a single-line
-        // input (and gpui panics shaping a line containing a newline), so
-        // give Enter an explicit empty `key_char` to suppress that.
+        // With `key_char` unset, `dispatch_keystroke` simulates the key's text, which turns
+        // Enter into a literal "\n" in a focused input (and gpui panics shaping a line with a
+        // newline). An empty `key_char` suppresses that.
         let key_char = (chord.key == "enter").then(String::new);
-        // Keystroke is Send (only contains String + bools), use the dedicated queue.
         let ks = Keystroke {
             modifiers: gpui::Modifiers {
                 control: chord.ctrl,

@@ -47,13 +47,10 @@ pub trait AppHandle {
     fn load_osm(&mut self, path: &std::path::Path) -> Result<(), String>;
     /// Render the current frame in-process and save it as a PNG.
     fn capture(&mut self, path: &std::path::Path) -> Result<(), String>;
-    /// Compare the app's current `EditMode` against `want`; `Err` with a
-    /// descriptive message if it doesn't match.
+    /// Compare the app's current `EditMode` against `want`.
     fn assert_mode(&mut self, want: crate::script::EditMode) -> Result<(), String>;
-    /// Compare the app's current selection against `want`: `Some((kind,
-    /// id))` requires exactly that single feature selected, `None` requires
-    /// an empty selection. `Err` with a descriptive message if it doesn't
-    /// match.
+    /// Compare the app's current selection against `want`: `Some((kind, id))` requires exactly
+    /// that feature selected, `None` an empty selection.
     fn assert_selected(
         &mut self,
         want: Option<(crate::script::FeatureKind, i64)>,
@@ -205,10 +202,8 @@ impl Runner {
                 mods,
                 ..
             } => {
-                // What a real mouse does: arrive (so hover state, such as the
-                // vertices a hovered way offers for grabbing, is up to date
-                // when the button goes down), press, move, release. Each event
-                // gets its own frame.
+                // As a real mouse: arrive (so hover state is current at the press), press,
+                // move, release, each in its own frame.
                 use crate::script::PointerKind::*;
                 let pause = (*duration / 2).min(Duration::from_millis(250));
                 let frame = |app: &mut A| {
@@ -698,9 +693,7 @@ impl Runner {
         timeout: Duration,
         line_no: usize,
     ) -> Result<(), RunError> {
-        // Number of frames to wait unconditionally before we start checking
-        // for idle. This gives gpui time to run at least one render cycle so
-        // tile-fetch work has been submitted to the background executor.
+        // Frames to wait before checking for idle, so tile fetches have been submitted.
         const PRIMING_FRAMES: u32 = 10;
 
         let deadline = Instant::now() + timeout;

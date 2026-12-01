@@ -124,11 +124,8 @@ pub fn point_to_segment_distance(p: Point<Pixels>, a: Point<Pixels>, b: Point<Pi
     (ex * ex + ey * ey).sqrt()
 }
 
-/// Ray-casting point-in-polygon test in screen space. `verts` is a closed
-/// ring (first and last vertex equal, per `OsmWay::is_closed`'s convention);
-/// the closing edge is included automatically even if the caller passes an
-/// open ring. Used to hit-test a double-click landing in a closed way's
-/// interior, away from its outline.
+/// Ray-casting point-in-polygon test in screen space. `verts` may be a closed
+/// or open ring; the closing edge is always included.
 pub fn point_in_polygon(p: Point<Pixels>, verts: &[Point<Pixels>]) -> bool {
     if verts.len() < 3 {
         return false;
@@ -153,10 +150,8 @@ pub fn point_in_polygon(p: Point<Pixels>, verts: &[Point<Pixels>]) -> bool {
     inside
 }
 
-/// Shoelace-formula area of a closed ring in screen space (px^2), used to
-/// rank overlapping closed ways for interior double-click hit-testing:
-/// smaller area is treated as "closer" so `resolve_hits` picks the
-/// innermost/smallest way when several enclose the same point.
+/// Shoelace-formula area of a closed ring in screen space (px^2). Interior
+/// hit-testing ranks smaller areas as closer, so the innermost way wins.
 pub fn polygon_area(verts: &[Point<Pixels>]) -> f32 {
     if verts.len() < 3 {
         return 0.0;
@@ -195,13 +190,9 @@ pub fn nearest_point_on_segment(
     point(px(ax + t * dx), px(ay + t * dy))
 }
 
-/// Given one fixed rectangle edge `a`-`b` and a third point `offset_point`
-/// (typically the current cursor), compute the two far corners of the
-/// perpendicular rectangle: project `offset_point` onto the line
-/// perpendicular to `a`-`b`, and offset both `a` and `b` by that
-/// perpendicular vector. Returns `(far_a, far_b)`, so `a, b, far_b, far_a`
-/// traces a closed rectangle. Degenerate (zero-length `a`-`b`) input returns
-/// `(a, b)` unchanged (no perpendicular direction to offset along).
+/// The far corners `(far_a, far_b)` of the rectangle with edge `a`-`b` whose
+/// opposite edge passes through `offset_point` (typically the cursor), so
+/// `a, b, far_b, far_a` traces it. A zero-length edge returns `(a, b)`.
 pub fn rectangle_from_edge(
     a: (f64, f64),
     b: (f64, f64),
@@ -282,15 +273,10 @@ pub enum TagValue {
     Multiple(usize),
 }
 
-/// Aggregate tags across multiple features' tag lists. Keys are the union
-/// across all features. For each key, every feature contributes a state —
-/// `Some(value)` if it has the key, `None` if it doesn't — and these states
-/// are compared across *all* features, not just the ones that have the key:
-/// exactly one distinct state (necessarily `Some(value)`, since the key
-/// came from the union) yields `Single(value)`; more than one distinct
-/// state yields `Multiple(distinct_count)`. A feature missing the key counts
-/// as its own distinct state, so a key present on some features and absent
-/// on others is `Multiple`, never `Single`. Sorted by key.
+/// Aggregate tags across features, sorted by key over the union of keys. A
+/// key is `Single(value)` only if every feature has it with that value;
+/// otherwise `Multiple(n)`, where a feature lacking the key counts as one of
+/// the `n` distinct states.
 pub fn aggregate_tags(per_feature: &[Tags]) -> Vec<(String, TagValue)> {
     use std::collections::BTreeSet;
 
@@ -321,26 +307,17 @@ pub fn aggregate_tags(per_feature: &[Tags]) -> Vec<(String, TagValue)> {
         .collect()
 }
 
-/// Computes the tag mutations to apply across `features` for a tag-edit
-/// dialog submission. Each feature's current tags are supplied as
-/// `(FeatureRef, Tags)`. Returns one entry per feature per
-/// key actually touched, as `(feature, key, before, after)` (`before`/
-/// `after` are `None` when the key is absent/removed); entries where
-/// `before == after` are omitted since they're no-ops.
+/// The tag changes a tag-edit dialog submission makes across `features`, as
+/// `(feature, key, before, after)` (`None` = absent/removed), omitting no-ops.
 ///
-/// `is_add` is true for the "Add tag" flow (dialog opened with empty
-/// key/value, targeting the whole selection): `new_key` is set to
-/// `new_value` on every feature, overwriting any existing value.
+/// `is_add` (the "Add tag" flow): set `new_key` to `new_value` on every feature.
 ///
-/// Otherwise this is an edit or rename of an existing row:
-/// - If `new_key != original_key` (rename): for each feature that already
-///   has `original_key`, remove it and set `new_key` — to the feature's
-///   own preserved value if `new_value == original_value` (value box left
-///   untouched), else to `new_value` uniformly. Features that never had
-///   `original_key` are left untouched entirely (nothing to rename).
-/// - Otherwise (same key): set `original_key` to `new_value` on every
-///   feature, unless `new_value == original_value` (untouched), in which
-///   case each feature keeps its own current value (a no-op, omitted).
+/// Otherwise this edits an existing row:
+/// - Rename (`new_key != original_key`): each feature that has `original_key`
+///   moves it to `new_key`, keeping its own value if `new_value ==
+///   original_value` (value box untouched), else taking `new_value`.
+/// - Same key: set it to `new_value` on every feature, unless the value box
+///   was left untouched.
 pub fn compute_tag_edit_entries(
     features: &[(FeatureRef, Tags)],
     original_key: &str,

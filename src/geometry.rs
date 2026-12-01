@@ -416,7 +416,6 @@ pub fn straighten(points: &[LatLon]) -> Result<Vec<LatLon>, StraightenError> {
     Ok(out)
 }
 
-/// A copy of `items` in reverse order.
 pub fn reversed<T: Clone>(items: &[T]) -> Vec<T> {
     items.iter().rev().cloned().collect()
 }
