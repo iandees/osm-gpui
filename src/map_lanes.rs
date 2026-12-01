@@ -303,7 +303,7 @@ const TAPER_PER_WIDTH: f32 = 4.0;
 /// Asphalt polygons that ease a change of lane layout where two ways meet
 /// end to end: the narrower road flares out to the wider one's width at the
 /// shared node and narrows back to its own over a taper length.
-fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Vec<V>> {
+fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Taper> {
     let mut out = Vec::new();
     let is_end = |wi: usize, vi: usize| vi == 0 || vi + 1 == ways[wi].centre.len();
     for entries in node_index(ways).values() {
@@ -355,9 +355,128 @@ fn tapers(ways: &[LaneWay], half_px: &[f32], px_per_m: f32) -> Vec<Vec<V>> {
         let mut back = side(1.0);
         back.reverse();
         poly.extend(back);
-        out.push(poly);
+        out.push(Taper {
+            way: n,
+            at_start: vn == 0,
+            len,
+            hw_wide,
+            hw_narrow,
+            poly,
+        });
     }
     out
+}
+
+/// The flare at one end of a narrower way.
+struct Taper {
+    way: usize,
+    at_start: bool,
+    len: f32,
+    hw_wide: f32,
+    hw_narrow: f32,
+    /// The asphalt polygon.
+    poly: Vec<V>,
+}
+
+/// One of a way's edge lines (`sign` -1 left, +1 right of travel), at half
+/// width `hw` px, following the flare of any `tapers` at its ends.
+fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> Vec<V> {
+    let cum = cumulative(centre);
+    let total = *cum.last().unwrap_or(&0.0);
+    // Where the flares end, so the edge bends there.
+    let mut stops: Vec<f32> = cum.clone();
+    for t in tapers {
+        stops.push(if t.at_start { t.len } else { total - t.len });
+    }
+    stops.retain(|&s| (0.0..=total).contains(&s));
+    stops.sort_by(f32::total_cmp);
+    stops.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+    let pts: Vec<V> = stops.iter().map(|&s| point_at(centre, &cum, s)).collect();
+    let unit = offset_polyline(&pts, 1.0);
+    let hw_at = |s: f32| {
+        tapers.iter().fold(hw, |h, t| {
+            let d = if t.at_start { s } else { total - s };
+            let k = (1.0 - d / t.len).clamp(0.0, 1.0);
+            h.max(t.hw_narrow + (t.hw_wide - t.hw_narrow) * k)
+        })
+    };
+    pts.iter()
+        .zip(&unit)
+        .zip(&stops)
+        .map(|((p, u), &s)| p.add(u.sub(*p).mul(sign * hw_at(s))))
+        .collect()
+}
+
+/// A road's asphalt outline, with its bounding box, that markings of other
+/// roads are clipped against.
+struct ClipPoly {
+    way: usize,
+    min: V,
+    max: V,
+    pts: Vec<V>,
+}
+
+impl ClipPoly {
+    fn new(way: usize, pts: Vec<V>) -> Self {
+        let mut min = V(f32::MAX, f32::MAX);
+        let mut max = V(f32::MIN, f32::MIN);
+        for p in &pts {
+            min = V(min.0.min(p.0), min.1.min(p.1));
+            max = V(max.0.max(p.0), max.1.max(p.1));
+        }
+        ClipPoly { way, min, max, pts }
+    }
+
+    fn contains(&self, p: V) -> bool {
+        if p.0 < self.min.0 || p.0 > self.max.0 || p.1 < self.min.1 || p.1 > self.max.1 {
+            return false;
+        }
+        let mut inside = false;
+        let n = self.pts.len();
+        let mut j = n - 1;
+        for i in 0..n {
+            let (a, b) = (self.pts[i], self.pts[j]);
+            if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    }
+}
+
+/// The pieces of `line` that lie outside every polygon of `clips`.
+fn outside(line: &[V], clips: &[&ClipPoly]) -> Vec<Vec<V>> {
+    if clips.is_empty() {
+        return vec![line.to_vec()];
+    }
+    let mut pieces: Vec<Vec<V>> = Vec::new();
+    let mut run: Vec<V> = Vec::new();
+    for w in line.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let d = b.sub(a);
+        let steps = ((d.0.hypot(d.1) / 3.0).ceil() as usize).max(1);
+        for k in 0..steps {
+            let p = a.add(d.mul(k as f32 / steps as f32));
+            let q = a.add(d.mul((k + 1) as f32 / steps as f32));
+            let mid = a.add(d.mul((k as f32 + 0.5) / steps as f32));
+            if clips.iter().any(|c| c.contains(mid)) {
+                if run.len() > 1 {
+                    pieces.push(std::mem::take(&mut run));
+                }
+                run.clear();
+            } else {
+                if run.is_empty() {
+                    run.push(p);
+                }
+                run.push(q);
+            }
+        }
+    }
+    if run.len() > 1 {
+        pieces.push(run);
+    }
+    pieces
 }
 
 /// Arc-length ranges of each road's centre line to leave unmarked, where
@@ -419,12 +538,37 @@ pub fn paint_all(
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
         paint_asphalt(window, o, &w.centre, &w.cfg, &all_bands[i], px_per_m);
     }
-    for poly in tapers(ways, &half_px, px_per_m) {
-        fill(window, o, &poly, ASPHALT);
+    let tapers = tapers(ways, &half_px, px_per_m);
+    for t in &tapers {
+        fill(window, o, &t.poly, ASPHALT);
     }
     let cuts = junction_cuts(ways, &half_px);
+    // Edge lines stop at the asphalt of other roads. A road continuing into
+    // this one end to end is no obstacle.
+    let mut partners: Vec<Vec<usize>> = vec![Vec::new(); ways.len()];
+    for entries in node_index(ways).values() {
+        if let [(a, va), (b, vb)] = entries[..] {
+            let end = |w: usize, v: usize| v == 0 || v + 1 == ways[w].centre.len();
+            if end(a, va) && end(b, vb) {
+                partners[a].push(b);
+                partners[b].push(a);
+            }
+        }
+    }
+    let clips: Vec<ClipPoly> = (0..ways.len())
+        .filter(|&i| drawable(i) && half_px[i] > 2.0)
+        .map(|i| {
+            let h = half_px[i] - 1.0;
+            ClipPoly::new(i, strip(&ways[i].centre, -h, h))
+        })
+        .collect();
     let mut drawn = 0;
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
+        let others: Vec<&ClipPoly> = clips
+            .iter()
+            .filter(|c| c.way != i && !partners[i].contains(&c.way))
+            .collect();
+        let own_tapers: Vec<&Taper> = tapers.iter().filter(|t| t.way == i).collect();
         paint_markings(
             window,
             o,
@@ -433,6 +577,8 @@ pub fn paint_all(
             &all_bands[i],
             px_per_m,
             &cuts[i],
+            &others,
+            &own_tapers,
         );
         drawn += 1;
     }
@@ -466,6 +612,7 @@ fn paint_asphalt(
 }
 
 /// Dividers, edges and arrows, except within the `cut` arc-length ranges.
+#[allow(clippy::too_many_arguments)]
 fn paint_markings(
     window: &mut Window,
     o: Point<Pixels>,
@@ -474,6 +621,8 @@ fn paint_markings(
     bands: &[Band],
     px_per_m: f32,
     cut: &[(f32, f32)],
+    clips: &[&ClipPoly],
+    tapers: &[&Taper],
 ) {
     let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
         return;
@@ -498,8 +647,10 @@ fn paint_markings(
             }
         }
     }
-    for m in [first.from, last.to] {
-        for p in pieces(m) {
+    // Road edges follow any flare and stop at other roads' asphalt.
+    let hw = (last.to - first.from) * px_per_m / 2.0;
+    for sign in [-1.0f32, 1.0] {
+        for p in outside(&edge_line(centre, sign, hw, tapers), clips) {
             stroke(window, o, &p, 1.0, LANE_LINE);
         }
     }
@@ -644,11 +795,42 @@ mod tests {
         let t = tapers(&ways, &half, 2.0);
         assert_eq!(t.len(), 1);
         // Starts at the wide width at the shared node, ends at the narrow one.
-        let ys: Vec<f32> = t[0].iter().map(|p| p.1.abs()).collect();
+        let ys: Vec<f32> = t[0].poly.iter().map(|p| p.1.abs()).collect();
         assert!((ys.iter().cloned().fold(0.0, f32::max) - 12.0).abs() < 1e-3);
         assert!((ys.iter().cloned().fold(f32::MAX, f32::min) - 6.0).abs() < 1e-3);
         // Same layout on both sides: nothing to ease.
         assert!(tapers(&ways, &[6.0, 6.0], 2.0).is_empty());
+    }
+
+    #[test]
+    fn the_edge_line_follows_the_flare() {
+        let mut wide = way(&[1, 2], &[(0.0, 0.0), (100.0, 0.0)]);
+        wide.cfg = cfg(&[("highway", "primary"), ("lanes", "4")]);
+        let narrow = way(&[2, 3], &[(100.0, 0.0), (200.0, 0.0)]);
+        let ways = [wide, narrow];
+        let t = tapers(&ways, &[12.0, 6.0], 2.0);
+        let own: Vec<&Taper> = t.iter().collect();
+        let edge = edge_line(&ways[1].centre, 1.0, 6.0, &own);
+        // Wide at the shared node, back to the narrow width past the taper.
+        assert!((edge[0].1 - 12.0).abs() < 1e-3);
+        assert!((edge.last().unwrap().1 - 6.0).abs() < 1e-3);
+        assert!(edge.windows(2).all(|w| w[1].1 <= w[0].1 + 1e-3));
+    }
+
+    #[test]
+    fn edge_lines_stop_at_other_asphalt() {
+        // A side road ending in the middle of a main road's asphalt.
+        let main = ClipPoly::new(
+            0,
+            vec![V(0.0, -10.0), V(100.0, -10.0), V(100.0, 10.0), V(0.0, 10.0)],
+        );
+        let edge = [V(50.0, 60.0), V(50.0, 0.0)];
+        let pieces = outside(&edge, &[&main]);
+        assert_eq!(pieces.len(), 1);
+        let end = pieces[0].last().unwrap();
+        assert!((end.1 - 10.0).abs() < 3.1, "stopped at {}", end.1);
+        // Nothing to clip against: untouched.
+        assert_eq!(outside(&edge, &[]).len(), 1);
     }
 
     #[test]
