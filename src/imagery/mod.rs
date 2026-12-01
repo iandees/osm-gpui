@@ -93,6 +93,50 @@ pub fn azure_maps_entry() -> ImageryEntry {
     }
 }
 
+/// Imagery id of OpenGeofiction's standard map, the default background there.
+pub const OGF_CARTO_ID: &str = "ogf-carto";
+
+/// OpenGeofiction's own maps of its fictional world (see
+/// `settings_store::OGF_API_URL`). They are not in the Editor Layer Index, and
+/// are of use only while OpenGeofiction is the server: its places are nowhere
+/// on Earth's maps, nor Earth's on its. Its tile servers allow each address a
+/// few thousand tiles per ten minutes, plenty for editing.
+pub fn ogf_entries() -> Vec<ImageryEntry> {
+    let entry = |id: &str, name: &str, url_template: &str| ImageryEntry {
+        id: id.to_string(),
+        name: name.to_string(),
+        url_template: url_template.to_string(),
+        min_zoom: Some(0),
+        max_zoom: Some(19),
+        bbox: None,
+        polygon: None,
+        best: false,
+        country_code: None,
+        icon_url: None,
+        attribution: Some(AttributionInfo {
+            text: "© OpenGeofiction contributors".to_string(),
+            url: Some("https://opengeofiction.net/copyright".to_string()),
+        }),
+    };
+    vec![
+        entry(
+            OGF_CARTO_ID,
+            "OpenGeofiction Carto",
+            "https://tile.opengeofiction.net/ogf-carto/{z}/{x}/{y}.png",
+        ),
+        entry(
+            "ogf-topo",
+            "OpenGeofiction Topo",
+            "https://tile.opengeofiction.net/ttopo/{z}/{x}/{y}.png",
+        ),
+        entry(
+            "ogf-cyclogf",
+            "OpenGeofiction CyclOGF",
+            "https://tiles06.opengeofiction.net/cyclogf/{z}/{x}/{y}.png",
+        ),
+    ]
+}
+
 /// Fetch the ELI GeoJSON (using an on-disk cache with a 7-day TTL).
 /// On network failure, falls back to any existing cache file.
 pub fn fetch_and_cache(client: &dyn crate::http::HttpClient) -> anyhow::Result<String> {
@@ -379,6 +423,24 @@ pub fn entries_for_viewport(all: &[ImageryEntry], center: LatLon) -> Vec<Imagery
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ogf_entries_are_global_credited_xyz_sources() {
+        let entries = ogf_entries();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].id, OGF_CARTO_ID);
+        for e in &entries {
+            assert!(e.id.starts_with("ogf-"), "{}", e.id);
+            assert!(e.covers(LatLon::new(-16.07, 126.33)));
+            assert!(!api_key::needs_key(&e.url_template));
+            assert!(e.attribution.is_some());
+        }
+        let url = crate::tiles::url_from_template(
+            &entries[0].url_template,
+            &crate::tiles::TileCoord { x: 53, y: 33, z: 6 },
+        );
+        assert_eq!(url, "https://tile.opengeofiction.net/ogf-carto/6/53/33.png");
+    }
 
     #[test]
     fn azure_maps_entry_is_a_global_keyed_xyz_source() {

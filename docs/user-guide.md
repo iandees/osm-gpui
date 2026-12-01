@@ -21,7 +21,7 @@ osm-gpui can upload to the live OpenStreetMap database. Read the [OSM editing gu
 You only need to sign in to upload (and to work with notes). Everything else, including downloading and editing, works without an account.
 
 1. Open **Settings** (`⌘,` on macOS, or the Settings item in the app or Edit menu) and go to **Account**.
-2. Pick the **Server**: Primary (`api.openstreetmap.org`), Dev / testing (`master.apis.dev.openstreetmap.org`), or Custom. The dev server is a safe place to practise; it needs its own account.
+2. Pick the **Server**: Primary (`api.openstreetmap.org`), Dev / testing (`master.apis.dev.openstreetmap.org`), OpenGeofiction (`opengeofiction.net`), or Custom. The dev server is a safe place to practise; it needs its own account. [OpenGeofiction](https://opengeofiction.net) is a shared fictional world mapped with the OSM software, with its own accounts and data: never copy OpenStreetMap data into it, or the reverse. On OpenGeofiction the map starts with its own OpenGeofiction Carto, and the **Imagery** menu lists its Carto, Topo and CyclOGF maps.
 3. Click **Sign in with OpenStreetMap**. Your browser opens; approve the request there. The app shows "Logged in as *name*" when it is done.
 
 Your login is kept in the system keychain, so you stay signed in between runs. The first time, the OS may ask whether the app may use the keychain. **Sign out** is in the same place.
@@ -125,6 +125,7 @@ Not supported: `export`, `openapi.json`, plugin commands (`mapwithai`, `revert_c
 Imagery gives you something to trace over. The **Imagery** menu has:
 
 - **OpenStreetMap Carto**: the standard map, which is the default background.
+- **OpenGeofiction Carto**, **Topo** and **CyclOGF**: OpenGeofiction's own maps, listed while OpenGeofiction is the server (Carto is then the default background).
 - **Available Imagery**: sources from the [Editor Layer Index](https://github.com/osmlab/editor-layer-index) that cover the area you are looking at. Recommended sources are marked with a star. Choosing one adds it as a layer.
 - **Custom Imagery > Add…**: add your own tile source. Give it a name, a URL template containing `{z}`, `{x}` and `{y}` (or `{-y}`, or `{bbox-epsg-3857}` for WMS), and a minimum and maximum zoom. Saved sources are listed in the menu and in **Settings > Imagery**, where you can edit or delete them.
 - **Add Esri Layer…** browses ArcGIS (Esri) map and image servers.

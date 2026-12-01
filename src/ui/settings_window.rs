@@ -1594,7 +1594,8 @@ fn render_server_picker(
     let selected_index = match api_choice {
         ApiServerChoice::Primary => 0,
         ApiServerChoice::Dev => 1,
-        ApiServerChoice::Custom => 2,
+        ApiServerChoice::OpenGeofiction => 2,
+        ApiServerChoice::Custom => 3,
     };
 
     RadioGroup::vertical("api-server")
@@ -1603,12 +1604,14 @@ fn render_server_picker(
             let choice = match idx {
                 0 => ApiServerChoice::Primary,
                 1 => ApiServerChoice::Dev,
+                2 => ApiServerChoice::OpenGeofiction,
                 _ => ApiServerChoice::Custom,
             };
             view.update(cx, |this, cx| this.set_api_server(choice, window, cx));
         })
         .child(Radio::from(tr!("settings.account.server_primary")).small())
         .child(Radio::from(tr!("settings.account.server_dev")).small())
+        .child(Radio::from(tr!("settings.account.server_ogf")).small())
         .child(Radio::from(tr!("settings.account.server_custom")).small())
 }
 
