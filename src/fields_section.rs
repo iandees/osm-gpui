@@ -253,6 +253,10 @@ impl MapViewer {
                     window,
                     cx,
                 );
+                if self.fields_panel.pending_field_focus.as_deref() == Some(field.id.as_str()) {
+                    self.fields_panel.pending_field_focus = None;
+                    input.update(cx, |state, cx| state.focus(window, cx));
+                }
                 // Roads near the feature, offered as one-click street names.
                 let nearby: Vec<String> = if field.key == "addr:street" {
                     self.layer_manager
@@ -944,6 +948,18 @@ impl MapViewer {
         }
     }
 
+    /// Show an optional field and close the "Add field" list. A text box
+    /// takes focus once it has rendered; focus otherwise returns to the panel.
+    fn add_field(&mut self, field_id: String, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.fields_panel
+            .fields_promoted_more_fields
+            .insert(field_id.clone());
+        self.fields_panel.fields_more_open_for = None;
+        self.fields_panel.pending_field_focus = Some(field_id);
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
     /// The Fields accordion section body.
     pub(crate) fn render_fields_section(
         &mut self,
@@ -989,6 +1005,8 @@ impl MapViewer {
             .into_iter()
             .map(|view| self.render_one_field(view.field, &tags, feature, window, cx))
             .collect();
+        // A field that isn't a text box has nothing to focus.
+        self.fields_panel.pending_field_focus = None;
 
         let mut column = gpui::div().flex().flex_col().gap_3();
         column = column.children(field_elements);
@@ -1012,17 +1030,74 @@ impl MapViewer {
                         })
                         .ghost()
                         .small()
-                        .on_click(cx.listener(move |this, _ev, _window, cx| {
+                        .on_click(cx.listener(move |this, _ev, window, cx| {
+                            this.fields_panel.add_field_query.clear();
                             this.fields_panel.fields_more_open_for =
                                 if more_open { None } else { Some(feature) };
+                            if more_open {
+                                window.focus(&this.focus_handle, cx);
+                            } else if let Some(h) = this.fields_panel.add_field_focus.clone() {
+                                window.focus(&h, cx);
+                            }
                             cx.notify();
                         })),
                 ),
             );
             if more_open {
+                let focus = self
+                    .fields_panel
+                    .add_field_focus
+                    .get_or_insert_with(|| cx.focus_handle())
+                    .clone();
+                let query = self.fields_panel.add_field_query.to_lowercase();
+                let addable: Vec<_> = addable
+                    .into_iter()
+                    .filter(|v| query.is_empty() || v.label.to_lowercase().contains(&query))
+                    .collect();
+                let first_match = addable.first().map(|v| v.field.id.clone());
                 column = column.child(
                     gpui::div()
                         .id("field-add-more-list")
+                        .track_focus(&focus)
+                        .on_key_down(cx.listener(
+                            move |this, ev: &gpui::KeyDownEvent, window, cx| {
+                                let ks = &ev.keystroke;
+                                match ks.key.as_str() {
+                                    "escape" => {
+                                        this.fields_panel.fields_more_open_for = None;
+                                        window.focus(&this.focus_handle, cx);
+                                    }
+                                    "enter" => {
+                                        if let Some(id) = first_match.clone() {
+                                            this.add_field(id, window, cx);
+                                        }
+                                    }
+                                    "backspace" => {
+                                        this.fields_panel.add_field_query.pop();
+                                    }
+                                    _ => match &ks.key_char {
+                                        Some(ch)
+                                            if !ch.is_empty()
+                                                && !ks.modifiers.control
+                                                && !ks.modifiers.platform =>
+                                        {
+                                            this.fields_panel.add_field_query.push_str(ch);
+                                        }
+                                        _ => return,
+                                    },
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            },
+                        ))
+                        .child(
+                            Label::new(if query.is_empty() {
+                                tr!("panel.fields.add_field_type_hint").to_string()
+                            } else {
+                                self.fields_panel.add_field_query.clone()
+                            })
+                            .text_color(cx.theme().muted_foreground),
+                        )
                         .flex()
                         .flex_col()
                         .items_start()
@@ -1043,12 +1118,8 @@ impl MapViewer {
                             .ghost()
                             .small()
                             .on_click(cx.listener(
-                                move |this, _ev, _window, cx| {
-                                    this.fields_panel
-                                        .fields_promoted_more_fields
-                                        .insert(field_id.clone());
-                                    this.fields_panel.fields_more_open_for = None;
-                                    cx.notify();
+                                move |this, _ev, window, cx| {
+                                    this.add_field(field_id.clone(), window, cx);
                                 },
                             ))
                         })),

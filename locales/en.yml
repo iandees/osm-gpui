@@ -363,6 +363,7 @@ panel:
     no_preset: "No matched preset."
     no_fields: "This feature type has no editable fields."
     add_field: "Add field (%{count})"
+    add_field_type_hint: "Type to filter fields…"
     # Opens the value list of a multi-select field.
     multi_add: "+ Add"
     # Shown in a dropdown field with no value set.
