@@ -44,9 +44,12 @@
 //!   `way|z12-16`, `way|z12` (inclusive, tested against the integer zoom
 //!   bucket, `floor(zoom)`).
 //!
-//! Anything outside that subset (other pseudo-classes, `eval(...)`, etc.)
-//! is parsed permissively: unknown tokens are skipped and a warning is
-//! logged once per parse.
+//! Selectors are parsed by [`super::syntax`], the front end shared with the
+//! validator's rule files, so style selectors also accept its other tag
+//! tests (`[k=~/re/]`, `[k^=v]`, `[!k]`, numeric comparisons, ...). A
+//! selector a style cannot express (classes, parent/child selectors, other
+//! pseudo-classes, `eval(...)`, other subjects) is skipped and a warning is
+//! logged once per parse; a malformed one is an error.
 //!
 //! # Zoom and caching
 //!
@@ -58,6 +61,7 @@
 //! for one zoom bucket (cached until the bucket changes) and the renderer
 //! indexes that table by `sig`.
 
+use super::syntax;
 use crate::tags::Tags;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -445,7 +449,7 @@ const P_CONNECTION: u8 = 2;
 const P_UNCONNECTED: u8 = 4;
 const P_TAGGED: u8 = 8;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum TagTest {
     /// `[key]` — key must be present with any value.
     Present(String),
@@ -453,6 +457,20 @@ enum TagTest {
     Equals(String, String),
     /// `[key!=value]` — key absent or not equal to value.
     NotEquals(String, String),
+    /// Any other tag test of the shared syntax (`=~`, `^=`, `[!key]`, ...),
+    /// evaluated by [`syntax::tag_test`]. The common three above stay
+    /// separate so the matcher's hot path is a plain lookup.
+    General(Box<General>),
+}
+
+/// A shared-syntax tag test kept in a style rule.
+#[derive(Debug, Clone)]
+struct General(syntax::KeyMatch, syntax::Op);
+
+impl PartialEq for General {
+    fn eq(&self, other: &Self) -> bool {
+        format!("{self:?}") == format!("{other:?}")
+    }
 }
 
 impl TagTest {
@@ -461,11 +479,12 @@ impl TagTest {
             TagTest::Present(k) => tags.contains_key(k),
             TagTest::Equals(k, v) => tags.get(k).map(|s| s == v).unwrap_or(false),
             TagTest::NotEquals(k, v) => tags.get(k).map(|s| s != v).unwrap_or(true),
+            TagTest::General(g) => syntax::tag_test(&g.0, &g.1, tags),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Selector {
     kind: TargetKind,
     tests: Vec<TagTest>,
@@ -1143,6 +1162,64 @@ fn resolve_canvas(rules: &[Rule]) -> CanvasStyle {
     out
 }
 
+/// Lower a selector of the shared syntax into the compiled form the style
+/// matcher uses, or say why a style rule cannot express it.
+fn lower_selector(mut sel: syntax::Selector) -> Result<Selector, String> {
+    use syntax::{KeyMatch, Op, Pseudo, SubjectKind, Test};
+    if sel.parts.len() != 1 {
+        return Err("parent and child selectors".into());
+    }
+    let simple = sel.parts.remove(0);
+    if !simple.classes.is_empty() {
+        return Err("classes".into());
+    }
+    let mut kind = match simple.kind {
+        SubjectKind::Node => TargetKind::Node,
+        SubjectKind::Way => TargetKind::Way,
+        SubjectKind::Area => TargetKind::Area,
+        SubjectKind::Canvas => TargetKind::Canvas,
+        SubjectKind::Any | SubjectKind::Relation => {
+            return Err("only 'node', 'way' and 'area' are recognized".into())
+        }
+    };
+    let mut pseudo = 0u8;
+    for (p, negated) in simple.pseudo {
+        let flag = match (p, kind) {
+            _ if negated => return Err("negated pseudo-classes".into()),
+            // `way:closed` is area semantics.
+            (Pseudo::Closed, TargetKind::Way) => {
+                kind = TargetKind::Area;
+                0
+            }
+            (Pseudo::InRelation, TargetKind::Way | TargetKind::Area) => P_IN_RELATION,
+            (Pseudo::Connection, TargetKind::Node) => P_CONNECTION,
+            (Pseudo::Unconnected, TargetKind::Node) => P_UNCONNECTED,
+            (Pseudo::Tagged, TargetKind::Node) => P_TAGGED,
+            _ => return Err(format!("pseudo-class {p:?}")),
+        };
+        pseudo |= flag;
+    }
+    let mut tests = Vec::with_capacity(simple.tests.len());
+    for t in simple.tests {
+        tests.push(match t {
+            Test::Tag(KeyMatch::Exact(k), Op::Present) => TagTest::Present(k),
+            Test::Tag(KeyMatch::Exact(k), Op::Eq(v)) => TagTest::Equals(k, v),
+            Test::Tag(KeyMatch::Exact(k), Op::Ne(v)) => TagTest::NotEquals(k, v),
+            Test::Tag(key, op) => TagTest::General(Box::new(General(key, op))),
+            Test::Expr(_) => return Err("expressions".into()),
+        });
+    }
+    let zoom = simple
+        .zoom
+        .map_or(ZoomRange::ALL, |(min, max)| ZoomRange { min, max });
+    Ok(Selector {
+        kind,
+        tests,
+        pseudo,
+        zoom,
+    })
+}
+
 /// Strip `/* ... */` comments. Non-nesting, single pass.
 fn strip_comments(src: &str) -> String {
     let bytes = src.as_bytes();
@@ -1255,163 +1332,36 @@ impl<'a> Parser<'a> {
     /// unsupported selector (e.g., `relation`, `*`) so the
     /// caller can skip the rule.
     fn parse_selector(&mut self, warned: &mut bool) -> Result<Option<Selector>, ParseError> {
-        let ident = self.read_ident();
-        if ident.is_empty() {
+        // The shared front end reads the selector text up to the `,` or `{`
+        // that ends it; what it cannot lower into a style rule skips the
+        // selector with one warning.
+        let rest = &self.src[self.pos..];
+        let len = syntax::find_top_str(rest, &[',', '{']);
+        let text = &rest[..len];
+        if text.trim().is_empty() {
             return Err(self.err("expected selector name"));
         }
-        let mut kind = match ident.as_str() {
-            "node" => TargetKind::Node,
-            "way" => TargetKind::Way,
-            "area" => TargetKind::Area,
-            "canvas" => TargetKind::Canvas,
-            _ => {
-                if !*warned {
-                    eprintln!(
-                        "mapcss: ignoring unsupported selector type '{}' (only 'node' and 'way' are recognized)",
-                        ident
-                    );
-                    *warned = true;
-                }
-                // Still consume any tag-tests / zoom / pseudoclass tokens
-                // for this selector so the outer parser can find the
-                // next comma or brace.
-                self.skip_selector_tail();
-                return Ok(None);
+        let at = self.pos;
+        self.pos += len;
+        let unsupported = |warned: &mut bool, why: &str| {
+            if !*warned {
+                eprintln!("mapcss: ignoring unsupported selector ({why})");
+                *warned = true;
             }
+            Ok(None)
         };
-
-        let mut tests = Vec::new();
-        let mut pseudo = 0u8;
-        let mut zoom = ZoomRange::ALL;
-        loop {
-            self.skip_ws();
-            match self.peek() {
-                Some('[') => {
-                    self.bump();
-                    let test = self.parse_tag_test()?;
-                    tests.push(test);
-                }
-                Some(':') => {
-                    // `way:closed` is area semantics; every other
-                    // pseudo-class is unsupported and skipped.
-                    self.bump();
-                    let name = self.read_ident();
-                    let flag = match (name.as_str(), kind) {
-                        ("in-relation", TargetKind::Way | TargetKind::Area) => P_IN_RELATION,
-                        ("connection", TargetKind::Node) => P_CONNECTION,
-                        ("unconnected", TargetKind::Node) => P_UNCONNECTED,
-                        ("tagged", TargetKind::Node) => P_TAGGED,
-                        _ => 0,
-                    };
-                    if name == "closed" && kind == TargetKind::Way {
-                        kind = TargetKind::Area;
-                    } else if flag != 0 {
-                        pseudo |= flag;
-                    } else {
-                        if !*warned {
-                            eprintln!("mapcss: ignoring unsupported pseudo-class ':{}'", name);
-                            *warned = true;
-                        }
-                        self.skip_selector_tail();
-                        break;
-                    }
-                }
-                Some('|') => {
-                    self.bump();
-                    zoom = self.parse_zoom_range()?;
-                }
-                _ => break,
-            }
+        match syntax::parse_selector(text) {
+            Ok(Some(sel)) => match lower_selector(sel) {
+                Ok(sel) => Ok(Some(sel)),
+                Err(why) => unsupported(warned, &why),
+            },
+            Ok(None) => Ok(None),
+            Err(e) if e.unsupported => unsupported(warned, &e.message),
+            Err(e) => Err(ParseError {
+                message: e.message,
+                position: at,
+            }),
         }
-
-        Ok(Some(Selector {
-            kind,
-            tests,
-            pseudo,
-            zoom,
-        }))
-    }
-
-    /// The part of a zoom selector after `|`: `z12`, `z12-`, `z-14`,
-    /// `z12-16`.
-    fn parse_zoom_range(&mut self) -> Result<ZoomRange, ParseError> {
-        if !self.eat('z') {
-            return Err(self.err("expected 'z' in zoom selector"));
-        }
-        let min = self.read_uint();
-        let (min, max) = if self.eat('-') {
-            (min, self.read_uint())
-        } else {
-            match min {
-                Some(m) => (Some(m), Some(m)),
-                None => return Err(self.err("expected zoom level after 'z'")),
-            }
-        };
-        let range = ZoomRange {
-            min: min.unwrap_or(i32::MIN),
-            max: max.unwrap_or(i32::MAX),
-        };
-        if range.min > range.max {
-            return Err(self.err("empty zoom range"));
-        }
-        Ok(range)
-    }
-
-    fn read_uint(&mut self) -> Option<i32> {
-        let start = self.pos;
-        while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
-            self.bump();
-        }
-        self.src[start..self.pos].parse().ok()
-    }
-
-    /// Skip forward until we hit `,` or `{` at the top level.
-    fn skip_selector_tail(&mut self) {
-        while let Some(c) = self.peek() {
-            if c == ',' || c == '{' {
-                break;
-            }
-            if c == '[' {
-                self.bump();
-                while let Some(c2) = self.peek() {
-                    self.bump();
-                    if c2 == ']' {
-                        break;
-                    }
-                }
-                continue;
-            }
-            self.bump();
-        }
-    }
-
-    fn parse_tag_test(&mut self) -> Result<TagTest, ParseError> {
-        self.skip_ws();
-        let key = self.read_tag_ident();
-        if key.is_empty() {
-            return Err(self.err("expected tag key"));
-        }
-        self.skip_ws();
-        let test = if self.eat('=') {
-            self.skip_ws();
-            let value = self.read_tag_value()?;
-            TagTest::Equals(key, value)
-        } else if self.peek() == Some('!') {
-            self.bump();
-            if !self.eat('=') {
-                return Err(self.err("expected '=' after '!'"));
-            }
-            self.skip_ws();
-            let value = self.read_tag_value()?;
-            TagTest::NotEquals(key, value)
-        } else {
-            TagTest::Present(key)
-        };
-        self.skip_ws();
-        if !self.eat(']') {
-            return Err(self.err("expected ']' to close tag test"));
-        }
-        Ok(test)
     }
 
     fn parse_block(&mut self, warned: &mut bool) -> Result<Vec<Declaration>, ParseError> {
@@ -1657,47 +1607,6 @@ impl<'a> Parser<'a> {
             }
         }
         self.src[start..self.pos].to_string()
-    }
-
-    /// Tag keys allow colons (e.g. `addr:street`) and ASCII letters, digits,
-    /// dashes, underscores.
-    fn read_tag_ident(&mut self) -> String {
-        let start = self.pos;
-        while let Some(c) = self.peek() {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':' {
-                self.bump();
-            } else {
-                break;
-            }
-        }
-        self.src[start..self.pos].to_string()
-    }
-
-    /// Tag value — bareword or quoted string.
-    fn read_tag_value(&mut self) -> Result<String, ParseError> {
-        if self.peek() == Some('"') {
-            self.bump();
-            let start = self.pos;
-            while let Some(c) = self.peek() {
-                if c == '"' {
-                    let s = self.src[start..self.pos].to_string();
-                    self.bump();
-                    return Ok(s);
-                }
-                self.bump();
-            }
-            Err(self.err("unterminated string"))
-        } else {
-            let start = self.pos;
-            while let Some(c) = self.peek() {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':' || c == '.' {
-                    self.bump();
-                } else {
-                    break;
-                }
-            }
-            Ok(self.src[start..self.pos].to_string())
-        }
     }
 
     /// Read a property value up to `;` or `}`.
@@ -2684,5 +2593,107 @@ mod tests {
         assert!(!Stylesheet::parse("way { width: 1; }")
             .unwrap()
             .uses_relation_membership());
+    }
+
+    #[test]
+    fn styles_accept_the_shared_tag_tests() {
+        let s = Stylesheet::parse(
+            "way { width: 2; }\n\
+             way[highway=~/^(primary|secondary)$/] { width: 9; }\n\
+             way[highway][!oneway][name^=\"Main\"] { width: 7; }",
+        )
+        .unwrap();
+        let w = |pairs: &[(&str, &str)]| s.way_style(&Tags::from(pairs), false, Z).width;
+        assert_eq!(w(&[("highway", "primary")]), 9.0);
+        assert_eq!(w(&[("highway", "service")]), 2.0);
+        assert_eq!(w(&[("highway", "service"), ("name", "Main St")]), 7.0);
+        assert_eq!(
+            w(&[
+                ("highway", "service"),
+                ("name", "Main St"),
+                ("oneway", "yes")
+            ]),
+            2.0
+        );
+    }
+
+    #[test]
+    fn selectors_a_style_cannot_express_are_skipped_not_fatal() {
+        let s = Stylesheet::parse(
+            "way { width: 2; }\n\
+             way.foo { width: 9; }\n\
+             relation > way { width: 9; }\n\
+             way:hover { width: 9; }\n\
+             way[highway] { width: 5; }",
+        )
+        .unwrap();
+        let w = |pairs: &[(&str, &str)]| s.way_style(&Tags::from(pairs), false, Z).width;
+        assert_eq!(w(&[("highway", "service")]), 5.0);
+        assert_eq!(w(&[]), 2.0);
+    }
+
+    /// Release-mode timing of the layer-build style path (the cached matcher
+    /// the renderer uses for every node and way) with the built-in
+    /// stylesheet: `cargo test --release --lib bench_style -- --ignored
+    /// --nocapture`. Prints the best of five runs.
+    #[test]
+    #[ignore]
+    fn bench_style_resolution() {
+        use std::time::Instant;
+        let sheet = Stylesheet::load_default();
+        let way_tags: Vec<Tags> = [
+            &[("highway", "residential"), ("name", "A")][..],
+            &[("highway", "service")],
+            &[("building", "yes")],
+            &[("landuse", "forest")],
+            &[("waterway", "stream")],
+            &[("natural", "water")],
+            &[("railway", "rail")],
+            &[("leisure", "park"), ("name", "P")],
+            &[("barrier", "fence")],
+            &[],
+        ]
+        .iter()
+        .map(|p| Tags::from(*p))
+        .collect();
+        let node_tags: Vec<Tags> = [
+            &[("amenity", "cafe"), ("name", "C")][..],
+            &[("shop", "bakery")],
+            &[("highway", "bus_stop")],
+            &[("natural", "tree")],
+            &[],
+            &[],
+            &[],
+        ]
+        .iter()
+        .map(|p| Tags::from(*p))
+        .collect();
+        let n = 400_000usize;
+        let mut best_nodes = u128::MAX;
+        let mut best_ways = u128::MAX;
+        let mut best_text = u128::MAX;
+        let mut sink = 0u64;
+        for _ in 0..5 {
+            let t = Instant::now();
+            for i in 0..n {
+                sink += sheet.node_style_cached(&node_tags[i % node_tags.len()]).sig as u64;
+            }
+            best_nodes = best_nodes.min(t.elapsed().as_micros());
+            let t = Instant::now();
+            for i in 0..n {
+                let tags = &way_tags[i % way_tags.len()];
+                sink += sheet.way_style_cached(tags, i % 3 == 0, i % 5 == 0).sig as u64;
+            }
+            best_ways = best_ways.min(t.elapsed().as_micros());
+            let t = Instant::now();
+            for i in 0..n {
+                let tags = &way_tags[i % way_tags.len()];
+                sink += sheet.way_text_style(tags, i % 3 == 0, Z).text.is_some() as u64;
+            }
+            best_text = best_text.min(t.elapsed().as_micros());
+        }
+        eprintln!(
+            "BENCH style: {n} nodes {best_nodes} us, {n} ways {best_ways} us, {n} way text styles {best_text} us (sink {sink})"
+        );
     }
 }

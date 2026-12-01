@@ -29,3 +29,4 @@ pub mod terrace_dialog;
 pub mod update_dialog;
 pub mod upload_dialog;
 pub mod validation_list;
+pub mod validation_rules_page;

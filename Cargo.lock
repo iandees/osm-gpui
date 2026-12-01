@@ -5087,6 +5087,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rand 0.10.2",
  "rayon",
+ "regex",
  "rfd",
  "rstar",
  "rust-i18n",

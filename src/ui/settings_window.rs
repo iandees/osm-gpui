@@ -189,16 +189,19 @@ pub enum SettingsPage {
     Shortcuts,
     /// Installed and available extensions, and each one's own settings.
     Extensions,
+    /// Imported validator rule files (JOSM MapCSS).
+    Validation,
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 6] = [
+    pub const ALL: [SettingsPage; 7] = [
         Self::Account,
         Self::Appearance,
         Self::Editing,
         Self::Imagery,
         Self::Shortcuts,
         Self::Extensions,
+        Self::Validation,
     ];
 
     /// Position of this page in the window's page list.
@@ -217,6 +220,7 @@ impl SettingsPage {
             Self::Imagery => "settings.imagery.title",
             Self::Shortcuts => "settings.shortcuts.title",
             Self::Extensions => "settings.extensions.title",
+            Self::Validation => "settings.validation.title",
         }
     }
 
@@ -259,6 +263,8 @@ impl PageSelection {
 pub struct SettingsWindow {
     /// The Extensions page's content, from the app.
     extensions: Option<Entity<crate::ui::extensions_page::ExtensionsPage>>,
+    /// The Validation page's content.
+    validation_rules: Entity<crate::ui::validation_rules_page::ValidationRulesPage>,
     /// Used for sign-in and for fetching a custom map style; the window is
     /// opened from a global action, so it takes the installed default client.
     http: Arc<dyn crate::http::HttpClient>,
@@ -346,8 +352,11 @@ impl SettingsWindow {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
 
+        let validation_rules =
+            cx.new(|cx| crate::ui::validation_rules_page::ValidationRulesPage::new(window, cx));
         Self {
             extensions: None,
+            validation_rules,
             http: crate::http::default_client(),
             page: PageSelection::new(start_page),
             focus_handle,
@@ -818,6 +827,13 @@ impl SettingsWindow {
                 SettingsPage::Imagery => self.imagery_page(view.clone()),
                 SettingsPage::Shortcuts => self.shortcuts_page(view.clone(), cx),
                 SettingsPage::Extensions => self.extensions_page(),
+                SettingsPage::Validation => SettingPage::new(SettingsPage::Validation.title())
+                    .group(SettingGroup::new().item(SettingItem::render({
+                        let page = self.validation_rules.clone();
+                        move |_options, _window, _cx| {
+                            div().w_full().child(page.clone()).into_any_element()
+                        }
+                    }))),
             })
             .collect()
     }

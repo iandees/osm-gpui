@@ -18,9 +18,11 @@ use crate::{tr, tr_count};
 pub const MAX_ROWS: usize = 200;
 
 /// What identifies a finding across re-runs of the validator: its check and
-/// the objects it concerns. (Not the message, which can change as the object
-/// does, and not the row position, which shifts as other problems are fixed.)
-pub type FindingKey = (&'static str, Vec<FeatureRef>);
+/// the objects it concerns, and for an imported rule's finding which rule it
+/// is (`Finding::origin`; `0` for built-in checks). (Not the message of a
+/// built-in check, which can change as the object does, and not the row
+/// position, which shifts as other problems are fixed.)
+pub type FindingKey = (&'static str, Vec<FeatureRef>, u64);
 
 /// The objects of `entry` as references into its layer.
 pub fn feature_refs(entry: &Entry) -> Vec<FeatureRef> {
@@ -38,7 +40,11 @@ pub fn feature_refs(entry: &Entry) -> Vec<FeatureRef> {
 
 /// The identity of `entry`, see [`FindingKey`].
 pub fn finding_key(entry: &Entry) -> FindingKey {
-    (entry.finding.check.id(), feature_refs(entry))
+    (
+        entry.finding.check.id(),
+        feature_refs(entry),
+        entry.finding.origin,
+    )
 }
 
 /// The position of the finding with identity `key` in `report`, if it is
@@ -188,6 +194,7 @@ mod tests {
                     message: "m".into(),
                     features: vec![(FeatureKind::Way, id), (FeatureKind::Node, 6)],
                     fix: None,
+                    origin: 0,
                 },
                 label: "l".into(),
             })

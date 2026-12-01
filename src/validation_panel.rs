@@ -35,7 +35,10 @@ pub(crate) const REFRESH_DELAY: Duration = Duration::from_millis(300);
 /// generation, active layer)`. The revision is bumped by every edit, undo and
 /// redo; the data generation by what changes data outside the history
 /// (an upload being applied, reconciliation, a layer added or deleted).
-pub(crate) type Signal = (u64, u64, Option<LayerId>);
+///
+/// The last number counts changes of the imported rule files, so the list is
+/// re-run when one is added, switched or removed in Settings.
+pub(crate) type Signal = (u64, u64, Option<LayerId>, u64);
 
 pub(crate) struct ValidationPanel {
     pub report: Report,
@@ -76,6 +79,7 @@ impl MapViewer {
             self.undo_stack.revision,
             self.data_generation,
             self.active_layer,
+            osm_gpui::validator::rule_store::generation(),
         )
     }
 

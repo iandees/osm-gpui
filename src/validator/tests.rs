@@ -1032,7 +1032,8 @@ fn every_message_is_translated() {
     let seen: HashSet<Check> = f.iter().map(|x| x.check).collect();
     for check in Check::ALL {
         // UntaggedNode is covered by `untagged_node_alone_is_a_warning`.
-        if matches!(check, Check::UntaggedNode) {
+        // Imported is covered by the tests of `rules`.
+        if matches!(check, Check::UntaggedNode | Check::Imported) {
             continue;
         }
         assert!(seen.contains(&check), "no finding for {}", check.id());

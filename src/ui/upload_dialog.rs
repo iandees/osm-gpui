@@ -688,8 +688,8 @@ impl UploadDialog {
     pub fn confirm_button_kind(&self) -> ConfirmKind {
         confirm_kind(
             self.failure_kind(),
-            self.validation.errors(),
-            self.validation.warnings(),
+            self.validation.blocking_errors(),
+            self.validation.entries.len() - self.validation.blocking_errors(),
         )
     }
 

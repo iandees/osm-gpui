@@ -7876,6 +7876,10 @@ fn main() {
             custom_imagery_store::load()
         };
         custom_imagery_store::init_store(loaded);
+        // The validator rule files the user added (never in a scripted run).
+        if !script_harness::script_mode() {
+            osm_gpui::validator::rule_store::init();
+        }
         // Remembered imagery offsets. Scripted runs neither read nor write the
         // user's file: their offsets live for the run only.
         osm_gpui::imagery_offset::init_store(if script_harness::script_mode() {
