@@ -70,6 +70,10 @@ pub(super) struct NodeCache {
     /// Per node, aligned with `flat`: an index into `palette` (one entry per distinct style).
     pub(super) styles: Vec<u32>,
     pub(super) palette: StylePalette,
+    /// The directions each node that faces somewhere faces (a stop sign, a
+    /// camera); see [`view_direction::facings`]. Only those nodes have an
+    /// entry, so the viewfield pass walks a few of them, not every node.
+    pub(super) directions: HashMap<NodeId, Box<[Facing]>>,
 }
 
 impl NodeCache {
@@ -79,6 +83,17 @@ impl NodeCache {
             flat: Vec::new(),
             styles: Vec::new(),
             palette: StylePalette::default(),
+            directions: HashMap::new(),
+        }
+    }
+
+    /// Record which way node `id` faces, from its `tags`.
+    pub(super) fn set_directions(&mut self, id: NodeId, tags: &Tags) {
+        let f = view_direction::facings(tags);
+        if f.is_empty() {
+            self.directions.remove(&id);
+        } else {
+            self.directions.insert(id, f.into_boxed_slice());
         }
     }
 
@@ -165,6 +180,9 @@ pub(super) fn compute_node_cache(data: &OsmData, stylesheet: &Stylesheet) -> Nod
     cache.index_by_id.reserve(placed.len());
     for (i, &(id, _, _)) in cache.flat.iter().enumerate() {
         cache.index_by_id.insert(id, i);
+    }
+    for (node, _, _) in placed.iter().filter(|(n, _, _)| !n.tags.is_empty()) {
+        cache.set_directions(node.id, &node.tags);
     }
     cache
 }
@@ -419,6 +437,7 @@ pub(super) fn apply_style_refresh(
             };
             if let Some(&idx) = node_cache.index_by_id.get(&NodeId(id)) {
                 node_cache.set_style(idx, stylesheet.node_style_cached(&node.tags));
+                node_cache.set_directions(NodeId(id), &node.tags);
             }
         }
         FeatureKind::Way => {
@@ -602,6 +621,7 @@ impl OsmLayer {
             self.derived.node_cache.push_style(style);
             self.derived.node_cache.index_by_id.insert(id, idx);
         }
+        self.derived.node_cache.set_directions(id, &node.tags);
         self.derived.node_index.touch(id);
         self.grow_layer_bbox(WayBbox {
             min_x: mx,
@@ -618,6 +638,7 @@ impl OsmLayer {
             self.derived.node_index.touch(id);
             self.derived.node_cache.flat.remove(idx);
             self.derived.node_cache.styles.remove(idx);
+            self.derived.node_cache.directions.remove(&id);
             // Removing from the middle shifts every later index.
             for v in self.derived.node_cache.index_by_id.values_mut() {
                 if *v > idx {

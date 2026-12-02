@@ -8,6 +8,7 @@ use crate::layers::merge::{self, MergeStats};
 use crate::layers::node_markers::{self, NodeForm};
 use crate::layers::paint::{push_triangle, set_path_bounds, PathBatch, EMPTY_BOUNDS};
 use crate::layers::resolve;
+use crate::layers::view_direction::{self, Facing};
 use crate::layers::way_stroke::{self, Layer, PathSink};
 use crate::layers::{EditError, EditableLayer, HighlightKind, LayerId, LayerKind, MapLayer};
 use crate::osm::{FileEdits, OsmData, OsmNode, OsmWay};
@@ -44,6 +45,7 @@ mod node_grid;
 mod node_ways;
 mod scene;
 mod upload;
+mod viewfields;
 
 use self::change::*;
 use self::derived::*;
@@ -696,6 +698,8 @@ impl MapLayer for OsmLayer {
         self.build_way_scene(viewport, bounds).paint(window);
         let zoom = viewport.zoom_level();
         self.paint_map_lanes(viewport, bounds, window);
+        // Which way stop signs, cameras and the like face, under their markers.
+        self.paint_viewfields(viewport, bounds, window);
 
         // Nodes: walk the flat cache, cull in mercator space, and paint visible ones as canvas
         // quads to skip GPUI's per-element layout. One PathBuilder fill path is much slower
