@@ -4,7 +4,7 @@
 //! release (one undo step); while dragging, a ghost of the two new segments
 //! follows the pointer.
 
-use gpui::{point, px, size, Bounds, Pixels, Point, Window};
+use gpui::{point, px, size, Bounds, PathBuilder, Pixels, Point, Window};
 use osm_gpui::coordinates::LatLon;
 use osm_gpui::edit_ops::Recording;
 use osm_gpui::ids::WayId;
@@ -356,9 +356,72 @@ impl MapViewer {
                 return;
             }
         }
+        // Each handle is a small triangle pointing in the way's node order,
+        // so a selected way shows its direction even when no tag gives it
+        // one (it matters for splitting, reversing, `*:forward` tags…).
         for h in self.midpoint_handles() {
-            paint_handle(window, frame.geo(h.at), px(4.0));
+            let (a, b) = (to_pt(frame.geo(h.a)), to_pt(frame.geo(h.b)));
+            let center = to_pt(frame.geo(h.at));
+            let dir = (b.0 - a.0, b.1 - a.1);
+            match (
+                handle_triangle(
+                    center,
+                    dir,
+                    HANDLE_HALF_LENGTH + 2.0,
+                    HANDLE_HALF_WIDTH + 2.0,
+                ),
+                handle_triangle(center, dir, HANDLE_HALF_LENGTH, HANDLE_HALF_WIDTH),
+            ) {
+                (Some(outline), Some(inner)) => {
+                    fill_triangle(window, outline, gpui::white());
+                    fill_triangle(window, inner, gpui::rgb(0x3b82f6));
+                }
+                _ => paint_handle(window, frame.geo(h.at), px(4.0)),
+            }
         }
+    }
+}
+
+/// Half the length, along the segment, of a midpoint handle's triangle.
+const HANDLE_HALF_LENGTH: f32 = 4.5;
+/// Half the width, across the segment, of a midpoint handle's triangle.
+const HANDLE_HALF_WIDTH: f32 = 4.0;
+
+/// A triangle centred on `center` pointing along `dir`: tip first, then the
+/// two base corners. `None` when `dir` has no length.
+fn handle_triangle(
+    center: (f32, f32),
+    dir: (f32, f32),
+    half_length: f32,
+    half_width: f32,
+) -> Option<[(f32, f32); 3]> {
+    let len = (dir.0 * dir.0 + dir.1 * dir.1).sqrt();
+    if len < f32::EPSILON {
+        return None;
+    }
+    let (ux, uy) = (dir.0 / len, dir.1 / len);
+    let (cx, cy) = center;
+    let (bx, by) = (cx - ux * half_length, cy - uy * half_length);
+    Some([
+        (cx + ux * half_length, cy + uy * half_length),
+        (bx - uy * half_width, by + ux * half_width),
+        (bx + uy * half_width, by - ux * half_width),
+    ])
+}
+
+fn fill_triangle(
+    window: &mut Window,
+    corners: [(f32, f32); 3],
+    color: impl Into<gpui::Background>,
+) {
+    let mut builder = PathBuilder::fill();
+    let [p0, p1, p2] = corners.map(|(x, y)| point(px(x), px(y)));
+    builder.move_to(p0);
+    builder.line_to(p1);
+    builder.line_to(p2);
+    builder.close();
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
     }
 }
 
@@ -384,5 +447,17 @@ mod tests {
     fn short_segments_get_no_handle() {
         assert!(!long_enough((0.0, 0.0), (10.0, 10.0)));
         assert!(long_enough((0.0, 0.0), (30.0, 0.0)));
+    }
+
+    #[test]
+    fn handle_triangle_points_along_the_segment() {
+        let [tip, left, right] = handle_triangle((10.0, 10.0), (5.0, 0.0), 4.0, 3.0).unwrap();
+        assert_eq!(tip, (14.0, 10.0));
+        assert_eq!(left, (6.0, 13.0));
+        assert_eq!(right, (6.0, 7.0));
+        // Against node order, the tip flips.
+        let [tip, ..] = handle_triangle((10.0, 10.0), (-5.0, 0.0), 4.0, 3.0).unwrap();
+        assert_eq!(tip, (6.0, 10.0));
+        assert!(handle_triangle((0.0, 0.0), (0.0, 0.0), 4.0, 3.0).is_none());
     }
 }
