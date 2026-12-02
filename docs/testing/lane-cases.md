@@ -36,7 +36,7 @@ cargo run --release --example lane_gallery
 open target/lane-gallery/index.html
 ```
 
-This draws every case through the map's own lane code (`map_lanes::select_ways` and `paint_all_on`) onto SVG, with the OSM centre lines and nodes in magenta on top. `--ppm` sets the scale (default 4 px per metre, about zoom 19). It also writes `sheet-*.svg` contact sheets, nine cases each, cropped to the junctions.
+This draws every case through the map's own lane code (`map_lanes::select_ways` and `paint_all_on`) onto SVG, with the OSM centre lines and nodes in magenta on top. To chase a problem, `--only K03 --only J` draws just those cases (on shared contact sheets), `--crop 140` zooms the contact sheets in on the junctions, and `--stages` fills the asphalt in a colour per paint stage (grey: the road itself, blue: lane-count taper, pink: junction fill, orange: junction patch, green: rounded corner, purple: turning circle), so you can see which piece draws what. `--ppm` sets the scale (default 4 px per metre, about zoom 19). It also writes `sheet-*.svg` contact sheets, nine cases each, cropped to the junctions.
 
 `tests/lane_cases.rs` runs the same drawing at two zooms in `cargo test`, and fails if a case draws nothing, produces non-finite points, or puts geometry far from every road. Whether a case looks right is still for a person to judge.
 

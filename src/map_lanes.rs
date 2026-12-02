@@ -599,7 +599,7 @@ fn merge_continuations(ways: &[LaneWay]) -> Vec<LaneWay> {
 /// meet end to end at an angle: the same curve [`smooth_bends`] would draw,
 /// split at the node between the two ways, so both still end there, on a
 /// smooth line that a taper between them can follow.
-fn smooth_joints(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
+fn smooth_joints(ways: &mut [LaneWay], half_px: &[f32]) {
     let index = node_index(ways);
     let mut joints: Vec<(NodeId, usize, usize)> = Vec::new();
     for (&n, entries) in &index {
@@ -641,36 +641,30 @@ fn smooth_joints(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
         if turn < 0.12 {
             continue;
         }
-        let r = (half_px[a].max(half_px[b]) * 2.2).max(6.0 * px_per_m);
-        let d = (r * (turn / 2.0).tan()).min(lin * 0.45).min(lout * 0.45);
-        let (p0, p2) = (v.sub(u.mul(d)), v.add(t.mul(d)));
-        let curve: Vec<V> = (0..=8)
-            .map(|k| {
-                let s = k as f32 / 8.0;
-                p0.mul((1.0 - s) * (1.0 - s))
-                    .add(v.mul(2.0 * s * (1.0 - s)))
-                    .add(p2.mul(s * s))
-            })
-            .collect();
+        let curve = bend_curve(v, u, t, lin, lout, half_px[a].max(half_px[b]), false);
+        let mid = curve.len() / 2;
         // `a` runs on to the middle of the curve, which stands for the node.
         wa.centre.truncate(la - 1);
         wa.nodes.truncate(la - 1);
-        wa.centre.extend_from_slice(&curve[..=4]);
-        wa.nodes.extend([NO_NODE, NO_NODE, NO_NODE, NO_NODE, n]);
+        wa.centre.extend_from_slice(&curve[..=mid]);
+        wa.nodes.extend(std::iter::repeat_n(NO_NODE, mid));
+        wa.nodes.push(n);
         wa.circles = wa
             .circles
             .iter()
-            .map(|&i| if i == la - 1 { i + 4 } else { i })
+            .map(|&i| if i == la - 1 { i + mid } else { i })
             .collect();
         // `b` starts there.
-        let mut centre = curve[4..].to_vec();
+        let shift = curve.len() - mid - 1;
+        let mut centre = curve[mid..].to_vec();
         centre.extend_from_slice(&wb.centre[1..]);
-        let mut nodes = vec![n, NO_NODE, NO_NODE, NO_NODE, NO_NODE];
+        let mut nodes = vec![n];
+        nodes.extend(std::iter::repeat_n(NO_NODE, shift));
         nodes.extend_from_slice(&wb.nodes[1..]);
         wb.circles = wb
             .circles
             .iter()
-            .map(|&i| if i == 0 { 0 } else { i + 4 })
+            .map(|&i| if i == 0 { 0 } else { i + shift })
             .collect();
         wb.centre = centre;
         wb.nodes = nodes;
@@ -681,7 +675,51 @@ fn smooth_joints(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
     }
 }
 
-fn smooth_bends(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
+/// The largest bend a junction node may be rounded through: past this the
+/// roads meeting there must keep meeting at the node itself.
+const SHARED_BEND_MAX: f32 = 35.0 * std::f32::consts::PI / 180.0;
+
+/// The curve that rounds the bend at `v` between a segment `lin` long coming
+/// in along unit `u` and one `lout` long going out along unit `w`, on a road
+/// `half` px wide: as long as the segments allow (so a polygon of gentle
+/// bends becomes one smooth curve), but straying no more than three quarters
+/// of the half-width from the node, so the road still covers it, unless the
+/// bend is so sharp that the curve would then be tighter than the road is
+/// wide (its inside edge would fold). At a node other roads meet at
+/// (`at_junction`) the curve stays very close to the node, where they end.
+/// Returns the points, an odd number, the middle one standing for the node.
+fn bend_curve(v: V, u: V, w: V, lin: f32, lout: f32, half: f32, at_junction: bool) -> Vec<V> {
+    let turn = (u.0 * w.1 - u.1 * w.0).atan2(u.0 * w.0 + u.1 * w.1).abs();
+    let reach = 0.49 * lin.min(lout);
+    // A quadratic curve's middle is t * sin(turn / 2) / 2 from the corner.
+    let stray_to = if at_junction { 0.15 } else { 0.75 } * half;
+    let stray = (2.0 * stray_to / (turn / 2.0).sin().max(1e-3)).max(1.0);
+    // About the tangent length of an arc as tight as the road is wide.
+    let no_fold = if at_junction {
+        0.0
+    } else {
+        1.1 * half * (turn / 2.0).tan()
+    };
+    let t = reach.min(stray.max(no_fold));
+    let (p0, p2) = (v.sub(u.mul(t)), v.add(w.mul(t)));
+    let ctrl = v;
+    // More points the sharper the bend, an even number of steps.
+    let half_steps = ((turn / (std::f32::consts::PI / 16.0)).ceil() as usize).clamp(2, 8);
+    let steps = 2 * half_steps;
+    (0..=steps)
+        .map(|k| {
+            let s = k as f32 / steps as f32;
+            p0.mul((1.0 - s) * (1.0 - s))
+                .add(ctrl.mul(2.0 * s * (1.0 - s)))
+                .add(p2.mul(s * s))
+        })
+        .collect()
+}
+
+/// Round the bends of each way's centre line with a smooth curve, wide
+/// enough that the road's edges curve too: freely at nodes no other way
+/// uses, and only gently, through the node itself, where other roads meet.
+fn smooth_bends(ways: &mut [LaneWay], half_px: &[f32]) {
     let mut uses: HashMap<NodeId, u32> = HashMap::new();
     for w in ways.iter() {
         for &n in &w.nodes {
@@ -689,27 +727,45 @@ fn smooth_bends(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
         }
     }
     for (wi, w) in ways.iter_mut().enumerate() {
-        if w.centre.len() < 3 || w.centre.len() != w.nodes.len() {
+        let len = w.centre.len();
+        if len < 3 || len != w.nodes.len() {
             continue;
         }
-        let r = (half_px[wi] * 2.2).max(6.0 * px_per_m);
+        // A closed way (a roundabout) is a loop: start it at a node another
+        // way shares, so its own closing vertex is a bend like the others.
+        if w.nodes[0] == w.nodes[len - 1] && uses[&w.nodes[0]] == 2 {
+            if let Some(k) = (1..len - 1).find(|&i| uses[&w.nodes[i]] > 1) {
+                let ring = len - 1;
+                let rot = |v: &[V]| -> Vec<V> {
+                    let mut r: Vec<V> = v[k..ring].to_vec();
+                    r.extend_from_slice(&v[..=k]);
+                    r
+                };
+                let mut nodes: Vec<NodeId> = w.nodes[k..ring].to_vec();
+                nodes.extend_from_slice(&w.nodes[..=k]);
+                w.centre = rot(&w.centre);
+                w.nodes = nodes;
+                w.circles = w.circles.iter().map(|&i| (i + ring - k) % ring).collect();
+            }
+        }
         let (mut nodes, mut centre, mut circles) = (Vec::new(), Vec::new(), Vec::new());
-        for i in 0..w.centre.len() {
+        for i in 0..len {
             let v = w.centre[i];
-            let smooth = i > 0 && i + 1 < w.centre.len() && uses[&w.nodes[i]] == 1;
+            let shared = uses[&w.nodes[i]] > 1;
+            let interior = i > 0 && i + 1 < len;
             let (a, b) = (
                 w.centre[i.saturating_sub(1)],
-                w.centre[(i + 1).min(w.centre.len() - 1)],
+                w.centre[(i + 1).min(len - 1)],
             );
             let (din, dout) = (v.sub(a), b.sub(v));
             let (lin, lout) = (din.0.hypot(din.1), dout.0.hypot(dout.1));
-            let turn = if smooth && lin > 1e-3 && lout > 1e-3 {
+            let turn = if interior && lin > 1e-3 && lout > 1e-3 {
                 let (u, t) = (din.mul(1.0 / lin), dout.mul(1.0 / lout));
                 (u.0 * t.1 - u.1 * t.0).atan2(u.0 * t.0 + u.1 * t.1).abs()
             } else {
                 0.0
             };
-            if turn < 0.12 {
+            if turn < 0.12 || (shared && turn > SHARED_BEND_MAX) {
                 if w.circles.contains(&i) {
                     circles.push(centre.len());
                 }
@@ -717,23 +773,54 @@ fn smooth_bends(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
                 centre.push(v);
                 continue;
             }
-            let t = (r * (turn / 2.0).tan()).min(lin * 0.45).min(lout * 0.45);
-            let p0 = v.sub(din.mul(t / lin));
-            let p2 = v.add(dout.mul(t / lout));
-            // A quadratic curve from p0 to p2 pulled toward the node.
-            for k in 0..=8 {
-                let s = k as f32 / 8.0;
-                let pt = p0
-                    .mul((1.0 - s) * (1.0 - s))
-                    .add(v.mul(2.0 * s * (1.0 - s)))
-                    .add(p2.mul(s * s));
+            let curve = bend_curve(
+                v,
+                din.mul(1.0 / lin),
+                dout.mul(1.0 / lout),
+                lin,
+                lout,
+                half_px[wi],
+                shared,
+            );
+            let mid = curve.len() / 2;
+            for (k, pt) in curve.into_iter().enumerate() {
                 // The node itself stays on one point of the curve.
-                let is_mid = k == 4;
-                if is_mid && w.circles.contains(&i) {
+                if k == mid && w.circles.contains(&i) {
                     circles.push(centre.len());
                 }
-                nodes.push(if is_mid { w.nodes[i] } else { NO_NODE });
+                nodes.push(if k == mid { w.nodes[i] } else { NO_NODE });
                 centre.push(pt);
+            }
+        }
+        // A loop's start and end are one node: round that bend too, half of
+        // the curve at each end.
+        let (v, a, b) = (w.centre[0], w.centre[len - 2], w.centre[1]);
+        let (din, dout) = (v.sub(a), b.sub(v));
+        let (lin, lout) = (din.0.hypot(din.1), dout.0.hypot(dout.1));
+        if w.nodes[0] == w.nodes[len - 1] && len > 3 && lin > 1e-3 && lout > 1e-3 {
+            let (u, t) = (din.mul(1.0 / lin), dout.mul(1.0 / lout));
+            let turn = (u.0 * t.1 - u.1 * t.0).atan2(u.0 * t.0 + u.1 * t.1).abs();
+            let shared = uses[&w.nodes[0]] > 2;
+            if turn >= 0.12 && !(shared && turn > SHARED_BEND_MAX) {
+                let curve = bend_curve(v, u, t, lin, lout, half_px[wi], shared);
+                let mid = curve.len() / 2;
+                let n = w.nodes[0];
+                let mut c2: Vec<V> = curve[mid..].to_vec();
+                let mut n2: Vec<NodeId> = vec![n];
+                n2.extend(std::iter::repeat_n(NO_NODE, curve.len() - mid - 1));
+                c2.extend_from_slice(&centre[1..centre.len() - 1]);
+                n2.extend_from_slice(&nodes[1..nodes.len() - 1]);
+                let shift = curve.len() - mid - 1;
+                circles = circles
+                    .iter()
+                    .filter(|&&i| i > 0 && i + 1 < centre.len())
+                    .map(|&i| i + shift)
+                    .collect();
+                c2.extend_from_slice(&curve[..=mid]);
+                n2.extend(std::iter::repeat_n(NO_NODE, mid));
+                n2.push(n);
+                centre = c2;
+                nodes = n2;
             }
         }
         w.nodes = nodes;
@@ -990,7 +1077,40 @@ fn edge_line(centre: &[V], sign: f32, hw: f32, tapers: &[&Taper]) -> (Vec<V>, Ve
         .map(|((p, u), &s)| p.add(u.sub(*p).mul(sign * hw_at(s))))
         .collect();
     defold(&pts, &mut edge);
-    (edge, stops)
+    // Where along the centre line each edge vertex really sits: at a bend
+    // the mitred vertex is ahead of or behind its centre vertex (by up to
+    // the half-width times the tangent of half the turn), so cuts measured
+    // on the centre line would otherwise land short or long of their mark.
+    let mut along: Vec<f32> = edge
+        .iter()
+        .enumerate()
+        .map(|(i, &e)| {
+            let mut best = (f32::MAX, stops[i]);
+            for j in i.saturating_sub(1)..=i {
+                if j + 1 >= pts.len() {
+                    continue;
+                }
+                let (a, b) = (pts[j], pts[j + 1]);
+                let d = b.sub(a);
+                let l2 = d.0 * d.0 + d.1 * d.1;
+                if l2 < 1e-9 {
+                    continue;
+                }
+                let t = (((e.0 - a.0) * d.0 + (e.1 - a.1) * d.1) / l2).clamp(0.0, 1.0);
+                let q = a.add(d.mul(t));
+                let dist = (e.0 - q.0).hypot(e.1 - q.1);
+                if dist < best.0 {
+                    best = (dist, stops[j] + t * (stops[j + 1] - stops[j]));
+                }
+            }
+            best.1
+        })
+        .collect();
+    // Kept in order along the road.
+    for i in 1..along.len() {
+        along[i] = along[i].max(along[i - 1]);
+    }
+    (edge, along)
 }
 
 /// A road's asphalt outline, with its bounding box, that markings of other
@@ -1414,12 +1534,16 @@ fn junction_shapes(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> JunctionShap
                 let out_b = dot(pb0.sub(a.node), na) - ha;
                 let (fill, curb) = if out_a > 0.5 && out_a >= out_b {
                     // The narrower road `b` widens to meet `a`'s corner.
-                    let t = (out_a * TAPER_PER_WIDTH).min(b.room).max(0.0);
+                    // From level with `a`'s corner, which may already be a
+                    // way along `b`.
+                    let level = dot(pa0.sub(pb0), b.u).max(0.0);
+                    let t = (level + out_a * TAPER_PER_WIDTH).min(b.room).max(0.0);
                     let tb = pb0.add(b.u.mul(t));
                     cut_edge(&mut shapes.cuts, b, nb, t);
                     (vec![a.node, pa0, tb], vec![pa0, tb])
                 } else if out_b > 0.5 {
-                    let t = (out_b * TAPER_PER_WIDTH).min(a.room).max(0.0);
+                    let level = dot(pb0.sub(pa0), a.u).max(0.0);
+                    let t = (level + out_b * TAPER_PER_WIDTH).min(a.room).max(0.0);
                     let ta = pa0.add(a.u.mul(t));
                     cut_edge(&mut shapes.cuts, a, na, t);
                     (vec![a.node, ta, pb0], vec![ta, pb0])
@@ -1478,12 +1602,15 @@ fn junction_shapes(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> JunctionShap
             // half-width, at least 1.5 px), so neither a seam along the
             // edges nor a road that is a little off its straight arm leaves
             // a sliver of gap.
+            // It closes at the corner itself: pushed into the roads too, at
+            // a sharp corner it would land far off and the outline would
+            // cross itself (the gap's own fill covers up to the corner).
             let (ka, kb) = ((ha * 0.5).max(1.5), (hb * 0.5).max(1.5));
             let (ta_in, tb_in) = (ta.sub(na.mul(ka)), tb.sub(nb.mul(kb)));
             let mut poly = vec![ta_in];
             poly.extend(arc.iter().copied());
             poly.push(tb_in);
-            poly.push(p.sub(na.mul(ka)).sub(nb.mul(kb)));
+            poly.push(p);
             shapes.fillets.push(Fillet { poly, arc });
             // The straight edge from the node out to the tangent point goes.
             cut_edge(&mut shapes.cuts, a, na, x + d);
@@ -1556,8 +1683,8 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
         })
         .collect();
     let half_px: Vec<f32> = ext.iter().map(|e| e.0.max(e.1)).collect();
-    smooth_bends(ways, &half_px, px_per_m);
-    smooth_joints(ways, &half_px, px_per_m);
+    smooth_bends(ways, &half_px);
+    smooth_joints(ways, &half_px);
     let ways = &*ways;
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
     c.stage("asphalt");
@@ -2529,7 +2656,7 @@ mod tests {
     #[test]
     fn a_sharp_bend_is_replaced_by_a_curve_through_the_node() {
         let mut ways = [way(&[1, 2, 3], &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)])];
-        smooth_bends(&mut ways, &[10.0], 2.0);
+        smooth_bends(&mut ways, &[10.0]);
         let w = &ways[0];
         assert!(w.centre.len() > 3);
         assert_eq!(w.centre.len(), w.nodes.len());
@@ -2542,12 +2669,61 @@ mod tests {
     }
 
     #[test]
+    fn a_hairpin_stays_within_reach_of_its_node() {
+        // 135° turn at node 2, half-width 10: the curve may pull the road a
+        // little past the node (no tighter than the road is wide, so its
+        // inside edge doesn't fold), but no more than about a half-width.
+        let (s, c) = 135f32.to_radians().sin_cos();
+        let mut ways = [way(
+            &[1, 2, 3],
+            &[(0.0, 0.0), (300.0, 0.0), (300.0 + 300.0 * c, 300.0 * s)],
+        )];
+        smooth_bends(&mut ways, &[10.0]);
+        let w = &ways[0];
+        let mid = w.nodes.iter().position(|&n| n == NodeId(2)).unwrap();
+        let d = w.centre[mid].sub(V(300.0, 0.0));
+        assert!(d.0.hypot(d.1) <= 1.5 * 10.0, "node moved {d:?}");
+    }
+
+    #[test]
+    fn a_loops_closing_node_is_rounded_like_its_others() {
+        // A 12-sided loop that starts and ends at node 0, on its own.
+        let n = 12;
+        let pts: Vec<(f32, f32)> = (0..=n)
+            .map(|k| {
+                let t = k as f32 / n as f32 * std::f32::consts::TAU;
+                (100.0 * t.cos(), 100.0 * t.sin())
+            })
+            .collect();
+        let ids: Vec<i64> = (0..=n).map(|k| (k % n) as i64).collect();
+        let mut ways = [way(&ids, &pts)];
+        smooth_bends(&mut ways, &[10.0]);
+        let w = &ways[0];
+        // Still closed, and no vertex left where the loop turns sharply.
+        assert_eq!(
+            w.centre.first().map(|p| (p.0, p.1)),
+            w.centre.last().map(|p| (p.0, p.1))
+        );
+        let mut ring = w.centre.clone();
+        ring.push(w.centre[1]);
+        for k in 1..ring.len() - 1 {
+            let (a, b) = (ring[k].sub(ring[k - 1]), ring[k + 1].sub(ring[k]));
+            let (la, lb) = (a.0.hypot(a.1), b.0.hypot(b.1));
+            if la < 1e-3 || lb < 1e-3 {
+                continue;
+            }
+            let turn = ((a.0 * b.1 - a.1 * b.0) / (la * lb)).asin().abs();
+            assert!(turn < 0.12, "vertex {k} turns {turn}");
+        }
+    }
+
+    #[test]
     fn junction_nodes_keep_their_sharp_corners() {
         let mut ways = [
             way(&[1, 2, 3], &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]),
             way(&[2, 4], &[(100.0, 0.0), (200.0, 0.0)]),
         ];
-        smooth_bends(&mut ways, &[10.0, 10.0], 2.0);
+        smooth_bends(&mut ways, &[10.0, 10.0]);
         assert_eq!(ways[0].centre.len(), 3);
     }
 

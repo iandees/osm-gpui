@@ -86,7 +86,7 @@ fn main() {
             ));
         }
     }
-    write_sheets(&out, &cases, crop);
+    write_sheets(&out, &cases, crop, !opts.only.is_empty());
     let index = out.join("index.html");
     std::fs::write(&index, html).expect("write index");
     println!("{} cases -> {}", cases.len(), index.display());
@@ -95,17 +95,21 @@ fn main() {
     }
 }
 
-/// Contact sheets of nine cases per category (`sheet-A1.svg`, ...): each
-/// case cropped to the middle of its canvas, where its junction is.
-fn write_sheets(out: &Path, cases: &[CaseRender], crop: f32) {
+/// Contact sheets of nine cases per category (`sheet-A1.svg`, ...), or of
+/// all the cases together (`sheet-selected.svg`, ...) when they were picked
+/// with `--only`: each case cropped to the middle of its canvas, where its
+/// junction is.
+fn write_sheets(out: &Path, cases: &[CaseRender], crop: f32, together: bool) {
     const TILE: f32 = 500.0;
     const COLS: usize = 3;
-    let mut groups: std::collections::BTreeMap<char, Vec<&CaseRender>> = Default::default();
+    let mut groups: std::collections::BTreeMap<String, Vec<&CaseRender>> = Default::default();
     for c in cases {
-        groups
-            .entry(c.id.chars().next().unwrap_or('?'))
-            .or_default()
-            .push(c);
+        let group = if together {
+            "selected".to_string()
+        } else {
+            c.id.chars().next().unwrap_or('?').to_string()
+        };
+        groups.entry(group).or_default().push(c);
     }
     for (letter, cases) in groups {
         // Nine to a sheet, so every sheet is square.
