@@ -1,7 +1,24 @@
-//! The command palette (Cmd/Ctrl-Shift-P): a modal with a search field and a
-//! fuzzy-filtered list of every command the menus offer (modes included). The
-//! dialog never runs anything itself: it hands the chosen action back in
-//! [`PaletteEvent::Run`] and the host dispatches it once the palette is gone.
+//! The command palette (Cmd/Ctrl-Shift-P): a modal with one search field
+//! that finds, in one list:
+//!
+//! * a typed or pasted position (`40.44, -79.98`, `40°26'N 79°58'W`, a map
+//!   link), to go to (see [`crate::coord_parse`]);
+//! * a tag query (`highway=`, `amenity=cafe type:node`), run as Find over
+//!   the active layer (see [`crate::search`]);
+//! * every command the menus offer (modes included);
+//! * presets, applied to the one selected feature or added as a point at the
+//!   map centre;
+//! * places, from a geocoding service, when that is turned on.
+//!
+//! Commands and presets are ranked together by [`fuzzy_score`]; a position
+//! and a tag query lead the list, a plain word's Find and places follow it.
+//! Enter picks the highlighted row (the first, unless the arrows moved it).
+//!
+//! The dialog never runs anything itself: it hands the choice back as a
+//! [`PaletteEvent`] and the host acts once the palette is gone. Find counts
+//! and places depend on the host's state, so the palette reports each query
+//! change ([`PaletteEvent::QueryChanged`]) and the host answers with
+//! [`CommandPalette::set_find_count`] and [`CommandPalette::set_places`].
 
 use gpui::{
     div, prelude::*, px, Action, App, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -13,12 +30,21 @@ use gpui_component::{
     v_flex, ActiveTheme as _,
 };
 
-use crate::tr;
+use crate::coord_parse::ParsedPosition;
+use crate::coordinates::GeoBounds;
+use crate::geocode::Place;
+use crate::preset_translations::PresetTranslations;
+use crate::presets::{Geometry, PresetIndex};
 use crate::ui::modal;
 use crate::ui::style::muted_text_size;
+use crate::{tr, tr_count};
 
 /// Most rows drawn at once; typing narrows the list well below this.
 const MAX_ROWS: usize = 100;
+/// Most preset rows listed for one query.
+const MAX_PRESETS: usize = 6;
+/// Taken off a preset's score so that, at an equal match, commands lead.
+const PRESET_PENALTY: i32 = 10;
 
 /// One command the palette can run.
 pub struct PaletteEntry {
@@ -34,11 +60,61 @@ pub struct PaletteEntry {
     pub action: Box<dyn Action>,
 }
 
+/// What picking a preset row does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresetMode {
+    /// Change the one selected feature to the preset.
+    Apply,
+    /// Add a new point with the preset's tags at the map centre.
+    Add,
+}
+
+/// Which presets the palette offers, and what picking one does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PresetScope {
+    pub mode: PresetMode,
+    /// Presets for any of these geometries, best first.
+    pub geometries: Vec<Geometry>,
+}
+
+/// What the palette may offer besides commands and positions.
+#[derive(Debug, Clone, Default)]
+pub struct PaletteOptions {
+    /// `None`: no preset rows (several features selected, or nowhere to add).
+    pub presets: Option<PresetScope>,
+    /// A data layer is active, so tag queries can be run.
+    pub find: bool,
+    /// Place search is on: the host looks queries up and reports places.
+    pub places: bool,
+}
+
 pub enum PaletteEvent {
     /// Run `action` (picked by `path`, which the host remembers as recent).
     Run {
         action: Box<dyn Action>,
         path: SharedString,
+    },
+    /// Move the map to a position or place.
+    GoTo {
+        lat: f64,
+        lon: f64,
+        zoom: Option<f64>,
+        /// A place's extent, to fit in view instead of keeping the zoom.
+        bounds: Option<GeoBounds>,
+    },
+    /// Select what the Find query `query` matches in the active layer.
+    Find {
+        query: String,
+    },
+    /// Apply or add the preset `id`.
+    Preset {
+        id: String,
+        mode: PresetMode,
+    },
+    /// The search text changed; the palette stays open. The host may answer
+    /// with [`CommandPalette::set_find_count`] / [`CommandPalette::set_places`].
+    QueryChanged {
+        query: String,
     },
     Cancelled,
 }
@@ -105,6 +181,18 @@ pub fn filter_entries(
     query: &str,
     recent: &[SharedString],
 ) -> Vec<usize> {
+    scored_entries(entries, query, recent)
+        .into_iter()
+        .map(|(_, i)| i)
+        .collect()
+}
+
+/// [`filter_entries`] with each match's score (0 for an empty query).
+fn scored_entries(
+    entries: &[PaletteEntry],
+    query: &str,
+    recent: &[SharedString],
+) -> Vec<(i32, usize)> {
     if query.trim().is_empty() {
         let mut out: Vec<usize> = recent
             .iter()
@@ -116,7 +204,7 @@ pub fn filter_entries(
                 out.push(i);
             }
         }
-        return out;
+        return out.into_iter().map(|i| (0, i)).collect();
     }
     let mut scored: Vec<(i32, usize)> = entries
         .iter()
@@ -124,17 +212,143 @@ pub fn filter_entries(
         .filter_map(|(i, e)| rank(query, &e.path).map(|s| (s, i)))
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, i)| i).collect()
+    scored
+}
+
+/// Whether `query` is written as a tag query rather than a plain word: it
+/// uses an operator (`=`, `~`, `key:value`), quotes, grouping or negation.
+/// Such a query's Find row leads the list; a plain word's follows it.
+pub fn looks_like_tag_query(query: &str) -> bool {
+    let q = query.trim();
+    q.contains(['=', '~', '"', '(', ':'])
+        || q.starts_with('-')
+        || q.split_whitespace()
+            .any(|w| w == "OR" || w == "|" || w == "NOT")
+}
+
+/// One row of the list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Row {
+    /// `entries[i]`.
+    Command(usize),
+    GoTo(ParsedPosition),
+    /// Run `query` as Find; `count` is the match count, once the host says.
+    Find {
+        query: String,
+        count: Option<usize>,
+        /// Written as a tag query (so it leads the list).
+        tag_like: bool,
+    },
+    Preset {
+        id: String,
+        name: SharedString,
+    },
+    /// `places[i]`.
+    Place(usize),
+}
+
+/// What the rows are built from, besides the query.
+pub struct RowSources<'a> {
+    pub entries: &'a [PaletteEntry],
+    pub recent: &'a [SharedString],
+    pub options: &'a PaletteOptions,
+    pub presets: &'a PresetIndex,
+    pub translations: Option<&'a PresetTranslations>,
+    /// The host's match count for the Find query `.0`.
+    pub find_count: Option<(&'a str, Option<usize>)>,
+    pub places: &'a [Place],
+}
+
+/// The rows to list for `query`, in order. An empty query lists commands
+/// only (recent ones first). Otherwise: a position, then a tag query's Find,
+/// then commands and presets ranked together, then a plain word's Find (only
+/// once it is known to match something), then places.
+pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
+    let q = query.trim();
+    let commands = scored_entries(src.entries, q, src.recent);
+    if q.is_empty() {
+        return commands.into_iter().map(|(_, i)| Row::Command(i)).collect();
+    }
+    let mut rows = Vec::new();
+
+    let position = crate::coord_parse::parse(q);
+    if let Some(p) = position {
+        rows.push(Row::GoTo(p));
+    }
+
+    let find =
+        (src.options.find && position.is_none() && crate::search::parse(q).is_ok()).then(|| {
+            let count = src
+                .find_count
+                .filter(|(fq, _)| *fq == q)
+                .and_then(|(_, c)| c);
+            Row::Find {
+                query: q.to_string(),
+                count,
+                tag_like: looks_like_tag_query(q),
+            }
+        });
+    let (lead_find, trail_find) = match find {
+        Some(row @ Row::Find { tag_like: true, .. }) => (Some(row), None),
+        Some(row @ Row::Find { count: Some(n), .. }) if n > 0 => (None, Some(row)),
+        _ => (None, None),
+    };
+    rows.extend(lead_find);
+
+    // Commands and presets, merged by score (commands first at a tie).
+    let mut ranked: Vec<(i32, usize, Row)> = commands
+        .into_iter()
+        .map(|(s, i)| (s, 0, Row::Command(i)))
+        .collect();
+    if let Some(scope) = &src.options.presets {
+        let mut presets: Vec<(i32, usize, Row)> = src
+            .presets
+            .search_geometries_in(src.translations, q, &scope.geometries, 200)
+            .into_iter()
+            .enumerate()
+            .map(|(order, p)| {
+                let name = p.display_name(src.translations);
+                let score = rank(q, name).unwrap_or(0) - PRESET_PENALTY;
+                (
+                    score,
+                    1 + order,
+                    Row::Preset {
+                        id: p.id.clone(),
+                        name: name.to_string().into(),
+                    },
+                )
+            })
+            .collect();
+        presets.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        presets.truncate(MAX_PRESETS);
+        ranked.extend(presets);
+    }
+    // Stable: commands keep their own order among equal scores.
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then((a.1 > 0).cmp(&(b.1 > 0))));
+    rows.extend(ranked.into_iter().map(|(_, _, row)| row));
+
+    rows.extend(trail_find);
+    if src.options.places && position.is_none() {
+        rows.extend((0..src.places.len()).map(Row::Place));
+    }
+    rows
 }
 
 pub struct CommandPalette {
     entries: Vec<PaletteEntry>,
     recent: Vec<SharedString>,
+    options: PaletteOptions,
     query: Entity<InputState>,
-    /// Indices into `entries`, in display order.
-    shown: Vec<usize>,
-    /// Position within `shown` of the highlighted row.
+    rows: Vec<Row>,
+    /// Position within `rows` of the highlighted row.
     selected: usize,
+    /// The host's match count for a Find query.
+    find_count: Option<(String, Option<usize>)>,
+    /// Places found for `places_query`.
+    places: Vec<Place>,
+    places_query: String,
+    /// A place lookup for the current text is under way.
+    places_pending: bool,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -143,9 +357,20 @@ pub struct CommandPalette {
 impl EventEmitter<PaletteEvent> for CommandPalette {}
 
 impl CommandPalette {
+    /// A palette of `entries` (and positions), with nothing else to offer.
     pub fn new(
         entries: Vec<PaletteEntry>,
         recent: Vec<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_with(entries, recent, PaletteOptions::default(), window, cx)
+    }
+
+    pub fn new_with(
+        entries: Vec<PaletteEntry>,
+        recent: Vec<SharedString>,
+        options: PaletteOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -157,17 +382,23 @@ impl CommandPalette {
                 this.refilter(cx);
             }
         });
-        let shown = filter_entries(&entries, "", &recent);
-        Self {
+        let mut this = Self {
             entries,
             recent,
+            options,
             query,
-            shown,
+            rows: Vec::new(),
             selected: 0,
+            find_count: None,
+            places: Vec::new(),
+            places_query: String::new(),
+            places_pending: false,
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
-        }
+        };
+        this.rebuild("", false);
+        this
     }
 
     pub fn query_text(&self, cx: &App) -> String {
@@ -182,30 +413,122 @@ impl CommandPalette {
         self.refilter(cx);
     }
 
-    /// The paths of the rows listed now, best match first.
+    /// The text of the rows listed now, best match first: a command's path,
+    /// a preset's or place's name, a position or a Find query.
     pub fn shown_paths(&self) -> Vec<SharedString> {
-        self.shown
-            .iter()
-            .map(|&i| self.entries[i].path.clone())
-            .collect()
+        self.rows.iter().map(|r| self.row_label(r)).collect()
     }
 
     pub fn selected_path(&self) -> Option<SharedString> {
-        self.shown
-            .get(self.selected)
-            .map(|&i| self.entries[i].path.clone())
+        self.rows.get(self.selected).map(|r| self.row_label(r))
+    }
+
+    /// The rows listed now.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The host's answer to [`PaletteEvent::QueryChanged`]: `query` (as sent)
+    /// matches `count` features. Ignored if the text has changed since.
+    pub fn set_find_count(&mut self, query: &str, count: Option<usize>, cx: &mut Context<Self>) {
+        self.find_count = Some((query.trim().to_string(), count));
+        let text = self.query_text(cx);
+        self.rebuild(&text, true);
+        cx.notify();
+    }
+
+    /// Places found for `query`, or (`places == None`) a lookup for it
+    /// started. Ignored if the text has changed since.
+    pub fn set_places(&mut self, query: &str, places: Option<Vec<Place>>, cx: &mut Context<Self>) {
+        let text = self.query_text(cx);
+        if text.trim() != query.trim() {
+            return;
+        }
+        self.places_query = query.trim().to_string();
+        self.places_pending = places.is_none();
+        self.places = places.unwrap_or_default();
+        self.rebuild(&text, true);
+        cx.notify();
+    }
+
+    fn row_label(&self, row: &Row) -> SharedString {
+        match row {
+            Row::Command(i) => self.entries[*i].path.clone(),
+            Row::GoTo(p) => tr!(
+                "dialog.palette.go_to",
+                position = format!("{:.6}, {:.6}", p.lat, p.lon)
+            ),
+            Row::Find { query, .. } => tr!("dialog.palette.find", query = query.clone()),
+            Row::Preset { name, .. } => match self.options.presets.as_ref().map(|s| s.mode) {
+                Some(PresetMode::Add) => tr!("dialog.palette.preset_add", name = name.clone()),
+                _ => tr!("dialog.palette.preset_apply", name = name.clone()),
+            },
+            Row::Place(i) => self.places[*i].name.clone().into(),
+        }
+    }
+
+    /// The muted text at a row's right: a command's shortcut, else what kind
+    /// of row it is.
+    fn row_hint(&self, row: &Row) -> Option<SharedString> {
+        match row {
+            Row::Command(i) => self.entries[*i].shortcut.clone(),
+            Row::GoTo(_) => Some(tr!("dialog.palette.kind.position")),
+            Row::Find { count, .. } => Some(match count {
+                Some(0) => tr!("dialog.find.no_matches"),
+                Some(n) => tr_count!("dialog.find.matches", *n),
+                None => tr!("dialog.palette.kind.find"),
+            }),
+            Row::Preset { .. } => Some(tr!("dialog.palette.kind.preset")),
+            Row::Place(_) => Some(tr!("dialog.palette.kind.place")),
+        }
+    }
+
+    fn row_disabled(&self, row: &Row) -> bool {
+        matches!(row, Row::Command(i) if self.entries[*i].disabled)
+    }
+
+    /// Rebuild the rows for `text`. `keep_selection` keeps the highlighted
+    /// position (an answer arriving must not move it); otherwise it resets
+    /// to the top.
+    fn rebuild(&mut self, text: &str, keep_selection: bool) {
+        let q = text.trim();
+        let places: &[Place] = if self.places_query == q {
+            &self.places
+        } else {
+            &[]
+        };
+        let src = RowSources {
+            entries: &self.entries,
+            recent: &self.recent,
+            options: &self.options,
+            presets: crate::presets::preset_index(),
+            translations: crate::preset_translations::active(),
+            find_count: self.find_count.as_ref().map(|(q, c)| (q.as_str(), *c)),
+            places,
+        };
+        self.rows = build_rows(text, &src);
+        if keep_selection {
+            self.selected = self.selected.min(self.rows.len().saturating_sub(1));
+        } else {
+            self.selected = 0;
+            self.scroll.scroll_to_item(0);
+        }
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let text = self.query_text(cx);
-        self.shown = filter_entries(&self.entries, &text, &self.recent);
-        self.selected = 0;
-        self.scroll.scroll_to_item(0);
+        if text.trim() != self.places_query {
+            self.places_pending = false;
+        }
+        self.rebuild(&text, false);
+        cx.emit(PaletteEvent::QueryChanged {
+            query: text.trim().to_string(),
+        });
         cx.notify();
     }
 
     pub fn move_selection(&mut self, key: &str, cx: &mut Context<Self>) {
-        let count = self.shown.len().min(MAX_ROWS);
+        let count = self.rows.len().min(MAX_ROWS);
         if let Some(next) = modal::move_selection(self.selected, count, key) {
             self.selected = next;
             self.scroll.scroll_to_item(next);
@@ -213,19 +536,51 @@ impl CommandPalette {
         }
     }
 
-    /// Run the row at `position` in the list. A disabled row does nothing.
+    /// Pick the row at `position` in the list. A disabled row does nothing.
     pub fn run_at(&mut self, position: usize, cx: &mut Context<Self>) {
-        let Some(&i) = self.shown.get(position) else {
+        let Some(row) = self.rows.get(position) else {
             return;
         };
-        let entry = &self.entries[i];
-        if entry.disabled {
+        if self.row_disabled(row) {
             return;
         }
-        cx.emit(PaletteEvent::Run {
-            action: entry.action.boxed_clone(),
-            path: entry.path.clone(),
-        });
+        let event = match row {
+            Row::Command(i) => {
+                let entry = &self.entries[*i];
+                PaletteEvent::Run {
+                    action: entry.action.boxed_clone(),
+                    path: entry.path.clone(),
+                }
+            }
+            Row::GoTo(p) => PaletteEvent::GoTo {
+                lat: p.lat,
+                lon: p.lon,
+                zoom: p.zoom,
+                bounds: None,
+            },
+            Row::Find { query, .. } => PaletteEvent::Find {
+                query: query.clone(),
+            },
+            Row::Preset { id, .. } => {
+                let Some(scope) = &self.options.presets else {
+                    return;
+                };
+                PaletteEvent::Preset {
+                    id: id.clone(),
+                    mode: scope.mode,
+                }
+            }
+            Row::Place(i) => {
+                let place = &self.places[*i];
+                PaletteEvent::GoTo {
+                    lat: place.lat,
+                    lon: place.lon,
+                    zoom: None,
+                    bounds: place.bounds,
+                }
+            }
+        };
+        cx.emit(event);
     }
 
     pub fn press_cancel(&mut self, cx: &mut Context<Self>) {
@@ -264,17 +619,14 @@ impl Render for CommandPalette {
         let accent = theme.accent;
 
         let rows = self
-            .shown
+            .rows
             .iter()
             .take(MAX_ROWS)
             .enumerate()
-            .map(|(position, &i)| {
-                let entry = &self.entries[i];
-                let text_color = if entry.disabled {
-                    muted
-                } else {
-                    theme.foreground
-                };
+            .map(|(position, row)| {
+                let disabled = self.row_disabled(row);
+                let checked = matches!(row, Row::Command(i) if self.entries[*i].checked);
+                let text_color = if disabled { muted } else { theme.foreground };
                 div()
                     .id(("palette-row", position))
                     .flex()
@@ -285,31 +637,41 @@ impl Render for CommandPalette {
                     .px_2()
                     .py_1()
                     .rounded_md()
-                    .when(!entry.disabled, |el| el.cursor_pointer())
+                    .when(!disabled, |el| el.cursor_pointer())
                     .when(position == self.selected, |el| el.bg(accent))
                     .hover(|el| el.bg(accent))
                     .child(
                         div()
                             .flex()
                             .flex_row()
+                            .flex_1()
+                            .min_w_0()
                             .gap_1()
-                            .child(div().w(px(14.0)).text_color(muted).child(if entry.checked {
-                                "✓"
-                            } else {
-                                ""
-                            }))
-                            .child(Label::new(entry.path.clone()).text_color(text_color)),
+                            .child(
+                                div()
+                                    .w(px(14.0))
+                                    .flex_none()
+                                    .text_color(muted)
+                                    .child(if checked { "✓" } else { "" }),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(Label::new(self.row_label(row)).text_color(text_color)),
+                            ),
                     )
-                    .children(
-                        entry
-                            .shortcut
-                            .clone()
-                            .map(|s| Label::new(s).text_size(muted_text_size()).text_color(muted)),
-                    )
+                    .children(self.row_hint(row).map(|s| {
+                        div()
+                            .flex_none()
+                            .child(Label::new(s).text_size(muted_text_size()).text_color(muted))
+                    }))
                     .on_click(cx.listener(move |this, _, _w, cx| this.run_at(position, cx)))
             });
 
-        let list = if self.shown.is_empty() {
+        let list = if self.rows.is_empty() && !self.places_pending {
             div()
                 .px_2()
                 .py_1()
@@ -329,11 +691,20 @@ impl Render for CommandPalette {
                 .into_any_element()
         };
 
+        let footer = self.places_pending.then(|| {
+            div().px_2().child(
+                Label::new(tr!("dialog.palette.places_searching"))
+                    .text_size(muted_text_size())
+                    .text_color(muted),
+            )
+        });
+
         let body = v_flex()
             .w(px(560.0 - 32.0))
             .gap_2()
             .child(div().w_full().child(Input::new(&self.query).w_full()))
-            .child(list);
+            .child(list)
+            .children(footer);
 
         let frame = modal::card(cx, px(560.0), tr!("dialog.palette.title"), body).build();
         modal::scrim_dismissing(
@@ -408,5 +779,171 @@ mod tests {
         let entries = [entry("A"), entry("B"), entry("C")];
         let got = filter_entries(&entries, "  ", &["C".into(), "gone".into()]);
         assert_eq!(names(&entries, &got), ["C", "A", "B"]);
+    }
+
+    #[test]
+    fn tag_queries_are_told_from_plain_words() {
+        for q in [
+            "highway=",
+            "amenity=cafe",
+            "name~main",
+            "addr:street",
+            "-building",
+            "\"a b\"",
+            "a OR b",
+            "(a)",
+        ] {
+            assert!(looks_like_tag_query(q), "{q}");
+        }
+        for q in ["amenity", "add", "bench", "select all"] {
+            assert!(!looks_like_tag_query(q), "{q}");
+        }
+    }
+
+    const PRESETS: &str = r#"[
+        {"id": "amenity/bench", "name": "Bench", "tags": {"amenity": "bench"}, "geometry": ["point", "vertex", "line"]},
+        {"id": "amenity/cafe", "name": "Cafe", "tags": {"amenity": "cafe"}, "geometry": ["point", "area"]},
+        {"id": "address", "name": "Address", "tags": {"addr:*": "*"}, "geometry": ["point"]},
+        {"id": "highway/residential", "name": "Residential Road", "tags": {"highway": "residential"}, "geometry": ["line"]}
+    ]"#;
+
+    struct Fixture {
+        entries: Vec<PaletteEntry>,
+        presets: PresetIndex,
+        options: PaletteOptions,
+        places: Vec<Place>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Fixture {
+                entries: vec![
+                    entry("Mode › Add"),
+                    entry("Edit › Add Tag"),
+                    entry("Edit › Find…"),
+                ],
+                presets: PresetIndex::from_json(PRESETS).unwrap(),
+                options: PaletteOptions {
+                    presets: Some(PresetScope {
+                        mode: PresetMode::Add,
+                        geometries: vec![Geometry::Point],
+                    }),
+                    find: true,
+                    places: true,
+                },
+                places: vec![Place {
+                    name: "Benchville".into(),
+                    lat: 1.0,
+                    lon: 2.0,
+                    bounds: None,
+                }],
+            }
+        }
+
+        fn rows(&self, q: &str, find_count: Option<(&str, Option<usize>)>) -> Vec<Row> {
+            build_rows(
+                q,
+                &RowSources {
+                    entries: &self.entries,
+                    recent: &[],
+                    options: &self.options,
+                    presets: &self.presets,
+                    translations: None,
+                    find_count,
+                    places: &self.places,
+                },
+            )
+        }
+    }
+
+    fn preset(id: &str, name: &str) -> Row {
+        Row::Preset {
+            id: id.into(),
+            name: name.to_string().into(),
+        }
+    }
+
+    #[test]
+    fn an_empty_query_lists_only_commands() {
+        let f = Fixture::new();
+        assert_eq!(
+            f.rows("", None),
+            [Row::Command(0), Row::Command(1), Row::Command(2)]
+        );
+    }
+
+    #[test]
+    fn commands_lead_presets_at_a_similar_match() {
+        let f = Fixture::new();
+        let rows = f.rows("add", None);
+        assert_eq!(rows[0], Row::Command(0));
+        assert_eq!(rows[1], Row::Command(1));
+        assert!(rows.contains(&preset("address", "Address")));
+    }
+
+    #[test]
+    fn a_preset_named_by_the_query_leads_and_only_scoped_geometries_are_offered() {
+        let f = Fixture::new();
+        let rows = f.rows("bench", Some(("bench", Some(0))));
+        assert_eq!(rows[0], preset("amenity/bench", "Bench"));
+        // No Find row for a plain word that matches nothing; the place last.
+        assert_eq!(rows.last(), Some(&Row::Place(0)));
+        assert!(!rows.iter().any(|r| matches!(r, Row::Find { .. })));
+        // A line-only preset is not offered for adding a point.
+        assert!(!f
+            .rows("residential", None)
+            .contains(&preset("highway/residential", "Residential Road")));
+    }
+
+    #[test]
+    fn a_tag_query_leads_with_its_find_row() {
+        let f = Fixture::new();
+        let rows = f.rows("highway=", Some(("highway=", Some(3))));
+        assert_eq!(
+            rows[0],
+            Row::Find {
+                query: "highway=".into(),
+                count: Some(3),
+                tag_like: true
+            }
+        );
+        // A stale count is not shown.
+        let rows = f.rows("amenity=", Some(("highway=", Some(3))));
+        assert!(matches!(&rows[0], Row::Find { count: None, .. }));
+    }
+
+    #[test]
+    fn a_plain_word_that_matches_features_offers_find_after_commands() {
+        let f = Fixture::new();
+        let rows = f.rows("cafe", Some(("cafe", Some(2))));
+        let find = rows
+            .iter()
+            .position(|r| matches!(r, Row::Find { .. }))
+            .unwrap();
+        let cafe = rows
+            .iter()
+            .position(|r| *r == preset("amenity/cafe", "Cafe"))
+            .unwrap();
+        assert!(cafe < find);
+        assert_eq!(rows.last(), Some(&Row::Place(0)));
+    }
+
+    #[test]
+    fn a_position_leads_and_replaces_find_and_places() {
+        let f = Fixture::new();
+        let rows = f.rows("40.44, -79.98", None);
+        assert!(matches!(rows[0], Row::GoTo(p) if p.lat == 40.44 && p.lon == -79.98));
+        assert!(!rows
+            .iter()
+            .any(|r| matches!(r, Row::Find { .. } | Row::Place(_))));
+    }
+
+    #[test]
+    fn without_options_only_commands_and_positions_are_offered() {
+        let mut f = Fixture::new();
+        f.options = PaletteOptions::default();
+        assert_eq!(f.rows("bench", Some(("bench", Some(5)))), Vec::<Row>::new());
+        assert_eq!(f.rows("highway=", None), Vec::<Row>::new());
+        assert!(matches!(f.rows("1, 2", None)[0], Row::GoTo(_)));
     }
 }

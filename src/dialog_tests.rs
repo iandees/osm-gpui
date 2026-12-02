@@ -288,6 +288,7 @@ fn palette_run_names(cx: &mut TestAppContext, keys: &'static [&'static str]) -> 
         |e: &ui::command_palette::PaletteEvent| match e {
             ui::command_palette::PaletteEvent::Run { path, .. } => format!("run {path}"),
             ui::command_palette::PaletteEvent::Cancelled => "cancelled".to_string(),
+            _ => String::new(),
         },
         |vcx, _| {
             for key in keys {
@@ -309,6 +310,10 @@ fn palette_run_names(cx: &mut TestAppContext, keys: &'static [&'static str]) -> 
             }
         },
     )
+    .into_iter()
+    // Query changes are reported on every keystroke; only picks matter here.
+    .filter(|e| !e.is_empty())
+    .collect()
 }
 
 #[gpui::test]

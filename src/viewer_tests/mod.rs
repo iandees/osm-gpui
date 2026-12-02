@@ -13,6 +13,7 @@ mod find;
 mod junction_edits;
 mod lane_edits;
 mod move_layer;
+mod palette;
 mod preset_fields;
 mod relation_edits;
 mod relation_members;

@@ -601,6 +601,9 @@ settings:
     taginfo_group: "Tag-Vorschläge"
     taginfo: "Verwandte Tags von taginfo vorschlagen"
     taginfo_description: "Schlüssel und Werte werden aus einem mitgelieferten taginfo-Abzug, den geladenen Daten und dem Tagging-Schema vorgeschlagen, ohne etwas zu senden. Ist dies aktiviert, wird der Haupt-Tag des gewählten Objekts (z. B. amenity=bank) an taginfo.openstreetmap.org gesendet, um Schlüssel vorzuschlagen, die üblicherweise dazugehören, und Beschreibungen der Werte eines Feldes werden abgerufen. Freitext-Schlüssel wie name oder addr:* werden nie gesendet."
+    place_search_group: "Ortssuche"
+    place_search: "Orte in der Befehlspalette finden"
+    place_search_description: "In der Befehlspalette (Cmd/Strg-Umschalt-P) eingegebene Ortsnamen mit einem Geokodierungsdienst nachschlagen. Standardmäßig aus: Ist dies aktiviert, wird der dort eingegebene Text an %{url} gesendet, sobald du eine Tippause machst. Koordinaten, Befehle, Vorlagen und Tag-Abfragen werden immer gefunden, ohne etwas zu senden."
   account:
     title: "Konto"
     api_server_group: "API-Server"
@@ -1317,8 +1320,18 @@ dialog:
       other: "vor %{count} Jahren"
   palette:
     title: "Befehlspalette"
-    placeholder: "Befehl oder Modus eingeben …"
-    empty: "Keine passenden Befehle"
+    placeholder: "Befehl, Vorlage, Tag-Abfrage, Koordinate oder Ort eingeben …"
+    empty: "Keine Treffer"
+    go_to: "Gehe zu %{position}"
+    find: "%{query} auswählen"
+    preset_apply: "Ändern in %{name}"
+    preset_add: "%{name} in der Kartenmitte hinzufügen"
+    places_searching: "Orte werden gesucht …"
+    kind:
+      position: "Position"
+      find: "Suchen"
+      preset: "Vorlage"
+      place: "Ort"
   find:
     title: "Suchen"
     placeholder: "Tags, Typen und Zustände suchen, z. B. amenity=cafe"
