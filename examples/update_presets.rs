@@ -23,7 +23,7 @@ use std::path::Path;
 
 /// The schema release the repo currently bundles (see
 /// `assets/presets/LICENSE`). Pass another version as the first argument.
-const DEFAULT_SCHEMA_VERSION: &str = "6.19.2";
+const DEFAULT_SCHEMA_VERSION: &str = "7.3.0";
 
 // Icon sources, each pinned to a tagged/published release. iD's preset
 // icons and Font Awesome both come from the iD repository, which keeps the
@@ -32,6 +32,7 @@ const DEFAULT_SCHEMA_VERSION: &str = "6.19.2";
 const MAKI_VERSION: &str = "8.2.0"; // npm @mapbox/maki (not git-tagged past 8.0.1)
 const TEMAKI_VERSION: &str = "v5.13.0";
 const ROENTGEN_VERSION: &str = "v0.16.0";
+const PINHEAD_VERSION: &str = "16.26.0"; // npm @waysidemapping/pinhead
 const ID_VERSION: &str = "v2.42.3";
 // Font Awesome Free: fallback for names iD's copy no longer carries. iD
 // v2.42.3 builds against @fortawesome/*-svg-icons ^7.2.0.
@@ -48,8 +49,16 @@ fn schema_base(version: &str) -> String {
 /// order of preference; empty for a name with no known set prefix. Font
 /// Awesome icons try iD's alias-resolved copy first (the schema uses names
 /// like `fas-apple-alt`), then Font Awesome's own canonical file.
-fn icon_urls(icon_name: &str) -> Vec<String> {
-    let mut urls: Vec<String> = icon_url(icon_name).into_iter().collect();
+/// `pinhead_renames` maps a Pinhead icon's old name to its current one (see
+/// [`pinhead_renames`]); a renamed icon is fetched under its new name.
+fn icon_urls(icon_name: &str, pinhead_renames: &HashMap<String, String>) -> Vec<String> {
+    let renamed = icon_name
+        .strip_prefix("pinhead-")
+        .and_then(|n| pinhead_renames.get(n))
+        .map(|n| format!("pinhead-{}", n));
+    let mut urls: Vec<String> = icon_url(renamed.as_deref().unwrap_or(icon_name))
+        .into_iter()
+        .collect();
     // iD's field-option pictograms (`crossing_markings-zebra`, ...) sit
     // beside the preset ones, in a folder per field.
     if let Some(n) = icon_name.strip_prefix("iD-crossing_markings-") {
@@ -92,6 +101,11 @@ fn icon_url(icon_name: &str) -> Option<String> {
             "enzet/Roentgen",
             ROENTGEN_VERSION,
             &format!("icons/{}.svg", n),
+        ))
+    } else if let Some(n) = icon_name.strip_prefix("pinhead-") {
+        Some(format!(
+            "https://cdn.jsdelivr.net/npm/@waysidemapping/pinhead@{}/dist/icons/{}.svg",
+            PINHEAD_VERSION, n
         ))
     } else if let Some(n) = icon_name.strip_prefix("iD-") {
         Some(raw(
@@ -230,6 +244,14 @@ fn main() {
 
     // Fetch every referenced icon (always re-fetched, so a bumped version
     // constant takes effect), a few at a time.
+    // The schema can name Pinhead icons by ids Pinhead has since renamed.
+    let pinhead_renames = pinhead_renames(&fetch(
+        &client,
+        &format!(
+            "https://cdn.jsdelivr.net/npm/@waysidemapping/pinhead@{}/dist/changelog.json",
+            PINHEAD_VERSION
+        ),
+    ));
     let queue: Vec<&String> = icon_names.iter().collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let missing = std::sync::Mutex::new(Vec::<(String, String)>::new());
@@ -241,7 +263,7 @@ fn main() {
                 let Some(icon_name) = queue.get(i) else {
                     break;
                 };
-                let urls = icon_urls(icon_name);
+                let urls = icon_urls(icon_name, &pinhead_renames);
                 if urls.is_empty() {
                     missing.lock().unwrap().push((
                         icon_name.to_string(),
@@ -288,6 +310,40 @@ fn main() {
              or bump the pinned versions above."
         );
     }
+}
+
+/// Old Pinhead icon id -> its current id, from Pinhead's `changelog.json`
+/// (`oldId` / `newId` entries), with chains of renames followed to the end.
+fn pinhead_renames(changelog: &str) -> HashMap<String, String> {
+    let root: Value = serde_json::from_str(changelog).expect("parse pinhead changelog.json");
+    let mut step: HashMap<String, String> = HashMap::new();
+    for change in root
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.get("iconChanges")?.as_array())
+        .flatten()
+    {
+        if let (Some(old), Some(new)) = (
+            change.get("oldId").and_then(|v| v.as_str()),
+            change.get("newId").and_then(|v| v.as_str()),
+        ) {
+            step.insert(old.to_string(), new.to_string());
+        }
+    }
+    step.keys()
+        .map(|old| {
+            let mut current = old;
+            let mut seen = HashSet::new();
+            while let Some(next) = step.get(current) {
+                if !seen.insert(current) {
+                    break;
+                }
+                current = next;
+            }
+            (old.clone(), current.clone())
+        })
+        .collect()
 }
 
 fn fetch(client: &UreqClient, url: &str) -> String {
@@ -390,6 +446,11 @@ fn trim_presets(root: &Value, names: &HashMap<String, String>) -> (Vec<Value>, H
         }
         if let Some(f) = entry.get("moreFields") {
             trimmed.insert("moreFields".to_string(), f.clone());
+        }
+        // Presets expected as vertices of this line/area, kept as written:
+        // `{preset_id}` entries are expanded when the index loads.
+        if let Some(v) = entry.get("related").and_then(|r| r.get("expectedVertices")) {
+            trimmed.insert("expected_vertices".to_string(), v.clone());
         }
         out.push(Value::Object(trimmed));
     }

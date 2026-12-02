@@ -116,19 +116,34 @@ pub fn common_preset_ids(geometry: Geometry) -> &'static [&'static str] {
 /// Which group of the default list a preset belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// Presets the schema expects as vertices of the feature's parent ways.
+    Suggested,
     Recent,
     Common,
 }
 
-/// The picker's list for an empty search: recents valid for any of
-/// `geometries`, then each geometry's common presets (best geometry first),
-/// without repeats.
+/// The picker's list for an empty search: `suggested` (the presets the
+/// parent ways expect, already ranked; see
+/// [`PresetIndex::expected_vertices`]) that suit any of `geometries`, then
+/// recents valid for any of them, then each geometry's common presets (best
+/// geometry first), without repeats.
 pub fn default_list<'a>(
     index: &'a PresetIndex,
+    suggested: &[String],
     recents: &[String],
     geometries: &[Geometry],
 ) -> Vec<(Section, &'a Preset)> {
     let mut out: Vec<(Section, &Preset)> = Vec::new();
+    for id in suggested {
+        let Some(preset) = index.get(id) else {
+            continue;
+        };
+        if preset.geometry.iter().any(|g| geometries.contains(g))
+            && !out.iter().any(|(_, p)| p.id == preset.id)
+        {
+            out.push((Section::Suggested, preset));
+        }
+    }
     for id in recents {
         let Some(preset) = index.get(id) else {
             continue;
@@ -208,14 +223,14 @@ mod tests {
             "building",
             "natural/tree",
         ]);
-        let list = default_list(index, &recents, &[Geometry::Area]);
+        let list = default_list(index, &[], &recents, &[Geometry::Area]);
         let recent: Vec<&str> = list
             .iter()
             .filter(|(s, _)| *s == Section::Recent)
             .map(|(_, p)| p.id.as_str())
             .collect();
         assert_eq!(recent, vec!["building"]);
-        let list = default_list(index, &recents, &[Geometry::Point]);
+        let list = default_list(index, &[], &recents, &[Geometry::Point]);
         let recent: Vec<&str> = list
             .iter()
             .filter(|(s, _)| *s == Section::Recent)
@@ -227,7 +242,7 @@ mod tests {
     #[test]
     fn recents_come_first_and_are_not_repeated_in_common() {
         let index = crate::presets::preset_index();
-        let list = default_list(index, &ids(&["leisure/park"]), &[Geometry::Area]);
+        let list = default_list(index, &[], &ids(&["leisure/park"]), &[Geometry::Area]);
         assert_eq!(list[0].0, Section::Recent);
         assert_eq!(list[0].1.id, "leisure/park");
         assert_eq!(
@@ -238,9 +253,33 @@ mod tests {
     }
 
     #[test]
+    fn suggested_come_before_recents_and_are_not_repeated() {
+        let index = crate::presets::preset_index();
+        let suggested = ids(&["power/tower", "power/pole", "building"]);
+        let recents = ids(&["power/pole", "highway/crossing"]);
+        let list = default_list(index, &suggested, &recents, &[Geometry::Vertex]);
+        let head: Vec<(Section, &str)> = list
+            .iter()
+            .take(3)
+            .map(|(s, p)| (*s, p.id.as_str()))
+            .collect();
+        // `building` can't be a vertex; the recent pole is listed once, as
+        // a suggestion.
+        assert_eq!(
+            head,
+            vec![
+                (Section::Suggested, "power/tower"),
+                (Section::Suggested, "power/pole"),
+                (Section::Recent, "highway/crossing"),
+            ]
+        );
+        assert_eq!(list.iter().filter(|(_, p)| p.id == "power/pole").count(), 1);
+    }
+
+    #[test]
     fn closed_way_gets_area_then_line_defaults() {
         let index = crate::presets::preset_index();
-        let list = default_list(index, &[], &[Geometry::Area, Geometry::Line]);
+        let list = default_list(index, &[], &[], &[Geometry::Area, Geometry::Line]);
         let first_line = list
             .iter()
             .position(|(_, p)| p.id == "highway/residential")

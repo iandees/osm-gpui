@@ -3,7 +3,7 @@ This directory vendors data from two upstream projects:
 - assets/presets/presets.json, assets/presets/area_keys.json, and
   assets/presets/fields.json are derived from the iD tagging schema
   (https://github.com/openstreetmap/id-tagging-schema), licensed under
-  the ISC License. The vendored data matches id-tagging-schema 6.19.2.
+  the ISC License. The vendored data matches id-tagging-schema 7.3.0.
 
 - assets/presets/translations/<locale>.json are the translations of those
   presets and fields from the same project (dist/translations/<locale>.min.json

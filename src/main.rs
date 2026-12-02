@@ -3567,9 +3567,15 @@ impl MapViewer {
         if geometries.is_empty() {
             return;
         }
+        // A vertex is offered first what its ways expect on their vertices
+        // (e.g. towers and poles on a power line).
+        let suggested = osm_gpui::catalogue::Catalogue::bundled()
+            .expected_vertex_ids(&editable.parent_ways(&target, osm_gpui::presets::area_keys()));
 
         let dialog = cx.new(|cx| {
-            osm_gpui::ui::preset_picker_dialog::PresetPickerDialog::new(geometries, window, cx)
+            osm_gpui::ui::preset_picker_dialog::PresetPickerDialog::new(
+                geometries, suggested, window, cx,
+            )
         });
         cx.subscribe(
             &dialog,

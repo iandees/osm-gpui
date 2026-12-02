@@ -524,6 +524,17 @@ pub trait EditableLayer {
         area_keys: &crate::presets::AreaKeys,
     ) -> Vec<crate::presets::Geometry>;
 
+    /// The tags and geometry of every way that has node `feature` as a
+    /// vertex, for suggesting the vertex presets those ways expect. Empty for
+    /// anything but a node in some way. Default: none.
+    fn parent_ways(
+        &self,
+        _feature: &crate::selection::FeatureRef,
+        _area_keys: &crate::presets::AreaKeys,
+    ) -> Vec<(Tags, crate::presets::Geometry)> {
+        Vec::new()
+    }
+
     /// Whether `feature` is a closed way owned by this layer.
     fn feature_is_closed_way(&self, feature: &crate::selection::FeatureRef) -> bool;
 
