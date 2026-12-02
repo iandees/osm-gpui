@@ -628,6 +628,8 @@ settings:
     place_search_group: "Place search"
     place_search: "Find places in the command palette"
     place_search_description: "Look up place names typed in the command palette (Cmd/Ctrl-Shift-P) with a geocoding service. Off by default: with this on, the text you type there is sent to %{url} once you pause typing. Coordinates, commands, presets and tag queries are always found without sending anything."
+    place_search_url: "Place search service"
+    place_search_url_description: "The search endpoint of a Nominatim-compatible geocoding service, such as a self-hosted Nominatim or one that needs an API key in the URL. Leave it blank and save to go back to nominatim.openstreetmap.org."
   account:
     title: "Account"
     api_server_group: "API Server"

@@ -604,6 +604,8 @@ settings:
     place_search_group: "Ortssuche"
     place_search: "Orte in der Befehlspalette finden"
     place_search_description: "In der Befehlspalette (Cmd/Strg-Umschalt-P) eingegebene Ortsnamen mit einem Geokodierungsdienst nachschlagen. Standardmäßig aus: Ist dies aktiviert, wird der dort eingegebene Text an %{url} gesendet, sobald du eine Tippause machst. Koordinaten, Befehle, Vorlagen und Tag-Abfragen werden immer gefunden, ohne etwas zu senden."
+    place_search_url: "Dienst für die Ortssuche"
+    place_search_url_description: "Der Such-Endpunkt eines Nominatim-kompatiblen Geokodierungsdienstes, etwa eines selbst betriebenen Nominatim oder eines, der einen API-Schlüssel in der URL braucht. Leer lassen und speichern, um zu nominatim.openstreetmap.org zurückzukehren."
   account:
     title: "Konto"
     api_server_group: "API-Server"
