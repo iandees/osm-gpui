@@ -367,8 +367,8 @@ impl MapViewer {
                 handle_triangle(
                     center,
                     dir,
-                    HANDLE_HALF_LENGTH + 2.0,
-                    HANDLE_HALF_WIDTH + 2.0,
+                    HANDLE_HALF_LENGTH + HANDLE_OUTLINE,
+                    HANDLE_HALF_WIDTH + HANDLE_OUTLINE,
                 ),
                 handle_triangle(center, dir, HANDLE_HALF_LENGTH, HANDLE_HALF_WIDTH),
             ) {
@@ -383,9 +383,12 @@ impl MapViewer {
 }
 
 /// Half the length, along the segment, of a midpoint handle's triangle.
-const HANDLE_HALF_LENGTH: f32 = 4.5;
-/// Half the width, across the segment, of a midpoint handle's triangle.
-const HANDLE_HALF_WIDTH: f32 = 4.0;
+const HANDLE_HALF_LENGTH: f32 = 3.0;
+/// Half the width, across the segment, of a midpoint handle's triangle:
+/// with its outline it fits inside the selection highlight of a thin way.
+const HANDLE_HALF_WIDTH: f32 = 2.5;
+/// How far the handle's white outline extends beyond the triangle.
+const HANDLE_OUTLINE: f32 = 1.0;
 
 /// A triangle centred on `center` pointing along `dir`: tip first, then the
 /// two base corners. `None` when `dir` has no length.
