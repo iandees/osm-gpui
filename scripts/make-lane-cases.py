@@ -56,11 +56,16 @@ class Case:
         self.ways.append((list(names), {k.replace("__", ":"): str(v) for k, v in tags.items()}))
 
 
-CASES = []  # (row letter, Case)
+CASES = []
 
 
 def case(cid, title):
-    c = Case(cid, title)
+    """A new case in row `cid[0]`. Cases are numbered in order within their
+    row (the digits in `cid` are only a reading aid), so removing one never
+    leaves a gap."""
+    row = cid[0]
+    n = sum(1 for c in CASES if c.id[0] == row) + 1
+    c = Case(f"{row}{n:02d}", title)
     CASES.append(c)
     return c
 
@@ -250,12 +255,6 @@ c = case("D01", "T: 1+1 main, 1+1 side at 90")
 tee(c, P11, R11)
 c = case("D02", "T: 2+2 main, 1+1 side at 90")
 tee(c, P22, R11)
-c = case("D03", "T: 2+2 main, 1+1 side at 60")
-tee(c, P22, R11, angle=60)
-c = case("D04", "T: 2+2 main, 1+1 side at 30 (acute)")
-tee(c, P22, R11, angle=30)
-c = case("D05", "T: 2+2 main, 1+1 side at 150 (acute, other side)")
-tee(c, P22, R11, angle=150)
 c = case("D06", "D02 with the main road split at the junction")
 tee(c, P22, R11, split=True)
 c = case("D07", "T: 2+2 main, side road with no lane tags")
@@ -307,10 +306,6 @@ c = case("E02", "2+2 x 1+1 at 90")
 cross(c, P22, R11)
 c = case("E03", "2+2 x 2+2 at 90")
 cross(c, P22, dict(P22, name="Cross St"))
-c = case("E04", "2+2 x 2+2 at 60")
-cross(c, P22, dict(P22, name="Cross St"), angle=60)
-c = case("E05", "2+2 x 1+1 at 30")
-cross(c, P22, R11, angle=30)
 c = case("E06", "2+2 x 1+1, all four arms separate ways")
 cross(c, P22, R11, split=True)
 
@@ -476,6 +471,50 @@ c.arm("s", -90)
 c.arm("n", 90)
 c.way(["w", "c"], **P22)
 c.way(["s", "c", "n"], **R11)
+
+
+# ---------------------------------------------------------------- J, K, L: junction grid
+# What matters most at a junction is how many legs meet and the angles
+# between them. Each case is the list of angles between consecutive legs,
+# counter-clockwise from the first leg (west); they add up to 360. Every leg
+# is its own way, drawn from the centre outward, alternating 2+2 and 1+1, so
+# each grid has corners between wide and narrow roads.
+JUNCTIONS = {
+    "J": [  # 3 legs
+        [180, 90, 90],  # T
+        [180, 120, 60],
+        [180, 150, 30],
+        [120, 120, 120],  # Y
+        [150, 150, 60],
+        [165, 165, 30],  # narrow fork
+        [100, 130, 130],
+    ],
+    "K": [  # 4 legs
+        [90, 90, 90, 90],
+        [120, 60, 120, 60],
+        [150, 30, 150, 30],
+        [135, 45, 90, 90],
+        [120, 120, 60, 60],
+        [150, 90, 90, 30],
+    ],
+    "L": [  # 5 and 6 legs
+        [72, 72, 72, 72, 72],
+        [90, 90, 60, 60, 60],
+        [180, 45, 45, 45, 45],
+        [60, 60, 60, 60, 60, 60],
+        [90, 90, 45, 45, 45, 45],
+    ],
+}
+for row, sets in JUNCTIONS.items():
+    for gaps in sets:
+        assert sum(gaps) == 360, gaps
+        c = case(row, f"{len(gaps)} legs, angles {'/'.join(map(str, gaps))}")
+        c.n("c", 0, 0)
+        bearing = 180.0
+        for k, gap in enumerate(gaps):
+            c.arm(f"l{k}", bearing)
+            c.way(["c", f"l{k}"], **dict(P22 if k % 2 == 0 else P11, name=f"Leg {k}"))
+            bearing += gap
 
 
 # ---------------------------------------------------------------- output

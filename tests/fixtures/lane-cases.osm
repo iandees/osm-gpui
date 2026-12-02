@@ -186,246 +186,327 @@
   <node id="243" version="1" lat="45.0935322" lon="-93.1938914"></node>
   <node id="244" version="1" lat="45.0935322" lon="-93.1950368"></node>
   <node id="245" version="1" lat="45.0935322" lon="-93.1927460"></node>
-  <node id="246" version="1" lat="45.0928320" lon="-93.1933187"></node>
-  <node id="247" version="1" lat="45.0945023" lon="-93.1938914"><tag k="fixture:case" v="D03"/><tag k="fixture:centre" v="45.0935322,-93.1938914"/><tag k="fixture:title" v="T: 2+2 main, 1+1 side at 60"/><tag k="name" v="D03 T: 2+2 main, 1+1 side at 60"/><tag k="tourism" v="information"/></node>
-  <node id="250" version="1" lat="45.0935322" lon="-93.1908371"></node>
-  <node id="251" version="1" lat="45.0935322" lon="-93.1919825"></node>
-  <node id="252" version="1" lat="45.0935322" lon="-93.1896917"></node>
-  <node id="253" version="1" lat="45.0931279" lon="-93.1898452"></node>
-  <node id="254" version="1" lat="45.0945023" lon="-93.1908371"><tag k="fixture:case" v="D04"/><tag k="fixture:centre" v="45.0935322,-93.1908371"/><tag k="fixture:title" v="T: 2+2 main, 1+1 side at 30 (acute)"/><tag k="name" v="D04 T: 2+2 main, 1+1 side at 30 (acute)"/><tag k="tourism" v="information"/></node>
-  <node id="257" version="1" lat="45.0935322" lon="-93.1877828"></node>
-  <node id="258" version="1" lat="45.0935322" lon="-93.1889281"></node>
-  <node id="259" version="1" lat="45.0935322" lon="-93.1866374"></node>
-  <node id="260" version="1" lat="45.0931279" lon="-93.1887747"></node>
-  <node id="261" version="1" lat="45.0945023" lon="-93.1877828"><tag k="fixture:case" v="D05"/><tag k="fixture:centre" v="45.0935322,-93.1877828"/><tag k="fixture:title" v="T: 2+2 main, 1+1 side at 150 (acute, other side)"/><tag k="name" v="D05 T: 2+2 main, 1+1 side at 150 (acute, other side)"/><tag k="tourism" v="information"/></node>
-  <node id="264" version="1" lat="45.0935322" lon="-93.1847285"></node>
-  <node id="265" version="1" lat="45.0935322" lon="-93.1858738"></node>
-  <node id="266" version="1" lat="45.0935322" lon="-93.1835831"></node>
-  <node id="267" version="1" lat="45.0927237" lon="-93.1847285"></node>
-  <node id="268" version="1" lat="45.0945023" lon="-93.1847285"><tag k="fixture:case" v="D06"/><tag k="fixture:centre" v="45.0935322,-93.1847285"/><tag k="fixture:title" v="D02 with the main road split at the junction"/><tag k="name" v="D06 D02 with the main road split at the junction"/><tag k="tourism" v="information"/></node>
+  <node id="246" version="1" lat="45.0927237" lon="-93.1938914"></node>
+  <node id="247" version="1" lat="45.0945023" lon="-93.1938914"><tag k="fixture:case" v="D03"/><tag k="fixture:centre" v="45.0935322,-93.1938914"/><tag k="fixture:title" v="D02 with the main road split at the junction"/><tag k="name" v="D03 D02 with the main road split at the junction"/><tag k="tourism" v="information"/></node>
+  <node id="251" version="1" lat="45.0935322" lon="-93.1908371"></node>
+  <node id="252" version="1" lat="45.0935322" lon="-93.1919825"></node>
+  <node id="253" version="1" lat="45.0935322" lon="-93.1896917"></node>
+  <node id="254" version="1" lat="45.0927237" lon="-93.1908371"></node>
+  <node id="255" version="1" lat="45.0945023" lon="-93.1908371"><tag k="fixture:case" v="D04"/><tag k="fixture:centre" v="45.0935322,-93.1908371"/><tag k="fixture:title" v="T: 2+2 main, side road with no lane tags"/><tag k="name" v="D04 T: 2+2 main, side road with no lane tags"/><tag k="tourism" v="information"/></node>
+  <node id="258" version="1" lat="45.0935322" lon="-93.1877828"></node>
+  <node id="259" version="1" lat="45.0935322" lon="-93.1889281"></node>
+  <node id="260" version="1" lat="45.0935322" lon="-93.1866374"></node>
+  <node id="261" version="1" lat="45.0927237" lon="-93.1877828"></node>
+  <node id="262" version="1" lat="45.0945023" lon="-93.1877828"><tag k="fixture:case" v="D05"/><tag k="fixture:centre" v="45.0935322,-93.1877828"/><tag k="fixture:title" v="T: 2+2 main, side oneway 1 lane leaving"/><tag k="name" v="D05 T: 2+2 main, side oneway 1 lane leaving"/><tag k="tourism" v="information"/></node>
+  <node id="265" version="1" lat="45.0935322" lon="-93.1847285"></node>
+  <node id="266" version="1" lat="45.0935322" lon="-93.1858738"></node>
+  <node id="267" version="1" lat="45.0935322" lon="-93.1835831"></node>
+  <node id="268" version="1" lat="45.0927237" lon="-93.1847285"></node>
+  <node id="269" version="1" lat="45.0945023" lon="-93.1847285"><tag k="fixture:case" v="D06"/><tag k="fixture:centre" v="45.0935322,-93.1847285"/><tag k="fixture:title" v="T: 2+2 main, side oneway 2 lanes in (left|right)"/><tag k="name" v="D06 T: 2+2 main, side oneway 2 lanes in (left|right)"/><tag k="tourism" v="information"/></node>
   <node id="272" version="1" lat="45.0935322" lon="-93.1816742"></node>
   <node id="273" version="1" lat="45.0935322" lon="-93.1828195"></node>
   <node id="274" version="1" lat="45.0935322" lon="-93.1805288"></node>
-  <node id="275" version="1" lat="45.0927237" lon="-93.1816742"></node>
-  <node id="276" version="1" lat="45.0945023" lon="-93.1816742"><tag k="fixture:case" v="D07"/><tag k="fixture:centre" v="45.0935322,-93.1816742"/><tag k="fixture:title" v="T: 2+2 main, side road with no lane tags"/><tag k="name" v="D07 T: 2+2 main, side road with no lane tags"/><tag k="tourism" v="information"/></node>
-  <node id="279" version="1" lat="45.0935322" lon="-93.1786199"></node>
-  <node id="280" version="1" lat="45.0935322" lon="-93.1797652"></node>
-  <node id="281" version="1" lat="45.0935322" lon="-93.1774745"></node>
-  <node id="282" version="1" lat="45.0927237" lon="-93.1786199"></node>
-  <node id="283" version="1" lat="45.0945023" lon="-93.1786199"><tag k="fixture:case" v="D08"/><tag k="fixture:centre" v="45.0935322,-93.1786199"/><tag k="fixture:title" v="T: 2+2 main, side oneway 1 lane leaving"/><tag k="name" v="D08 T: 2+2 main, side oneway 1 lane leaving"/><tag k="tourism" v="information"/></node>
-  <node id="286" version="1" lat="45.0935322" lon="-93.1755656"></node>
-  <node id="287" version="1" lat="45.0935322" lon="-93.1767109"></node>
-  <node id="288" version="1" lat="45.0935322" lon="-93.1744202"></node>
-  <node id="289" version="1" lat="45.0927237" lon="-93.1755656"></node>
-  <node id="290" version="1" lat="45.0945023" lon="-93.1755656"><tag k="fixture:case" v="D09"/><tag k="fixture:centre" v="45.0935322,-93.1755656"/><tag k="fixture:title" v="T: 2+2 main, side oneway 2 lanes in (left|right)"/><tag k="name" v="D09 T: 2+2 main, side oneway 2 lanes in (left|right)"/><tag k="tourism" v="information"/></node>
-  <node id="293" version="1" lat="45.0935322" lon="-93.1725113"></node>
-  <node id="294" version="1" lat="45.0935322" lon="-93.1736566"></node>
-  <node id="295" version="1" lat="45.0935322" lon="-93.1713659"></node>
-  <node id="296" version="1" lat="45.0943406" lon="-93.1725113"></node>
-  <node id="297" version="1" lat="45.0945023" lon="-93.1725113"><tag k="fixture:case" v="D10"/><tag k="fixture:centre" v="45.0935322,-93.1725113"/><tag k="fixture:title" v="T: west approach 3 fwd (left|through|through) / 2 bwd, split"/><tag k="name" v="D10 T: west approach 3 fwd (left|through|through) / 2 bwd, split"/><tag k="tourism" v="information"/></node>
-  <node id="301" version="1" lat="45.0935322" lon="-93.1694570"></node>
-  <node id="302" version="1" lat="45.0935322" lon="-93.1706023"></node>
-  <node id="303" version="1" lat="45.0931279" lon="-93.1684650"></node>
-  <node id="304" version="1" lat="45.0927237" lon="-93.1694570"></node>
-  <node id="305" version="1" lat="45.0945023" lon="-93.1694570"><tag k="fixture:case" v="D11"/><tag k="fixture:centre" v="45.0935322,-93.1694570"/><tag k="fixture:title" v="T at a node where the main road bends 30"/><tag k="name" v="D11 T at a node where the main road bends 30"/><tag k="tourism" v="information"/></node>
-  <node id="308" version="1" lat="45.0935322" lon="-93.1664026"></node>
-  <node id="309" version="1" lat="45.0935322" lon="-93.1675480"></node>
-  <node id="310" version="1" lat="45.0935322" lon="-93.1652573"></node>
-  <node id="311" version="1" lat="45.0927237" lon="-93.1664026"></node>
-  <node id="312" version="1" lat="45.0945023" lon="-93.1664026"><tag k="fixture:case" v="D12"/><tag k="fixture:centre" v="45.0935322,-93.1664026"/><tag k="fixture:title" v="T: 2+2 side road ending at a 1+1 main road"/><tag k="name" v="D12 T: 2+2 side road ending at a 1+1 main road"/><tag k="tourism" v="information"/></node>
-  <node id="315" version="1" lat="45.0935322" lon="-93.1633483"></node>
-  <node id="316" version="1" lat="45.0935322" lon="-93.1644937"></node>
-  <node id="317" version="1" lat="45.0935322" lon="-93.1622030"></node>
-  <node id="318" version="1" lat="45.0927237" lon="-93.1633483"></node>
-  <node id="319" version="1" lat="45.0945023" lon="-93.1633483"><tag k="fixture:case" v="D13"/><tag k="fixture:centre" v="45.0935322,-93.1633483"/><tag k="fixture:title" v="T: oneway 2-lane main, 1+1 side"/><tag k="name" v="D13 T: oneway 2-lane main, 1+1 side"/><tag k="tourism" v="information"/></node>
-  <node id="322" version="1" lat="45.0913762" lon="-93.2000000"></node>
-  <node id="323" version="1" lat="45.0913762" lon="-93.2011454"></node>
-  <node id="324" version="1" lat="45.0913762" lon="-93.1988546"></node>
-  <node id="325" version="1" lat="45.0905677" lon="-93.2000000"></node>
-  <node id="326" version="1" lat="45.0921847" lon="-93.2000000"></node>
-  <node id="327" version="1" lat="45.0923464" lon="-93.2000000"><tag k="fixture:case" v="E01"/><tag k="fixture:centre" v="45.0913762,-93.2000000"/><tag k="fixture:title" v="1+1 x 1+1 at 90"/><tag k="name" v="E01 1+1 x 1+1 at 90"/><tag k="tourism" v="information"/></node>
-  <node id="330" version="1" lat="45.0913762" lon="-93.1969457"></node>
-  <node id="331" version="1" lat="45.0913762" lon="-93.1980911"></node>
-  <node id="332" version="1" lat="45.0913762" lon="-93.1958003"></node>
-  <node id="333" version="1" lat="45.0905677" lon="-93.1969457"></node>
-  <node id="334" version="1" lat="45.0921847" lon="-93.1969457"></node>
-  <node id="335" version="1" lat="45.0923464" lon="-93.1969457"><tag k="fixture:case" v="E02"/><tag k="fixture:centre" v="45.0913762,-93.1969457"/><tag k="fixture:title" v="2+2 x 1+1 at 90"/><tag k="name" v="E02 2+2 x 1+1 at 90"/><tag k="tourism" v="information"/></node>
-  <node id="338" version="1" lat="45.0913762" lon="-93.1938914"></node>
-  <node id="339" version="1" lat="45.0913762" lon="-93.1950368"></node>
-  <node id="340" version="1" lat="45.0913762" lon="-93.1927460"></node>
-  <node id="341" version="1" lat="45.0905677" lon="-93.1938914"></node>
-  <node id="342" version="1" lat="45.0921847" lon="-93.1938914"></node>
-  <node id="343" version="1" lat="45.0923464" lon="-93.1938914"><tag k="fixture:case" v="E03"/><tag k="fixture:centre" v="45.0913762,-93.1938914"/><tag k="fixture:title" v="2+2 x 2+2 at 90"/><tag k="name" v="E03 2+2 x 2+2 at 90"/><tag k="tourism" v="information"/></node>
-  <node id="346" version="1" lat="45.0913762" lon="-93.1908371"></node>
-  <node id="347" version="1" lat="45.0913762" lon="-93.1919825"></node>
-  <node id="348" version="1" lat="45.0913762" lon="-93.1896917"></node>
-  <node id="349" version="1" lat="45.0906760" lon="-93.1914098"></node>
-  <node id="350" version="1" lat="45.0920764" lon="-93.1902644"></node>
-  <node id="351" version="1" lat="45.0923464" lon="-93.1908371"><tag k="fixture:case" v="E04"/><tag k="fixture:centre" v="45.0913762,-93.1908371"/><tag k="fixture:title" v="2+2 x 2+2 at 60"/><tag k="name" v="E04 2+2 x 2+2 at 60"/><tag k="tourism" v="information"/></node>
-  <node id="354" version="1" lat="45.0913762" lon="-93.1877828"></node>
-  <node id="355" version="1" lat="45.0913762" lon="-93.1889281"></node>
-  <node id="356" version="1" lat="45.0913762" lon="-93.1866374"></node>
-  <node id="357" version="1" lat="45.0909720" lon="-93.1887747"></node>
-  <node id="358" version="1" lat="45.0917805" lon="-93.1867909"></node>
-  <node id="359" version="1" lat="45.0923464" lon="-93.1877828"><tag k="fixture:case" v="E05"/><tag k="fixture:centre" v="45.0913762,-93.1877828"/><tag k="fixture:title" v="2+2 x 1+1 at 30"/><tag k="name" v="E05 2+2 x 1+1 at 30"/><tag k="tourism" v="information"/></node>
-  <node id="362" version="1" lat="45.0913762" lon="-93.1847285"></node>
-  <node id="363" version="1" lat="45.0913762" lon="-93.1858738"></node>
-  <node id="364" version="1" lat="45.0913762" lon="-93.1835831"></node>
-  <node id="365" version="1" lat="45.0905677" lon="-93.1847285"></node>
-  <node id="366" version="1" lat="45.0921847" lon="-93.1847285"></node>
-  <node id="367" version="1" lat="45.0923464" lon="-93.1847285"><tag k="fixture:case" v="E06"/><tag k="fixture:centre" v="45.0913762,-93.1847285"/><tag k="fixture:title" v="2+2 x 1+1, all four arms separate ways"/><tag k="name" v="E06 2+2 x 1+1, all four arms separate ways"/><tag k="tourism" v="information"/></node>
-  <node id="372" version="1" lat="45.0913762" lon="-93.1816742"></node>
-  <node id="373" version="1" lat="45.0913762" lon="-93.1828195"></node>
-  <node id="374" version="1" lat="45.0913762" lon="-93.1805288"></node>
-  <node id="375" version="1" lat="45.0905677" lon="-93.1816742"></node>
-  <node id="376" version="1" lat="45.0921847" lon="-93.1816742"></node>
-  <node id="377" version="1" lat="45.0923464" lon="-93.1816742"><tag k="fixture:case" v="E07"/><tag k="fixture:centre" v="45.0913762,-93.1816742"/><tag k="fixture:title" v="4 approaches: 3 in (left|through|through;right) / 2 out, ways toward centre"/><tag k="name" v="E07 4 approaches: 3 in (left|through|through;right) / 2 out, ways toward centre"/><tag k="tourism" v="information"/></node>
-  <node id="382" version="1" lat="45.0913762" lon="-93.1786199"></node>
-  <node id="383" version="1" lat="45.0913762" lon="-93.1797652"></node>
-  <node id="384" version="1" lat="45.0913762" lon="-93.1774745"></node>
-  <node id="385" version="1" lat="45.0905677" lon="-93.1786199"></node>
-  <node id="386" version="1" lat="45.0921847" lon="-93.1786199"></node>
-  <node id="387" version="1" lat="45.0923464" lon="-93.1786199"><tag k="fixture:case" v="E08"/><tag k="fixture:centre" v="45.0913762,-93.1786199"/><tag k="fixture:title" v="E07 with every way drawn away from the centre"/><tag k="name" v="E08 E07 with every way drawn away from the centre"/><tag k="tourism" v="information"/></node>
-  <node id="392" version="1" lat="45.0913762" lon="-93.1755656"></node>
-  <node id="393" version="1" lat="45.0913762" lon="-93.1767109"></node>
-  <node id="394" version="1" lat="45.0913762" lon="-93.1744202"></node>
-  <node id="395" version="1" lat="45.0906165" lon="-93.1759573"></node>
-  <node id="396" version="1" lat="45.0921359" lon="-93.1751738"></node>
-  <node id="397" version="1" lat="45.0923464" lon="-93.1755656"><tag k="fixture:case" v="E09"/><tag k="fixture:centre" v="45.0913762,-93.1755656"/><tag k="fixture:title" v="E07 at 70 degrees"/><tag k="name" v="E09 E07 at 70 degrees"/><tag k="tourism" v="information"/></node>
-  <node id="402" version="1" lat="45.0913762" lon="-93.1725113"></node>
-  <node id="403" version="1" lat="45.0913762" lon="-93.1736566"></node>
-  <node id="404" version="1" lat="45.0913762" lon="-93.1713659"></node>
-  <node id="405" version="1" lat="45.0905677" lon="-93.1725113"></node>
-  <node id="406" version="1" lat="45.0921847" lon="-93.1725113"></node>
-  <node id="407" version="1" lat="45.0923464" lon="-93.1725113"><tag k="fixture:case" v="E10"/><tag k="fixture:centre" v="45.0913762,-93.1725113"/><tag k="fixture:title" v="oneway 3 x oneway 2 (one-way grid)"/><tag k="name" v="E10 oneway 3 x oneway 2 (one-way grid)"/><tag k="tourism" v="information"/></node>
-  <node id="410" version="1" lat="45.0913762" lon="-93.1694570"></node>
-  <node id="411" version="1" lat="45.0913762" lon="-93.1706023"></node>
-  <node id="412" version="1" lat="45.0913762" lon="-93.1683116"></node>
-  <node id="413" version="1" lat="45.0905677" lon="-93.1694570"></node>
-  <node id="414" version="1" lat="45.0921847" lon="-93.1694570"></node>
-  <node id="415" version="1" lat="45.0923464" lon="-93.1694570"><tag k="fixture:case" v="E11"/><tag k="fixture:centre" v="45.0913762,-93.1694570"/><tag k="fixture:title" v="oneway 2 x residential with no lane tags"/><tag k="name" v="E11 oneway 2 x residential with no lane tags"/><tag k="tourism" v="information"/></node>
-  <node id="418" version="1" lat="45.0913762" lon="-93.1664026"></node>
-  <node id="419" version="1" lat="45.0913762" lon="-93.1675480"></node>
-  <node id="420" version="1" lat="45.0913762" lon="-93.1652573"></node>
-  <node id="421" version="1" lat="45.0921847" lon="-93.1664026"></node>
-  <node id="422" version="1" lat="45.0906760" lon="-93.1658300"></node>
-  <node id="423" version="1" lat="45.0906760" lon="-93.1669753"></node>
-  <node id="424" version="1" lat="45.0923464" lon="-93.1664026"><tag k="fixture:case" v="E12"/><tag k="fixture:centre" v="45.0913762,-93.1664026"/><tag k="fixture:title" v="5-way junction, 1+1 and 2+2 arms"/><tag k="name" v="E12 5-way junction, 1+1 and 2+2 arms"/><tag k="tourism" v="information"/></node>
-  <node id="429" version="1" lat="45.0913762" lon="-93.1644937"></node>
-  <node id="430" version="1" lat="45.0913762" lon="-93.1622030"></node>
-  <node id="431" version="1" lat="45.0913762" lon="-93.1634438"></node>
-  <node id="432" version="1" lat="45.0913762" lon="-93.1632529"></node>
-  <node id="433" version="1" lat="45.0905677" lon="-93.1634438"></node>
-  <node id="434" version="1" lat="45.0921847" lon="-93.1632529"></node>
-  <node id="435" version="1" lat="45.0923464" lon="-93.1633483"><tag k="fixture:case" v="E13"/><tag k="fixture:centre" v="45.0913762,-93.1633483"/><tag k="fixture:title" v="offset T's: side roads 15 m apart on opposite sides"/><tag k="name" v="E13 offset T's: side roads 15 m apart on opposite sides"/><tag k="tourism" v="information"/></node>
-  <node id="439" version="1" lat="45.0892203" lon="-93.2002545"></node>
-  <node id="440" version="1" lat="45.0892203" lon="-93.2011454"></node>
-  <node id="441" version="1" lat="45.0892203" lon="-93.1988546"></node>
-  <node id="442" version="1" lat="45.0889878" lon="-93.1990253"></node>
-  <node id="443" version="1" lat="45.0901904" lon="-93.2000000"><tag k="fixture:case" v="F01"/><tag k="fixture:centre" v="45.0892203,-93.2000000"/><tag k="fixture:title" v="motorway 3 with a 1-lane exit at 15"/><tag k="name" v="F01 motorway 3 with a 1-lane exit at 15"/><tag k="tourism" v="information"/></node>
-  <node id="446" version="1" lat="45.0892203" lon="-93.1972002"></node>
-  <node id="447" version="1" lat="45.0892203" lon="-93.1980911"></node>
-  <node id="448" version="1" lat="45.0892203" lon="-93.1958003"></node>
-  <node id="449" version="1" lat="45.0889878" lon="-93.1959710"></node>
-  <node id="450" version="1" lat="45.0901904" lon="-93.1969457"><tag k="fixture:case" v="F02"/><tag k="fixture:centre" v="45.0892203,-93.1969457"/><tag k="fixture:title" v="F01 with the motorway split at the exit node"/><tag k="name" v="F02 F01 with the motorway split at the exit node"/><tag k="tourism" v="information"/></node>
-  <node id="454" version="1" lat="45.0892203" lon="-93.1941459"></node>
-  <node id="455" version="1" lat="45.0892203" lon="-93.1950368"></node>
-  <node id="456" version="1" lat="45.0892203" lon="-93.1927460"></node>
-  <node id="457" version="1" lat="45.0887711" lon="-93.1930438"></node>
-  <node id="458" version="1" lat="45.0901904" lon="-93.1938914"><tag k="fixture:case" v="F03"/><tag k="fixture:centre" v="45.0892203,-93.1938914"/><tag k="fixture:title" v="2-lane exit at 30"/><tag k="name" v="F03 2-lane exit at 30"/><tag k="tourism" v="information"/></node>
-  <node id="461" version="1" lat="45.0892203" lon="-93.1910916"></node>
-  <node id="462" version="1" lat="45.0892203" lon="-93.1919825"></node>
-  <node id="463" version="1" lat="45.0892203" lon="-93.1896917"></node>
-  <node id="464" version="1" lat="45.0889878" lon="-93.1923209"></node>
-  <node id="465" version="1" lat="45.0901904" lon="-93.1908371"><tag k="fixture:case" v="F04"/><tag k="fixture:centre" v="45.0892203,-93.1908371"/><tag k="fixture:title" v="1-lane on-ramp merging at 15"/><tag k="name" v="F04 1-lane on-ramp merging at 15"/><tag k="tourism" v="information"/></node>
-  <node id="468" version="1" lat="45.0892203" lon="-93.1880373"></node>
-  <node id="469" version="1" lat="45.0892203" lon="-93.1889281"></node>
-  <node id="470" version="1" lat="45.0892203" lon="-93.1866374"></node>
-  <node id="471" version="1" lat="45.0889878" lon="-93.1868080"></node>
-  <node id="472" version="1" lat="45.0901904" lon="-93.1877828"><tag k="fixture:case" v="F05"/><tag k="fixture:centre" v="45.0892203,-93.1877828"/><tag k="fixture:title" v="lane drop at exit: 4 lanes -&gt; 3 + 1-lane exit"/><tag k="name" v="F05 lane drop at exit: 4 lanes -&gt; 3 + 1-lane exit"/><tag k="tourism" v="information"/></node>
-  <node id="476" version="1" lat="45.0893011" lon="-93.1835831"></node>
-  <node id="477" version="1" lat="45.0893011" lon="-93.1847285"></node>
-  <node id="478" version="1" lat="45.0893011" lon="-93.1858738"></node>
-  <node id="479" version="1" lat="45.0891394" lon="-93.1858738"></node>
-  <node id="480" version="1" lat="45.0891394" lon="-93.1847285"></node>
-  <node id="481" version="1" lat="45.0891394" lon="-93.1835831"></node>
-  <node id="482" version="1" lat="45.0884118" lon="-93.1847285"></node>
-  <node id="483" version="1" lat="45.0900287" lon="-93.1847285"></node>
-  <node id="484" version="1" lat="45.0901904" lon="-93.1847285"><tag k="fixture:case" v="F06"/><tag k="fixture:centre" v="45.0892203,-93.1847285"/><tag k="fixture:title" v="dual carriageway (2+2, 18 m apart) crossed by a 1+1 road"/><tag k="name" v="F06 dual carriageway (2+2, 18 m apart) crossed by a 1+1 road"/><tag k="tourism" v="information"/></node>
-  <node id="488" version="1" lat="45.0892203" lon="-93.1828195"></node>
-  <node id="489" version="1" lat="45.0892203" lon="-93.1820560"></node>
-  <node id="490" version="1" lat="45.0891394" lon="-93.1815469"></node>
-  <node id="491" version="1" lat="45.0891394" lon="-93.1805288"></node>
-  <node id="492" version="1" lat="45.0893011" lon="-93.1805288"></node>
-  <node id="493" version="1" lat="45.0893011" lon="-93.1815469"></node>
-  <node id="494" version="1" lat="45.0901904" lon="-93.1816742"><tag k="fixture:case" v="F07"/><tag k="fixture:centre" v="45.0892203,-93.1816742"/><tag k="fixture:title" v="2+2 two-way splits into a dual carriageway"/><tag k="name" v="F07 2+2 two-way splits into a dual carriageway"/><tag k="tourism" v="information"/></node>
-  <node id="498" version="1" lat="45.0892203" lon="-93.1786199"></node>
-  <node id="499" version="1" lat="45.0894295" lon="-93.1797262"></node>
-  <node id="500" version="1" lat="45.0890110" lon="-93.1797262"></node>
-  <node id="501" version="1" lat="45.0892203" lon="-93.1774745"></node>
-  <node id="502" version="1" lat="45.0901904" lon="-93.1786199"><tag k="fixture:case" v="F08"/><tag k="fixture:centre" v="45.0892203,-93.1786199"/><tag k="fixture:title" v="two oneway 2-lane roads merging into one 3-lane oneway"/><tag k="name" v="F08 two oneway 2-lane roads merging into one 3-lane oneway"/><tag k="tourism" v="information"/></node>
-  <node id="506" version="1" lat="45.0870643" lon="-93.2011454"></node>
-  <node id="507" version="1" lat="45.0870643" lon="-93.1994909"><tag k="highway" v="turning_circle"/></node>
-  <node id="508" version="1" lat="45.0880345" lon="-93.2000000"><tag k="fixture:case" v="G01"/><tag k="fixture:centre" v="45.0870643,-93.2000000"/><tag k="fixture:title" v="1+1 residential ending in a turning circle"/><tag k="name" v="G01 1+1 residential ending in a turning circle"/><tag k="tourism" v="information"/></node>
-  <node id="510" version="1" lat="45.0870643" lon="-93.1980911"></node>
-  <node id="511" version="1" lat="45.0870643" lon="-93.1958003"></node>
-  <node id="512" version="1" lat="45.0870643" lon="-93.1969839"></node>
-  <node id="513" version="1" lat="45.0870643" lon="-93.1969075"></node>
-  <node id="514" version="1" lat="45.0862558" lon="-93.1969839"></node>
-  <node id="515" version="1" lat="45.0878728" lon="-93.1969075"></node>
-  <node id="516" version="1" lat="45.0880345" lon="-93.1969457"><tag k="fixture:case" v="G02"/><tag k="fixture:centre" v="45.0870643,-93.1969457"/><tag k="fixture:title" v="two junctions 6 m apart (short segment)"/><tag k="name" v="G02 two junctions 6 m apart (short segment)"/><tag k="tourism" v="information"/></node>
-  <node id="520" version="1" lat="45.0870643" lon="-93.1935732"></node>
-  <node id="521" version="1" lat="45.0871503" lon="-93.1935975"></node>
-  <node id="522" version="1" lat="45.0872231" lon="-93.1936664"></node>
-  <node id="523" version="1" lat="45.0872718" lon="-93.1937696"></node>
-  <node id="524" version="1" lat="45.0872889" lon="-93.1938914"></node>
-  <node id="525" version="1" lat="45.0872718" lon="-93.1940131"></node>
-  <node id="526" version="1" lat="45.0872231" lon="-93.1941164"></node>
-  <node id="527" version="1" lat="45.0871503" lon="-93.1941853"></node>
-  <node id="528" version="1" lat="45.0870643" lon="-93.1942095"></node>
-  <node id="529" version="1" lat="45.0869784" lon="-93.1941853"></node>
-  <node id="530" version="1" lat="45.0869055" lon="-93.1941164"></node>
-  <node id="531" version="1" lat="45.0868568" lon="-93.1940131"></node>
-  <node id="532" version="1" lat="45.0868397" lon="-93.1938914"></node>
-  <node id="533" version="1" lat="45.0868568" lon="-93.1937696"></node>
-  <node id="534" version="1" lat="45.0869055" lon="-93.1936664"></node>
-  <node id="535" version="1" lat="45.0869784" lon="-93.1935975"></node>
-  <node id="536" version="1" lat="45.0870643" lon="-93.1935732"></node>
-  <node id="537" version="1" lat="45.0870643" lon="-93.1926824"></node>
-  <node id="538" version="1" lat="45.0879177" lon="-93.1938914"></node>
-  <node id="539" version="1" lat="45.0870643" lon="-93.1951004"></node>
-  <node id="540" version="1" lat="45.0862109" lon="-93.1938914"></node>
-  <node id="541" version="1" lat="45.0880345" lon="-93.1938914"><tag k="fixture:case" v="G03"/><tag k="fixture:centre" v="45.0870643,-93.1938914"/><tag k="fixture:title" v="2-lane roundabout, radius 25 m, four 1+1 arms"/><tag k="name" v="G03 2-lane roundabout, radius 25 m, four 1+1 arms"/><tag k="tourism" v="information"/></node>
-  <node id="547" version="1" lat="45.0870643" lon="-93.1908371"></node>
-  <node id="548" version="1" lat="45.0870643" lon="-93.1909898"></node>
-  <node id="549" version="1" lat="45.0870643" lon="-93.1909643"></node>
-  <node id="550" version="1" lat="45.0870643" lon="-93.1909389"></node>
-  <node id="551" version="1" lat="45.0870643" lon="-93.1909134"></node>
-  <node id="552" version="1" lat="45.0870643" lon="-93.1908880"></node>
-  <node id="553" version="1" lat="45.0870643" lon="-93.1908625"></node>
-  <node id="554" version="1" lat="45.0870643" lon="-93.1908116"></node>
-  <node id="555" version="1" lat="45.0870643" lon="-93.1907862"></node>
-  <node id="556" version="1" lat="45.0870643" lon="-93.1907607"></node>
-  <node id="557" version="1" lat="45.0870643" lon="-93.1907353"></node>
-  <node id="558" version="1" lat="45.0870643" lon="-93.1907098"></node>
-  <node id="559" version="1" lat="45.0870643" lon="-93.1906844"></node>
-  <node id="560" version="1" lat="45.0870643" lon="-93.1919825"></node>
-  <node id="561" version="1" lat="45.0870643" lon="-93.1896917"></node>
-  <node id="562" version="1" lat="45.0862558" lon="-93.1908371"></node>
-  <node id="563" version="1" lat="45.0880345" lon="-93.1908371"><tag k="fixture:case" v="G04"/><tag k="fixture:centre" v="45.0870643,-93.1908371"/><tag k="fixture:title" v="T with vertices 2 m apart near the junction"/><tag k="name" v="G04 T with vertices 2 m apart near the junction"/><tag k="tourism" v="information"/></node>
-  <node id="566" version="1" lat="45.0870643" lon="-93.1889281"></node>
-  <node id="567" version="1" lat="45.0870643" lon="-93.1872737"></node>
-  <node id="568" version="1" lat="45.0880345" lon="-93.1877828"><tag k="fixture:case" v="G05"/><tag k="fixture:centre" v="45.0870643,-93.1877828"/><tag k="fixture:title" v="2+2 dead end, no turning circle"/><tag k="name" v="G05 2+2 dead end, no turning circle"/><tag k="tourism" v="information"/></node>
-  <node id="570" version="1" lat="45.0870643" lon="-93.1847285"></node>
-  <node id="571" version="1" lat="45.0870643" lon="-93.1858738"></node>
-  <node id="572" version="1" lat="45.0870643" lon="-93.1835831"></node>
-  <node id="573" version="1" lat="45.0862558" lon="-93.1847285"></node>
-  <node id="574" version="1" lat="45.0880345" lon="-93.1847285"><tag k="fixture:case" v="G06"/><tag k="fixture:centre" v="45.0870643,-93.1847285"/><tag k="fixture:title" v="2+2 meeting a service road (never drawn with lanes)"/><tag k="name" v="G06 2+2 meeting a service road (never drawn with lanes)"/><tag k="tourism" v="information"/></node>
-  <node id="577" version="1" lat="45.0870643" lon="-93.1816742"></node>
-  <node id="578" version="1" lat="45.0870643" lon="-93.1828195"></node>
-  <node id="579" version="1" lat="45.0862558" lon="-93.1816742"></node>
-  <node id="580" version="1" lat="45.0878728" lon="-93.1816742"></node>
-  <node id="581" version="1" lat="45.0880345" lon="-93.1816742"><tag k="fixture:case" v="G07"/><tag k="fixture:centre" v="45.0870643,-93.1816742"/><tag k="fixture:title" v="residential 1+1 meeting a 2+2 at a node the 1+1 passes through"/><tag k="name" v="G07 residential 1+1 meeting a 2+2 at a node the 1+1 passes through"/><tag k="tourism" v="information"/></node>
+  <node id="275" version="1" lat="45.0943406" lon="-93.1816742"></node>
+  <node id="276" version="1" lat="45.0945023" lon="-93.1816742"><tag k="fixture:case" v="D07"/><tag k="fixture:centre" v="45.0935322,-93.1816742"/><tag k="fixture:title" v="T: west approach 3 fwd (left|through|through) / 2 bwd, split"/><tag k="name" v="D07 T: west approach 3 fwd (left|through|through) / 2 bwd, split"/><tag k="tourism" v="information"/></node>
+  <node id="280" version="1" lat="45.0935322" lon="-93.1786199"></node>
+  <node id="281" version="1" lat="45.0935322" lon="-93.1797652"></node>
+  <node id="282" version="1" lat="45.0931279" lon="-93.1776280"></node>
+  <node id="283" version="1" lat="45.0927237" lon="-93.1786199"></node>
+  <node id="284" version="1" lat="45.0945023" lon="-93.1786199"><tag k="fixture:case" v="D08"/><tag k="fixture:centre" v="45.0935322,-93.1786199"/><tag k="fixture:title" v="T at a node where the main road bends 30"/><tag k="name" v="D08 T at a node where the main road bends 30"/><tag k="tourism" v="information"/></node>
+  <node id="287" version="1" lat="45.0935322" lon="-93.1755656"></node>
+  <node id="288" version="1" lat="45.0935322" lon="-93.1767109"></node>
+  <node id="289" version="1" lat="45.0935322" lon="-93.1744202"></node>
+  <node id="290" version="1" lat="45.0927237" lon="-93.1755656"></node>
+  <node id="291" version="1" lat="45.0945023" lon="-93.1755656"><tag k="fixture:case" v="D09"/><tag k="fixture:centre" v="45.0935322,-93.1755656"/><tag k="fixture:title" v="T: 2+2 side road ending at a 1+1 main road"/><tag k="name" v="D09 T: 2+2 side road ending at a 1+1 main road"/><tag k="tourism" v="information"/></node>
+  <node id="294" version="1" lat="45.0935322" lon="-93.1725113"></node>
+  <node id="295" version="1" lat="45.0935322" lon="-93.1736566"></node>
+  <node id="296" version="1" lat="45.0935322" lon="-93.1713659"></node>
+  <node id="297" version="1" lat="45.0927237" lon="-93.1725113"></node>
+  <node id="298" version="1" lat="45.0945023" lon="-93.1725113"><tag k="fixture:case" v="D10"/><tag k="fixture:centre" v="45.0935322,-93.1725113"/><tag k="fixture:title" v="T: oneway 2-lane main, 1+1 side"/><tag k="name" v="D10 T: oneway 2-lane main, 1+1 side"/><tag k="tourism" v="information"/></node>
+  <node id="301" version="1" lat="45.0913762" lon="-93.2000000"></node>
+  <node id="302" version="1" lat="45.0913762" lon="-93.2011454"></node>
+  <node id="303" version="1" lat="45.0913762" lon="-93.1988546"></node>
+  <node id="304" version="1" lat="45.0905677" lon="-93.2000000"></node>
+  <node id="305" version="1" lat="45.0921847" lon="-93.2000000"></node>
+  <node id="306" version="1" lat="45.0923464" lon="-93.2000000"><tag k="fixture:case" v="E01"/><tag k="fixture:centre" v="45.0913762,-93.2000000"/><tag k="fixture:title" v="1+1 x 1+1 at 90"/><tag k="name" v="E01 1+1 x 1+1 at 90"/><tag k="tourism" v="information"/></node>
+  <node id="309" version="1" lat="45.0913762" lon="-93.1969457"></node>
+  <node id="310" version="1" lat="45.0913762" lon="-93.1980911"></node>
+  <node id="311" version="1" lat="45.0913762" lon="-93.1958003"></node>
+  <node id="312" version="1" lat="45.0905677" lon="-93.1969457"></node>
+  <node id="313" version="1" lat="45.0921847" lon="-93.1969457"></node>
+  <node id="314" version="1" lat="45.0923464" lon="-93.1969457"><tag k="fixture:case" v="E02"/><tag k="fixture:centre" v="45.0913762,-93.1969457"/><tag k="fixture:title" v="2+2 x 1+1 at 90"/><tag k="name" v="E02 2+2 x 1+1 at 90"/><tag k="tourism" v="information"/></node>
+  <node id="317" version="1" lat="45.0913762" lon="-93.1938914"></node>
+  <node id="318" version="1" lat="45.0913762" lon="-93.1950368"></node>
+  <node id="319" version="1" lat="45.0913762" lon="-93.1927460"></node>
+  <node id="320" version="1" lat="45.0905677" lon="-93.1938914"></node>
+  <node id="321" version="1" lat="45.0921847" lon="-93.1938914"></node>
+  <node id="322" version="1" lat="45.0923464" lon="-93.1938914"><tag k="fixture:case" v="E03"/><tag k="fixture:centre" v="45.0913762,-93.1938914"/><tag k="fixture:title" v="2+2 x 2+2 at 90"/><tag k="name" v="E03 2+2 x 2+2 at 90"/><tag k="tourism" v="information"/></node>
+  <node id="325" version="1" lat="45.0913762" lon="-93.1908371"></node>
+  <node id="326" version="1" lat="45.0913762" lon="-93.1919825"></node>
+  <node id="327" version="1" lat="45.0913762" lon="-93.1896917"></node>
+  <node id="328" version="1" lat="45.0905677" lon="-93.1908371"></node>
+  <node id="329" version="1" lat="45.0921847" lon="-93.1908371"></node>
+  <node id="330" version="1" lat="45.0923464" lon="-93.1908371"><tag k="fixture:case" v="E04"/><tag k="fixture:centre" v="45.0913762,-93.1908371"/><tag k="fixture:title" v="2+2 x 1+1, all four arms separate ways"/><tag k="name" v="E04 2+2 x 1+1, all four arms separate ways"/><tag k="tourism" v="information"/></node>
+  <node id="335" version="1" lat="45.0913762" lon="-93.1877828"></node>
+  <node id="336" version="1" lat="45.0913762" lon="-93.1889281"></node>
+  <node id="337" version="1" lat="45.0913762" lon="-93.1866374"></node>
+  <node id="338" version="1" lat="45.0905677" lon="-93.1877828"></node>
+  <node id="339" version="1" lat="45.0921847" lon="-93.1877828"></node>
+  <node id="340" version="1" lat="45.0923464" lon="-93.1877828"><tag k="fixture:case" v="E05"/><tag k="fixture:centre" v="45.0913762,-93.1877828"/><tag k="fixture:title" v="4 approaches: 3 in (left|through|through;right) / 2 out, ways toward centre"/><tag k="name" v="E05 4 approaches: 3 in (left|through|through;right) / 2 out, ways toward centre"/><tag k="tourism" v="information"/></node>
+  <node id="345" version="1" lat="45.0913762" lon="-93.1847285"></node>
+  <node id="346" version="1" lat="45.0913762" lon="-93.1858738"></node>
+  <node id="347" version="1" lat="45.0913762" lon="-93.1835831"></node>
+  <node id="348" version="1" lat="45.0905677" lon="-93.1847285"></node>
+  <node id="349" version="1" lat="45.0921847" lon="-93.1847285"></node>
+  <node id="350" version="1" lat="45.0923464" lon="-93.1847285"><tag k="fixture:case" v="E06"/><tag k="fixture:centre" v="45.0913762,-93.1847285"/><tag k="fixture:title" v="E07 with every way drawn away from the centre"/><tag k="name" v="E06 E07 with every way drawn away from the centre"/><tag k="tourism" v="information"/></node>
+  <node id="355" version="1" lat="45.0913762" lon="-93.1816742"></node>
+  <node id="356" version="1" lat="45.0913762" lon="-93.1828195"></node>
+  <node id="357" version="1" lat="45.0913762" lon="-93.1805288"></node>
+  <node id="358" version="1" lat="45.0906165" lon="-93.1820659"></node>
+  <node id="359" version="1" lat="45.0921359" lon="-93.1812824"></node>
+  <node id="360" version="1" lat="45.0923464" lon="-93.1816742"><tag k="fixture:case" v="E07"/><tag k="fixture:centre" v="45.0913762,-93.1816742"/><tag k="fixture:title" v="E07 at 70 degrees"/><tag k="name" v="E07 E07 at 70 degrees"/><tag k="tourism" v="information"/></node>
+  <node id="365" version="1" lat="45.0913762" lon="-93.1786199"></node>
+  <node id="366" version="1" lat="45.0913762" lon="-93.1797652"></node>
+  <node id="367" version="1" lat="45.0913762" lon="-93.1774745"></node>
+  <node id="368" version="1" lat="45.0905677" lon="-93.1786199"></node>
+  <node id="369" version="1" lat="45.0921847" lon="-93.1786199"></node>
+  <node id="370" version="1" lat="45.0923464" lon="-93.1786199"><tag k="fixture:case" v="E08"/><tag k="fixture:centre" v="45.0913762,-93.1786199"/><tag k="fixture:title" v="oneway 3 x oneway 2 (one-way grid)"/><tag k="name" v="E08 oneway 3 x oneway 2 (one-way grid)"/><tag k="tourism" v="information"/></node>
+  <node id="373" version="1" lat="45.0913762" lon="-93.1755656"></node>
+  <node id="374" version="1" lat="45.0913762" lon="-93.1767109"></node>
+  <node id="375" version="1" lat="45.0913762" lon="-93.1744202"></node>
+  <node id="376" version="1" lat="45.0905677" lon="-93.1755656"></node>
+  <node id="377" version="1" lat="45.0921847" lon="-93.1755656"></node>
+  <node id="378" version="1" lat="45.0923464" lon="-93.1755656"><tag k="fixture:case" v="E09"/><tag k="fixture:centre" v="45.0913762,-93.1755656"/><tag k="fixture:title" v="oneway 2 x residential with no lane tags"/><tag k="name" v="E09 oneway 2 x residential with no lane tags"/><tag k="tourism" v="information"/></node>
+  <node id="381" version="1" lat="45.0913762" lon="-93.1725113"></node>
+  <node id="382" version="1" lat="45.0913762" lon="-93.1736566"></node>
+  <node id="383" version="1" lat="45.0913762" lon="-93.1713659"></node>
+  <node id="384" version="1" lat="45.0921847" lon="-93.1725113"></node>
+  <node id="385" version="1" lat="45.0906760" lon="-93.1719386"></node>
+  <node id="386" version="1" lat="45.0906760" lon="-93.1730839"></node>
+  <node id="387" version="1" lat="45.0923464" lon="-93.1725113"><tag k="fixture:case" v="E10"/><tag k="fixture:centre" v="45.0913762,-93.1725113"/><tag k="fixture:title" v="5-way junction, 1+1 and 2+2 arms"/><tag k="name" v="E10 5-way junction, 1+1 and 2+2 arms"/><tag k="tourism" v="information"/></node>
+  <node id="392" version="1" lat="45.0913762" lon="-93.1706023"></node>
+  <node id="393" version="1" lat="45.0913762" lon="-93.1683116"></node>
+  <node id="394" version="1" lat="45.0913762" lon="-93.1695524"></node>
+  <node id="395" version="1" lat="45.0913762" lon="-93.1693615"></node>
+  <node id="396" version="1" lat="45.0905677" lon="-93.1695524"></node>
+  <node id="397" version="1" lat="45.0921847" lon="-93.1693615"></node>
+  <node id="398" version="1" lat="45.0923464" lon="-93.1694570"><tag k="fixture:case" v="E11"/><tag k="fixture:centre" v="45.0913762,-93.1694570"/><tag k="fixture:title" v="offset T's: side roads 15 m apart on opposite sides"/><tag k="name" v="E11 offset T's: side roads 15 m apart on opposite sides"/><tag k="tourism" v="information"/></node>
+  <node id="402" version="1" lat="45.0892203" lon="-93.2002545"></node>
+  <node id="403" version="1" lat="45.0892203" lon="-93.2011454"></node>
+  <node id="404" version="1" lat="45.0892203" lon="-93.1988546"></node>
+  <node id="405" version="1" lat="45.0889878" lon="-93.1990253"></node>
+  <node id="406" version="1" lat="45.0901904" lon="-93.2000000"><tag k="fixture:case" v="F01"/><tag k="fixture:centre" v="45.0892203,-93.2000000"/><tag k="fixture:title" v="motorway 3 with a 1-lane exit at 15"/><tag k="name" v="F01 motorway 3 with a 1-lane exit at 15"/><tag k="tourism" v="information"/></node>
+  <node id="409" version="1" lat="45.0892203" lon="-93.1972002"></node>
+  <node id="410" version="1" lat="45.0892203" lon="-93.1980911"></node>
+  <node id="411" version="1" lat="45.0892203" lon="-93.1958003"></node>
+  <node id="412" version="1" lat="45.0889878" lon="-93.1959710"></node>
+  <node id="413" version="1" lat="45.0901904" lon="-93.1969457"><tag k="fixture:case" v="F02"/><tag k="fixture:centre" v="45.0892203,-93.1969457"/><tag k="fixture:title" v="F01 with the motorway split at the exit node"/><tag k="name" v="F02 F01 with the motorway split at the exit node"/><tag k="tourism" v="information"/></node>
+  <node id="417" version="1" lat="45.0892203" lon="-93.1941459"></node>
+  <node id="418" version="1" lat="45.0892203" lon="-93.1950368"></node>
+  <node id="419" version="1" lat="45.0892203" lon="-93.1927460"></node>
+  <node id="420" version="1" lat="45.0887711" lon="-93.1930438"></node>
+  <node id="421" version="1" lat="45.0901904" lon="-93.1938914"><tag k="fixture:case" v="F03"/><tag k="fixture:centre" v="45.0892203,-93.1938914"/><tag k="fixture:title" v="2-lane exit at 30"/><tag k="name" v="F03 2-lane exit at 30"/><tag k="tourism" v="information"/></node>
+  <node id="424" version="1" lat="45.0892203" lon="-93.1910916"></node>
+  <node id="425" version="1" lat="45.0892203" lon="-93.1919825"></node>
+  <node id="426" version="1" lat="45.0892203" lon="-93.1896917"></node>
+  <node id="427" version="1" lat="45.0889878" lon="-93.1923209"></node>
+  <node id="428" version="1" lat="45.0901904" lon="-93.1908371"><tag k="fixture:case" v="F04"/><tag k="fixture:centre" v="45.0892203,-93.1908371"/><tag k="fixture:title" v="1-lane on-ramp merging at 15"/><tag k="name" v="F04 1-lane on-ramp merging at 15"/><tag k="tourism" v="information"/></node>
+  <node id="431" version="1" lat="45.0892203" lon="-93.1880373"></node>
+  <node id="432" version="1" lat="45.0892203" lon="-93.1889281"></node>
+  <node id="433" version="1" lat="45.0892203" lon="-93.1866374"></node>
+  <node id="434" version="1" lat="45.0889878" lon="-93.1868080"></node>
+  <node id="435" version="1" lat="45.0901904" lon="-93.1877828"><tag k="fixture:case" v="F05"/><tag k="fixture:centre" v="45.0892203,-93.1877828"/><tag k="fixture:title" v="lane drop at exit: 4 lanes -&gt; 3 + 1-lane exit"/><tag k="name" v="F05 lane drop at exit: 4 lanes -&gt; 3 + 1-lane exit"/><tag k="tourism" v="information"/></node>
+  <node id="439" version="1" lat="45.0893011" lon="-93.1835831"></node>
+  <node id="440" version="1" lat="45.0893011" lon="-93.1847285"></node>
+  <node id="441" version="1" lat="45.0893011" lon="-93.1858738"></node>
+  <node id="442" version="1" lat="45.0891394" lon="-93.1858738"></node>
+  <node id="443" version="1" lat="45.0891394" lon="-93.1847285"></node>
+  <node id="444" version="1" lat="45.0891394" lon="-93.1835831"></node>
+  <node id="445" version="1" lat="45.0884118" lon="-93.1847285"></node>
+  <node id="446" version="1" lat="45.0900287" lon="-93.1847285"></node>
+  <node id="447" version="1" lat="45.0901904" lon="-93.1847285"><tag k="fixture:case" v="F06"/><tag k="fixture:centre" v="45.0892203,-93.1847285"/><tag k="fixture:title" v="dual carriageway (2+2, 18 m apart) crossed by a 1+1 road"/><tag k="name" v="F06 dual carriageway (2+2, 18 m apart) crossed by a 1+1 road"/><tag k="tourism" v="information"/></node>
+  <node id="451" version="1" lat="45.0892203" lon="-93.1828195"></node>
+  <node id="452" version="1" lat="45.0892203" lon="-93.1820560"></node>
+  <node id="453" version="1" lat="45.0891394" lon="-93.1815469"></node>
+  <node id="454" version="1" lat="45.0891394" lon="-93.1805288"></node>
+  <node id="455" version="1" lat="45.0893011" lon="-93.1805288"></node>
+  <node id="456" version="1" lat="45.0893011" lon="-93.1815469"></node>
+  <node id="457" version="1" lat="45.0901904" lon="-93.1816742"><tag k="fixture:case" v="F07"/><tag k="fixture:centre" v="45.0892203,-93.1816742"/><tag k="fixture:title" v="2+2 two-way splits into a dual carriageway"/><tag k="name" v="F07 2+2 two-way splits into a dual carriageway"/><tag k="tourism" v="information"/></node>
+  <node id="461" version="1" lat="45.0892203" lon="-93.1786199"></node>
+  <node id="462" version="1" lat="45.0894295" lon="-93.1797262"></node>
+  <node id="463" version="1" lat="45.0890110" lon="-93.1797262"></node>
+  <node id="464" version="1" lat="45.0892203" lon="-93.1774745"></node>
+  <node id="465" version="1" lat="45.0901904" lon="-93.1786199"><tag k="fixture:case" v="F08"/><tag k="fixture:centre" v="45.0892203,-93.1786199"/><tag k="fixture:title" v="two oneway 2-lane roads merging into one 3-lane oneway"/><tag k="name" v="F08 two oneway 2-lane roads merging into one 3-lane oneway"/><tag k="tourism" v="information"/></node>
+  <node id="469" version="1" lat="45.0870643" lon="-93.2011454"></node>
+  <node id="470" version="1" lat="45.0870643" lon="-93.1994909"><tag k="highway" v="turning_circle"/></node>
+  <node id="471" version="1" lat="45.0880345" lon="-93.2000000"><tag k="fixture:case" v="G01"/><tag k="fixture:centre" v="45.0870643,-93.2000000"/><tag k="fixture:title" v="1+1 residential ending in a turning circle"/><tag k="name" v="G01 1+1 residential ending in a turning circle"/><tag k="tourism" v="information"/></node>
+  <node id="473" version="1" lat="45.0870643" lon="-93.1980911"></node>
+  <node id="474" version="1" lat="45.0870643" lon="-93.1958003"></node>
+  <node id="475" version="1" lat="45.0870643" lon="-93.1969839"></node>
+  <node id="476" version="1" lat="45.0870643" lon="-93.1969075"></node>
+  <node id="477" version="1" lat="45.0862558" lon="-93.1969839"></node>
+  <node id="478" version="1" lat="45.0878728" lon="-93.1969075"></node>
+  <node id="479" version="1" lat="45.0880345" lon="-93.1969457"><tag k="fixture:case" v="G02"/><tag k="fixture:centre" v="45.0870643,-93.1969457"/><tag k="fixture:title" v="two junctions 6 m apart (short segment)"/><tag k="name" v="G02 two junctions 6 m apart (short segment)"/><tag k="tourism" v="information"/></node>
+  <node id="483" version="1" lat="45.0870643" lon="-93.1935732"></node>
+  <node id="484" version="1" lat="45.0871503" lon="-93.1935975"></node>
+  <node id="485" version="1" lat="45.0872231" lon="-93.1936664"></node>
+  <node id="486" version="1" lat="45.0872718" lon="-93.1937696"></node>
+  <node id="487" version="1" lat="45.0872889" lon="-93.1938914"></node>
+  <node id="488" version="1" lat="45.0872718" lon="-93.1940131"></node>
+  <node id="489" version="1" lat="45.0872231" lon="-93.1941164"></node>
+  <node id="490" version="1" lat="45.0871503" lon="-93.1941853"></node>
+  <node id="491" version="1" lat="45.0870643" lon="-93.1942095"></node>
+  <node id="492" version="1" lat="45.0869784" lon="-93.1941853"></node>
+  <node id="493" version="1" lat="45.0869055" lon="-93.1941164"></node>
+  <node id="494" version="1" lat="45.0868568" lon="-93.1940131"></node>
+  <node id="495" version="1" lat="45.0868397" lon="-93.1938914"></node>
+  <node id="496" version="1" lat="45.0868568" lon="-93.1937696"></node>
+  <node id="497" version="1" lat="45.0869055" lon="-93.1936664"></node>
+  <node id="498" version="1" lat="45.0869784" lon="-93.1935975"></node>
+  <node id="499" version="1" lat="45.0870643" lon="-93.1935732"></node>
+  <node id="500" version="1" lat="45.0870643" lon="-93.1926824"></node>
+  <node id="501" version="1" lat="45.0879177" lon="-93.1938914"></node>
+  <node id="502" version="1" lat="45.0870643" lon="-93.1951004"></node>
+  <node id="503" version="1" lat="45.0862109" lon="-93.1938914"></node>
+  <node id="504" version="1" lat="45.0880345" lon="-93.1938914"><tag k="fixture:case" v="G03"/><tag k="fixture:centre" v="45.0870643,-93.1938914"/><tag k="fixture:title" v="2-lane roundabout, radius 25 m, four 1+1 arms"/><tag k="name" v="G03 2-lane roundabout, radius 25 m, four 1+1 arms"/><tag k="tourism" v="information"/></node>
+  <node id="510" version="1" lat="45.0870643" lon="-93.1908371"></node>
+  <node id="511" version="1" lat="45.0870643" lon="-93.1909898"></node>
+  <node id="512" version="1" lat="45.0870643" lon="-93.1909643"></node>
+  <node id="513" version="1" lat="45.0870643" lon="-93.1909389"></node>
+  <node id="514" version="1" lat="45.0870643" lon="-93.1909134"></node>
+  <node id="515" version="1" lat="45.0870643" lon="-93.1908880"></node>
+  <node id="516" version="1" lat="45.0870643" lon="-93.1908625"></node>
+  <node id="517" version="1" lat="45.0870643" lon="-93.1908116"></node>
+  <node id="518" version="1" lat="45.0870643" lon="-93.1907862"></node>
+  <node id="519" version="1" lat="45.0870643" lon="-93.1907607"></node>
+  <node id="520" version="1" lat="45.0870643" lon="-93.1907353"></node>
+  <node id="521" version="1" lat="45.0870643" lon="-93.1907098"></node>
+  <node id="522" version="1" lat="45.0870643" lon="-93.1906844"></node>
+  <node id="523" version="1" lat="45.0870643" lon="-93.1919825"></node>
+  <node id="524" version="1" lat="45.0870643" lon="-93.1896917"></node>
+  <node id="525" version="1" lat="45.0862558" lon="-93.1908371"></node>
+  <node id="526" version="1" lat="45.0880345" lon="-93.1908371"><tag k="fixture:case" v="G04"/><tag k="fixture:centre" v="45.0870643,-93.1908371"/><tag k="fixture:title" v="T with vertices 2 m apart near the junction"/><tag k="name" v="G04 T with vertices 2 m apart near the junction"/><tag k="tourism" v="information"/></node>
+  <node id="529" version="1" lat="45.0870643" lon="-93.1889281"></node>
+  <node id="530" version="1" lat="45.0870643" lon="-93.1872737"></node>
+  <node id="531" version="1" lat="45.0880345" lon="-93.1877828"><tag k="fixture:case" v="G05"/><tag k="fixture:centre" v="45.0870643,-93.1877828"/><tag k="fixture:title" v="2+2 dead end, no turning circle"/><tag k="name" v="G05 2+2 dead end, no turning circle"/><tag k="tourism" v="information"/></node>
+  <node id="533" version="1" lat="45.0870643" lon="-93.1847285"></node>
+  <node id="534" version="1" lat="45.0870643" lon="-93.1858738"></node>
+  <node id="535" version="1" lat="45.0870643" lon="-93.1835831"></node>
+  <node id="536" version="1" lat="45.0862558" lon="-93.1847285"></node>
+  <node id="537" version="1" lat="45.0880345" lon="-93.1847285"><tag k="fixture:case" v="G06"/><tag k="fixture:centre" v="45.0870643,-93.1847285"/><tag k="fixture:title" v="2+2 meeting a service road (never drawn with lanes)"/><tag k="name" v="G06 2+2 meeting a service road (never drawn with lanes)"/><tag k="tourism" v="information"/></node>
+  <node id="540" version="1" lat="45.0870643" lon="-93.1816742"></node>
+  <node id="541" version="1" lat="45.0870643" lon="-93.1828195"></node>
+  <node id="542" version="1" lat="45.0862558" lon="-93.1816742"></node>
+  <node id="543" version="1" lat="45.0878728" lon="-93.1816742"></node>
+  <node id="544" version="1" lat="45.0880345" lon="-93.1816742"><tag k="fixture:case" v="G07"/><tag k="fixture:centre" v="45.0870643,-93.1816742"/><tag k="fixture:title" v="residential 1+1 meeting a 2+2 at a node the 1+1 passes through"/><tag k="name" v="G07 residential 1+1 meeting a 2+2 at a node the 1+1 passes through"/><tag k="tourism" v="information"/></node>
+  <node id="547" version="1" lat="45.0849084" lon="-93.2000000"></node>
+  <node id="548" version="1" lat="45.0849084" lon="-93.2011454"></node>
+  <node id="549" version="1" lat="45.0849084" lon="-93.1988546"></node>
+  <node id="550" version="1" lat="45.0857169" lon="-93.2000000"></node>
+  <node id="551" version="1" lat="45.0858785" lon="-93.2000000"><tag k="fixture:case" v="J01"/><tag k="fixture:centre" v="45.0849084,-93.2000000"/><tag k="fixture:title" v="3 legs, angles 180/90/90"/><tag k="name" v="J01 3 legs, angles 180/90/90"/><tag k="tourism" v="information"/></node>
+  <node id="555" version="1" lat="45.0849084" lon="-93.1969457"></node>
+  <node id="556" version="1" lat="45.0849084" lon="-93.1980911"></node>
+  <node id="557" version="1" lat="45.0849084" lon="-93.1958003"></node>
+  <node id="558" version="1" lat="45.0856085" lon="-93.1975184"></node>
+  <node id="559" version="1" lat="45.0858785" lon="-93.1969457"><tag k="fixture:case" v="J02"/><tag k="fixture:centre" v="45.0849084,-93.1969457"/><tag k="fixture:title" v="3 legs, angles 180/120/60"/><tag k="name" v="J02 3 legs, angles 180/120/60"/><tag k="tourism" v="information"/></node>
+  <node id="563" version="1" lat="45.0849084" lon="-93.1938914"></node>
+  <node id="564" version="1" lat="45.0849084" lon="-93.1950368"></node>
+  <node id="565" version="1" lat="45.0849084" lon="-93.1927460"></node>
+  <node id="566" version="1" lat="45.0853126" lon="-93.1948833"></node>
+  <node id="567" version="1" lat="45.0858785" lon="-93.1938914"><tag k="fixture:case" v="J03"/><tag k="fixture:centre" v="45.0849084,-93.1938914"/><tag k="fixture:title" v="3 legs, angles 180/150/30"/><tag k="name" v="J03 3 legs, angles 180/150/30"/><tag k="tourism" v="information"/></node>
+  <node id="571" version="1" lat="45.0849084" lon="-93.1908371"></node>
+  <node id="572" version="1" lat="45.0849084" lon="-93.1919825"></node>
+  <node id="573" version="1" lat="45.0842082" lon="-93.1902644"></node>
+  <node id="574" version="1" lat="45.0856085" lon="-93.1902644"></node>
+  <node id="575" version="1" lat="45.0858785" lon="-93.1908371"><tag k="fixture:case" v="J04"/><tag k="fixture:centre" v="45.0849084,-93.1908371"/><tag k="fixture:title" v="3 legs, angles 120/120/120"/><tag k="name" v="J04 3 legs, angles 120/120/120"/><tag k="tourism" v="information"/></node>
+  <node id="579" version="1" lat="45.0849084" lon="-93.1877828"></node>
+  <node id="580" version="1" lat="45.0849084" lon="-93.1889281"></node>
+  <node id="581" version="1" lat="45.0845041" lon="-93.1867909"></node>
+  <node id="582" version="1" lat="45.0856085" lon="-93.1883555"></node>
+  <node id="583" version="1" lat="45.0858785" lon="-93.1877828"><tag k="fixture:case" v="J05"/><tag k="fixture:centre" v="45.0849084,-93.1877828"/><tag k="fixture:title" v="3 legs, angles 150/150/60"/><tag k="name" v="J05 3 legs, angles 150/150/60"/><tag k="tourism" v="information"/></node>
+  <node id="587" version="1" lat="45.0849084" lon="-93.1847285"></node>
+  <node id="588" version="1" lat="45.0849084" lon="-93.1858738"></node>
+  <node id="589" version="1" lat="45.0846991" lon="-93.1836221"></node>
+  <node id="590" version="1" lat="45.0853126" lon="-93.1857204"></node>
+  <node id="591" version="1" lat="45.0858785" lon="-93.1847285"><tag k="fixture:case" v="J06"/><tag k="fixture:centre" v="45.0849084,-93.1847285"/><tag k="fixture:title" v="3 legs, angles 165/165/30"/><tag k="name" v="J06 3 legs, angles 165/165/30"/><tag k="tourism" v="information"/></node>
+  <node id="595" version="1" lat="45.0849084" lon="-93.1816742"></node>
+  <node id="596" version="1" lat="45.0849084" lon="-93.1828195"></node>
+  <node id="597" version="1" lat="45.0841122" lon="-93.1814753"></node>
+  <node id="598" version="1" lat="45.0855277" lon="-93.1809379"></node>
+  <node id="599" version="1" lat="45.0858785" lon="-93.1816742"><tag k="fixture:case" v="J07"/><tag k="fixture:centre" v="45.0849084,-93.1816742"/><tag k="fixture:title" v="3 legs, angles 100/130/130"/><tag k="name" v="J07 3 legs, angles 100/130/130"/><tag k="tourism" v="information"/></node>
+  <node id="603" version="1" lat="45.0827524" lon="-93.2000000"></node>
+  <node id="604" version="1" lat="45.0827524" lon="-93.2011454"></node>
+  <node id="605" version="1" lat="45.0819439" lon="-93.2000000"></node>
+  <node id="606" version="1" lat="45.0827524" lon="-93.1988546"></node>
+  <node id="607" version="1" lat="45.0835609" lon="-93.2000000"></node>
+  <node id="608" version="1" lat="45.0837226" lon="-93.2000000"><tag k="fixture:case" v="K01"/><tag k="fixture:centre" v="45.0827524,-93.2000000"/><tag k="fixture:title" v="4 legs, angles 90/90/90/90"/><tag k="name" v="K01 4 legs, angles 90/90/90/90"/><tag k="tourism" v="information"/></node>
+  <node id="613" version="1" lat="45.0827524" lon="-93.1969457"></node>
+  <node id="614" version="1" lat="45.0827524" lon="-93.1980911"></node>
+  <node id="615" version="1" lat="45.0820523" lon="-93.1963730"></node>
+  <node id="616" version="1" lat="45.0827524" lon="-93.1958003"></node>
+  <node id="617" version="1" lat="45.0834526" lon="-93.1975184"></node>
+  <node id="618" version="1" lat="45.0837226" lon="-93.1969457"><tag k="fixture:case" v="K02"/><tag k="fixture:centre" v="45.0827524,-93.1969457"/><tag k="fixture:title" v="4 legs, angles 120/60/120/60"/><tag k="name" v="K02 4 legs, angles 120/60/120/60"/><tag k="tourism" v="information"/></node>
+  <node id="623" version="1" lat="45.0827524" lon="-93.1938914"></node>
+  <node id="624" version="1" lat="45.0827524" lon="-93.1950368"></node>
+  <node id="625" version="1" lat="45.0823482" lon="-93.1928995"></node>
+  <node id="626" version="1" lat="45.0827524" lon="-93.1927460"></node>
+  <node id="627" version="1" lat="45.0831567" lon="-93.1948833"></node>
+  <node id="628" version="1" lat="45.0837226" lon="-93.1938914"><tag k="fixture:case" v="K03"/><tag k="fixture:centre" v="45.0827524,-93.1938914"/><tag k="fixture:title" v="4 legs, angles 150/30/150/30"/><tag k="name" v="K03 4 legs, angles 150/30/150/30"/><tag k="tourism" v="information"/></node>
+  <node id="633" version="1" lat="45.0827524" lon="-93.1908371"></node>
+  <node id="634" version="1" lat="45.0827524" lon="-93.1919825"></node>
+  <node id="635" version="1" lat="45.0821807" lon="-93.1900272"></node>
+  <node id="636" version="1" lat="45.0827524" lon="-93.1896917"></node>
+  <node id="637" version="1" lat="45.0835609" lon="-93.1908371"></node>
+  <node id="638" version="1" lat="45.0837226" lon="-93.1908371"><tag k="fixture:case" v="K04"/><tag k="fixture:centre" v="45.0827524,-93.1908371"/><tag k="fixture:title" v="4 legs, angles 135/45/90/90"/><tag k="name" v="K04 4 legs, angles 135/45/90/90"/><tag k="tourism" v="information"/></node>
+  <node id="643" version="1" lat="45.0827524" lon="-93.1877828"></node>
+  <node id="644" version="1" lat="45.0827524" lon="-93.1889281"></node>
+  <node id="645" version="1" lat="45.0820523" lon="-93.1872101"></node>
+  <node id="646" version="1" lat="45.0834526" lon="-93.1872101"></node>
+  <node id="647" version="1" lat="45.0834526" lon="-93.1883555"></node>
+  <node id="648" version="1" lat="45.0837226" lon="-93.1877828"><tag k="fixture:case" v="K05"/><tag k="fixture:centre" v="45.0827524,-93.1877828"/><tag k="fixture:title" v="4 legs, angles 120/120/60/60"/><tag k="name" v="K05 4 legs, angles 120/120/60/60"/><tag k="tourism" v="information"/></node>
+  <node id="653" version="1" lat="45.0827524" lon="-93.1847285"></node>
+  <node id="654" version="1" lat="45.0827524" lon="-93.1858738"></node>
+  <node id="655" version="1" lat="45.0823482" lon="-93.1837366"></node>
+  <node id="656" version="1" lat="45.0834526" lon="-93.1841558"></node>
+  <node id="657" version="1" lat="45.0831567" lon="-93.1857204"></node>
+  <node id="658" version="1" lat="45.0837226" lon="-93.1847285"><tag k="fixture:case" v="K06"/><tag k="fixture:centre" v="45.0827524,-93.1847285"/><tag k="fixture:title" v="4 legs, angles 150/90/90/30"/><tag k="name" v="K06 4 legs, angles 150/90/90/30"/><tag k="tourism" v="information"/></node>
+  <node id="663" version="1" lat="45.0805965" lon="-93.2000000"></node>
+  <node id="664" version="1" lat="45.0805965" lon="-93.2011454"></node>
+  <node id="665" version="1" lat="45.0798276" lon="-93.2003539"></node>
+  <node id="666" version="1" lat="45.0801213" lon="-93.1990734"></node>
+  <node id="667" version="1" lat="45.0810717" lon="-93.1990734"></node>
+  <node id="668" version="1" lat="45.0813654" lon="-93.2003539"></node>
+  <node id="669" version="1" lat="45.0815667" lon="-93.2000000"><tag k="fixture:case" v="L01"/><tag k="fixture:centre" v="45.0805965,-93.2000000"/><tag k="fixture:title" v="5 legs, angles 72/72/72/72/72"/><tag k="name" v="L01 5 legs, angles 72/72/72/72/72"/><tag k="tourism" v="information"/></node>
+  <node id="675" version="1" lat="45.0805965" lon="-93.1969457"></node>
+  <node id="676" version="1" lat="45.0805965" lon="-93.1980911"></node>
+  <node id="677" version="1" lat="45.0797880" lon="-93.1969457"></node>
+  <node id="678" version="1" lat="45.0805965" lon="-93.1958003"></node>
+  <node id="679" version="1" lat="45.0812966" lon="-93.1963730"></node>
+  <node id="680" version="1" lat="45.0812966" lon="-93.1975184"></node>
+  <node id="681" version="1" lat="45.0815667" lon="-93.1969457"><tag k="fixture:case" v="L02"/><tag k="fixture:centre" v="45.0805965,-93.1969457"/><tag k="fixture:title" v="5 legs, angles 90/90/60/60/60"/><tag k="name" v="L02 5 legs, angles 90/90/60/60/60"/><tag k="tourism" v="information"/></node>
+  <node id="687" version="1" lat="45.0805965" lon="-93.1938914"></node>
+  <node id="688" version="1" lat="45.0805965" lon="-93.1950368"></node>
+  <node id="689" version="1" lat="45.0805965" lon="-93.1927460"></node>
+  <node id="690" version="1" lat="45.0811682" lon="-93.1930815"></node>
+  <node id="691" version="1" lat="45.0814050" lon="-93.1938914"></node>
+  <node id="692" version="1" lat="45.0811682" lon="-93.1947013"></node>
+  <node id="693" version="1" lat="45.0815667" lon="-93.1938914"><tag k="fixture:case" v="L03"/><tag k="fixture:centre" v="45.0805965,-93.1938914"/><tag k="fixture:title" v="5 legs, angles 180/45/45/45/45"/><tag k="name" v="L03 5 legs, angles 180/45/45/45/45"/><tag k="tourism" v="information"/></node>
+  <node id="699" version="1" lat="45.0805965" lon="-93.1908371"></node>
+  <node id="700" version="1" lat="45.0805965" lon="-93.1919825"></node>
+  <node id="701" version="1" lat="45.0798963" lon="-93.1914098"></node>
+  <node id="702" version="1" lat="45.0798963" lon="-93.1902644"></node>
+  <node id="703" version="1" lat="45.0805965" lon="-93.1896917"></node>
+  <node id="704" version="1" lat="45.0812966" lon="-93.1902644"></node>
+  <node id="705" version="1" lat="45.0812966" lon="-93.1914098"></node>
+  <node id="706" version="1" lat="45.0815667" lon="-93.1908371"><tag k="fixture:case" v="L04"/><tag k="fixture:centre" v="45.0805965,-93.1908371"/><tag k="fixture:title" v="6 legs, angles 60/60/60/60/60/60"/><tag k="name" v="L04 6 legs, angles 60/60/60/60/60/60"/><tag k="tourism" v="information"/></node>
+  <node id="713" version="1" lat="45.0805965" lon="-93.1877828"></node>
+  <node id="714" version="1" lat="45.0805965" lon="-93.1889281"></node>
+  <node id="715" version="1" lat="45.0797880" lon="-93.1877828"></node>
+  <node id="716" version="1" lat="45.0805965" lon="-93.1866374"></node>
+  <node id="717" version="1" lat="45.0811682" lon="-93.1869729"></node>
+  <node id="718" version="1" lat="45.0814050" lon="-93.1877828"></node>
+  <node id="719" version="1" lat="45.0811682" lon="-93.1885927"></node>
+  <node id="720" version="1" lat="45.0815667" lon="-93.1877828"><tag k="fixture:case" v="L05"/><tag k="fixture:centre" v="45.0805965,-93.1877828"/><tag k="fixture:title" v="6 legs, angles 90/90/45/45/45/45"/><tag k="name" v="L05 6 legs, angles 90/90/45/45/45/45"/><tag k="tourism" v="information"/></node>
   <way id="4" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="A01"/></way>
   <way id="8" version="1"><nd ref="5"/><nd ref="6"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="A02"/></way>
   <way id="12" version="1"><nd ref="9"/><nd ref="10"/><tag k="highway" v="primary"/><tag k="lanes" v="3"/><tag k="lanes:forward" v="2"/><tag k="lanes:backward" v="1"/><tag k="fixture:case" v="A03"/></way>
@@ -486,102 +567,164 @@
   <way id="235" version="1"><nd ref="229"/><nd ref="232"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D01"/></way>
   <way id="241" version="1"><nd ref="237"/><nd ref="236"/><nd ref="238"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D02"/></way>
   <way id="242" version="1"><nd ref="236"/><nd ref="239"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D02"/></way>
-  <way id="248" version="1"><nd ref="244"/><nd ref="243"/><nd ref="245"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D03"/></way>
-  <way id="249" version="1"><nd ref="243"/><nd ref="246"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D03"/></way>
-  <way id="255" version="1"><nd ref="251"/><nd ref="250"/><nd ref="252"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D04"/></way>
-  <way id="256" version="1"><nd ref="250"/><nd ref="253"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D04"/></way>
-  <way id="262" version="1"><nd ref="258"/><nd ref="257"/><nd ref="259"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D05"/></way>
-  <way id="263" version="1"><nd ref="257"/><nd ref="260"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D05"/></way>
-  <way id="269" version="1"><nd ref="265"/><nd ref="264"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D06"/></way>
-  <way id="270" version="1"><nd ref="264"/><nd ref="266"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D06"/></way>
-  <way id="271" version="1"><nd ref="264"/><nd ref="267"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D06"/></way>
-  <way id="277" version="1"><nd ref="273"/><nd ref="272"/><nd ref="274"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D07"/></way>
-  <way id="278" version="1"><nd ref="272"/><nd ref="275"/><tag k="highway" v="residential"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D07"/></way>
-  <way id="284" version="1"><nd ref="280"/><nd ref="279"/><nd ref="281"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D08"/></way>
-  <way id="285" version="1"><nd ref="279"/><nd ref="282"/><tag k="highway" v="residential"/><tag k="lanes" v="1"/><tag k="name" v="Side St"/><tag k="oneway" v="yes"/><tag k="fixture:case" v="D08"/></way>
-  <way id="291" version="1"><nd ref="287"/><nd ref="286"/><nd ref="288"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D09"/></way>
-  <way id="292" version="1"><nd ref="289"/><nd ref="286"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="oneway" v="yes"/><tag k="turn:lanes" v="left|right"/><tag k="fixture:case" v="D09"/></way>
-  <way id="298" version="1"><nd ref="294"/><nd ref="293"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D10"/></way>
-  <way id="299" version="1"><nd ref="293"/><nd ref="295"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D10"/></way>
-  <way id="300" version="1"><nd ref="293"/><nd ref="296"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D10"/></way>
-  <way id="306" version="1"><nd ref="302"/><nd ref="301"/><nd ref="303"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D11"/></way>
-  <way id="307" version="1"><nd ref="301"/><nd ref="304"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D11"/></way>
-  <way id="313" version="1"><nd ref="309"/><nd ref="308"/><nd ref="310"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D12"/></way>
-  <way id="314" version="1"><nd ref="308"/><nd ref="311"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D12"/></way>
-  <way id="320" version="1"><nd ref="316"/><nd ref="315"/><nd ref="317"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D13"/></way>
-  <way id="321" version="1"><nd ref="315"/><nd ref="318"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D13"/></way>
-  <way id="328" version="1"><nd ref="323"/><nd ref="322"/><nd ref="324"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E01"/></way>
-  <way id="329" version="1"><nd ref="325"/><nd ref="322"/><nd ref="326"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E01"/></way>
-  <way id="336" version="1"><nd ref="331"/><nd ref="330"/><nd ref="332"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E02"/></way>
-  <way id="337" version="1"><nd ref="333"/><nd ref="330"/><nd ref="334"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E02"/></way>
-  <way id="344" version="1"><nd ref="339"/><nd ref="338"/><nd ref="340"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E03"/></way>
-  <way id="345" version="1"><nd ref="341"/><nd ref="338"/><nd ref="342"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Cross St"/><tag k="fixture:case" v="E03"/></way>
-  <way id="352" version="1"><nd ref="347"/><nd ref="346"/><nd ref="348"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E04"/></way>
-  <way id="353" version="1"><nd ref="349"/><nd ref="346"/><nd ref="350"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Cross St"/><tag k="fixture:case" v="E04"/></way>
-  <way id="360" version="1"><nd ref="355"/><nd ref="354"/><nd ref="356"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E05"/></way>
-  <way id="361" version="1"><nd ref="357"/><nd ref="354"/><nd ref="358"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E05"/></way>
-  <way id="368" version="1"><nd ref="363"/><nd ref="362"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E06"/></way>
-  <way id="369" version="1"><nd ref="362"/><nd ref="364"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E06"/></way>
-  <way id="370" version="1"><nd ref="365"/><nd ref="362"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E06"/></way>
-  <way id="371" version="1"><nd ref="362"/><nd ref="366"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E06"/></way>
-  <way id="378" version="1"><nd ref="373"/><nd ref="372"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
-  <way id="379" version="1"><nd ref="374"/><nd ref="372"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
-  <way id="380" version="1"><nd ref="375"/><nd ref="372"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
-  <way id="381" version="1"><nd ref="376"/><nd ref="372"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
-  <way id="388" version="1"><nd ref="382"/><nd ref="383"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E08"/></way>
-  <way id="389" version="1"><nd ref="382"/><nd ref="384"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E08"/></way>
-  <way id="390" version="1"><nd ref="382"/><nd ref="385"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E08"/></way>
-  <way id="391" version="1"><nd ref="382"/><nd ref="386"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E08"/></way>
-  <way id="398" version="1"><nd ref="393"/><nd ref="392"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E09"/></way>
-  <way id="399" version="1"><nd ref="394"/><nd ref="392"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E09"/></way>
-  <way id="400" version="1"><nd ref="395"/><nd ref="392"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E09"/></way>
-  <way id="401" version="1"><nd ref="396"/><nd ref="392"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E09"/></way>
-  <way id="408" version="1"><nd ref="403"/><nd ref="402"/><nd ref="404"/><tag k="highway" v="secondary"/><tag k="oneway" v="yes"/><tag k="lanes" v="3"/><tag k="name" v="1st Ave"/><tag k="fixture:case" v="E10"/></way>
-  <way id="409" version="1"><nd ref="405"/><nd ref="402"/><nd ref="406"/><tag k="highway" v="secondary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Oak St"/><tag k="fixture:case" v="E10"/></way>
-  <way id="416" version="1"><nd ref="411"/><nd ref="410"/><nd ref="412"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E11"/></way>
-  <way id="417" version="1"><nd ref="413"/><nd ref="410"/><nd ref="414"/><tag k="highway" v="residential"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E11"/></way>
-  <way id="425" version="1"><nd ref="419"/><nd ref="418"/><nd ref="420"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E12"/></way>
-  <way id="426" version="1"><nd ref="418"/><nd ref="421"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E12"/></way>
-  <way id="427" version="1"><nd ref="422"/><nd ref="418"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Elm St"/><tag k="fixture:case" v="E12"/></way>
-  <way id="428" version="1"><nd ref="418"/><nd ref="423"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Ash St"/><tag k="fixture:case" v="E12"/></way>
-  <way id="436" version="1"><nd ref="429"/><nd ref="431"/><nd ref="432"/><nd ref="430"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E13"/></way>
-  <way id="437" version="1"><nd ref="431"/><nd ref="433"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E13"/></way>
-  <way id="438" version="1"><nd ref="432"/><nd ref="434"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Elm St"/><tag k="fixture:case" v="E13"/></way>
-  <way id="444" version="1"><nd ref="440"/><nd ref="439"/><nd ref="441"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F01"/></way>
-  <way id="445" version="1"><nd ref="439"/><nd ref="442"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F01"/></way>
-  <way id="451" version="1"><nd ref="447"/><nd ref="446"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F02"/></way>
-  <way id="452" version="1"><nd ref="446"/><nd ref="448"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F02"/></way>
-  <way id="453" version="1"><nd ref="446"/><nd ref="449"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F02"/></way>
-  <way id="459" version="1"><nd ref="455"/><nd ref="454"/><nd ref="456"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F03"/></way>
-  <way id="460" version="1"><nd ref="454"/><nd ref="457"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="fixture:case" v="F03"/></way>
-  <way id="466" version="1"><nd ref="462"/><nd ref="461"/><nd ref="463"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F04"/></way>
-  <way id="467" version="1"><nd ref="464"/><nd ref="461"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F04"/></way>
-  <way id="473" version="1"><nd ref="469"/><nd ref="468"/><tag k="highway" v="motorway"/><tag k="lanes" v="4"/><tag k="name" v="I-1"/><tag k="turn:lanes" v="through|through|through|through;slight_right"/><tag k="fixture:case" v="F05"/></way>
-  <way id="474" version="1"><nd ref="468"/><nd ref="470"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F05"/></way>
-  <way id="475" version="1"><nd ref="468"/><nd ref="471"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F05"/></way>
-  <way id="485" version="1"><nd ref="479"/><nd ref="480"/><nd ref="481"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F06"/></way>
-  <way id="486" version="1"><nd ref="476"/><nd ref="477"/><nd ref="478"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F06"/></way>
-  <way id="487" version="1"><nd ref="482"/><nd ref="480"/><nd ref="477"/><nd ref="483"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="F06"/></way>
-  <way id="495" version="1"><nd ref="488"/><nd ref="489"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F07"/></way>
-  <way id="496" version="1"><nd ref="489"/><nd ref="490"/><nd ref="491"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F07"/></way>
-  <way id="497" version="1"><nd ref="492"/><nd ref="493"/><nd ref="489"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F07"/></way>
-  <way id="503" version="1"><nd ref="499"/><nd ref="498"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F08"/></way>
-  <way id="504" version="1"><nd ref="500"/><nd ref="498"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Other Rd"/><tag k="fixture:case" v="F08"/></way>
-  <way id="505" version="1"><nd ref="498"/><nd ref="501"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="3"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F08"/></way>
-  <way id="509" version="1"><nd ref="506"/><nd ref="507"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G01"/></way>
-  <way id="517" version="1"><nd ref="510"/><nd ref="512"/><nd ref="513"/><nd ref="511"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G02"/></way>
-  <way id="518" version="1"><nd ref="512"/><nd ref="514"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G02"/></way>
-  <way id="519" version="1"><nd ref="515"/><nd ref="513"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Elm St"/><tag k="fixture:case" v="G02"/></way>
-  <way id="542" version="1"><nd ref="520"/><nd ref="521"/><nd ref="522"/><nd ref="523"/><nd ref="524"/><nd ref="525"/><nd ref="526"/><nd ref="527"/><nd ref="528"/><nd ref="529"/><nd ref="530"/><nd ref="531"/><nd ref="532"/><nd ref="533"/><nd ref="534"/><nd ref="535"/><nd ref="520"/><tag k="highway" v="primary"/><tag k="junction" v="roundabout"/><tag k="lanes" v="2"/><tag k="fixture:case" v="G03"/></way>
-  <way id="543" version="1"><nd ref="520"/><nd ref="537"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 0"/><tag k="fixture:case" v="G03"/></way>
-  <way id="544" version="1"><nd ref="524"/><nd ref="538"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 1"/><tag k="fixture:case" v="G03"/></way>
-  <way id="545" version="1"><nd ref="528"/><nd ref="539"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 2"/><tag k="fixture:case" v="G03"/></way>
-  <way id="546" version="1"><nd ref="532"/><nd ref="540"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 3"/><tag k="fixture:case" v="G03"/></way>
-  <way id="564" version="1"><nd ref="560"/><nd ref="548"/><nd ref="549"/><nd ref="550"/><nd ref="551"/><nd ref="552"/><nd ref="553"/><nd ref="547"/><nd ref="554"/><nd ref="555"/><nd ref="556"/><nd ref="557"/><nd ref="558"/><nd ref="559"/><nd ref="561"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G04"/></way>
-  <way id="565" version="1"><nd ref="547"/><nd ref="562"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G04"/></way>
-  <way id="569" version="1"><nd ref="566"/><nd ref="567"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G05"/></way>
-  <way id="575" version="1"><nd ref="571"/><nd ref="570"/><nd ref="572"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G06"/></way>
-  <way id="576" version="1"><nd ref="570"/><nd ref="573"/><tag k="highway" v="service"/><tag k="name" v="Driveway"/><tag k="fixture:case" v="G06"/></way>
-  <way id="582" version="1"><nd ref="578"/><nd ref="577"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G07"/></way>
-  <way id="583" version="1"><nd ref="579"/><nd ref="577"/><nd ref="580"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G07"/></way>
+  <way id="248" version="1"><nd ref="244"/><nd ref="243"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D03"/></way>
+  <way id="249" version="1"><nd ref="243"/><nd ref="245"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D03"/></way>
+  <way id="250" version="1"><nd ref="243"/><nd ref="246"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D03"/></way>
+  <way id="256" version="1"><nd ref="252"/><nd ref="251"/><nd ref="253"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D04"/></way>
+  <way id="257" version="1"><nd ref="251"/><nd ref="254"/><tag k="highway" v="residential"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D04"/></way>
+  <way id="263" version="1"><nd ref="259"/><nd ref="258"/><nd ref="260"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D05"/></way>
+  <way id="264" version="1"><nd ref="258"/><nd ref="261"/><tag k="highway" v="residential"/><tag k="lanes" v="1"/><tag k="name" v="Side St"/><tag k="oneway" v="yes"/><tag k="fixture:case" v="D05"/></way>
+  <way id="270" version="1"><nd ref="266"/><nd ref="265"/><nd ref="267"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D06"/></way>
+  <way id="271" version="1"><nd ref="268"/><nd ref="265"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="oneway" v="yes"/><tag k="turn:lanes" v="left|right"/><tag k="fixture:case" v="D06"/></way>
+  <way id="277" version="1"><nd ref="273"/><nd ref="272"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D07"/></way>
+  <way id="278" version="1"><nd ref="272"/><nd ref="274"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D07"/></way>
+  <way id="279" version="1"><nd ref="272"/><nd ref="275"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D07"/></way>
+  <way id="285" version="1"><nd ref="281"/><nd ref="280"/><nd ref="282"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D08"/></way>
+  <way id="286" version="1"><nd ref="280"/><nd ref="283"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D08"/></way>
+  <way id="292" version="1"><nd ref="288"/><nd ref="287"/><nd ref="289"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D09"/></way>
+  <way id="293" version="1"><nd ref="287"/><nd ref="290"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D09"/></way>
+  <way id="299" version="1"><nd ref="295"/><nd ref="294"/><nd ref="296"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="D10"/></way>
+  <way id="300" version="1"><nd ref="294"/><nd ref="297"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="D10"/></way>
+  <way id="307" version="1"><nd ref="302"/><nd ref="301"/><nd ref="303"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E01"/></way>
+  <way id="308" version="1"><nd ref="304"/><nd ref="301"/><nd ref="305"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E01"/></way>
+  <way id="315" version="1"><nd ref="310"/><nd ref="309"/><nd ref="311"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E02"/></way>
+  <way id="316" version="1"><nd ref="312"/><nd ref="309"/><nd ref="313"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E02"/></way>
+  <way id="323" version="1"><nd ref="318"/><nd ref="317"/><nd ref="319"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E03"/></way>
+  <way id="324" version="1"><nd ref="320"/><nd ref="317"/><nd ref="321"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Cross St"/><tag k="fixture:case" v="E03"/></way>
+  <way id="331" version="1"><nd ref="326"/><nd ref="325"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E04"/></way>
+  <way id="332" version="1"><nd ref="325"/><nd ref="327"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E04"/></way>
+  <way id="333" version="1"><nd ref="328"/><nd ref="325"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E04"/></way>
+  <way id="334" version="1"><nd ref="325"/><nd ref="329"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E04"/></way>
+  <way id="341" version="1"><nd ref="336"/><nd ref="335"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E05"/></way>
+  <way id="342" version="1"><nd ref="337"/><nd ref="335"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E05"/></way>
+  <way id="343" version="1"><nd ref="338"/><nd ref="335"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E05"/></way>
+  <way id="344" version="1"><nd ref="339"/><nd ref="335"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E05"/></way>
+  <way id="351" version="1"><nd ref="345"/><nd ref="346"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E06"/></way>
+  <way id="352" version="1"><nd ref="345"/><nd ref="347"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E06"/></way>
+  <way id="353" version="1"><nd ref="345"/><nd ref="348"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E06"/></way>
+  <way id="354" version="1"><nd ref="345"/><nd ref="349"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:backward" v="3"/><tag k="lanes:forward" v="2"/><tag k="turn:lanes:backward" v="left|through|through;right"/><tag k="fixture:case" v="E06"/></way>
+  <way id="361" version="1"><nd ref="356"/><nd ref="355"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
+  <way id="362" version="1"><nd ref="357"/><nd ref="355"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Main St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
+  <way id="363" version="1"><nd ref="358"/><nd ref="355"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
+  <way id="364" version="1"><nd ref="359"/><nd ref="355"/><tag k="highway" v="primary"/><tag k="lanes" v="5"/><tag k="name" v="Cross St"/><tag k="lanes:forward" v="3"/><tag k="lanes:backward" v="2"/><tag k="turn:lanes:forward" v="left|through|through;right"/><tag k="fixture:case" v="E07"/></way>
+  <way id="371" version="1"><nd ref="366"/><nd ref="365"/><nd ref="367"/><tag k="highway" v="secondary"/><tag k="oneway" v="yes"/><tag k="lanes" v="3"/><tag k="name" v="1st Ave"/><tag k="fixture:case" v="E08"/></way>
+  <way id="372" version="1"><nd ref="368"/><nd ref="365"/><nd ref="369"/><tag k="highway" v="secondary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Oak St"/><tag k="fixture:case" v="E08"/></way>
+  <way id="379" version="1"><nd ref="374"/><nd ref="373"/><nd ref="375"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E09"/></way>
+  <way id="380" version="1"><nd ref="376"/><nd ref="373"/><nd ref="377"/><tag k="highway" v="residential"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E09"/></way>
+  <way id="388" version="1"><nd ref="382"/><nd ref="381"/><nd ref="383"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E10"/></way>
+  <way id="389" version="1"><nd ref="381"/><nd ref="384"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E10"/></way>
+  <way id="390" version="1"><nd ref="385"/><nd ref="381"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Elm St"/><tag k="fixture:case" v="E10"/></way>
+  <way id="391" version="1"><nd ref="381"/><nd ref="386"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Ash St"/><tag k="fixture:case" v="E10"/></way>
+  <way id="399" version="1"><nd ref="392"/><nd ref="394"/><nd ref="395"/><nd ref="393"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="E11"/></way>
+  <way id="400" version="1"><nd ref="394"/><nd ref="396"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="E11"/></way>
+  <way id="401" version="1"><nd ref="395"/><nd ref="397"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Elm St"/><tag k="fixture:case" v="E11"/></way>
+  <way id="407" version="1"><nd ref="403"/><nd ref="402"/><nd ref="404"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F01"/></way>
+  <way id="408" version="1"><nd ref="402"/><nd ref="405"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F01"/></way>
+  <way id="414" version="1"><nd ref="410"/><nd ref="409"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F02"/></way>
+  <way id="415" version="1"><nd ref="409"/><nd ref="411"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F02"/></way>
+  <way id="416" version="1"><nd ref="409"/><nd ref="412"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F02"/></way>
+  <way id="422" version="1"><nd ref="418"/><nd ref="417"/><nd ref="419"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F03"/></way>
+  <way id="423" version="1"><nd ref="417"/><nd ref="420"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="fixture:case" v="F03"/></way>
+  <way id="429" version="1"><nd ref="425"/><nd ref="424"/><nd ref="426"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F04"/></way>
+  <way id="430" version="1"><nd ref="427"/><nd ref="424"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F04"/></way>
+  <way id="436" version="1"><nd ref="432"/><nd ref="431"/><tag k="highway" v="motorway"/><tag k="lanes" v="4"/><tag k="name" v="I-1"/><tag k="turn:lanes" v="through|through|through|through;slight_right"/><tag k="fixture:case" v="F05"/></way>
+  <way id="437" version="1"><nd ref="431"/><nd ref="433"/><tag k="highway" v="motorway"/><tag k="lanes" v="3"/><tag k="name" v="I-1"/><tag k="fixture:case" v="F05"/></way>
+  <way id="438" version="1"><nd ref="431"/><nd ref="434"/><tag k="highway" v="motorway_link"/><tag k="oneway" v="yes"/><tag k="lanes" v="1"/><tag k="fixture:case" v="F05"/></way>
+  <way id="448" version="1"><nd ref="442"/><nd ref="443"/><nd ref="444"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F06"/></way>
+  <way id="449" version="1"><nd ref="439"/><nd ref="440"/><nd ref="441"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F06"/></way>
+  <way id="450" version="1"><nd ref="445"/><nd ref="443"/><nd ref="440"/><nd ref="446"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="F06"/></way>
+  <way id="458" version="1"><nd ref="451"/><nd ref="452"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F07"/></way>
+  <way id="459" version="1"><nd ref="452"/><nd ref="453"/><nd ref="454"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F07"/></way>
+  <way id="460" version="1"><nd ref="455"/><nd ref="456"/><nd ref="452"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F07"/></way>
+  <way id="466" version="1"><nd ref="462"/><nd ref="461"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F08"/></way>
+  <way id="467" version="1"><nd ref="463"/><nd ref="461"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="2"/><tag k="name" v="Other Rd"/><tag k="fixture:case" v="F08"/></way>
+  <way id="468" version="1"><nd ref="461"/><nd ref="464"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/><tag k="lanes" v="3"/><tag k="name" v="Main St"/><tag k="fixture:case" v="F08"/></way>
+  <way id="472" version="1"><nd ref="469"/><nd ref="470"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G01"/></way>
+  <way id="480" version="1"><nd ref="473"/><nd ref="475"/><nd ref="476"/><nd ref="474"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G02"/></way>
+  <way id="481" version="1"><nd ref="475"/><nd ref="477"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G02"/></way>
+  <way id="482" version="1"><nd ref="478"/><nd ref="476"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Elm St"/><tag k="fixture:case" v="G02"/></way>
+  <way id="505" version="1"><nd ref="483"/><nd ref="484"/><nd ref="485"/><nd ref="486"/><nd ref="487"/><nd ref="488"/><nd ref="489"/><nd ref="490"/><nd ref="491"/><nd ref="492"/><nd ref="493"/><nd ref="494"/><nd ref="495"/><nd ref="496"/><nd ref="497"/><nd ref="498"/><nd ref="483"/><tag k="highway" v="primary"/><tag k="junction" v="roundabout"/><tag k="lanes" v="2"/><tag k="fixture:case" v="G03"/></way>
+  <way id="506" version="1"><nd ref="483"/><nd ref="500"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 0"/><tag k="fixture:case" v="G03"/></way>
+  <way id="507" version="1"><nd ref="487"/><nd ref="501"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 1"/><tag k="fixture:case" v="G03"/></way>
+  <way id="508" version="1"><nd ref="491"/><nd ref="502"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 2"/><tag k="fixture:case" v="G03"/></way>
+  <way id="509" version="1"><nd ref="495"/><nd ref="503"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Arm 3"/><tag k="fixture:case" v="G03"/></way>
+  <way id="527" version="1"><nd ref="523"/><nd ref="511"/><nd ref="512"/><nd ref="513"/><nd ref="514"/><nd ref="515"/><nd ref="516"/><nd ref="510"/><nd ref="517"/><nd ref="518"/><nd ref="519"/><nd ref="520"/><nd ref="521"/><nd ref="522"/><nd ref="524"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G04"/></way>
+  <way id="528" version="1"><nd ref="510"/><nd ref="525"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G04"/></way>
+  <way id="532" version="1"><nd ref="529"/><nd ref="530"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G05"/></way>
+  <way id="538" version="1"><nd ref="534"/><nd ref="533"/><nd ref="535"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G06"/></way>
+  <way id="539" version="1"><nd ref="533"/><nd ref="536"/><tag k="highway" v="service"/><tag k="name" v="Driveway"/><tag k="fixture:case" v="G06"/></way>
+  <way id="545" version="1"><nd ref="541"/><nd ref="540"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="G07"/></way>
+  <way id="546" version="1"><nd ref="542"/><nd ref="540"/><nd ref="543"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="G07"/></way>
+  <way id="552" version="1"><nd ref="547"/><nd ref="548"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J01"/></way>
+  <way id="553" version="1"><nd ref="547"/><nd ref="549"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J01"/></way>
+  <way id="554" version="1"><nd ref="547"/><nd ref="550"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J01"/></way>
+  <way id="560" version="1"><nd ref="555"/><nd ref="556"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J02"/></way>
+  <way id="561" version="1"><nd ref="555"/><nd ref="557"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J02"/></way>
+  <way id="562" version="1"><nd ref="555"/><nd ref="558"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J02"/></way>
+  <way id="568" version="1"><nd ref="563"/><nd ref="564"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J03"/></way>
+  <way id="569" version="1"><nd ref="563"/><nd ref="565"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J03"/></way>
+  <way id="570" version="1"><nd ref="563"/><nd ref="566"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J03"/></way>
+  <way id="576" version="1"><nd ref="571"/><nd ref="572"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J04"/></way>
+  <way id="577" version="1"><nd ref="571"/><nd ref="573"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J04"/></way>
+  <way id="578" version="1"><nd ref="571"/><nd ref="574"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J04"/></way>
+  <way id="584" version="1"><nd ref="579"/><nd ref="580"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J05"/></way>
+  <way id="585" version="1"><nd ref="579"/><nd ref="581"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J05"/></way>
+  <way id="586" version="1"><nd ref="579"/><nd ref="582"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J05"/></way>
+  <way id="592" version="1"><nd ref="587"/><nd ref="588"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J06"/></way>
+  <way id="593" version="1"><nd ref="587"/><nd ref="589"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J06"/></way>
+  <way id="594" version="1"><nd ref="587"/><nd ref="590"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J06"/></way>
+  <way id="600" version="1"><nd ref="595"/><nd ref="596"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="J07"/></way>
+  <way id="601" version="1"><nd ref="595"/><nd ref="597"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="J07"/></way>
+  <way id="602" version="1"><nd ref="595"/><nd ref="598"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="J07"/></way>
+  <way id="609" version="1"><nd ref="603"/><nd ref="604"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="K01"/></way>
+  <way id="610" version="1"><nd ref="603"/><nd ref="605"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="K01"/></way>
+  <way id="611" version="1"><nd ref="603"/><nd ref="606"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="K01"/></way>
+  <way id="612" version="1"><nd ref="603"/><nd ref="607"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="K01"/></way>
+  <way id="619" version="1"><nd ref="613"/><nd ref="614"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="K02"/></way>
+  <way id="620" version="1"><nd ref="613"/><nd ref="615"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="K02"/></way>
+  <way id="621" version="1"><nd ref="613"/><nd ref="616"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="K02"/></way>
+  <way id="622" version="1"><nd ref="613"/><nd ref="617"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="K02"/></way>
+  <way id="629" version="1"><nd ref="623"/><nd ref="624"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="K03"/></way>
+  <way id="630" version="1"><nd ref="623"/><nd ref="625"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="K03"/></way>
+  <way id="631" version="1"><nd ref="623"/><nd ref="626"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="K03"/></way>
+  <way id="632" version="1"><nd ref="623"/><nd ref="627"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="K03"/></way>
+  <way id="639" version="1"><nd ref="633"/><nd ref="634"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="K04"/></way>
+  <way id="640" version="1"><nd ref="633"/><nd ref="635"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="K04"/></way>
+  <way id="641" version="1"><nd ref="633"/><nd ref="636"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="K04"/></way>
+  <way id="642" version="1"><nd ref="633"/><nd ref="637"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="K04"/></way>
+  <way id="649" version="1"><nd ref="643"/><nd ref="644"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="K05"/></way>
+  <way id="650" version="1"><nd ref="643"/><nd ref="645"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="K05"/></way>
+  <way id="651" version="1"><nd ref="643"/><nd ref="646"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="K05"/></way>
+  <way id="652" version="1"><nd ref="643"/><nd ref="647"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="K05"/></way>
+  <way id="659" version="1"><nd ref="653"/><nd ref="654"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="K06"/></way>
+  <way id="660" version="1"><nd ref="653"/><nd ref="655"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="K06"/></way>
+  <way id="661" version="1"><nd ref="653"/><nd ref="656"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="K06"/></way>
+  <way id="662" version="1"><nd ref="653"/><nd ref="657"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="K06"/></way>
+  <way id="670" version="1"><nd ref="663"/><nd ref="664"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="L01"/></way>
+  <way id="671" version="1"><nd ref="663"/><nd ref="665"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="L01"/></way>
+  <way id="672" version="1"><nd ref="663"/><nd ref="666"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="L01"/></way>
+  <way id="673" version="1"><nd ref="663"/><nd ref="667"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="L01"/></way>
+  <way id="674" version="1"><nd ref="663"/><nd ref="668"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 4"/><tag k="fixture:case" v="L01"/></way>
+  <way id="682" version="1"><nd ref="675"/><nd ref="676"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="L02"/></way>
+  <way id="683" version="1"><nd ref="675"/><nd ref="677"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="L02"/></way>
+  <way id="684" version="1"><nd ref="675"/><nd ref="678"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="L02"/></way>
+  <way id="685" version="1"><nd ref="675"/><nd ref="679"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="L02"/></way>
+  <way id="686" version="1"><nd ref="675"/><nd ref="680"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 4"/><tag k="fixture:case" v="L02"/></way>
+  <way id="694" version="1"><nd ref="687"/><nd ref="688"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="L03"/></way>
+  <way id="695" version="1"><nd ref="687"/><nd ref="689"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="L03"/></way>
+  <way id="696" version="1"><nd ref="687"/><nd ref="690"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="L03"/></way>
+  <way id="697" version="1"><nd ref="687"/><nd ref="691"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="L03"/></way>
+  <way id="698" version="1"><nd ref="687"/><nd ref="692"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 4"/><tag k="fixture:case" v="L03"/></way>
+  <way id="707" version="1"><nd ref="699"/><nd ref="700"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="L04"/></way>
+  <way id="708" version="1"><nd ref="699"/><nd ref="701"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="L04"/></way>
+  <way id="709" version="1"><nd ref="699"/><nd ref="702"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="L04"/></way>
+  <way id="710" version="1"><nd ref="699"/><nd ref="703"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="L04"/></way>
+  <way id="711" version="1"><nd ref="699"/><nd ref="704"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 4"/><tag k="fixture:case" v="L04"/></way>
+  <way id="712" version="1"><nd ref="699"/><nd ref="705"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 5"/><tag k="fixture:case" v="L04"/></way>
+  <way id="721" version="1"><nd ref="713"/><nd ref="714"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 0"/><tag k="fixture:case" v="L05"/></way>
+  <way id="722" version="1"><nd ref="713"/><nd ref="715"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 1"/><tag k="fixture:case" v="L05"/></way>
+  <way id="723" version="1"><nd ref="713"/><nd ref="716"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 2"/><tag k="fixture:case" v="L05"/></way>
+  <way id="724" version="1"><nd ref="713"/><nd ref="717"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 3"/><tag k="fixture:case" v="L05"/></way>
+  <way id="725" version="1"><nd ref="713"/><nd ref="718"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Leg 4"/><tag k="fixture:case" v="L05"/></way>
+  <way id="726" version="1"><nd ref="713"/><nd ref="719"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Leg 5"/><tag k="fixture:case" v="L05"/></way>
 </osm>

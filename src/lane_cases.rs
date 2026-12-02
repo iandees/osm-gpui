@@ -31,10 +31,8 @@ pub const CANVAS_PX: f32 = 900.0;
 /// in metres.
 const STRAY_SLACK_M: f32 = 14.0;
 
-/// Every case in `data`, in id order, drawn at `px_per_m` and with the
-/// whole case turned `rotate_deg` clockwise about its centre (a case should
-/// look the same, only turned, at any rotation).
-pub fn render_cases(data: &OsmData, px_per_m: f32, rotate_deg: f32) -> Vec<CaseRender> {
+/// Every case in `data`, in id order, drawn at `px_per_m`.
+pub fn render_cases(data: &OsmData, px_per_m: f32) -> Vec<CaseRender> {
     let mut ways_by_case: BTreeMap<String, Vec<&crate::osm::OsmWay>> = BTreeMap::new();
     let mut titles: BTreeMap<String, String> = BTreeMap::new();
     let mut centres: BTreeMap<String, LatLon> = BTreeMap::new();
@@ -62,7 +60,7 @@ pub fn render_cases(data: &OsmData, px_per_m: f32, rotate_deg: f32) -> Vec<CaseR
         .map(|(id, ways)| {
             let title = titles.get(&id).cloned().unwrap_or_default();
             let centre = centres.get(&id).copied();
-            render_case(data, id, title, &ways, centre, px_per_m, rotate_deg)
+            render_case(data, id, title, &ways, centre, px_per_m)
         })
         .collect()
 }
@@ -74,7 +72,6 @@ fn render_case(
     ways: &[&crate::osm::OsmWay],
     centre: Option<LatLon>,
     px_per_m: f32,
-    rotate_deg: f32,
 ) -> CaseRender {
     let mut problems = Vec::new();
     // The case's centre as tagged, else the middle of its nodes' bounding box.
@@ -93,12 +90,13 @@ fn render_case(
     let mc = lat_lon_to_mercator(centre);
     // Pixels per Mercator metre at this latitude.
     let k = px_per_m as f64 * centre.lat.to_radians().cos();
-    let (s, c) = (rotate_deg as f64).to_radians().sin_cos();
     let half = CANVAS_PX as f64 / 2.0;
     let project = |at: LatLon| {
         let m = lat_lon_to_mercator(at);
-        let (x, y) = ((m.x - mc.x) * k, -(m.y - mc.y) * k);
-        V((x * c - y * s + half) as f32, (x * s + y * c + half) as f32)
+        V(
+            ((m.x - mc.x) * k + half) as f32,
+            (-(m.y - mc.y) * k + half) as f32,
+        )
     };
 
     let mut candidates = Vec::new();

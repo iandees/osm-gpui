@@ -170,50 +170,38 @@ capture target/lane-cases/D01.png
 viewport 45.0935322 -93.1969457 18.7
 wait 300ms
 capture target/lane-cases/D02.png
-# D03 T: 2+2 main, 1+1 side at 60
+# D03 D02 with the main road split at the junction
 viewport 45.0935322 -93.1938914 18.7
 wait 300ms
 capture target/lane-cases/D03.png
-# D04 T: 2+2 main, 1+1 side at 30 (acute)
+# D04 T: 2+2 main, side road with no lane tags
 viewport 45.0935322 -93.1908371 18.7
 wait 300ms
 capture target/lane-cases/D04.png
-# D05 T: 2+2 main, 1+1 side at 150 (acute, other side)
+# D05 T: 2+2 main, side oneway 1 lane leaving
 viewport 45.0935322 -93.1877828 18.7
 wait 300ms
 capture target/lane-cases/D05.png
-# D06 D02 with the main road split at the junction
+# D06 T: 2+2 main, side oneway 2 lanes in (left|right)
 viewport 45.0935322 -93.1847285 18.7
 wait 300ms
 capture target/lane-cases/D06.png
-# D07 T: 2+2 main, side road with no lane tags
+# D07 T: west approach 3 fwd (left|through|through) / 2 bwd, split
 viewport 45.0935322 -93.1816742 18.7
 wait 300ms
 capture target/lane-cases/D07.png
-# D08 T: 2+2 main, side oneway 1 lane leaving
+# D08 T at a node where the main road bends 30
 viewport 45.0935322 -93.1786199 18.7
 wait 300ms
 capture target/lane-cases/D08.png
-# D09 T: 2+2 main, side oneway 2 lanes in (left|right)
+# D09 T: 2+2 side road ending at a 1+1 main road
 viewport 45.0935322 -93.1755656 18.7
 wait 300ms
 capture target/lane-cases/D09.png
-# D10 T: west approach 3 fwd (left|through|through) / 2 bwd, split
+# D10 T: oneway 2-lane main, 1+1 side
 viewport 45.0935322 -93.1725113 18.7
 wait 300ms
 capture target/lane-cases/D10.png
-# D11 T at a node where the main road bends 30
-viewport 45.0935322 -93.1694570 18.7
-wait 300ms
-capture target/lane-cases/D11.png
-# D12 T: 2+2 side road ending at a 1+1 main road
-viewport 45.0935322 -93.1664026 18.7
-wait 300ms
-capture target/lane-cases/D12.png
-# D13 T: oneway 2-lane main, 1+1 side
-viewport 45.0935322 -93.1633483 18.7
-wait 300ms
-capture target/lane-cases/D13.png
 # E01 1+1 x 1+1 at 90
 viewport 45.0913762 -93.2000000 18.7
 wait 300ms
@@ -226,46 +214,38 @@ capture target/lane-cases/E02.png
 viewport 45.0913762 -93.1938914 18.7
 wait 300ms
 capture target/lane-cases/E03.png
-# E04 2+2 x 2+2 at 60
+# E04 2+2 x 1+1, all four arms separate ways
 viewport 45.0913762 -93.1908371 18.7
 wait 300ms
 capture target/lane-cases/E04.png
-# E05 2+2 x 1+1 at 30
+# E05 4 approaches: 3 in (left|through|through;right) / 2 out, ways toward centre
 viewport 45.0913762 -93.1877828 18.7
 wait 300ms
 capture target/lane-cases/E05.png
-# E06 2+2 x 1+1, all four arms separate ways
+# E06 E07 with every way drawn away from the centre
 viewport 45.0913762 -93.1847285 18.7
 wait 300ms
 capture target/lane-cases/E06.png
-# E07 4 approaches: 3 in (left|through|through;right) / 2 out, ways toward centre
+# E07 E07 at 70 degrees
 viewport 45.0913762 -93.1816742 18.7
 wait 300ms
 capture target/lane-cases/E07.png
-# E08 E07 with every way drawn away from the centre
+# E08 oneway 3 x oneway 2 (one-way grid)
 viewport 45.0913762 -93.1786199 18.7
 wait 300ms
 capture target/lane-cases/E08.png
-# E09 E07 at 70 degrees
+# E09 oneway 2 x residential with no lane tags
 viewport 45.0913762 -93.1755656 18.7
 wait 300ms
 capture target/lane-cases/E09.png
-# E10 oneway 3 x oneway 2 (one-way grid)
+# E10 5-way junction, 1+1 and 2+2 arms
 viewport 45.0913762 -93.1725113 18.7
 wait 300ms
 capture target/lane-cases/E10.png
-# E11 oneway 2 x residential with no lane tags
+# E11 offset T's: side roads 15 m apart on opposite sides
 viewport 45.0913762 -93.1694570 18.7
 wait 300ms
 capture target/lane-cases/E11.png
-# E12 5-way junction, 1+1 and 2+2 arms
-viewport 45.0913762 -93.1664026 18.7
-wait 300ms
-capture target/lane-cases/E12.png
-# E13 offset T's: side roads 15 m apart on opposite sides
-viewport 45.0913762 -93.1633483 18.7
-wait 300ms
-capture target/lane-cases/E13.png
 # F01 motorway 3 with a 1-lane exit at 15
 viewport 45.0892203 -93.2000000 18.7
 wait 300ms
@@ -326,3 +306,75 @@ capture target/lane-cases/G06.png
 viewport 45.0870643 -93.1816742 18.7
 wait 300ms
 capture target/lane-cases/G07.png
+# J01 3 legs, angles 180/90/90
+viewport 45.0849084 -93.2000000 18.7
+wait 300ms
+capture target/lane-cases/J01.png
+# J02 3 legs, angles 180/120/60
+viewport 45.0849084 -93.1969457 18.7
+wait 300ms
+capture target/lane-cases/J02.png
+# J03 3 legs, angles 180/150/30
+viewport 45.0849084 -93.1938914 18.7
+wait 300ms
+capture target/lane-cases/J03.png
+# J04 3 legs, angles 120/120/120
+viewport 45.0849084 -93.1908371 18.7
+wait 300ms
+capture target/lane-cases/J04.png
+# J05 3 legs, angles 150/150/60
+viewport 45.0849084 -93.1877828 18.7
+wait 300ms
+capture target/lane-cases/J05.png
+# J06 3 legs, angles 165/165/30
+viewport 45.0849084 -93.1847285 18.7
+wait 300ms
+capture target/lane-cases/J06.png
+# J07 3 legs, angles 100/130/130
+viewport 45.0849084 -93.1816742 18.7
+wait 300ms
+capture target/lane-cases/J07.png
+# K01 4 legs, angles 90/90/90/90
+viewport 45.0827524 -93.2000000 18.7
+wait 300ms
+capture target/lane-cases/K01.png
+# K02 4 legs, angles 120/60/120/60
+viewport 45.0827524 -93.1969457 18.7
+wait 300ms
+capture target/lane-cases/K02.png
+# K03 4 legs, angles 150/30/150/30
+viewport 45.0827524 -93.1938914 18.7
+wait 300ms
+capture target/lane-cases/K03.png
+# K04 4 legs, angles 135/45/90/90
+viewport 45.0827524 -93.1908371 18.7
+wait 300ms
+capture target/lane-cases/K04.png
+# K05 4 legs, angles 120/120/60/60
+viewport 45.0827524 -93.1877828 18.7
+wait 300ms
+capture target/lane-cases/K05.png
+# K06 4 legs, angles 150/90/90/30
+viewport 45.0827524 -93.1847285 18.7
+wait 300ms
+capture target/lane-cases/K06.png
+# L01 5 legs, angles 72/72/72/72/72
+viewport 45.0805965 -93.2000000 18.7
+wait 300ms
+capture target/lane-cases/L01.png
+# L02 5 legs, angles 90/90/60/60/60
+viewport 45.0805965 -93.1969457 18.7
+wait 300ms
+capture target/lane-cases/L02.png
+# L03 5 legs, angles 180/45/45/45/45
+viewport 45.0805965 -93.1938914 18.7
+wait 300ms
+capture target/lane-cases/L03.png
+# L04 6 legs, angles 60/60/60/60/60/60
+viewport 45.0805965 -93.1908371 18.7
+wait 300ms
+capture target/lane-cases/L04.png
+# L05 6 legs, angles 90/90/45/45/45/45
+viewport 45.0805965 -93.1877828 18.7
+wait 300ms
+capture target/lane-cases/L05.png
