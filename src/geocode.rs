@@ -1,11 +1,11 @@
 //! Place search (geocoding) for the command palette, against a
 //! Nominatim-compatible service.
 //!
-//! It is off unless the user turns it on (`AppSettings::place_search`),
-//! because it sends what they type to that service. This module holds the
-//! parts that can be tested without a window: the URL, parsing the answer,
-//! and [`PlaceLookup`], the debounce / stale-answer / rate-limit / cache
-//! bookkeeping the palette host drives.
+//! Nothing is sent while the user types: the palette offers a "Search
+//! places" row, and only picking it sends the text to the service. This
+//! module holds the parts that can be tested without a window: the URL,
+//! parsing the answer, and [`PlaceLookup`], the stale-answer / rate-limit /
+//! cache bookkeeping the palette host drives.
 //!
 //! API: `GET {base}?q=TEXT&format=jsonv2&limit=N&viewbox=W,N,E,S`
 //! (<https://nominatim.org/release-docs/latest/api/Search/>), answering
@@ -21,8 +21,6 @@ use std::time::{Duration, Instant};
 /// The public OpenStreetMap Nominatim instance.
 pub const DEFAULT_URL: &str = "https://nominatim.openstreetmap.org/search";
 
-/// How long typing must pause before a request goes out.
-pub const DEBOUNCE: Duration = Duration::from_millis(600);
 /// Nominatim's usage policy allows at most one request a second.
 pub const MIN_INTERVAL: Duration = Duration::from_secs(1);
 /// Queries shorter than this (in characters, trimmed) are never sent.
@@ -52,6 +50,20 @@ pub fn query_to_send(query: &str) -> Option<String> {
         return None;
     }
     Some(q.chars().take(MAX_QUERY_CHARS).collect())
+}
+
+/// The host name of the service at `base`, to show where a search goes
+/// (`nominatim.openstreetmap.org`); the whole text if it has no host.
+pub fn service_host(base: &str) -> String {
+    let rest = base.split_once("://").map_or(base, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    // Drop any `user:pass@`, which may hold a key.
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    if host.is_empty() {
+        base.to_string()
+    } else {
+        host.to_string()
+    }
 }
 
 /// The search URL for `query` against `base`, biased toward `view`.
@@ -152,14 +164,15 @@ pub struct Job {
     generation: u64,
 }
 
-/// What the palette host keeps between keystrokes: the query wanted and
-/// when, so a request only goes out once typing pauses (and no more than
-/// once per [`MIN_INTERVAL`]); a generation counter, so an answer to a query
-/// the user has since typed past is dropped; and a small cache.
+/// What the palette host keeps between searches: the search the user asked
+/// for, sent no sooner than [`MIN_INTERVAL`] after the last one; a
+/// generation counter, so an answer to text the user has since changed is
+/// dropped; and a small cache, so text searched before is answered without
+/// sending anything.
 #[derive(Default)]
 pub struct PlaceLookup {
-    /// The query and URL wanted, and when it was last changed.
-    wanted: Option<(String, String, Instant)>,
+    /// The query and URL the user asked to search for, not yet sent.
+    wanted: Option<(String, String)>,
     generation: u64,
     last_sent: Option<Instant>,
     in_flight: bool,
@@ -167,48 +180,55 @@ pub struct PlaceLookup {
 }
 
 impl PlaceLookup {
-    /// The palette's query changed to `query` (`None`: nothing to look up).
-    /// Returns cached places when this exact search was answered before.
-    pub fn request(&mut self, now: Instant, query: Option<(String, String)>) -> Option<Vec<Place>> {
+    /// The places an earlier search of `url` found, if it was made.
+    pub fn cached(&self, url: &str) -> Option<Vec<Place>> {
+        self.cache
+            .iter()
+            .find(|(u, _)| u == url)
+            .map(|(_, places)| places.clone())
+    }
+
+    /// The user asked to search for `query` at `url`. Returns the cached
+    /// places when this search was made before; otherwise it is sent once
+    /// [`Self::poll`] allows.
+    pub fn start(&mut self, query: String, url: String) -> Option<Vec<Place>> {
         self.generation += 1;
-        let (query, url) = match query {
-            Some(q) => q,
-            None => {
-                self.wanted = None;
-                return None;
-            }
-        };
-        if let Some((_, places)) = self.cache.iter().find(|(u, _)| *u == url) {
+        if let Some(places) = self.cached(&url) {
             self.wanted = None;
-            return Some(places.clone());
+            return Some(places);
         }
-        self.wanted = Some((query, url, now));
+        self.wanted = Some((query, url));
         None
     }
 
-    /// Whether a lookup is wanted but not answered yet.
+    /// The text changed or the palette closed: drop any search not yet
+    /// answered (an answer already on its way is still cached).
+    pub fn cancel(&mut self) {
+        self.generation += 1;
+        self.wanted = None;
+    }
+
+    /// Whether a search was asked for and not yet answered.
     pub fn pending(&self) -> bool {
         self.wanted.is_some()
     }
 
-    /// How long until [`Self::poll`] could send something, if anything is
-    /// wanted.
+    /// How long until [`Self::poll`] could send the wanted search, if any.
     pub fn wake_in(&self, now: Instant) -> Option<Duration> {
-        let (_, _, changed) = self.wanted.as_ref()?;
+        self.wanted.as_ref()?;
         if self.in_flight {
             return None;
         }
-        let debounce_done = *changed + DEBOUNCE;
         let rate_done = self.last_sent.map_or(now, |t| t + MIN_INTERVAL);
-        Some(debounce_done.max(rate_done).saturating_duration_since(now))
+        Some(rate_done.saturating_duration_since(now))
     }
 
-    /// The request to send now, if its debounce and rate limit have run out.
+    /// The request to send now, if one is wanted and the rate limit allows.
     pub fn poll(&mut self, now: Instant) -> Option<Job> {
         if self.wake_in(now)? > Duration::ZERO {
             return None;
         }
-        let (query, url, _) = self.wanted.clone()?;
+        let (query, url) = self.wanted.clone()?;
         self.last_sent = Some(now);
         self.in_flight = true;
         Some(Job {
@@ -299,74 +319,83 @@ mod tests {
         assert_eq!(parse_response("not json"), None);
     }
 
-    fn job(lookup: &mut PlaceLookup, q: &str, now: Instant) -> Option<Job> {
-        lookup.request(now, Some((q.to_string(), format!("u/{q}"))));
-        lookup.poll(now)
+    #[test]
+    fn the_service_is_named_by_its_host() {
+        assert_eq!(service_host(DEFAULT_URL), "nominatim.openstreetmap.org");
+        assert_eq!(
+            service_host("https://user:key@geo.example.org:8080/search?k=1"),
+            "geo.example.org:8080"
+        );
+        assert_eq!(service_host("weird"), "weird");
     }
 
-    #[test]
-    fn waits_for_typing_to_pause() {
-        let t0 = Instant::now();
-        let mut lookup = PlaceLookup::default();
-        assert!(job(&mut lookup, "pitt", t0).is_none());
-        assert_eq!(lookup.wake_in(t0), Some(DEBOUNCE));
-        assert!(lookup.poll(t0 + DEBOUNCE / 2).is_none());
-        let sent = lookup.poll(t0 + DEBOUNCE).unwrap();
-        assert_eq!(sent.query, "pitt");
-        // Nothing more while it is in flight.
-        assert_eq!(lookup.wake_in(t0 + DEBOUNCE), None);
-    }
-
-    #[test]
-    fn an_answer_to_an_old_query_is_dropped_but_cached() {
-        let t0 = Instant::now();
-        let mut lookup = PlaceLookup::default();
-        lookup.request(t0, Some(("pitt".into(), "u/pitt".into())));
-        let sent = lookup.poll(t0 + DEBOUNCE).unwrap();
-        // The user keeps typing before the answer arrives.
-        lookup.request(t0 + DEBOUNCE, Some(("pittsb".into(), "u/pittsb".into())));
-        let place = Place {
+    fn place() -> Place {
+        Place {
             name: "P".into(),
             lat: 1.0,
             lon: 2.0,
             bounds: None,
-        };
-        assert_eq!(lookup.finish(sent, Ok(vec![place.clone()])), None);
-        assert!(lookup.pending());
-        // Going back to the earlier text is answered from the cache.
-        let cached = lookup.request(t0 + DEBOUNCE, Some(("pitt".into(), "u/pitt".into())));
-        assert_eq!(cached, Some(vec![place]));
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_until_a_search_is_started() {
+        let t0 = Instant::now();
+        let mut lookup = PlaceLookup::default();
+        assert_eq!(lookup.wake_in(t0), None);
+        assert!(lookup.poll(t0).is_none());
+        assert_eq!(lookup.start("pitt".into(), "u/pitt".into()), None);
+        // Sent at once: no waiting for typing to pause.
+        assert_eq!(lookup.wake_in(t0), Some(Duration::ZERO));
+        let sent = lookup.poll(t0).unwrap();
+        assert_eq!(sent.query, "pitt");
+        // Nothing more while it is in flight.
+        assert_eq!(lookup.wake_in(t0), None);
+        assert_eq!(lookup.finish(sent, Ok(vec![place()])), Some(vec![place()]));
         assert!(!lookup.pending());
     }
 
     #[test]
-    fn requests_are_spaced_at_least_a_second_apart() {
+    fn an_answer_to_changed_text_is_dropped_but_cached() {
         let t0 = Instant::now();
         let mut lookup = PlaceLookup::default();
-        lookup.request(t0, Some(("abc".into(), "u/abc".into())));
-        let sent = lookup.poll(t0 + DEBOUNCE).unwrap();
-        let t1 = t0 + DEBOUNCE;
-        assert_eq!(lookup.finish(sent, Ok(Vec::new())), Some(Vec::new()));
-        lookup.request(t1, Some(("abcd".into(), "u/abcd".into())));
-        // Debounce has run out at t1 + DEBOUNCE, but the rate limit holds
-        // until t1 + MIN_INTERVAL.
-        assert_eq!(lookup.wake_in(t1), Some(MIN_INTERVAL));
-        assert!(lookup.poll(t1 + DEBOUNCE).is_none());
-        assert!(lookup.poll(t1 + MIN_INTERVAL).is_some());
+        lookup.start("pitt".into(), "u/pitt".into());
+        let sent = lookup.poll(t0).unwrap();
+        // The user edits the text before the answer arrives.
+        lookup.cancel();
+        assert_eq!(lookup.finish(sent, Ok(vec![place()])), None);
+        // Searching that text again is answered from the cache.
+        assert_eq!(lookup.cached("u/pitt"), Some(vec![place()]));
+        assert_eq!(
+            lookup.start("pitt".into(), "u/pitt".into()),
+            Some(vec![place()])
+        );
+        assert!(!lookup.pending());
     }
 
     #[test]
-    fn a_failure_shows_as_no_places() {
+    fn searches_are_spaced_at_least_a_second_apart() {
         let t0 = Instant::now();
         let mut lookup = PlaceLookup::default();
-        lookup.request(t0, Some(("abc".into(), "u/abc".into())));
-        let sent = lookup.poll(t0 + DEBOUNCE).unwrap();
-        let got = lookup.finish(sent, Err(FetchError::BadResponse));
-        assert_eq!(got, Some(Vec::new()));
-        // Failures are not cached.
+        lookup.start("abc".into(), "u/abc".into());
+        let sent = lookup.poll(t0).unwrap();
+        assert_eq!(lookup.finish(sent, Ok(Vec::new())), Some(Vec::new()));
+        lookup.start("abcd".into(), "u/abcd".into());
+        assert_eq!(lookup.wake_in(t0), Some(MIN_INTERVAL));
+        assert!(lookup.poll(t0 + MIN_INTERVAL / 2).is_none());
+        assert!(lookup.poll(t0 + MIN_INTERVAL).is_some());
+    }
+
+    #[test]
+    fn a_failure_shows_as_no_places_and_is_not_cached() {
+        let t0 = Instant::now();
+        let mut lookup = PlaceLookup::default();
+        lookup.start("abc".into(), "u/abc".into());
+        let sent = lookup.poll(t0).unwrap();
         assert_eq!(
-            lookup.request(t0, Some(("abc".into(), "u/abc".into()))),
-            None
+            lookup.finish(sent, Err(FetchError::BadResponse)),
+            Some(Vec::new())
         );
+        assert_eq!(lookup.cached("u/abc"), None);
     }
 }

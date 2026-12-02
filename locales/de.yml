@@ -603,7 +603,7 @@ settings:
     taginfo_description: "Schlüssel und Werte werden aus einem mitgelieferten taginfo-Abzug, den geladenen Daten und dem Tagging-Schema vorgeschlagen, ohne etwas zu senden. Ist dies aktiviert, wird der Haupt-Tag des gewählten Objekts (z. B. amenity=bank) an taginfo.openstreetmap.org gesendet, um Schlüssel vorzuschlagen, die üblicherweise dazugehören, und Beschreibungen der Werte eines Feldes werden abgerufen. Freitext-Schlüssel wie name oder addr:* werden nie gesendet."
     place_search_group: "Ortssuche"
     place_search: "Orte in der Befehlspalette finden"
-    place_search_description: "In der Befehlspalette (Cmd/Strg-Umschalt-P) eingegebene Ortsnamen mit einem Geokodierungsdienst nachschlagen. Standardmäßig aus: Ist dies aktiviert, wird der dort eingegebene Text an %{url} gesendet, sobald du eine Tippause machst. Koordinaten, Befehle, Vorlagen und Tag-Abfragen werden immer gefunden, ohne etwas zu senden."
+    place_search_description: "In der Befehlspalette (Cmd/Strg-Umschalt-P) einen Eintrag „Orte suchen“ anbieten. Erst wenn du ihn auswählst, wird der eingegebene Text an %{url} gesendet; beim Tippen wird nichts gesendet. Koordinaten, Befehle, Vorlagen und Tag-Abfragen werden immer gefunden, ohne etwas zu senden."
     place_search_url: "Dienst für die Ortssuche"
     place_search_url_description: "Der Such-Endpunkt eines Nominatim-kompatiblen Geokodierungsdienstes, etwa eines selbst betriebenen Nominatim oder eines, der einen API-Schlüssel in der URL braucht. Leer lassen und speichern, um zu nominatim.openstreetmap.org zurückzukehren."
   account:
@@ -1329,6 +1329,8 @@ dialog:
     preset_apply: "Ändern in %{name}"
     preset_add: "%{name} in der Kartenmitte hinzufügen"
     places_searching: "Orte werden gesucht …"
+    places_none: "Keine Orte gefunden"
+    search_places: "Orte suchen nach „%{query}“"
     kind:
       position: "Position"
       find: "Suchen"

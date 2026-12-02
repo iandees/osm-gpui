@@ -3102,7 +3102,7 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         if self.dialogs.command_palette.take().is_some() {
-            self.place_lookup.request(std::time::Instant::now(), None);
+            self.place_lookup.cancel();
             window.focus(&self.focus_handle, cx);
             cx.notify();
             return;
@@ -3132,11 +3132,15 @@ impl MapViewer {
                     this.palette_query_changed(palette, query, cx);
                     return;
                 }
+                if let PaletteEvent::SearchPlaces { query } = event {
+                    this.palette_search_places(palette, query, cx);
+                    return;
+                }
                 // Close first and hand focus back to the map: the command
                 // is dispatched from the focused element, so it must find
                 // the map viewer's own handlers.
                 this.dialogs.command_palette = None;
-                this.place_lookup.request(std::time::Instant::now(), None);
+                this.place_lookup.cancel();
                 window.focus(&this.focus_handle, cx);
                 match event {
                     PaletteEvent::Run { action, path } => {
@@ -3159,7 +3163,9 @@ impl MapViewer {
                         }
                     }
                     PaletteEvent::Preset { id, mode } => this.palette_preset(id, *mode, cx),
-                    PaletteEvent::QueryChanged { .. } | PaletteEvent::Cancelled => {}
+                    PaletteEvent::QueryChanged { .. }
+                    | PaletteEvent::SearchPlaces { .. }
+                    | PaletteEvent::Cancelled => {}
                 }
                 cx.notify();
             },
@@ -3200,12 +3206,39 @@ impl MapViewer {
         PaletteOptions {
             presets,
             find: editable.is_some(),
-            places: osm_gpui::settings_store::snapshot().place_search,
+            place_service: osm_gpui::settings_store::snapshot()
+                .place_search
+                .then(|| osm_gpui::geocode::service_host(&Self::place_search_base()).into()),
         }
     }
 
+    /// The configured place search endpoint (the default when blank).
+    fn place_search_base() -> String {
+        let url = osm_gpui::settings_store::snapshot().place_search_url;
+        let url = url.trim();
+        if url.is_empty() {
+            osm_gpui::geocode::DEFAULT_URL.to_string()
+        } else {
+            url.to_string()
+        }
+    }
+
+    /// The search URL for `query` (sendable text, see
+    /// `geocode::query_to_send`), biased to the current view.
+    fn place_search_url_for(&self, query: &str) -> Option<String> {
+        let q = osm_gpui::geocode::query_to_send(query)?;
+        Some(osm_gpui::geocode::search_url(
+            &Self::place_search_base(),
+            &q,
+            Some(self.viewport.visible_bounds()),
+            &osm_gpui::i18n::current_locale(),
+        ))
+    }
+
     /// The palette's text changed: report how many features it matches as a
-    /// Find query, and look it up as a place when place search is on.
+    /// Find query, drop any place search for the old text, and show places
+    /// already found for this text (nothing is sent until the user picks
+    /// "Search places").
     fn palette_query_changed(
         &mut self,
         palette: &Entity<osm_gpui::ui::command_palette::CommandPalette>,
@@ -3219,36 +3252,34 @@ impl MapViewer {
         };
         palette.update(cx, |p, cx| p.set_find_count(query, count, cx));
 
-        let settings = osm_gpui::settings_store::snapshot();
-        if !settings.place_search {
+        self.place_lookup.cancel();
+        if !osm_gpui::settings_store::snapshot().place_search {
             return;
         }
-        let now = std::time::Instant::now();
-        let wanted = osm_gpui::geocode::query_to_send(query)
-            .filter(|_| osm_gpui::coord_parse::parse(query).is_none())
-            .map(|q| {
-                let base = if settings.place_search_url.trim().is_empty() {
-                    osm_gpui::geocode::DEFAULT_URL
-                } else {
-                    settings.place_search_url.trim()
-                };
-                let url = osm_gpui::geocode::search_url(
-                    base,
-                    &q,
-                    Some(self.viewport.visible_bounds()),
-                    &osm_gpui::i18n::current_locale(),
-                );
-                (q, url)
-            });
-        let wanted_any = wanted.is_some();
-        let cached = self.place_lookup.request(now, wanted);
-        let places = match cached {
-            Some(places) => Some(places),
-            // Nothing to look up: clear what an earlier text found.
-            None if !wanted_any => Some(Vec::new()),
-            None => None,
+        if let Some(places) = self
+            .place_search_url_for(query)
+            .and_then(|url| self.place_lookup.cached(&url))
+        {
+            palette.update(cx, |p, cx| p.set_places(query, places, cx));
+        }
+    }
+
+    /// The user picked "Search places": send `query` to the place search
+    /// service (or answer from the cache).
+    fn palette_search_places(
+        &mut self,
+        palette: &Entity<osm_gpui::ui::command_palette::CommandPalette>,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(url) = self.place_search_url_for(query) else {
+            palette.update(cx, |p, cx| p.set_places(query, Vec::new(), cx));
+            return;
         };
-        palette.update(cx, |p, cx| p.set_places(query, places, cx));
+        if let Some(places) = self.place_lookup.start(query.to_string(), url) {
+            palette.update(cx, |p, cx| p.set_places(query, places, cx));
+            return;
+        }
         self.schedule_place_poll(cx);
     }
 
@@ -3263,15 +3294,15 @@ impl MapViewer {
         .detach();
     }
 
-    /// Send the wanted place search if its debounce and rate limit have run
-    /// out; the answer goes to the palette if it is still open on that text.
+    /// Send the place search the user asked for once the rate limit allows;
+    /// the answer goes to the palette if it is still open on that text.
     fn place_poll(&mut self, cx: &mut Context<Self>) {
         if self.dialogs.command_palette.is_none() {
-            self.place_lookup.request(std::time::Instant::now(), None);
+            self.place_lookup.cancel();
             return;
         }
         let Some(job) = self.place_lookup.poll(std::time::Instant::now()) else {
-            // Typing moved the debounce on: wait again.
+            // Still inside the rate limit (or the search was dropped).
             self.schedule_place_poll(cx);
             return;
         };
@@ -3289,7 +3320,7 @@ impl MapViewer {
                 let query = job.query.clone();
                 if let Some(places) = this.place_lookup.finish(job, result) {
                     if let Some(palette) = this.dialogs.command_palette.clone() {
-                        palette.update(cx, |p, cx| p.set_places(&query, Some(places), cx));
+                        palette.update(cx, |p, cx| p.set_places(&query, places, cx));
                     }
                 }
                 this.schedule_place_poll(cx);

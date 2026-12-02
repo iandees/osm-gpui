@@ -627,7 +627,7 @@ settings:
     taginfo_description: "Tag keys and values are suggested from a bundled snapshot of taginfo, the loaded data and the tagging schema, without sending anything. With this on, the primary tag of the selected feature (for example amenity=bank) is sent to taginfo.openstreetmap.org to suggest keys that usually go with it, and descriptions of a field's values are fetched. Free-text keys such as name or addr:* are never sent."
     place_search_group: "Place search"
     place_search: "Find places in the command palette"
-    place_search_description: "Look up place names typed in the command palette (Cmd/Ctrl-Shift-P) with a geocoding service. Off by default: with this on, the text you type there is sent to %{url} once you pause typing. Coordinates, commands, presets and tag queries are always found without sending anything."
+    place_search_description: "Offer a \"Search places\" item in the command palette (Cmd/Ctrl-Shift-P). Only when you pick it is the text you typed sent to %{url}; nothing is sent while you type. Coordinates, commands, presets and tag queries are always found without sending anything."
     place_search_url: "Place search service"
     place_search_url_description: "The search endpoint of a Nominatim-compatible geocoding service, such as a self-hosted Nominatim or one that needs an API key in the URL. Leave it blank and save to go back to nominatim.openstreetmap.org."
   account:
@@ -1381,6 +1381,8 @@ dialog:
     preset_apply: "Change to %{name}"
     preset_add: "Add %{name} at the map centre"
     places_searching: "Searching places…"
+    places_none: "No places found"
+    search_places: "Search places for “%{query}”"
     kind:
       position: "Position"
       find: "Find"

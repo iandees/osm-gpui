@@ -162,9 +162,9 @@ pub struct AppSettings {
     /// Whether the tag key/value inputs ask taginfo.openstreetmap.org for
     /// suggestions (see `crate::taginfo`). On by default.
     pub suggest_from_taginfo: bool,
-    /// Whether the command palette looks typed text up as a place (see
-    /// `crate::geocode`). Off by default: it sends the text to
-    /// `place_search_url`.
+    /// Whether the command palette offers a "Search places" row (see
+    /// `crate::geocode`). Picking it sends the typed text to
+    /// `place_search_url`; nothing is sent otherwise. On by default.
     pub place_search: bool,
     /// The Nominatim-compatible search endpoint for place lookups.
     pub place_search_url: String,
@@ -322,7 +322,7 @@ impl Default for AppSettings {
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: default_suggest_from_taginfo(),
-            place_search: false,
+            place_search: true,
             place_search_url: crate::geocode::DEFAULT_URL.to_string(),
             auto_fetch_data: false,
             simplify_tolerance_m: default_simplify_tolerance_m(),

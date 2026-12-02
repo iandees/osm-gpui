@@ -84,8 +84,9 @@ pub struct PaletteOptions {
     pub presets: Option<PresetScope>,
     /// A data layer is active, so tag queries can be run.
     pub find: bool,
-    /// Place search is on: the host looks queries up and reports places.
-    pub places: bool,
+    /// Place search is on: the host name of the service it asks, shown on
+    /// the "Search places" row so it is clear where the text would go.
+    pub place_service: Option<SharedString>,
 }
 
 pub enum PaletteEvent {
@@ -104,6 +105,12 @@ pub enum PaletteEvent {
     },
     /// Select what the Find query `query` matches in the active layer.
     Find {
+        query: String,
+    },
+    /// Look `query` up as a place (the user picked "Search places"). The
+    /// palette stays open; the host answers with
+    /// [`CommandPalette::set_places`].
+    SearchPlaces {
         query: String,
     },
     /// Apply or add the preset `id`.
@@ -243,6 +250,10 @@ pub enum Row {
         id: String,
         name: SharedString,
     },
+    /// Look the text up as a place: nothing is sent until this is picked.
+    SearchPlaces {
+        query: String,
+    },
     /// `places[i]`.
     Place(usize),
 }
@@ -256,13 +267,23 @@ pub struct RowSources<'a> {
     pub translations: Option<&'a PresetTranslations>,
     /// The host's match count for the Find query `.0`.
     pub find_count: Option<(&'a str, Option<usize>)>,
-    pub places: &'a [Place],
+    pub places: PlaceState<'a>,
+}
+
+/// Where a place search for the current text stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlaceState<'a> {
+    /// Not asked for: offer the "Search places" row.
+    NotSearched,
+    Searching,
+    Found(&'a [Place]),
 }
 
 /// The rows to list for `query`, in order. An empty query lists commands
 /// only (recent ones first). Otherwise: a position, then a tag query's Find,
 /// then commands and presets ranked together, then a plain word's Find (only
-/// once it is known to match something), then places.
+/// once it is known to match something), then the places found, or a row
+/// to search for them.
 pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
     let q = query.trim();
     let commands = scored_entries(src.entries, q, src.recent);
@@ -328,8 +349,17 @@ pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
     rows.extend(ranked.into_iter().map(|(_, _, row)| row));
 
     rows.extend(trail_find);
-    if src.options.places && position.is_none() {
-        rows.extend((0..src.places.len()).map(Row::Place));
+    let searchable = src.options.place_service.is_some()
+        && position.is_none()
+        && crate::geocode::query_to_send(q).is_some();
+    if searchable {
+        match src.places {
+            PlaceState::NotSearched => rows.push(Row::SearchPlaces {
+                query: q.to_string(),
+            }),
+            PlaceState::Searching => {}
+            PlaceState::Found(places) => rows.extend((0..places.len()).map(Row::Place)),
+        }
     }
     rows
 }
@@ -344,11 +374,10 @@ pub struct CommandPalette {
     selected: usize,
     /// The host's match count for a Find query.
     find_count: Option<(String, Option<usize>)>,
-    /// Places found for `places_query`.
-    places: Vec<Place>,
+    /// The text a place search was asked for, and its places (`None`
+    /// while the search runs). Only shown while the text is still that.
     places_query: String,
-    /// A place lookup for the current text is under way.
-    places_pending: bool,
+    places: Option<Vec<Place>>,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -390,9 +419,8 @@ impl CommandPalette {
             rows: Vec::new(),
             selected: 0,
             find_count: None,
-            places: Vec::new(),
             places_query: String::new(),
-            places_pending: false,
+            places: None,
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
@@ -437,18 +465,43 @@ impl CommandPalette {
         cx.notify();
     }
 
-    /// Places found for `query`, or (`places == None`) a lookup for it
-    /// started. Ignored if the text has changed since.
-    pub fn set_places(&mut self, query: &str, places: Option<Vec<Place>>, cx: &mut Context<Self>) {
+    /// The places found for `query` (from a search the user asked for, or
+    /// the host's cache). The first place is highlighted, so Enter goes
+    /// there. Ignored if the text has changed since.
+    pub fn set_places(&mut self, query: &str, places: Vec<Place>, cx: &mut Context<Self>) {
         let text = self.query_text(cx);
         if text.trim() != query.trim() {
             return;
         }
         self.places_query = query.trim().to_string();
-        self.places_pending = places.is_none();
-        self.places = places.unwrap_or_default();
+        self.places = Some(places);
         self.rebuild(&text, true);
+        if let Some(first) = self.rows.iter().position(|r| matches!(r, Row::Place(_))) {
+            self.selected = first;
+            self.scroll.scroll_to_item(first);
+        }
         cx.notify();
+    }
+
+    /// Where a place search for `q` stands.
+    fn place_state(&self, q: &str) -> PlaceState<'_> {
+        if self.places_query != q {
+            return PlaceState::NotSearched;
+        }
+        match &self.places {
+            None => PlaceState::Searching,
+            Some(places) => PlaceState::Found(places),
+        }
+    }
+
+    /// A search was asked for but its answer has not come.
+    fn places_searching(&self, cx: &App) -> bool {
+        self.place_state(self.query_text(cx).trim()) == PlaceState::Searching
+    }
+
+    /// Whether a search for the current text found nothing.
+    fn places_none_found(&self, cx: &App) -> bool {
+        matches!(self.place_state(self.query_text(cx).trim()), PlaceState::Found(p) if p.is_empty())
     }
 
     fn row_label(&self, row: &Row) -> SharedString {
@@ -463,7 +516,15 @@ impl CommandPalette {
                 Some(PresetMode::Add) => tr!("dialog.palette.preset_add", name = name.clone()),
                 _ => tr!("dialog.palette.preset_apply", name = name.clone()),
             },
-            Row::Place(i) => self.places[*i].name.clone().into(),
+            Row::SearchPlaces { query } => {
+                tr!("dialog.palette.search_places", query = query.clone())
+            }
+            Row::Place(i) => self
+                .places
+                .as_ref()
+                .and_then(|p| p.get(*i))
+                .map(|p| p.name.clone().into())
+                .unwrap_or_default(),
         }
     }
 
@@ -480,6 +541,7 @@ impl CommandPalette {
             }),
             Row::Preset { .. } => Some(tr!("dialog.palette.kind.preset")),
             Row::Place(_) => Some(tr!("dialog.palette.kind.place")),
+            Row::SearchPlaces { .. } => self.options.place_service.clone(),
         }
     }
 
@@ -492,11 +554,7 @@ impl CommandPalette {
     /// to the top.
     fn rebuild(&mut self, text: &str, keep_selection: bool) {
         let q = text.trim();
-        let places: &[Place] = if self.places_query == q {
-            &self.places
-        } else {
-            &[]
-        };
+        let places = self.place_state(q);
         let src = RowSources {
             entries: &self.entries,
             recent: &self.recent,
@@ -517,9 +575,6 @@ impl CommandPalette {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let text = self.query_text(cx);
-        if text.trim() != self.places_query {
-            self.places_pending = false;
-        }
         self.rebuild(&text, false);
         cx.emit(PaletteEvent::QueryChanged {
             query: text.trim().to_string(),
@@ -570,8 +625,19 @@ impl CommandPalette {
                     mode: scope.mode,
                 }
             }
+            Row::SearchPlaces { query } => {
+                let query = query.clone();
+                self.places_query = query.clone();
+                self.places = None;
+                let text = self.query_text(cx);
+                self.rebuild(&text, true);
+                cx.notify();
+                PaletteEvent::SearchPlaces { query }
+            }
             Row::Place(i) => {
-                let place = &self.places[*i];
+                let Some(place) = self.places.as_ref().and_then(|p| p.get(*i)) else {
+                    return;
+                };
                 PaletteEvent::GoTo {
                     lat: place.lat,
                     lon: place.lon,
@@ -614,6 +680,8 @@ impl Focusable for CommandPalette {
 
 impl Render for CommandPalette {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let searching = self.places_searching(cx);
+        let none_found = self.places_none_found(cx);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let accent = theme.accent;
@@ -671,7 +739,7 @@ impl Render for CommandPalette {
                     .on_click(cx.listener(move |this, _, _w, cx| this.run_at(position, cx)))
             });
 
-        let list = if self.rows.is_empty() && !self.places_pending {
+        let list = if self.rows.is_empty() && !searching && !none_found {
             div()
                 .px_2()
                 .py_1()
@@ -691,9 +759,16 @@ impl Render for CommandPalette {
                 .into_any_element()
         };
 
-        let footer = self.places_pending.then(|| {
+        let footer_text = if searching {
+            Some(tr!("dialog.palette.places_searching"))
+        } else if none_found {
+            Some(tr!("dialog.palette.places_none"))
+        } else {
+            None
+        };
+        let footer = footer_text.map(|text| {
             div().px_2().child(
-                Label::new(tr!("dialog.palette.places_searching"))
+                Label::new(text)
                     .text_size(muted_text_size())
                     .text_color(muted),
             )
@@ -829,7 +904,7 @@ mod tests {
                         geometries: vec![Geometry::Point],
                     }),
                     find: true,
-                    places: true,
+                    place_service: Some("nominatim.example.org".into()),
                 },
                 places: vec![Place {
                     name: "Benchville".into(),
@@ -850,7 +925,22 @@ mod tests {
                     presets: &self.presets,
                     translations: None,
                     find_count,
-                    places: &self.places,
+                    places: PlaceState::Found(&self.places),
+                },
+            )
+        }
+
+        fn rows_with(&self, q: &str, places: PlaceState<'_>) -> Vec<Row> {
+            build_rows(
+                q,
+                &RowSources {
+                    entries: &self.entries,
+                    recent: &[],
+                    options: &self.options,
+                    presets: &self.presets,
+                    translations: None,
+                    find_count: None,
+                    places,
                 },
             )
         }
@@ -936,6 +1026,43 @@ mod tests {
         assert!(!rows
             .iter()
             .any(|r| matches!(r, Row::Find { .. } | Row::Place(_))));
+    }
+
+    #[test]
+    fn places_are_only_searched_for_when_asked() {
+        let f = Fixture::new();
+        // Not searched yet: one row to ask for it, last.
+        assert_eq!(
+            f.rows_with("pittsburgh", PlaceState::NotSearched).last(),
+            Some(&Row::SearchPlaces {
+                query: "pittsburgh".into()
+            })
+        );
+        // While it runs, and once it is answered, the row is gone.
+        let searching = f.rows_with("pittsburgh", PlaceState::Searching);
+        assert!(!searching
+            .iter()
+            .any(|r| matches!(r, Row::SearchPlaces { .. } | Row::Place(_))));
+        assert_eq!(
+            f.rows_with("pittsburgh", PlaceState::Found(&f.places))
+                .last(),
+            Some(&Row::Place(0))
+        );
+        // Too short to send, a position, or place search off: no row.
+        assert!(!f
+            .rows_with("pi", PlaceState::NotSearched)
+            .iter()
+            .any(|r| matches!(r, Row::SearchPlaces { .. })));
+        assert!(!f
+            .rows_with("40.4, -79.9", PlaceState::NotSearched)
+            .iter()
+            .any(|r| matches!(r, Row::SearchPlaces { .. })));
+        let mut off = Fixture::new();
+        off.options.place_service = None;
+        assert!(!off
+            .rows_with("pittsburgh", PlaceState::NotSearched)
+            .iter()
+            .any(|r| matches!(r, Row::SearchPlaces { .. })));
     }
 
     #[test]

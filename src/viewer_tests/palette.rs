@@ -150,3 +150,36 @@ fn several_selected_features_get_no_preset_rows(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn typing_a_place_name_offers_a_search_but_sends_nothing(cx: &mut TestAppContext) {
+    use osm_gpui::http::fake::FakeClient;
+    use std::sync::Arc;
+
+    let window = setup(cx);
+    let client = Arc::new(FakeClient::new(Vec::new()));
+    let http: Arc<dyn osm_gpui::http::HttpClient> = client.clone();
+    window
+        .update(cx, |view, window, cx| {
+            view.http = http;
+            view.on_show_command_palette(&ShowCommandPalette, window, cx);
+            let palette = view.dialogs.command_palette.clone().unwrap();
+            for text in ["pit", "pitts", "pittsburgh"] {
+                palette.update(cx, |p, cx| p.set_query(text, window, cx));
+                view.palette_query_changed(&palette, text, cx);
+            }
+            palette.update(cx, |p, cx| {
+                assert_eq!(
+                    p.rows().last(),
+                    Some(&Row::SearchPlaces {
+                        query: "pittsburgh".into()
+                    })
+                );
+                // Close before the window draws (see `pick`).
+                p.press_cancel(cx);
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(client.request_count(), 0, "nothing is sent while typing");
+}
