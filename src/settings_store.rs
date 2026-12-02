@@ -15,6 +15,11 @@ pub const DEV_API_URL: &str = "https://master.apis.dev.openstreetmap.org";
 /// API and OAuth endpoints are both on this host. Its data is its own: never
 /// OpenStreetMap's, and the two must not be copied into each other.
 pub const OGF_API_URL: &str = "https://opengeofiction.net";
+/// OpenHistoricalMap, a map of the world's history mapped with the OSM
+/// software. Its API and OAuth endpoints are both on this host. Its data is
+/// its own and its licence (CC0) differs: OpenStreetMap data must not be
+/// copied into it.
+pub const OHM_API_URL: &str = "https://www.openhistoricalmap.org";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ApiServerChoice {
@@ -22,6 +27,7 @@ pub enum ApiServerChoice {
     Primary,
     Dev,
     OpenGeofiction,
+    OpenHistoricalMap,
     Custom,
 }
 
@@ -349,6 +355,7 @@ impl AppSettings {
             ApiServerChoice::Primary => PRIMARY_API_URL.to_string(),
             ApiServerChoice::Dev => DEV_API_URL.to_string(),
             ApiServerChoice::OpenGeofiction => OGF_API_URL.to_string(),
+            ApiServerChoice::OpenHistoricalMap => OHM_API_URL.to_string(),
             ApiServerChoice::Custom => self.custom_api_url.trim_end_matches('/').to_string(),
         }
     }
@@ -508,12 +515,13 @@ pub fn effective_base_url(settings: &AppSettings, over: Option<&str>) -> String 
 }
 
 /// Parse the value of `--api-server`: `primary`, `dev`, `ogf` (OpenGeofiction),
-/// or an `http(s)://` base URL. `None` for anything else.
+/// `ohm` (OpenHistoricalMap), or an `http(s)://` base URL. `None` for anything else.
 pub fn parse_api_server_arg(value: &str) -> Option<String> {
     match value {
         "primary" => Some(PRIMARY_API_URL.to_string()),
         "dev" => Some(DEV_API_URL.to_string()),
         "ogf" => Some(OGF_API_URL.to_string()),
+        "ohm" => Some(OHM_API_URL.to_string()),
         url if url.starts_with("https://") || url.starts_with("http://") => {
             Some(url.trim_end_matches('/').to_string())
         }
@@ -555,6 +563,14 @@ pub fn is_primary_server(url: &str) -> bool {
 pub fn is_ogf_server(url: &str) -> bool {
     let host = url_host(url);
     host == url_host(OGF_API_URL) || host.strip_prefix("www.") == Some(&url_host(OGF_API_URL))
+}
+
+/// Whether `url` is OpenHistoricalMap's API (exact host match, with or
+/// without the `www.` it is served on).
+pub fn is_ohm_server(url: &str) -> bool {
+    let host = url_host(url);
+    host == url_host(OHM_API_URL)
+        || Some(host.as_str()) == url_host(OHM_API_URL).strip_prefix("www.")
 }
 
 /// The host to show in the status bar and window title when the active server is
@@ -910,6 +926,7 @@ mod tests {
             Some("https://example.com")
         );
         assert_eq!(parse_api_server_arg("ogf").as_deref(), Some(OGF_API_URL));
+        assert_eq!(parse_api_server_arg("ohm").as_deref(), Some(OHM_API_URL));
         assert_eq!(parse_api_server_arg("prod"), None);
         assert_eq!(parse_api_server_arg(""), None);
         assert_eq!(parse_api_server_arg("ftp://x"), None);
@@ -950,6 +967,30 @@ mod tests {
             ..AppSettings::default()
         };
         assert_eq!(ogf.api_base_url(), OGF_API_URL);
+    }
+
+    #[test]
+    fn ohm_server_match_is_exact_on_the_host() {
+        assert!(is_ohm_server(OHM_API_URL));
+        assert!(is_ohm_server("https://www.openhistoricalmap.org/api/0.6"));
+        assert!(is_ohm_server("https://openhistoricalmap.org/"));
+        assert!(!is_ohm_server(PRIMARY_API_URL));
+        assert!(!is_ohm_server(OGF_API_URL));
+        assert!(!is_ohm_server("https://wiki.openhistoricalmap.org"));
+        assert!(!is_ohm_server(
+            "https://www.openhistoricalmap.org.evil.example"
+        ));
+        assert!(!is_ohm_server(
+            "https://evil.example/www.openhistoricalmap.org"
+        ));
+        assert!(!is_ohm_server(
+            "https://www.openhistoricalmap.org@evil.example"
+        ));
+        let ohm = AppSettings {
+            api_server: ApiServerChoice::OpenHistoricalMap,
+            ..AppSettings::default()
+        };
+        assert_eq!(ohm.api_base_url(), OHM_API_URL);
     }
 
     #[test]
