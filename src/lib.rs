@@ -21,6 +21,7 @@ pub mod coord_parse;
 pub mod coordinates;
 pub mod crossings;
 pub mod custom_imagery_store;
+pub mod discardable_tags;
 pub mod download_bounds;
 pub mod edit_mode;
 pub mod edit_ops;
