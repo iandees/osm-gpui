@@ -14,6 +14,7 @@ render undistorted; the artwork itself is not modified.
 | `maki-` | Maki, Mapbox | 8.2.0 (npm `@mapbox/maki`) | https://github.com/mapbox/maki | CC0 1.0 Universal |
 | `temaki-` | Temaki, Rapid Editor contributors | v5.13.0 | https://github.com/rapideditor/temaki | CC0 1.0 Universal |
 | `iD-` | iD preset icons, iD contributors | v2.42.3 (`svg/iD-sprite/presets/`) | https://github.com/openstreetmap/iD | ISC |
+| `pinhead-` | Pinhead, Wayside Mapping contributors | 16.26.0 (npm `@waysidemapping/pinhead`; ids Pinhead has since renamed are fetched under their new name, per its `changelog.json`) | https://github.com/waysidemapping/pinhead | CC0 1.0 Universal |
 | `roentgen-` | Röntgen, Sergey Vartanov | v0.16.0 | https://github.com/enzet/Roentgen | CC BY 4.0 |
 | `fas-`, `far-` | Font Awesome Free, Fonticons, Inc. | 7.2.0 (via iD v2.42.3 `svg/fontawesome/`, which keeps the names the schema uses; Font Awesome 7.2.0 `svgs/` for names iD no longer carries) | https://github.com/FortAwesome/Font-Awesome | Icons: CC BY 4.0 |
 
@@ -34,7 +35,7 @@ apart from the square viewBox padding noted above.
 
 ## Other licences
 
-- Maki and Temaki icons are released under CC0 1.0 Universal
+- Maki, Temaki and Pinhead icons are released under CC0 1.0 Universal
   (https://creativecommons.org/publicdomain/zero/1.0/); no attribution is
   required.
 - The iD preset icons (`iD-*.svg`) are Copyright (c) iD Contributors, under

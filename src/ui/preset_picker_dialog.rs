@@ -93,6 +93,9 @@ pub struct PresetPickerDialog {
     /// Geometries to offer presets for, best first (a closed way gets both
     /// area and line).
     geometries: Vec<Geometry>,
+    /// Ids of the presets to offer first, best first: for a vertex, the
+    /// ones its parent ways expect (`Catalogue::expected_vertex_ids`).
+    suggested: Vec<String>,
     selected_index: usize,
     focus_handle: FocusHandle,
 }
@@ -100,7 +103,12 @@ pub struct PresetPickerDialog {
 impl EventEmitter<DialogEvent> for PresetPickerDialog {}
 
 impl PresetPickerDialog {
-    pub fn new(geometries: Vec<Geometry>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        geometries: Vec<Geometry>,
+        suggested: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder(tr!("dialog.preset_picker.search_placeholder"))
         });
@@ -109,6 +117,7 @@ impl PresetPickerDialog {
         Self {
             query,
             geometries,
+            suggested,
             selected_index: 0,
             focus_handle,
         }
@@ -121,17 +130,17 @@ impl PresetPickerDialog {
         let text = self.query.read(cx).value().to_string();
         let catalogue = Catalogue::bundled();
         if text.trim().is_empty() {
-            // Before any search: recents, then common presets.
+            // Before any search: suggestions, recents, then common presets.
             let recents = preset_recents::RecentsStore::load(&preset_recents::SettingsRecents);
             return catalogue
-                .default_presets(&recents, &self.geometries)
+                .default_presets(&self.suggested, &recents, &self.geometries)
                 .into_iter()
                 .take(MAX_RESULTS)
                 .map(|(section, p)| PickerRow::from_preset(p, &catalogue, Some(section)))
                 .collect();
         }
         catalogue
-            .search_presets(&text, &self.geometries, MAX_RESULTS)
+            .search_presets(&text, &self.geometries, &self.suggested, MAX_RESULTS)
             .into_iter()
             .map(|p| PickerRow::from_preset(p, &catalogue, None))
             .collect()
@@ -208,6 +217,7 @@ impl Render for PresetPickerDialog {
                     // A heading (not selectable, not a row) starts each group.
                     if row.section.is_some() && (i == 0 || results[i - 1].section != row.section) {
                         let label = match row.section {
+                            Some(Section::Suggested) => tr!("dialog.preset_picker.suggested"),
                             Some(Section::Recent) => tr!("dialog.preset_picker.recent"),
                             _ => tr!("dialog.preset_picker.common"),
                         };
@@ -361,7 +371,7 @@ mod tests {
 
         cx.update(gpui_component::init);
         let window = cx.add_window(|window, cx| {
-            let dialog = cx.new(|cx| PresetPickerDialog::new(vec![], window, cx));
+            let dialog = cx.new(|cx| PresetPickerDialog::new(vec![], vec![], window, cx));
             gpui_component::Root::new(dialog, window, cx)
         });
         let vcx = &mut VisualTestContext::from_window(window.into(), cx);

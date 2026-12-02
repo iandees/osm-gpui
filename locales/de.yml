@@ -1413,6 +1413,7 @@ dialog:
     title: "Objekttyp ändern"
     close: "Schließen"
     search_placeholder: "Objekttypen suchen …"
+    suggested: "Vorgeschlagen"
     recent: "Zuletzt verwendet"
     common: "Häufig"
   relation_picker:

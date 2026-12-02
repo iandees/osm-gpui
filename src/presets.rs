@@ -99,6 +99,12 @@ pub struct Preset {
     /// Ids of the optional fields ("Add field"), resolved the same way.
     #[serde(default)]
     pub more_fields: Vec<String>,
+    /// The schema's `related.expectedVertices`: ids of the vertex presets
+    /// expected on a line or area of this preset, most common first, with
+    /// `{preset_id}` references expanded (see [`PresetIndex::from_json`]).
+    /// Not inherited from a parent preset.
+    #[serde(skip)]
+    pub expected_vertices: Vec<String>,
 }
 
 /// A preset as the vendored file spells it, before its field lists are
@@ -111,11 +117,52 @@ struct RawPreset {
     raw_fields: Option<Vec<String>>,
     #[serde(default, rename = "more_fields")]
     raw_more_fields: Option<Vec<String>>,
+    #[serde(default, rename = "expected_vertices")]
+    raw_expected_vertices: Vec<String>,
 }
 
 /// `{highway/primary}` -> `highway/primary`.
 fn preset_reference(entry: &str) -> Option<&str> {
     entry.strip_prefix('{')?.strip_suffix('}')
+}
+
+/// Every preset's `expected_vertices` list with each `{preset_id}` entry
+/// replaced by that preset's own (expanded) list, recursively; a reference
+/// to an unknown preset, or one that loops back, adds nothing. Duplicates
+/// are dropped, keeping the first.
+fn resolve_expected_vertices(raw: &[RawPreset]) -> Vec<Vec<String>> {
+    fn expand<'a>(
+        id: &'a str,
+        by_id: &HashMap<&'a str, &'a RawPreset>,
+        stack: &mut Vec<&'a str>,
+        out: &mut Vec<String>,
+    ) {
+        let Some(preset) = by_id.get(id) else {
+            return;
+        };
+        if stack.contains(&id) {
+            return;
+        }
+        stack.push(id);
+        for entry in &preset.raw_expected_vertices {
+            match preset_reference(entry) {
+                Some(target) => expand(target, by_id, stack, out),
+                None if !out.contains(entry) => out.push(entry.clone()),
+                None => {}
+            }
+        }
+        stack.pop();
+    }
+    let by_id: HashMap<&str, &RawPreset> = raw.iter().map(|r| (r.preset.id.as_str(), r)).collect();
+    raw.iter()
+        .map(|r| {
+            let mut out = Vec::new();
+            if !r.raw_expected_vertices.is_empty() {
+                expand(&r.preset.id, &by_id, &mut Vec::new(), &mut out);
+            }
+            out
+        })
+        .collect()
 }
 
 /// For each preset whose name is a `{preset_id}` reference (e.g. the
@@ -273,8 +320,11 @@ impl PresetIndex {
             lists.push((fields, more_fields));
         }
         let names = resolve_name_references(&raw);
+        let expected = resolve_expected_vertices(&raw);
         let (mut presets, mut templates) = (Vec::new(), Vec::new());
-        for ((raw, (fields, more_fields)), names) in raw.into_iter().zip(lists).zip(names) {
+        for (((raw, (fields, more_fields)), names), expected) in
+            raw.into_iter().zip(lists).zip(names).zip(expected)
+        {
             let mut preset = raw.preset;
             if let Some((name, source)) = names {
                 preset.name = name;
@@ -282,6 +332,7 @@ impl PresetIndex {
             }
             preset.fields = fields;
             preset.more_fields = more_fields;
+            preset.expected_vertices = expected;
             if preset.id.starts_with('@') {
                 templates.push(preset);
             } else {
@@ -393,6 +444,28 @@ impl PresetIndex {
         geometries: &[Geometry],
         limit: usize,
     ) -> Vec<&Preset> {
+        self.search_preferring_in(translations, query, geometries, &[], limit)
+    }
+
+    /// [`Self::search_geometries_in`], except that within each geometry the
+    /// matches whose id is in `preferred` come first, in `preferred`'s order
+    /// (e.g. the vertex presets the parent ways expect; see
+    /// [`Self::expected_vertices`]), so typing "t" on a power line offers the
+    /// tower before anything else with a "t" in its name.
+    pub fn search_preferring_in(
+        &self,
+        translations: Option<&PresetTranslations>,
+        query: &str,
+        geometries: &[Geometry],
+        preferred: &[String],
+        limit: usize,
+    ) -> Vec<&Preset> {
+        let rank = |p: &Preset| {
+            preferred
+                .iter()
+                .position(|id| *id == p.id)
+                .unwrap_or(usize::MAX)
+        };
         let q = query.to_lowercase();
         let mut out: Vec<&Preset> = Vec::new();
         for geometry in geometries {
@@ -407,17 +480,54 @@ impl PresetIndex {
                         || translations.is_some_and(|t| t.preset_matches(&p.id, &q))
                 })
                 .collect::<Vec<_>>();
-            // Within a geometry, an exact name match ("Building") ranks
-            // above longer names that merely contain the query (stable).
-            if !q.is_empty() {
+            // Within a geometry, preferred presets lead; then an exact name
+            // match ("Building") ranks above longer names that merely contain
+            // the query (stable).
+            if !q.is_empty() || !preferred.is_empty() {
                 found.sort_by_key(|p| {
-                    p.name.to_lowercase() != q && p.display_name(translations).to_lowercase() != q
+                    let inexact = p.name.to_lowercase() != q
+                        && p.display_name(translations).to_lowercase() != q;
+                    (rank(p), inexact)
                 });
             }
             out.extend(found);
         }
         out.truncate(limit);
         out
+    }
+
+    /// The vertex presets expected on a node shared by ways whose presets are
+    /// `parents` (the schema's `related.expectedVertices`). Following the
+    /// schema's advice, a preset more of the parents list ranks first; ties
+    /// go to the one listed earliest (by its best position in any parent's
+    /// list), then to the earlier parent. Only presets that can be vertices
+    /// are returned.
+    pub fn expected_vertices(&self, parents: &[&Preset]) -> Vec<&Preset> {
+        // id -> (number of parents listing it, best position, first seen).
+        let mut seen: HashMap<&str, (usize, usize, usize)> = HashMap::new();
+        let mut parent_ids: Vec<&str> = Vec::new();
+        for parent in parents {
+            // The same preset on two parent ways counts once.
+            if parent_ids.contains(&parent.id.as_str()) {
+                continue;
+            }
+            parent_ids.push(&parent.id);
+            for (position, id) in parent.expected_vertices.iter().enumerate() {
+                let order = seen.len();
+                let entry = seen.entry(id.as_str()).or_insert((0, position, order));
+                entry.0 += 1;
+                entry.1 = entry.1.min(position);
+            }
+        }
+        let mut ranked: Vec<(&str, (usize, usize, usize))> = seen.into_iter().collect();
+        ranked.sort_by_key(|&(_, (count, position, order))| {
+            (std::cmp::Reverse(count), position, order)
+        });
+        ranked
+            .into_iter()
+            .filter_map(|(id, _)| self.get(id))
+            .filter(|p| p.geometry.contains(&Geometry::Vertex))
+            .collect()
     }
 }
 
@@ -453,11 +563,12 @@ pub fn describe_feature_in(
 /// The icon-set prefixes a preset's `icon` name can carry, each vendored
 /// flat into `assets/presets/icons/<name>.svg` by
 /// `examples/update_presets.rs`: Maki, Temaki, iD's own preset icons,
-/// Röntgen and Font Awesome (solid, regular, brands).
+/// Pinhead, Röntgen and Font Awesome (solid, regular, brands).
 pub const ICON_PREFIXES: &[&str] = &[
     "maki-",
     "temaki-",
     "iD-",
+    "pinhead-",
     "roentgen-",
     "fas-",
     "far-",
@@ -1173,6 +1284,46 @@ mod tests {
     }
 
     #[test]
+    fn expected_vertex_references_expand_in_order_and_skip_non_vertices() {
+        let index = PresetIndex::from_json(
+            r#"[
+            {"id": "building/house", "name": "House", "tags": {"building": "house"},
+             "geometry": ["area"], "expected_vertices": ["entrance", "door"]},
+            {"id": "amenity/hospital", "name": "Hospital", "tags": {"amenity": "hospital"},
+             "geometry": ["area"],
+             "expected_vertices": ["{building/house}", "emergency/ward_entrance", "entrance",
+                                   "{gone}", "{loop}", "building/house"]},
+            {"id": "loop", "name": "Loop", "tags": {"loop": "yes"}, "geometry": ["line"],
+             "expected_vertices": ["{amenity/hospital}", "door"]},
+            {"id": "entrance", "name": "Entrance", "tags": {"entrance": "*"},
+             "geometry": ["vertex"]},
+            {"id": "door", "name": "Door", "tags": {"door": "*"}, "geometry": ["vertex"]},
+            {"id": "emergency/ward_entrance", "name": "Ward Entrance",
+             "tags": {"emergency": "ward_entrance"}, "geometry": ["vertex", "point"]}
+        ]"#,
+        )
+        .unwrap();
+        let hospital = index.get("amenity/hospital").unwrap();
+        assert_eq!(
+            hospital.expected_vertices,
+            [
+                "entrance",
+                "door",
+                "emergency/ward_entrance",
+                "building/house"
+            ]
+        );
+        // `building/house` is listed but is no vertex preset.
+        let ids: Vec<&str> = index
+            .expected_vertices(&[hospital])
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect();
+        assert_eq!(ids, ["entrance", "door", "emergency/ward_entrance"]);
+        assert!(index.get("door").unwrap().expected_vertices.is_empty());
+    }
+
+    #[test]
     fn template_presets_are_findable_but_never_matched_or_listed() {
         let index = PresetIndex::from_json(INHERIT_FIXTURE).unwrap();
         assert!(index.get("@templates/lanes").is_some());
@@ -1354,6 +1505,7 @@ mod tests {
             "maki-cafe",
             "temaki-bench",
             "iD-highway-residential",
+            "pinhead-foot",
             "roentgen-tree",
             "fas-ambulance",
             "far-snowflake",
@@ -1703,6 +1855,7 @@ mod tests {
             match_score: 1.0,
             fields: Vec::new(),
             more_fields: Vec::new(),
+            expected_vertices: Vec::new(),
         }
     }
 

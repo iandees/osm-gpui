@@ -88,10 +88,9 @@ fn openers() -> Vec<(&'static str, Opener)> {
             v.dialogs.nsi_dialog = Some(cx.new(|cx| ui::nsi_dialog::NsiPresetDialog::new(w, cx)));
         }),
         ("preset picker", |v, w, cx| {
-            v.dialogs.preset_picker_dialog =
-                Some(cx.new(|cx| {
-                    ui::preset_picker_dialog::PresetPickerDialog::new(Vec::new(), w, cx)
-                }));
+            v.dialogs.preset_picker_dialog = Some(cx.new(|cx| {
+                ui::preset_picker_dialog::PresetPickerDialog::new(Vec::new(), Vec::new(), w, cx)
+            }));
         }),
         ("opening hours", |v, w, cx| {
             v.dialogs.opening_hours_dialog =
@@ -416,7 +415,7 @@ fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
     );
     closes_on_escape!(
         cx,
-        |w, cx| preset_picker_dialog::PresetPickerDialog::new(Vec::new(), w, cx),
+        |w, cx| preset_picker_dialog::PresetPickerDialog::new(Vec::new(), Vec::new(), w, cx),
         preset_picker_dialog::DialogEvent,
         preset_picker_dialog::DialogEvent::Cancelled
     );
@@ -608,7 +607,7 @@ fn only_the_preset_picker_closes_when_the_backdrop_is_clicked(cx: &mut TestAppCo
     use ui::preset_picker_dialog::{DialogEvent, PresetPickerDialog};
     let events = dialog_events(
         cx,
-        |w, cx| PresetPickerDialog::new(Vec::new(), w, cx),
+        |w, cx| PresetPickerDialog::new(Vec::new(), Vec::new(), w, cx),
         |e: &DialogEvent| match e {
             DialogEvent::Cancelled => "cancelled".to_string(),
             _ => "other".to_string(),
