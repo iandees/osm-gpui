@@ -497,12 +497,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Turn place search in the command palette on or off.
-    fn set_place_search(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.commit(|s| s.place_search = on);
-        cx.notify();
-    }
-
     /// Turn the startup check for a newer release on or off.
     fn set_check_for_updates(&mut self, on: bool, cx: &mut Context<Self>) {
         self.commit(|s| s.check_for_updates = on);
@@ -1192,20 +1186,6 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.editing.taginfo_description"));
-        let place_view = view.clone();
-        let place_item = SettingItem::new(
-            tr!("settings.editing.place_search"),
-            SettingField::switch(
-                |_cx: &App| settings_store::snapshot().place_search,
-                move |on: bool, cx: &mut App| {
-                    place_view.update(cx, |this, cx| this.set_place_search(on, cx));
-                },
-            ),
-        )
-        .description(tr!(
-            "settings.editing.place_search_description",
-            url = settings_store::snapshot().place_search_url
-        ));
         let place_url_view = view.clone();
         let place_url_input = self.place_search_url_input.clone();
         let place_url_error = self.place_search_url_error.clone();
@@ -1318,7 +1298,6 @@ impl SettingsWindow {
                     .item(taginfo_item),
                 SettingGroup::new()
                     .title(tr!("settings.editing.place_search_group"))
-                    .item(place_item)
                     .item(place_url_item),
                 SettingGroup::new()
                     .title(tr!("settings.editing.simplify_group"))

@@ -3206,9 +3206,7 @@ impl MapViewer {
         PaletteOptions {
             presets,
             find: editable.is_some(),
-            place_service: osm_gpui::settings_store::snapshot()
-                .place_search
-                .then(|| osm_gpui::geocode::service_host(&Self::place_search_base()).into()),
+            place_service: Some(osm_gpui::geocode::service_host(&Self::place_search_base()).into()),
         }
     }
 
@@ -3253,9 +3251,6 @@ impl MapViewer {
         palette.update(cx, |p, cx| p.set_find_count(query, count, cx));
 
         self.place_lookup.cancel();
-        if !osm_gpui::settings_store::snapshot().place_search {
-            return;
-        }
         if let Some(places) = self
             .place_search_url_for(query)
             .and_then(|url| self.place_lookup.cached(&url))

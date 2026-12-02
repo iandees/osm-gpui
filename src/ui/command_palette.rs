@@ -84,8 +84,9 @@ pub struct PaletteOptions {
     pub presets: Option<PresetScope>,
     /// A data layer is active, so tag queries can be run.
     pub find: bool,
-    /// Place search is on: the host name of the service it asks, shown on
-    /// the "Search places" row so it is clear where the text would go.
+    /// The host name of the place search service, shown on the "Search
+    /// places" row so it is clear where the text would go. `None`: no such
+    /// row.
     pub place_service: Option<SharedString>,
 }
 
