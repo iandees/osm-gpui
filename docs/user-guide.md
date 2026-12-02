@@ -140,6 +140,8 @@ Only use imagery you are allowed to trace from. Sources in the Editor Layer Inde
 
 ## 4. Edit the map
 
+![The editor with the toolbar of modes on the left](screenshots/readme-01-overview.png)
+
 Pick a mode from the toolbar, the **Mode** menu, or the keyboard. Each mode shows a hint for what the mouse does in the status bar. Modes need OSM data in the active layer, so download or open some first.
 
 | Mode | Key | What it does |
@@ -186,6 +188,8 @@ The list is kept for the session and isn't an edit, so it has no undo and doesn'
 
 ## 5. Tags, presets and fields
 
+![A selected road with its preset fields in the side panel](screenshots/readme-02-select-tags.png)
+
 Select a feature and the side panel shows it. The sections that matter most:
 
 - **Fields:** a form for the feature type. The type is the *preset* that matches the feature's tags (for example "Cafe" or "Residential Road"), and its fields are things like name, opening hours, address and surface. Fill in a field and the right tags are written for you. Fields not shown by default are under **Add field**.
@@ -203,6 +207,8 @@ Some fields have helpers. The opening hours field has an editor that can convert
 Several features can be selected at once and their shared tags edited together.
 
 ## 6. Check your work
+
+![The Validation section listing errors and warnings](screenshots/readme-06-validator.png)
 
 Choose **Tools > Validate**. A **Validation** section appears in the side panel listing problems in the objects you have changed, such as untagged ways, ways that are too short, or crossing features. Each finding is either an **error** or a **warning**; click one to find it on the map.
 

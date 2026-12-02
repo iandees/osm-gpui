@@ -1,0 +1,58 @@
+# Hero screenshots for the README and user guide.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/readme.osmscript
+#     --window-size 1400x900
+# Output goes to docs/screenshots/readme-*.png. The fixtures are generated data,
+# not real places.
+
+window 1400 900
+load_osm docs/screenshots/fixtures/map-styles.osm
+viewport 40.7120 -74.0064 17
+action MapStyle:default
+wait_idle 5s
+wait 800ms
+capture docs/screenshots/readme-01-overview.png
+
+# Select a feature: the side panel shows its preset fields, tags and history.
+click geo:40.71236,-74.00711
+wait_idle 2s
+capture docs/screenshots/readme-02-select-tags.png
+
+# The same area as a wireframe.
+action MapStyle:wireframe
+wait 800ms
+capture docs/screenshots/readme-03-wireframe.png
+action MapStyle:default
+wait 500ms
+
+# Command palette.
+key cmd+shift+p
+wait 300ms
+type mode
+wait 500ms
+capture docs/screenshots/readme-04-command-palette.png
+key escape
+wait 300ms
+
+# Relations: a route and a turn restriction.
+action layers::DeleteLayer {"index":1}
+wait 500ms
+load_osm docs/screenshots/fixtures/relation-editor.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+click geo:40.7127644,-74.0052
+wait_idle 2s
+capture docs/screenshots/readme-05-relations.png
+
+# Validator.
+action layers::DeleteLayer {"index":1}
+wait 500ms
+load_osm docs/screenshots/fixtures/validator.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+action Validate
+wait_idle 2s
+panel validation expand
+wait_idle 1s
+capture docs/screenshots/readme-06-validator.png
+
+log done
