@@ -458,3 +458,75 @@ capture target/lane-cases/N01.png
 viewport 45.0762846 -93.1969457 18.7
 wait 300ms
 capture target/lane-cases/N02.png
+# P01 sidewalk=both on a 1+1 residential: grey strips either side
+viewport 45.0741286 -93.2000000 18.7
+wait 300ms
+capture target/lane-cases/P01.png
+# P02 2+2 with sidewalk:right=yes, sidewalk:right:width=4: a wide strip on the south side only
+viewport 45.0741286 -93.1969457 18.7
+wait 300ms
+capture target/lane-cases/P02.png
+# P03 sidewalk=both on a 90 degree bend: strips follow the curve
+viewport 45.0741286 -93.1938914 18.7
+wait 300ms
+capture target/lane-cases/P03.png
+# P04 T: both roads sidewalk=both, rounded corners cut the sidewalk
+viewport 45.0741286 -93.1908371 18.7
+wait 300ms
+capture target/lane-cases/P04.png
+# P05 crossroads: 2+2 and 1+1, both sidewalk=both
+viewport 45.0741286 -93.1877828 18.7
+wait 300ms
+capture target/lane-cases/P05.png
+# P06 separate sidewalks and a zebra crossing way (crossing:markings=zebra)
+viewport 45.0741286 -93.1847285 18.7
+wait 300ms
+capture target/lane-cases/P06.png
+# P07 crossing way with crossing:markings=lines: two edge lines
+viewport 45.0741286 -93.1816742 18.7
+wait 300ms
+capture target/lane-cases/P07.png
+# P08 crossing way with crossing:markings=ladder: edge lines and bars
+viewport 45.0741286 -93.1786199 18.7
+wait 300ms
+capture target/lane-cases/P08.png
+# P09 crossing=traffic_signals on the node only: lines
+viewport 45.0741286 -93.1755656 18.7
+wait 300ms
+capture target/lane-cases/P09.png
+# P10 crossing=unmarked: sidewalks and the crossing's ends, nothing on the road
+viewport 45.0741286 -93.1725113 18.7
+wait 300ms
+capture target/lane-cases/P10.png
+# P11 crossing:markings=surface: a coloured crosswalk
+viewport 45.0741286 -93.1694570 18.7
+wait 300ms
+capture target/lane-cases/P11.png
+# P12 crossing node on a 2+2 road with no footway: zebra across the road
+viewport 45.0741286 -93.1664026 18.7
+wait 300ms
+capture target/lane-cases/P12.png
+# P13 plain footway (no crossing tag) through a crossing node: zebra on the road only
+viewport 45.0741286 -93.1633483 18.7
+wait 300ms
+capture target/lane-cases/P13.png
+# P14 cycleway crossing (cycleway=crossing, crossing:markings=dashes): dashed edges
+viewport 45.0741286 -93.1602940 18.7
+wait 300ms
+capture target/lane-cases/P14.png
+# P15 footway crossing a highway=service road (no lanes drawn): marked along the whole way
+viewport 45.0741286 -93.1572397 18.7
+wait 300ms
+capture target/lane-cases/P15.png
+# P16 path network: footway, asphalt path, unpaved path, cycleway, steps, 6 m pedestrian street
+viewport 45.0741286 -93.1541854 18.7
+wait 300ms
+capture target/lane-cases/P16.png
+# P17 footbridge (bridge=yes) over a 2+2 road: drawn over the asphalt
+viewport 45.0741286 -93.1511311 18.7
+wait 300ms
+capture target/lane-cases/P17.png
+# P18 corner: separate sidewalks round a T, crossings over both roads
+viewport 45.0741286 -93.1480768 18.7
+wait 300ms
+capture target/lane-cases/P18.png
