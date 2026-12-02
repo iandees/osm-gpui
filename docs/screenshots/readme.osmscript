@@ -1,8 +1,9 @@
 # Hero screenshots for the README and user guide, from a real OSM extract
 # (fixtures/readme-real.osm: the Mill District in Minneapolis, (c) OpenStreetMap
 # contributors, ODbL) over Esri World Imagery. Needs the network for the imagery.
-#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/readme.osmscript --window-size 1400x900
-# Output goes to docs/screenshots/readme-*.png.
+#   OSM_GPUI_IN_WINDOW_MENU=1 cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/readme.osmscript --window-size 1400x900
+# Captures PNGs to out/; convert to JPEG for the docs:
+#   for f in out/readme-0*.png; do sips -s format jpeg -s formatOptions 80 --resampleWidth 1600 "$f" --out "docs/screenshots/$(basename "${f%.png}").jpg"; done
 
 window 1400 900
 load_osm docs/screenshots/fixtures/readme-real.osm
@@ -15,19 +16,19 @@ wait 3s
 action layers::DeleteLayer {"index":0}
 wait_idle 15s
 wait 3s
-capture docs/screenshots/readme-01-overview.png
+capture out/readme-01-overview.png
 
 # Select a building: the side panel shows its preset fields and tags.
 click geo:44.980565,-93.25989
 wait_idle 2s
-capture docs/screenshots/readme-02-select-tags.png
+capture out/readme-02-select-tags.png
 
 # Command palette.
 key cmd+shift+p
 wait 300ms
 type mode
 wait 500ms
-capture docs/screenshots/readme-04-command-palette.png
+capture out/readme-03-command-palette.png
 key escape
 wait 300ms
 
@@ -39,6 +40,6 @@ action Validate
 wait_idle 2s
 panel validation expand
 wait_idle 1s
-capture docs/screenshots/readme-06-validator.png
+capture out/readme-04-validator.png
 
 log done

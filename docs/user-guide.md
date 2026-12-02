@@ -140,7 +140,7 @@ Only use imagery you are allowed to trace from. Sources in the Editor Layer Inde
 
 ## 4. Edit the map
 
-![The editor with the toolbar of modes on the left](screenshots/readme-01-overview.png)
+![The editor with the toolbar of modes on the left](screenshots/readme-01-overview.jpg)
 
 Pick a mode from the toolbar, the **Mode** menu, or the keyboard. Each mode shows a hint for what the mouse does in the status bar. Modes need OSM data in the active layer, so download or open some first.
 
@@ -188,7 +188,7 @@ The list is kept for the session and isn't an edit, so it has no undo and doesn'
 
 ## 5. Tags, presets and fields
 
-![A selected road with its preset fields in the side panel](screenshots/readme-02-select-tags.png)
+![A selected building with its preset fields in the side panel](screenshots/readme-02-select-tags.jpg)
 
 Select a feature and the side panel shows it. The sections that matter most:
 
@@ -208,7 +208,7 @@ Several features can be selected at once and their shared tags edited together.
 
 ## 6. Check your work
 
-![The Validation section listing errors and warnings](screenshots/readme-06-validator.png)
+![The Validation section listing errors and warnings](screenshots/readme-04-validator.jpg)
 
 Choose **Tools > Validate**. A **Validation** section appears in the side panel listing problems in the objects you have changed, such as untagged ways, ways that are too short, or crossing features. Each finding is either an **error** or a **warning**; click one to find it on the map.
 

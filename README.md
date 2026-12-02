@@ -4,7 +4,7 @@ An experimental OpenStreetMap editor written in Rust on [GPUI](https://github.co
 
 This is early software. It can upload edits to the live OpenStreetMap database, so review your changes carefully before uploading, and consider trying the OSM dev server first (Settings > Account).
 
-![The map editor: toolbar on the left, map in the middle, layers and selection on the right](docs/screenshots/readme-01-overview.png)
+![The map editor: toolbar on the left, map in the middle, layers and selection on the right](docs/screenshots/readme-01-overview.jpg)
 
 ## Features
 
@@ -16,9 +16,9 @@ This is early software. It can upload edits to the live OpenStreetMap database, 
 - Upload via OpenStreetMap OAuth, or export to a JOSM-compatible `.osm` file.
 - Customizable keyboard shortcuts; English and German interface.
 
-![Selecting a road shows its preset fields and tags in the side panel](docs/screenshots/readme-02-select-tags.png)
+![Selecting a building shows its preset fields and tags in the side panel](docs/screenshots/readme-02-select-tags.jpg)
 
-![The command palette finds modes, tools and imagery](docs/screenshots/readme-04-command-palette.png)
+![The command palette finds modes, tools and imagery](docs/screenshots/readme-03-command-palette.jpg)
 
 Screenshots show OpenStreetMap data (© OpenStreetMap contributors, ODbL) over Esri World Imagery.
 
