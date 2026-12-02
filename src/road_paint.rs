@@ -89,9 +89,13 @@ pub fn lane_divider(window: &mut Window, o: Point<Pixels>, a: V, b: V) {
 }
 
 pub fn arrow_head(window: &mut Window, o: Point<Pixels>, tip: V, dir: V, size: f32, colour: u32) {
+    arrow_head_on(&mut WindowCanvas { window, o }, tip, dir, size, colour);
+}
+
+fn arrow_head_on(c: &mut dyn Canvas, tip: V, dir: V, size: f32, colour: u32) {
     let back = tip.sub(dir.mul(size));
     let side = V(-dir.1, dir.0).mul(size * 0.6);
-    fill(window, o, &[tip, back.add(side), back.sub(side)], colour);
+    c.fill(&[tip, back.add(side), back.sub(side)], colour);
 }
 
 /// A `turn:lanes` glyph: a shaft along `h` from `base`, branching per arrow.
@@ -103,42 +107,149 @@ pub fn lane_glyph(
     len: f32,
     arrows: &[Arrow],
 ) {
+    lane_glyph_on(&mut WindowCanvas { window, o }, base, h, len, arrows);
+}
+
+/// [`lane_glyph`] on any [`Canvas`].
+pub fn lane_glyph_on(c: &mut dyn Canvas, base: V, h: V, len: f32, arrows: &[Arrow]) {
     let w = (len / 9.0).max(1.4);
     let head = len * 0.3;
     if arrows.is_empty() {
         // `none`: a short bar.
-        stroke(window, o, &[base, base.add(h.mul(len * 0.5))], w, ARROW);
+        c.stroke(&[base, base.add(h.mul(len * 0.5))], w, ARROW);
         return;
     }
     let fork = base.add(h.mul(len * 0.55));
-    stroke(window, o, &[base, fork], w, ARROW);
+    c.stroke(&[base, fork], w, ARROW);
     for &a in arrows {
         match a {
             Arrow::Through => {
                 let tip = base.add(h.mul(len));
-                stroke(window, o, &[fork, tip.sub(h.mul(head * 0.6))], w, ARROW);
-                arrow_head(window, o, tip, h, head, ARROW);
+                c.stroke(&[fork, tip.sub(h.mul(head * 0.6))], w, ARROW);
+                arrow_head_on(c, tip, h, head, ARROW);
             }
             Arrow::Reverse => {
                 let side = h.rot(-90.0);
                 let top = fork.add(h.mul(len * 0.2));
                 let over = top.add(side.mul(len * 0.35));
                 let tip = over.sub(h.mul(len * 0.35));
-                stroke(
-                    window,
-                    o,
-                    &[fork, top, over, tip.add(h.mul(head * 0.6))],
-                    w,
-                    ARROW,
-                );
-                arrow_head(window, o, tip, h.mul(-1.0), head, ARROW);
+                c.stroke(&[fork, top, over, tip.add(h.mul(head * 0.6))], w, ARROW);
+                arrow_head_on(c, tip, h.mul(-1.0), head, ARROW);
             }
             other => {
                 let d = h.rot(other.angle());
                 let tip = fork.add(d.mul(len * 0.5));
-                stroke(window, o, &[fork, tip.sub(d.mul(head * 0.6))], w, ARROW);
-                arrow_head(window, o, tip, d, head, ARROW);
+                c.stroke(&[fork, tip.sub(d.mul(head * 0.6))], w, ARROW);
+                arrow_head_on(c, tip, d, head, ARROW);
             }
         }
+    }
+}
+
+/// Somewhere to draw filled polygons and polylines, in canvas pixels: the
+/// window (relative to an origin), or an SVG document for headless checks.
+pub trait Canvas {
+    fn fill(&mut self, pts: &[V], colour: u32);
+    fn stroke(&mut self, pts: &[V], width: f32, colour: u32);
+    /// Names what is drawn from here on (`"asphalt"`, `"fillet"`, ...), for
+    /// canvases that tell the stages apart when debugging. The window ignores it.
+    fn stage(&mut self, _name: &'static str) {}
+}
+
+/// The window, with canvas pixels relative to `o`.
+pub struct WindowCanvas<'a> {
+    pub window: &'a mut Window,
+    pub o: Point<Pixels>,
+}
+
+impl Canvas for WindowCanvas<'_> {
+    fn fill(&mut self, pts: &[V], colour: u32) {
+        fill(self.window, self.o, pts, colour);
+    }
+    fn stroke(&mut self, pts: &[V], width: f32, colour: u32) {
+        stroke(self.window, self.o, pts, width, colour);
+    }
+}
+
+/// Records what is drawn as SVG elements, in drawing order, for looking at
+/// geometry without a window (see `examples/lane_gallery.rs`). Also keeps
+/// every point drawn, so tests can check where things went.
+#[derive(Default)]
+pub struct SvgCanvas {
+    pub body: String,
+    pub points: Vec<V>,
+    /// Fill asphalt in a colour per [`Canvas::stage`], to see which stage
+    /// drew which piece.
+    pub tint_stages: bool,
+    stage: &'static str,
+}
+
+/// Debug colours for asphalt by stage (see [`SvgCanvas::tint_stages`]).
+pub const STAGE_TINTS: &[(&str, u32)] = &[
+    ("asphalt", ASPHALT),
+    ("taper", 0x3A78C9),
+    ("patch", 0xC9883A),
+    ("junction", 0xC94F7A),
+    ("fillet", 0x2E9E6B),
+    ("circle", 0x9A4FC0),
+];
+
+impl SvgCanvas {
+    fn path(pts: &[V], close: bool) -> String {
+        let mut d = String::new();
+        for (i, p) in pts.iter().enumerate() {
+            let cmd = if i == 0 { 'M' } else { 'L' };
+            d.push_str(&format!("{cmd}{:.2} {:.2}", p.0, p.1));
+        }
+        if close {
+            d.push('Z');
+        }
+        d
+    }
+
+    /// The document: the drawing over a `background`, `w`×`h` px.
+    pub fn document(&self, w: f32, h: f32, background: &str) -> String {
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" \
+             viewBox=\"0 0 {w} {h}\"><rect width=\"{w}\" height=\"{h}\" fill=\"{background}\"/>{}</svg>",
+            self.body
+        )
+    }
+}
+
+impl Canvas for SvgCanvas {
+    fn fill(&mut self, pts: &[V], colour: u32) {
+        if pts.len() < 3 {
+            return;
+        }
+        self.points.extend_from_slice(pts);
+        let colour = match STAGE_TINTS.iter().find(|s| s.0 == self.stage) {
+            Some(&(_, tint)) if self.tint_stages && colour == ASPHALT => tint,
+            _ => colour,
+        };
+        let opacity = if self.tint_stages && self.stage != "asphalt" {
+            " fill-opacity=\"0.75\""
+        } else {
+            ""
+        };
+        self.body.push_str(&format!(
+            "<path data-stage=\"{}\" d=\"{}\" fill=\"#{colour:06X}\"{opacity}/>",
+            self.stage,
+            Self::path(pts, true)
+        ));
+    }
+    fn stage(&mut self, name: &'static str) {
+        self.stage = name;
+    }
+    fn stroke(&mut self, pts: &[V], width: f32, colour: u32) {
+        if pts.len() < 2 {
+            return;
+        }
+        self.points.extend_from_slice(pts);
+        self.body.push_str(&format!(
+            "<path d=\"{}\" fill=\"none\" stroke=\"#{colour:06X}\" stroke-width=\"{width}\" \
+             stroke-linejoin=\"round\"/>",
+            Self::path(pts, false)
+        ));
     }
 }

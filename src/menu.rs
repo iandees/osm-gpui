@@ -1149,6 +1149,10 @@ pub(crate) fn register_app_actions(cx: &mut App) {
     cx.on_action(|action: &SetInvertScrollZoom, _cx: &mut App| {
         osm_gpui::settings_store::set_invert_scroll_zoom(action.on, true);
     });
+    cx.on_action(|action: &SetLanesOnMap, cx: &mut App| {
+        osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = action.on);
+        cx.refresh_windows();
+    });
 }
 
 // View > Show Labels / POI Icons / Street Names / Area Labels: flip the
@@ -1185,6 +1189,16 @@ pub(crate) struct SetAppearance {
 #[action(namespace = osm_gpui)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetInvertScrollZoom {
+    pub on: bool,
+}
+
+/// Script/harness action (`action SetLanesOnMap {"on":true}`), shown in no
+/// menu. The user-facing control is Settings > Appearance. In script mode it
+/// changes the in-memory setting only, never the settings file.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+#[action(namespace = osm_gpui)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetLanesOnMap {
     pub on: bool,
 }
 

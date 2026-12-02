@@ -35,8 +35,7 @@ impl OsmLayer {
         let o = bounds.origin;
         let (ox, oy) = (f32::from(o.x), f32::from(o.y));
         let fs_phase = crate::frame_stats::start();
-        type Candidate = (lanes::LaneWay, bool, (String, String));
-        let mut candidates: Vec<Candidate> = Vec::new();
+        let mut candidates: Vec<lanes::Candidate> = Vec::new();
         let mut screen: Vec<V> = Vec::new();
         for (i, verts) in self.derived.way_vertices.iter().enumerate() {
             let Some(bbox) = self.derived.way_bboxes.get(i).and_then(|b| b.as_ref()) else {
@@ -48,13 +47,7 @@ impl OsmLayer {
             let Some(way) = self.derived.way_ids.get(i).and_then(|id| data.ways.get(id)) else {
                 continue;
             };
-            let explicit = lanes::has_lane_tags(&way.tags);
-            // A road without lane tags may still be drawn, with an inferred
-            // layout, if it meets one that has them (see below). Driveways
-            // and parking aisles never are.
-            if !explicit
-                && !(crate::lanes::is_road(&way.tags) && !way.tags.is("highway", "service"))
-            {
+            if !lanes::is_candidate(&way.tags) {
                 continue;
             }
             screen.clear();
@@ -79,76 +72,21 @@ impl OsmLayer {
                 })
                 .map(|(i, _)| i)
                 .collect();
-            let key = |t: &crate::tags::Tags| {
-                (
-                    t.get("highway").unwrap_or("").to_string(),
-                    t.get("name").unwrap_or("").to_string(),
-                )
-            };
-            candidates.push((
-                lanes::LaneWay {
+            candidates.push(lanes::Candidate {
+                way: lanes::LaneWay {
                     circles,
                     nodes,
                     centre: screen.clone(),
                     cfg: LaneConfig::read(&way.tags),
                 },
-                explicit,
-                key(&way.tags),
-            ));
+                explicit: lanes::has_lane_tags(&way.tags),
+                key: lanes::candidate_key(&way.tags),
+            });
         }
-        // Roads with lane tags, plus the tag-less roads that meet them and
-        // those roads' end-to-end continuations (same name and class).
-        let touch: HashSet<NodeId> = candidates
-            .iter()
-            .filter(|c| c.1)
-            .flat_map(|c| c.0.nodes.iter().copied())
-            .collect();
-        if touch.is_empty() {
+        let ways = lanes::select_ways(candidates);
+        if ways.is_empty() {
             return;
         }
-        let mut included: Vec<bool> = candidates
-            .iter()
-            .map(|c| c.1 || c.0.nodes.iter().any(|n| touch.contains(n)))
-            .collect();
-        let mut ends: HashMap<(NodeId, (String, String)), ()> = HashMap::new();
-        let add_ends = |ends: &mut HashMap<_, _>, c: &(lanes::LaneWay, bool, (String, String))| {
-            if !c.1 {
-                for n in [c.0.nodes.first(), c.0.nodes.last()].into_iter().flatten() {
-                    ends.insert((*n, c.2.clone()), ());
-                }
-            }
-        };
-        for (c, &inc) in candidates.iter().zip(&included) {
-            if inc {
-                add_ends(&mut ends, c);
-            }
-        }
-        for _ in 0..8 {
-            let mut changed = false;
-            for (i, c) in candidates.iter().enumerate() {
-                if included[i] {
-                    continue;
-                }
-                let continues = [c.0.nodes.first(), c.0.nodes.last()]
-                    .into_iter()
-                    .flatten()
-                    .any(|n| ends.contains_key(&(*n, c.2.clone())));
-                if continues {
-                    included[i] = true;
-                    add_ends(&mut ends, c);
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
-        let ways: Vec<lanes::LaneWay> = candidates
-            .into_iter()
-            .zip(included)
-            .filter(|(_, inc)| *inc)
-            .map(|(c, _)| c.0)
-            .collect();
         let drawn = lanes::paint_all(window, point(px(ox), px(oy)), &ways, false, px_per_m);
         crate::frame_stats::count("count.lane_ways", drawn);
         crate::frame_stats::lap("osm.lanes", fs_phase);
