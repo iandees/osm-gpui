@@ -257,19 +257,11 @@ impl Render for ValidationRulesPage {
             .enumerate()
             .map(|(i, f)| self.render_file(i, f, cx).into_any_element())
             .collect();
-        let mut col = v_flex()
-            .w_full()
-            .gap_3()
-            .child(
-                Label::new(tr!("settings.validation.intro"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
-            .child(
-                Label::new(tr!("settings.validation.license"))
-                    .text_size(muted_text_size())
-                    .text_color(theme.warning),
-            );
+        let mut col = v_flex().w_full().gap_3().child(
+            Label::new(tr!("settings.validation.intro"))
+                .text_size(muted_text_size())
+                .text_color(muted),
+        );
         col = if files.is_empty() {
             col.child(
                 Label::new(tr!("settings.validation.none"))
