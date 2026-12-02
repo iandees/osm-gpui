@@ -7,6 +7,36 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.20.0
+
+### Editing
+
+- A selected way shows its direction with triangle handles at segment midpoints. ([#489](https://github.com/iandees/osm-gpui/pull/489))
+- The preset picker suggests the vertex presets a node's ways expect, using the bundled iD tagging schema 7.3.0. ([#491](https://github.com/iandees/osm-gpui/pull/491))
+- Frequently used presets are boosted in the preset picker. ([#497](https://github.com/iandees/osm-gpui/pull/497))
+
+### Map
+
+- Stop signs, cameras and other nodes that face a direction draw a direction wedge. ([#490](https://github.com/iandees/osm-gpui/pull/490))
+- Road lane drawing is more accurate: lane test cases and the fixes they found, tiny spaces between roads paved, turn lanes centred on two-way roads, and dashes and turn arrows painted at their real lengths. ([#488](https://github.com/iandees/osm-gpui/pull/488), [#495](https://github.com/iandees/osm-gpui/pull/495), [#503](https://github.com/iandees/osm-gpui/pull/503))
+- Bike lanes, cycle tracks, bus lanes and HOV lanes are drawn on the map. ([#498](https://github.com/iandees/osm-gpui/pull/498))
+- Sidewalks, footways, paths and crossings are drawn at real widths. ([#502](https://github.com/iandees/osm-gpui/pull/502))
+
+### Interface
+
+- OpenGeofiction is available as a server, with its sign-in and map layers. ([#485](https://github.com/iandees/osm-gpui/pull/485))
+- OpenHistoricalMap is available as a server, with its sign-in. ([#492](https://github.com/iandees/osm-gpui/pull/492))
+- The command palette also finds presets, tag queries, coordinates and places. ([#499](https://github.com/iandees/osm-gpui/pull/499))
+- Verbose settings page descriptions are shorter. ([#501](https://github.com/iandees/osm-gpui/pull/501))
+
+### Fixes
+
+- gpui's test-support is no longer shipped, which had made every window redraw after every effect flush. ([#496](https://github.com/iandees/osm-gpui/pull/496))
+
+### Development
+
+- Removed `package.homepage`, which duplicated `package.repository`. ([#500](https://github.com/iandees/osm-gpui/pull/500))
+
 ## 0.19.0
 
 ### Editing
