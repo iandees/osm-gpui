@@ -17,8 +17,11 @@ base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "7"
 phonenumber = "0.3"
-gpui = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe", features = ["test-support"] }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe", features = ["font-kit", "test-support"] }
+# No `test-support` here: with it, gpui draws every dirty window after every
+# effect flush without presenting, hundreds of times a second while panning,
+# and frames stutter (most visibly on Windows). Tests get it below.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe", features = ["font-kit"] }
 gpui-component = { git = "https://github.com/longbridge/gpui-component" }
 gpui-component-assets = { git = "https://github.com/longbridge/gpui-component" }
 image = "0.25"
@@ -79,7 +82,14 @@ objc = "0.2.7"
 # secret before replacing it, which costs an extra Keychain prompt.
 security-framework = "3.7"
 
+[features]
+# The script harness's `capture` op (`Window::render_to_image`, macOS only).
+# Off by default: it needs gpui's `test-support`, which shipping builds must not have.
+screenshots = ["gpui/test-support", "gpui_platform/test-support"]
+
 [dev-dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe", features = ["test-support"] }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe", features = ["test-support"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
