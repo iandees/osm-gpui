@@ -5,7 +5,6 @@ edition = "2021"
 description = "A high-performance map rendering system built with Rust and the GPUI framework"
 license = "MIT"
 repository = "https://github.com/iandees/osm-gpui"
-homepage = "https://github.com/iandees/osm-gpui"
 documentation = "https://docs.rs/osm-gpui"
 keywords = ["maps", "geospatial", "gis", "gpui", "openstreetmap"]
 categories = ["graphics", "visualization", "gui"]

@@ -10,8 +10,10 @@
 use gpui::{Pixels, Point, Window};
 
 use crate::ids::NodeId;
-use crate::lanes::{Arrow, Category, DirLanes, Group, LaneConfig};
-use crate::road_paint::{lane_glyph_on, Canvas, WindowCanvas, ASPHALT, CENTRE_LINE, LANE_LINE, V};
+use crate::lanes::{Arrow, Category, CycleDir, CycleKind, CycleSide, DirLanes, Group, LaneConfig};
+use crate::road_paint::{
+    bike_glyph_on, lane_glyph_on, Canvas, WindowCanvas, ARROW, ASPHALT, CENTRE_LINE, LANE_LINE, V,
+};
 use crate::tags::Tags;
 use std::collections::HashMap;
 
@@ -35,19 +37,119 @@ pub fn has_lane_tags(tags: &Tags) -> bool {
         .any(|k| tags.get(k).is_some())
 }
 
+/// Width of a painted cycle lane, of a cycle track, and of the kerb strip
+/// between a track and the carriageway, in metres.
+pub const CYCLE_LANE_M: f32 = 1.5;
+pub const CYCLE_TRACK_M: f32 = 2.0;
+pub const KERB_STRIP_M: f32 = 0.6;
+
+/// Fill of a cycle lane or track, and of the strip separating a track.
+pub const BIKE_TINT: u32 = 0x4E9B63;
+pub const KERB_STRIP: u32 = 0xB9BDB2;
+
+/// What a [`Band`] across the road is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BandKind {
+    /// A lane of the band's group; `bike` when its per-lane tags make it a
+    /// cycle lane (drawn narrower, behind a solid line).
+    Lane { bike: bool },
+    /// A side's cycle lane or track (`cycleway:<side>`), outside the lanes.
+    Cycle(CycleSide),
+    /// The kerb between the carriageway and a cycle track.
+    Kerb,
+}
+
+impl BandKind {
+    fn is_bike(self) -> bool {
+        matches!(self, BandKind::Lane { bike: true } | BandKind::Cycle(_))
+    }
+}
+
 /// One drawn lane, left to right across the way (looking along its node
 /// order): `from`/`to` are metres to the *right* of the centre line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Band {
+    /// The direction it carries ([`Group::Forward`] for a cycle lane both
+    /// ways, and for a kerb).
     pub group: Group,
-    /// Index within its group, as the driver sees it (leftmost first).
+    /// Index within its group, as the driver sees it (leftmost first); only
+    /// meaningful for [`BandKind::Lane`].
     pub lane: usize,
     pub from: f32,
     pub to: f32,
+    pub kind: BandKind,
 }
 
-/// The lanes of `c` left to right across the way, centred on its centre line.
+/// Whether a lane's per-lane tags make it a cycle lane.
+pub fn is_bike_lane(d: &DirLanes, lane: usize) -> bool {
+    let a = |cat| d.attr(cat, lane);
+    matches!(a(Category::Cycleway), "lane" | "track")
+        || (a(Category::Vehicle) == "no" && a(Category::Bicycle) == "designated")
+}
+
+/// The bands a side's cycleway adds outside the lanes, innermost first.
+fn cycle_stack(side: Option<CycleSide>) -> Vec<Band> {
+    let band = |kind, width: f32, group| Band {
+        group,
+        lane: usize::MAX,
+        from: 0.0,
+        to: width,
+        kind,
+    };
+    let Some(cs) = side else { return Vec::new() };
+    let group = match cs.dir {
+        CycleDir::Backward => Group::Backward,
+        CycleDir::Forward | CycleDir::Both => Group::Forward,
+    };
+    match cs.kind {
+        CycleKind::Lane => vec![band(BandKind::Cycle(cs), CYCLE_LANE_M, group)],
+        CycleKind::Track => vec![
+            band(BandKind::Kerb, KERB_STRIP_M, Group::Forward),
+            band(BandKind::Cycle(cs), CYCLE_TRACK_M, group),
+        ],
+        CycleKind::SharedLane | CycleKind::ShareBusway => Vec::new(),
+    }
+}
+
+/// The lanes of `c` left to right across the way, centred on its centre line,
+/// with any cycle lanes and tracks outside them.
 pub fn bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
+    let mut out = lane_bands(c, left_hand);
+    // Cycle lanes and tracks go outside, leaving the traffic lanes where they
+    // would be without them, in line with the ways before and after.
+    let left_edge = out.first().map_or(0.0, |b| b.from);
+    let right_edge = out.last().map_or(0.0, |b| b.to);
+    let mut x = left_edge;
+    let mut left: Vec<Band> = cycle_stack(c.cycle_left)
+        .into_iter()
+        .map(|b| {
+            let w = b.to;
+            x -= w;
+            Band {
+                from: x,
+                to: x + w,
+                ..b
+            }
+        })
+        .collect();
+    left.reverse();
+    let mut x = right_edge;
+    let right = cycle_stack(c.cycle_right).into_iter().map(|b| {
+        let w = b.to;
+        x += w;
+        Band {
+            from: x - w,
+            to: x,
+            ..b
+        }
+    });
+    left.append(&mut out);
+    left.extend(right);
+    left
+}
+
+/// The traffic lanes (and per-lane cycle lanes) of `c`, left to right.
+fn lane_bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
     let mut rows: Vec<(Group, usize)> = Vec::new();
     let backward = |rows: &mut Vec<(Group, usize)>| {
         if let Some(b) = &c.backward {
@@ -117,33 +219,48 @@ pub fn bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
     let lead = added(edge_run(Box::new(rows.iter())), rows.first());
     let trail = added(edge_run(Box::new(rows.iter().rev())), rows.last());
     let through = rows.len().saturating_sub(lead + trail);
+    let bike: Vec<bool> = rows
+        .iter()
+        .map(|&(g, lane)| c.group(g).is_some_and(|d| is_bike_lane(d, lane)))
+        .collect();
+    let width: Vec<f32> = bike
+        .iter()
+        .map(|&b| if b { CYCLE_LANE_M } else { LANE_WIDTH_M })
+        .collect();
+    let span = |r: std::ops::Range<usize>| width[r].iter().sum::<f32>();
     let left = if !rows.is_empty() && through > 0 {
-        -(through as f32) * LANE_WIDTH_M / 2.0 - lead as f32 * LANE_WIDTH_M
+        -span(lead..lead + through) / 2.0 - span(0..lead)
     } else {
-        -(rows.len() as f32) * LANE_WIDTH_M / 2.0
+        -span(0..rows.len()) / 2.0
     };
+    let mut x = left;
     rows.into_iter()
         .enumerate()
-        .map(|(i, (group, lane))| Band {
-            group,
-            lane,
-            from: left + i as f32 * LANE_WIDTH_M,
-            to: left + (i + 1) as f32 * LANE_WIDTH_M,
+        .map(|(i, (group, lane))| {
+            x += width[i];
+            Band {
+                group,
+                lane,
+                from: x - width[i],
+                to: x,
+                kind: BandKind::Lane { bike: bike[i] },
+            }
         })
         .collect()
 }
 
-/// A lane's fill when its access tags give it a purpose (the panel's tints).
+/// A lane's fill when its access tags give it a purpose. The side panel's
+/// Lanes strip uses the same tints.
 pub fn lane_tint(d: &DirLanes, lane: usize) -> Option<u32> {
     let a = |cat| d.attr(cat, lane);
     let no_cars = a(Category::Vehicle) == "no";
-    if matches!(a(Category::Cycleway), "lane" | "track")
-        || (no_cars && a(Category::Bicycle) == "designated")
-    {
-        Some(0x4E9B63)
-    } else if a(Category::Bus) == "designated" {
+    if is_bike_lane(d, lane) {
+        Some(BIKE_TINT)
+    } else if a(Category::Bus) == "designated" || a(Category::BusOnly) == "designated" {
         Some(0xB5604F)
-    } else if matches!(a(Category::Vehicle), "hov" | "designated") {
+    } else if matches!(a(Category::Vehicle), "hov" | "designated")
+        || matches!(a(Category::Hov), "designated" | "lane")
+    {
         Some(0x9B7A2F)
     } else if no_cars {
         Some(0x7A4C4C)
@@ -338,13 +455,24 @@ pub struct Candidate {
 /// them (with an inferred layout) and those roads' end-to-end continuations
 /// of the same class and name.
 pub fn select_ways(candidates: Vec<Candidate>) -> Vec<LaneWay> {
+    let keep = selected(&candidates);
+    candidates
+        .into_iter()
+        .zip(keep)
+        .filter(|(_, inc)| *inc)
+        .map(|(c, _)| c.way)
+        .collect()
+}
+
+/// Which of `candidates` [`select_ways`] keeps.
+pub fn selected(candidates: &[Candidate]) -> Vec<bool> {
     let touch: std::collections::HashSet<NodeId> = candidates
         .iter()
         .filter(|c| c.explicit)
         .flat_map(|c| c.way.nodes.iter().copied())
         .collect();
     if touch.is_empty() {
-        return Vec::new();
+        return vec![false; candidates.len()];
     }
     let mut included: Vec<bool> = candidates
         .iter()
@@ -386,12 +514,7 @@ pub fn select_ways(candidates: Vec<Candidate>) -> Vec<LaneWay> {
             break;
         }
     }
-    candidates
-        .into_iter()
-        .zip(included)
-        .filter(|(_, inc)| *inc)
-        .map(|(c, _)| c.way)
-        .collect()
+    included
 }
 
 /// Whether a road is a candidate for lane drawing at all: it has lane tags,
@@ -478,10 +601,14 @@ fn node_index(ways: &[LaneWay]) -> HashMap<NodeId, Vec<(usize, usize)>> {
 /// Stands in for the points a smoothed bend adds: they belong to no node.
 const NO_NODE: NodeId = NodeId(i64::MIN);
 
-/// Whether two layouts draw the same lanes (parking and contraflow are not
-/// drawn on the map).
+/// Whether two layouts draw the same lanes (parking is not drawn on the
+/// map, and contraflow is drawn as the side's cycle lane).
 fn same_lanes(a: &LaneConfig, b: &LaneConfig) -> bool {
-    a.forward == b.forward && a.backward == b.backward && a.both_ways == b.both_ways
+    a.forward == b.forward
+        && a.backward == b.backward
+        && a.both_ways == b.both_ways
+        && a.cycle_left == b.cycle_left
+        && a.cycle_right == b.cycle_right
 }
 
 /// A placeholder for a way merged into another.
@@ -516,8 +643,21 @@ fn reversed_cfg(c: &LaneConfig) -> LaneConfig {
             },
             ..cf
         }),
+        cycle_left: c.cycle_right.map(reversed_cycle),
+        cycle_right: c.cycle_left.map(reversed_cycle),
         parking_left: c.parking_right.clone(),
         parking_right: c.parking_left.clone(),
+    }
+}
+
+fn reversed_cycle(s: CycleSide) -> CycleSide {
+    CycleSide {
+        dir: match s.dir {
+            CycleDir::Forward => CycleDir::Backward,
+            CycleDir::Backward => CycleDir::Forward,
+            CycleDir::Both => CycleDir::Both,
+        },
+        ..s
     }
 }
 
@@ -936,12 +1076,40 @@ fn tapers(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> Vec<Taper> {
     out
 }
 
-/// A way's lane lines: offset in metres right of its centre line, and
-/// whether it is a centre line (between the directions).
-fn dividers(bands: &[Band]) -> Vec<(f32, bool)> {
+/// A painted line between two bands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// Between lanes going the same way, and beside an advisory cycle lane.
+    Dashed,
+    /// Double yellow, between the directions.
+    Centre,
+    /// Solid white: beside a cycle lane, and the kerbs of a track's strip.
+    Solid,
+}
+
+fn line_between(a: &Band, b: &Band) -> Line {
+    let advisory = |k: BandKind| matches!(k, BandKind::Cycle(cs) if cs.advisory);
+    if advisory(a.kind) || advisory(b.kind) {
+        Line::Dashed
+    } else if a.kind.is_bike()
+        || b.kind.is_bike()
+        || a.kind == BandKind::Kerb
+        || b.kind == BandKind::Kerb
+    {
+        Line::Solid
+    } else if a.group != b.group {
+        Line::Centre
+    } else {
+        Line::Dashed
+    }
+}
+
+/// A way's lane lines: offset in metres right of its centre line, and what
+/// kind of line.
+fn dividers(bands: &[Band]) -> Vec<(f32, Line)> {
     bands
         .windows(2)
-        .map(|w| (w[0].to, w[0].group != w[1].group))
+        .map(|w| (w[0].to, line_between(&w[0], &w[1])))
         .collect()
 }
 
@@ -951,18 +1119,19 @@ fn dividers(bands: &[Band]) -> Vec<(f32, bool)> {
 /// kind, in order across the road, each moving as little as possible and no
 /// more than about a lane and a half; a single centre line forks round a
 /// centre turn lane (or two join). Lines left over start or end at the node.
-fn divider_links(narrow: &[Band], other: &[Band], same_dir: bool) -> Vec<(f32, f32, bool)> {
+fn divider_links(narrow: &[Band], other: &[Band], same_dir: bool) -> Vec<(f32, f32, Line)> {
     const REACH: f32 = 1.6 * LANE_WIDTH_M;
     let mut out = Vec::new();
-    for centre in [true, false] {
+    for kind in [Line::Centre, Line::Dashed, Line::Solid] {
+        let centre = kind == Line::Centre;
         let mut a: Vec<f32> = dividers(narrow)
             .into_iter()
-            .filter(|d| d.1 == centre)
+            .filter(|d| d.1 == kind)
             .map(|d| d.0)
             .collect();
         let mut b: Vec<f32> = dividers(other)
             .into_iter()
-            .filter(|d| d.1 == centre)
+            .filter(|d| d.1 == kind)
             .map(|d| if same_dir { d.0 } else { -d.0 })
             .collect();
         a.sort_by(f32::total_cmp);
@@ -971,7 +1140,7 @@ fn divider_links(narrow: &[Band], other: &[Band], same_dir: bool) -> Vec<(f32, f
             out.extend(
                 b.iter()
                     .filter(|y| (*y - a[0]).abs() <= REACH)
-                    .map(|&y| (a[0], y, true)),
+                    .map(|&y| (a[0], y, Line::Centre)),
             );
             continue;
         }
@@ -979,7 +1148,7 @@ fn divider_links(narrow: &[Band], other: &[Band], same_dir: bool) -> Vec<(f32, f
             out.extend(
                 a.iter()
                     .filter(|x| (*x - b[0]).abs() <= REACH)
-                    .map(|&x| (x, b[0], true)),
+                    .map(|&x| (x, b[0], Line::Centre)),
             );
             continue;
         }
@@ -1017,7 +1186,7 @@ fn divider_links(narrow: &[Band], other: &[Band], same_dir: bool) -> Vec<(f32, f
                 let p = best[i - 1][j - 1];
                 if here.0 == p.0 + 1 && (here.1 - (p.1 + (a[i - 1] - b[j - 1]).abs())).abs() < 1e-4
                 {
-                    out.push((a[i - 1], b[j - 1], centre));
+                    out.push((a[i - 1], b[j - 1], kind));
                     i -= 1;
                     j -= 1;
                     continue;
@@ -1042,9 +1211,9 @@ struct Taper {
     other: usize,
     same_dir: bool,
     /// Lane lines carried through the taper to the other way's, as
-    /// (offset here, offset on the other way in this way's terms, whether
-    /// it's a centre line), in metres right of the centre line.
-    links: Vec<(f32, f32, bool)>,
+    /// (offset here, offset on the other way in this way's terms, what kind
+    /// of line), in metres right of the centre line.
+    links: Vec<(f32, f32, Line)>,
     len: f32,
     /// The way's own extents (left, right of travel) and those it flares to
     /// at the shared node.
@@ -1846,7 +2015,7 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
     c.stage("asphalt");
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
-        paint_asphalt(c, &w.centre, &w.cfg, &all_bands[i], px_per_m);
+        paint_asphalt(c, &w.centre, &all_bands[i], px_per_m);
     }
     let mut tapers = tapers(ways, &ext, px_per_m);
     for t in &mut tapers {
@@ -1950,8 +2119,24 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     for (_, poly) in &circles {
         c.fill(poly, ASPHALT);
     }
-    c.stage("markings");
     let cuts = junction_cuts(ways, &half_px);
+    // Coloured lanes, over the junction asphalt but stopping where the
+    // markings and edge lines do, so they end square before a junction.
+    c.stage("tints");
+    for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
+        let own: Vec<&Taper> = tapers.iter().filter(|t| t.way == i).collect();
+        paint_tints(
+            c,
+            &w.centre,
+            &w.cfg,
+            &all_bands[i],
+            px_per_m,
+            &own,
+            &cuts[i],
+            &edge_cuts[i],
+        );
+    }
+    c.stage("markings");
     // Edge lines stop at the asphalt of other roads. A road continuing into
     // this one end to end is no obstacle.
     let mut partners: Vec<Vec<usize>> = vec![Vec::new(); ways.len()];
@@ -2026,17 +2211,103 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     drawn
 }
 
-/// Asphalt, then tinted lanes on top.
-fn paint_asphalt(cv: &mut dyn Canvas, centre: &[V], c: &LaneConfig, bands: &[Band], px_per_m: f32) {
+/// The way's asphalt, edge to edge.
+fn paint_asphalt(cv: &mut dyn Canvas, centre: &[V], bands: &[Band], px_per_m: f32) {
     let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
         return;
     };
     let px = |m: f32| m * px_per_m;
     cv.fill(&strip(centre, px(first.from), px(last.to)), ASPHALT);
-    for b in bands {
-        if let Some(t) = c.group(b.group).and_then(|d| lane_tint(d, b.lane)) {
-            cv.fill(&strip(centre, px(b.from), px(b.to)), t);
+}
+
+/// A band's fill, if it has one.
+fn band_tint(c: &LaneConfig, b: &Band) -> Option<u32> {
+    match b.kind {
+        BandKind::Lane { .. } => c.group(b.group).and_then(|d| lane_tint(d, b.lane)),
+        // An advisory lane is open to cars: no colour of its own.
+        BandKind::Cycle(cs) => (!cs.advisory).then_some(BIKE_TINT),
+        BandKind::Kerb => Some(KERB_STRIP),
+    }
+}
+
+/// Coloured lanes, except within the `cut` arc-length ranges (junctions)
+/// and, on each side, where that side's edge line is cut (`edge_cuts`, the
+/// rounded corners). The side cycle lanes, tracks and kerb strips are
+/// measured in from the edge lines, so that they move out with the edge
+/// through a lane-count taper; the others keep to the centre line.
+#[allow(clippy::too_many_arguments)]
+fn paint_tints(
+    cv: &mut dyn Canvas,
+    centre: &[V],
+    c: &LaneConfig,
+    bands: &[Band],
+    px_per_m: f32,
+    tapers: &[&Taper],
+    cut: &[(f32, f32)],
+    edge_cuts: &[(f32, f32, f32)],
+) {
+    let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
+        return;
+    };
+    let px = |m: f32| m * px_per_m;
+    let cum = cumulative(centre);
+    let ranges = |sign: f32| -> Vec<(f32, f32)> {
+        cut.iter()
+            .copied()
+            .chain(edge_cuts.iter().filter(|e| e.0 == sign).map(|e| (e.1, e.2)))
+            .collect()
+    };
+    let outer = |b: &&Band| !matches!(b.kind, BandKind::Lane { .. });
+    let left: Vec<&Band> = bands.iter().take_while(outer).collect();
+    let right: Vec<&Band> = bands.iter().rev().take_while(outer).collect();
+    for b in bands
+        .iter()
+        .filter(|b| matches!(b.kind, BandKind::Lane { .. }))
+    {
+        let Some(t) = band_tint(c, b) else { continue };
+        let sign = if b.from + b.to < 0.0 { -1.0 } else { 1.0 };
+        for piece in without(centre, &cum, &ranges(sign)) {
+            cv.fill(&strip(&piece, px(b.from), px(b.to)), t);
         }
+    }
+    for (sign, stack) in [(-1.0f32, left), (1.0, right)] {
+        if stack.is_empty() {
+            continue;
+        }
+        let hw = px(if sign < 0.0 { -first.from } else { last.to });
+        let (edge, along) = edge_line(centre, sign, hw.max(0.0), tapers);
+        let pieces = without(&edge, &along, &ranges(sign));
+        let mut depth = 0.0;
+        for b in stack {
+            let w = px(b.to - b.from);
+            if let Some(t) = band_tint(c, b) {
+                for piece in &pieces {
+                    let mut poly = offset_polyline(piece, -sign * depth);
+                    let mut inner = offset_polyline(piece, -sign * (depth + w));
+                    inner.reverse();
+                    poly.extend(inner);
+                    cv.fill(&poly, t);
+                }
+            }
+            depth += w;
+        }
+    }
+}
+
+/// Where a lane's bike glyph points: its travel direction along the way's
+/// node order (`1.0`), against it (`-1.0`), or `None` for both ways.
+fn bike_heading(b: &Band) -> Option<f32> {
+    match b.kind {
+        BandKind::Cycle(cs) => match cs.dir {
+            CycleDir::Forward => Some(1.0),
+            CycleDir::Backward => Some(-1.0),
+            CycleDir::Both => None,
+        },
+        _ => Some(if b.group == Group::Backward {
+            -1.0
+        } else {
+            1.0
+        }),
     }
 }
 
@@ -2097,14 +2368,15 @@ fn paint_markings(
     // that carries on into a differently laid out way moves across through
     // the taper to meet its counterpart there.
     for w in bands.windows(2) {
-        let (m, is_centre) = (w[0].to, w[0].group != w[1].group);
+        let (m, kind) = (w[0].to, line_between(&w[0], &w[1]));
+        let is_centre = kind == Line::Centre;
         let mut own_cut: Vec<(f32, f32)> = cut.to_vec();
         let mut moves: Vec<(&Taper, f32)> = Vec::new();
         for t in tapers {
             let to: Vec<f32> = t
                 .links
                 .iter()
-                .filter(|l| l.2 == is_centre && (l.0 - m).abs() < 1e-3 && (l.1 - l.0).abs() > 0.05)
+                .filter(|l| l.2 == kind && (l.0 - m).abs() < 1e-3 && (l.1 - l.0).abs() > 0.05)
                 .map(|l| l.1)
                 .collect();
             if to.is_empty() {
@@ -2122,10 +2394,10 @@ fn paint_markings(
             let mut lines = without(&offset_polyline(centre, px(m) + d), &cum, &own_cut);
             lines.extend(moves.iter().map(|&(t, to)| moving(t, m, to, d)));
             for p in lines {
-                if is_centre {
-                    cv.stroke(&p, 1.0, CENTRE_LINE);
-                } else {
-                    dashed(cv, &p, 1.0, LANE_LINE);
+                match kind {
+                    Line::Centre => cv.stroke(&p, 1.0, CENTRE_LINE),
+                    Line::Solid => cv.stroke(&p, 1.0, LANE_LINE),
+                    Line::Dashed => dashed(cv, &p, 1.0, LANE_LINE),
                 }
             }
         }
@@ -2160,13 +2432,27 @@ fn paint_markings(
     if let Some((mid, dir, _)) = site {
         let normal = V(-dir.1, dir.0);
         for b in bands {
+            let at = mid.add(normal.mul(px((b.from + b.to) / 2.0)));
             let arrows: Option<&[Arrow]> = c
                 .group(b.group)
+                .filter(|_| matches!(b.kind, BandKind::Lane { .. }))
                 .and_then(|d| d.arrows.as_ref())
                 .and_then(|a| a.get(b.lane))
                 .map(Vec::as_slice);
+            // A cycle lane without turn arrows gets a bicycle, and an arrow
+            // ahead of it when it runs one way.
+            if b.kind.is_bike() && arrows.is_none() {
+                let heading = bike_heading(b);
+                paint_bike(
+                    cv,
+                    at,
+                    dir.mul(heading.unwrap_or(1.0)),
+                    px(b.to - b.from),
+                    heading.is_some(),
+                );
+                continue;
+            }
             let Some(arrows) = arrows else { continue };
-            let at = mid.add(normal.mul(px((b.from + b.to) / 2.0)));
             match b.group {
                 Group::Forward | Group::Backward => {
                     let h = if b.group == Group::Forward {
@@ -2179,6 +2465,63 @@ fn paint_markings(
                 Group::BothWays => {}
             }
         }
+        // `shared_lane`: a sharrow in the outermost traffic lane on that
+        // side, ahead of any turn arrow there.
+        let car = |b: &&Band| matches!(b.kind, BandKind::Lane { bike: false });
+        let sides = [
+            (c.cycle_left, bands.iter().find(car)),
+            (c.cycle_right, bands.iter().rev().find(car)),
+        ];
+        for (side, lane) in sides {
+            let (Some(cs), Some(b)) = (side, lane) else {
+                continue;
+            };
+            if cs.kind != CycleKind::SharedLane {
+                continue;
+            }
+            let h = dir.mul(if b.group == Group::Backward {
+                -1.0
+            } else {
+                1.0
+            });
+            let at = mid
+                .add(normal.mul(px((b.from + b.to) / 2.0)))
+                .add(h.mul(len * 1.6));
+            let w = px(CYCLE_LANE_M);
+            paint_bike(cv, at, h, w, false);
+            for k in [0.55f32, 0.8] {
+                let tip = at.add(h.mul(w * k));
+                let side = V(-h.1, h.0).mul(w * 0.3);
+                let back = tip.sub(h.mul(w * 0.2));
+                cv.stroke(
+                    &[back.sub(side), tip, back.add(side)],
+                    (w / 10.0).max(1.0),
+                    ARROW,
+                );
+            }
+        }
+    }
+}
+
+/// A painted bicycle `w` px wide centred on `at`, upright for a rider going
+/// along `h`, and with `arrow` a direction arrow ahead of it. Too small to
+/// read, it's left out.
+fn paint_bike(cv: &mut dyn Canvas, at: V, h: V, w: f32, arrow: bool) {
+    if w < 5.0 {
+        return;
+    }
+    let s = w * 0.8;
+    let back = if arrow { s * 0.4 } else { 0.0 };
+    bike_glyph_on(cv, at.sub(h.mul(back)), h, s, ARROW);
+    if arrow {
+        let len = s * 0.8;
+        lane_glyph_on(
+            cv,
+            at.sub(h.mul(back)).add(h.mul(s * 0.45)),
+            h,
+            len,
+            &[Arrow::Through],
+        );
     }
 }
 
@@ -2211,6 +2554,86 @@ mod tests {
         assert!(b[2..].iter().all(|x| x.group == Group::Forward));
         // Backward's leftmost lane is the one at the way's right.
         assert_eq!(b[1].lane, 0);
+    }
+
+    #[test]
+    fn cycle_lanes_go_outside_the_traffic_lanes_without_moving_them() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("cycleway:right", "lane"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!(b.len(), 3);
+        assert_eq!((b[0].from, b[1].to), (-3.0, 3.0));
+        assert!(matches!(b[2].kind, BandKind::Cycle(_)));
+        assert_eq!((b[2].from, b[2].to), (3.0, 3.0 + CYCLE_LANE_M));
+        // Solid line beside the bike lane, double yellow in the middle.
+        let lines: Vec<Line> = dividers(&b).into_iter().map(|d| d.1).collect();
+        assert_eq!(lines, [Line::Centre, Line::Solid]);
+    }
+
+    #[test]
+    fn a_track_sits_behind_a_kerb_strip() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("cycleway:left", "track"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!(b[0].kind, BandKind::Cycle(c.cycle_left.unwrap()));
+        assert_eq!(b[1].kind, BandKind::Kerb);
+        assert_eq!(b[0].from, -3.0 - KERB_STRIP_M - CYCLE_TRACK_M);
+    }
+
+    #[test]
+    fn a_per_lane_bike_lane_is_narrow() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("lanes", "1"),
+            ("vehicle:lanes", "yes|no"),
+            ("bicycle:lanes", "yes|designated"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!(b[1].kind, BandKind::Lane { bike: true });
+        assert_eq!(b[1].to - b[1].from, CYCLE_LANE_M);
+        assert_eq!(b[0].to - b[0].from, LANE_WIDTH_M);
+    }
+
+    #[test]
+    fn bus_and_hov_lanes_are_tinted() {
+        for tags in [
+            &[
+                ("highway", "primary"),
+                ("oneway", "yes"),
+                ("lanes", "2"),
+                ("bus:lanes", "|designated"),
+            ][..],
+            &[
+                ("highway", "primary"),
+                ("oneway", "yes"),
+                ("lanes", "2"),
+                ("hov:lanes", "|designated"),
+            ][..],
+        ] {
+            let c = cfg(tags);
+            let f = c.forward.as_ref().unwrap();
+            assert_eq!(lane_tint(f, 0), None);
+            assert!(lane_tint(f, 1).is_some(), "{tags:?}");
+        }
+    }
+
+    #[test]
+    fn reversing_a_way_swaps_its_cycle_lanes_and_their_directions() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("cycleway:right", "lane"),
+        ]);
+        let r = reversed_cfg(&c);
+        assert_eq!(r.cycle_right, None);
+        assert_eq!(r.cycle_left.map(|s| s.dir), Some(CycleDir::Backward));
     }
 
     #[test]
@@ -2283,7 +2706,10 @@ mod tests {
             ]),
             false,
         );
-        assert_eq!(divider_links(&p11, &bay, true), vec![(0.0, -1.5, true)]);
+        assert_eq!(
+            divider_links(&p11, &bay, true),
+            vec![(0.0, -1.5, Line::Centre)]
+        );
         // A centre turn lane: the centre line forks round it.
         let twltl = bands(
             &cfg(&[
@@ -2297,7 +2723,10 @@ mod tests {
         );
         let mut fork = divider_links(&p11, &twltl, true);
         fork.sort_by(|a, b| a.1.total_cmp(&b.1));
-        assert_eq!(fork, vec![(0.0, -1.5, true), (0.0, 1.5, true)]);
+        assert_eq!(
+            fork,
+            vec![(0.0, -1.5, Line::Centre), (0.0, 1.5, Line::Centre)]
+        );
         // A oneway gaining a left-turn lane: the existing line carries on
         // where it is, and the new one starts at the node.
         let ow2 = bands(
@@ -2313,9 +2742,15 @@ mod tests {
             ]),
             false,
         );
-        assert_eq!(divider_links(&ow2, &ow3, true), vec![(0.0, 0.0, false)]);
+        assert_eq!(
+            divider_links(&ow2, &ow3, true),
+            vec![(0.0, 0.0, Line::Dashed)]
+        );
         // Drawn the other way round, the other way's offsets flip.
-        assert_eq!(divider_links(&p11, &bay, false), vec![(0.0, 1.5, true)]);
+        assert_eq!(
+            divider_links(&p11, &bay, false),
+            vec![(0.0, 1.5, Line::Centre)]
+        );
     }
 
     #[test]
