@@ -2617,7 +2617,14 @@ mod tests {
     fn dashes_are_their_painted_length() {
         let mut svg = crate::road_paint::SvgCanvas::default();
         // 4 px/m: 12 px dashes, 36 px gaps, along 100 px.
-        dashed(&mut svg, &[V(0.0, 0.0), V(100.0, 0.0)], 1.0, LANE_LINE, 12.0, 36.0);
+        dashed(
+            &mut svg,
+            &[V(0.0, 0.0), V(100.0, 0.0)],
+            1.0,
+            LANE_LINE,
+            12.0,
+            36.0,
+        );
         let xs: Vec<f32> = svg.points.iter().map(|p| p.0).collect();
         assert_eq!(xs, [0.0, 12.0, 48.0, 60.0, 96.0, 100.0]);
     }
