@@ -51,6 +51,7 @@ pub mod lanes;
 pub mod layers;
 pub mod limits;
 pub mod map_lanes;
+pub mod map_paths;
 pub mod multipolygon;
 pub mod multipolygon_create;
 pub mod notes;

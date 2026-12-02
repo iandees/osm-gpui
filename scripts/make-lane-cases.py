@@ -535,6 +535,185 @@ c.arm("b", -90)
 c.way(["a", "m", "b"], **dict(S11, cycleway__right="lane"))
 
 
+# ---------------------------------------------------------------- N: real places
+# Layouts copied from OSM (positions in metres from one node, tags trimmed to
+# what lane drawing reads), for problems the synthetic rows didn't catch.
+
+
+def real(c, nodes, ways):
+    """`nodes`: name -> (x, y); `ways`: (node names, tags)."""
+    for name, (x, y) in nodes.items():
+        c.n(name, x, y)
+    for names, tags in ways:
+        c.way(names, **tags)
+
+
+c = case("N01", "Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing")
+# Nodes 1321098519 (A, the merge), 33378891 (B) and 1693524878 (C), with the
+# University of Minnesota Transitway crossing at B and C.
+real(c, {
+    "A": (0.0, 0.0), "B": (8.9, -13.3), "C": (-1.6, -8.0),
+    "nb0": (17.3, -100.6), "nb1": (16.8, -49.5), "nb2": (15.4, -34.8), "nb3": (13.2, -20.8),
+    "sb0": (-1.4, -20.6), "sb1": (-0.7, -37.3), "sb2": (-0.8, -66.7), "sb3": (-0.8, -90.7),
+    "n0": (-1.3, 7.2), "n1": (-1.6, 27.5), "n2": (-2.2, 74.1), "n3": (-2.1, 103.5),
+    "t0": (100.0, -63.7), "t1": (77.1, -51.4), "t2": (15.2, -16.9), "t3": (-43.2, 15.5),
+    "t4": (-100.0, 47.6),
+}, [
+    # Way 660413033, northbound.
+    (["nb0", "nb1", "nb2", "nb3", "B", "A"],
+     dict(highway="service", lanes=1, oneway="yes", name="Southeast 29th Avenue")),
+    # Way 157118582, southbound.
+    (["A", "C", "sb0", "sb1", "sb2", "sb3"],
+     dict(highway="service", lanes=1, oneway="yes", name="Southeast 29th Avenue")),
+    # Way 174402354, two-way north of the merge.
+    (["A", "n0", "n1", "n2", "n3"], dict(highway="service", lanes=2, oneway="no")),
+    # Way 1303770173, the Transitway.
+    (["t0", "t1", "t2", "B", "C", "t3", "t4"],
+     dict(highway="service", lanes=2, name="University of Minnesota Transitway")),
+])
+
+c = case("N02", "Minneapolis SE Oak St: 2+2 -> 2+2 with left;through|right, centre line stays put")
+# Ways 6020162 then 1528702963: the right-turn lane is one of the two
+# forward lanes, not a bay.
+chain(c, [(90, dict(highway="tertiary", lanes=4, oneway="no", name="Southeast Oak Street")),
+          (90, dict(highway="tertiary", lanes=4, lanes__forward=2, lanes__backward=2, oneway="no",
+                    turn__lanes__forward="left;through|right", name="Southeast Oak Street"))])
+
+
+# ---------------------------------------------------------------- P: people on foot and bike
+# Sidewalks tagged on roads, separately mapped footways and paths, and
+# crossings (map_paths.rs). Each title says what should be drawn.
+SW = dict(highway="footway", footway="sidewalk")
+XING = {"highway": "crossing"}
+
+
+def crossing_pair(c, road, half_m, marks=None, node_tags=None, xing_way=None):
+    """`road` west to east through a crossing node at the centre, separately
+    mapped sidewalks `half_m` either side, and a crossing way between them
+    through the node. `marks` goes on the way as `crossing:markings`;
+    `node_tags` (default: highway=crossing) on the node."""
+    c.n("x", 0, 0, **(node_tags if node_tags is not None else XING))
+    c.arm("w", 180)
+    c.arm("e", 0)
+    c.way(["w", "x", "e"], **dict(road, sidewalk="separate"))
+    c.n("nw", -ARM, half_m)
+    c.n("nx", 0, half_m)
+    c.n("ne", ARM, half_m)
+    c.n("sw", -ARM, -half_m)
+    c.n("sx", 0, -half_m)
+    c.n("se", ARM, -half_m)
+    c.way(["nw", "nx", "ne"], **SW)
+    c.way(["sw", "sx", "se"], **SW)
+    tags = dict(highway="footway", footway="crossing") if xing_way is None else xing_way
+    if marks:
+        tags["crossing:markings"] = marks
+    c.way(["sx", "x", "nx"], **tags)
+
+
+c = case("P01", "sidewalk=both on a 1+1 residential: grey strips either side")
+horizontal(c, dict(R11, sidewalk="both"))
+c = case("P02", "2+2 with sidewalk:right=yes, sidewalk:right:width=4: a wide strip on the south side only")
+horizontal(c, dict(P22, sidewalk__right="yes", sidewalk__right__width=4))
+c = case("P03", "sidewalk=both on a 90 degree bend: strips follow the curve")
+c.n("m", 0, 0)
+c.arm("a", 180)
+c.arm("b", -90)
+c.way(["a", "m", "b"], **dict(R11, sidewalk="both"))
+c = case("P04", "T: both roads sidewalk=both, rounded corners cut the sidewalk")
+tee(c, dict(P11, sidewalk="both"), dict(R11, sidewalk="both"))
+c = case("P05", "crossroads: 2+2 and 1+1, both sidewalk=both")
+cross(c, dict(P22, sidewalk="both"), dict(R11, name="Cross St", sidewalk="both"))
+c = case("P06", "separate sidewalks and a zebra crossing way (crossing:markings=zebra)")
+crossing_pair(c, P22, 7.5, marks="zebra")
+c = case("P07", "crossing way with crossing:markings=lines: two edge lines")
+crossing_pair(c, P22, 7.5, marks="lines")
+c = case("P08", "crossing way with crossing:markings=ladder: edge lines and bars")
+crossing_pair(c, P22, 7.5, marks="ladder")
+c = case("P09", "crossing=traffic_signals on the node only: lines")
+crossing_pair(c, P11, 4.5, node_tags={"highway": "crossing", "crossing": "traffic_signals"})
+c = case("P10", "crossing=unmarked: sidewalks and the crossing's ends, nothing on the road")
+crossing_pair(c, P11, 4.5, node_tags={"highway": "crossing", "crossing": "unmarked"})
+c = case("P11", "crossing:markings=surface: a coloured crosswalk")
+crossing_pair(c, P11, 4.5, marks="surface")
+c = case("P12", "crossing node on a 2+2 road with no footway: zebra across the road")
+c.n("x", 0, 0, **{"highway": "crossing", "crossing:markings": "zebra"})
+c.arm("w", 180)
+c.arm("e", 0)
+c.way(["w", "x", "e"], **P22)
+c = case("P13", "plain footway (no crossing tag) through a crossing node: zebra on the road only")
+crossing_pair(c, P11, 4.5, xing_way=dict(highway="footway"))
+c = case("P14", "cycleway crossing (cycleway=crossing, crossing:markings=dashes): dashed edges")
+crossing_pair(c, P11, 5.0, marks="dashes",
+              xing_way=dict(highway="cycleway", cycleway="crossing"))
+c = case("P15", "footway crossing a highway=service road (no lanes drawn): marked along the whole way")
+c.n("x", 0, 0, **XING)
+c.arm("w", 180)
+c.arm("e", 0)
+c.way(["w", "x", "e"], highway="service")
+c.n("s", 0, -6)
+c.n("n", 0, 6)
+c.way(["s", "x", "n"], highway="footway", footway="crossing", **{"crossing:markings": "zebra"})
+c = case("P16", "path network: footway, asphalt path, unpaved path, cycleway, steps, 6 m pedestrian street")
+c.n("c", 0, 0)
+c.arm("w", 180)
+c.arm("e", 0)
+c.arm("n", 90)
+c.arm("s", -90)
+c.n("ne", 40, 60)
+c.way(["w", "c"], highway="pedestrian", width=6)
+c.way(["c", "e"], highway="footway")
+c.way(["c", "n"], highway="path", surface="asphalt")
+c.way(["c", "s"], highway="cycleway")
+c.n("b", 40, 0)
+c.way(["b", "ne"], highway="steps")
+c.n("t0", -40, 0)
+c.n("t1", -60, 50)
+c.n("t2", -20, 80)
+c.way(["t0", "t1", "t2"], highway="path", surface="dirt")
+c = case("P17", "footbridge (bridge=yes) over a 2+2 road: drawn over the asphalt")
+c.n("c", 0, 0)
+c.arm("w", 180)
+c.arm("e", 0)
+c.way(["w", "c", "e"], **P22)
+c.n("s", 0, -ARM)
+c.n("bs", 0, -12)
+c.n("bn", 0, 12)
+c.n("n", 0, ARM)
+c.way(["s", "bs"], highway="footway")
+c.way(["bs", "bn"], highway="footway", bridge="yes", layer=1, width=3)
+c.way(["bn", "n"], highway="footway")
+c = case("P18", "corner: separate sidewalks round a T, crossings over both roads")
+# Main road (1+1, 3 m half width) west to east, side road south. Sidewalks
+# 4.5 m off each centre line, crossings 12 m back from the junction.
+c.n("c", 0, 0)
+c.arm("w", 180)
+c.arm("e", 0)
+c.arm("s", -90)
+c.n("xm", -12, 0, **XING)
+c.n("xs", 0, -12, **XING)
+c.way(["w", "xm", "c", "e"], **dict(P11, sidewalk="separate"))
+c.way(["c", "xs", "s"], **dict(R11, sidewalk="separate"))
+c.n("n0", -ARM, 4.5)
+c.n("n1", -12, 4.5)
+c.n("n2", ARM, 4.5)
+c.way(["n0", "n1", "n2"], **SW)
+c.n("a0", -ARM, -4.5)
+c.n("a1", -12, -4.5)
+c.n("a2", -7, -4.5)
+c.n("a3", -4.5, -7)
+c.n("a4", -4.5, -12)
+c.n("a5", -4.5, -ARM)
+c.way(["a0", "a1", "a2", "a3", "a4", "a5"], **SW)
+c.n("b0", ARM, -4.5)
+c.n("b1", 7, -4.5)
+c.n("b2", 4.5, -7)
+c.n("b3", 4.5, -12)
+c.n("b4", 4.5, -ARM)
+c.way(["b0", "b1", "b2", "b3", "b4"], **SW)
+c.way(["a1", "xm", "n1"], highway="footway", footway="crossing", **{"crossing:markings": "zebra"})
+c.way(["a4", "xs", "b3"], highway="footway", footway="crossing", **{"crossing:markings": "zebra"})
+
+
 # ---------------------------------------------------------------- J, K, L: junction grid
 # What matters most at a junction is how many legs meet and the angles
 # between them. Each case is the list of angles between consecutive legs,

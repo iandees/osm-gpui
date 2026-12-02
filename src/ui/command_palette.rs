@@ -783,16 +783,12 @@ impl Render for CommandPalette {
             .children(footer);
 
         let frame = modal::card(cx, px(560.0), tr!("dialog.palette.title"), body).build();
-        modal::scrim_dismissing(
+        modal::top_aligned(modal::scrim_dismissing(
             &self.focus_handle,
             cx.listener(Self::on_key_down),
             cx.listener(|this, _, _w, cx| this.press_cancel(cx)),
             frame,
-        )
-        // Top-aligned, not centred: the card's top edge (and so the search
-        // field) stays put while the list below it grows and shrinks.
-        .items_start()
-        .pt(px(96.0))
+        ))
     }
 }
 

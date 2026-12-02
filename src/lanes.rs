@@ -271,17 +271,34 @@ impl Group {
     }
 }
 
-/// A per-lane `*:lanes` access tag the editor offers besides `turn:lanes`.
+/// A per-lane `*:lanes` access tag besides `turn:lanes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
     Bicycle,
     Vehicle,
     Cycleway,
+    /// `psv:lanes`, which the editor offers for bus lanes.
     Bus,
+    /// `bus:lanes`: read, drawn and kept in step with lane edits, but not
+    /// offered in the editor (it writes `psv:lanes`).
+    BusOnly,
+    /// `hov:lanes`: read, drawn and kept in step like [`Category::BusOnly`].
+    Hov,
 }
 
 impl Category {
-    pub const ALL: [Category; 4] = [
+    /// Every per-lane key read and written back.
+    pub const ALL: [Category; 6] = [
+        Category::Bicycle,
+        Category::Vehicle,
+        Category::Cycleway,
+        Category::Bus,
+        Category::BusOnly,
+        Category::Hov,
+    ];
+
+    /// The ones the editor offers values for.
+    pub const EDITABLE: [Category; 4] = [
         Category::Bicycle,
         Category::Vehicle,
         Category::Cycleway,
@@ -295,6 +312,8 @@ impl Category {
             Category::Vehicle => "vehicle:lanes",
             Category::Cycleway => "cycleway:lanes",
             Category::Bus => "psv:lanes",
+            Category::BusOnly => "bus:lanes",
+            Category::Hov => "hov:lanes",
         }
     }
 
@@ -304,7 +323,8 @@ impl Category {
             Category::Bicycle => &["yes", "designated", "no", "permissive", "dismount"],
             Category::Vehicle => &["yes", "no", "designated", "permissive", "hov"],
             Category::Cycleway => &["no", "lane", "share_busway", "track"],
-            Category::Bus => &["yes", "designated", "no", "permissive"],
+            Category::Bus | Category::BusOnly => &["yes", "designated", "no", "permissive"],
+            Category::Hov => &["designated", "yes", "no", "lane"],
         }
     }
 }
@@ -423,6 +443,124 @@ impl ContraflowKind {
     }
 }
 
+/// What a side of the road has for cycling, from `cycleway:<side>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleKind {
+    /// `lane`: a painted lane on the carriageway.
+    Lane,
+    /// `track`: separated from the carriageway, running beside it.
+    Track,
+    /// `shared_lane`: a sharrow marking in the traffic lane, no extra width.
+    SharedLane,
+    /// `share_busway`: cyclists may use the bus lane, nothing of its own.
+    ShareBusway,
+}
+
+/// Which way bikes may ride in a side's lane or track, relative to the way's
+/// node order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleDir {
+    Forward,
+    Backward,
+    Both,
+}
+
+/// One side's cycle lane or track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CycleSide {
+    pub kind: CycleKind,
+    pub dir: CycleDir,
+    /// `cycleway:<side>:lane=advisory`: a dashed lane cars may enter.
+    pub advisory: bool,
+}
+
+/// The way's side on the driver's left (`Side::Left` along the node order,
+/// `Side::Right` against it), assuming right-hand traffic.
+fn drivers_left(with_order: bool) -> Side {
+    if with_order {
+        Side::Left
+    } else {
+        Side::Right
+    }
+}
+
+/// Reads one side's `cycleway:*` tags. The side's own key wins over
+/// `cycleway:both`, which wins over a plain `cycleway` (both sides of a
+/// two-way road; the driver's right of a oneway, or for the old `opposite*`
+/// values the driver's left). `:oneway` gives the direction; without it a
+/// two-way road's lanes go with the traffic beside them (right-hand
+/// traffic), and a oneway's go with its traffic except on the driver's left
+/// of a road with `oneway:bicycle=no` (the usual contraflow lane), or for
+/// `opposite_lane`/`opposite_track`.
+fn read_cycle_side(tags: &Tags, side: Side) -> Option<CycleSide> {
+    let ow = oneway(tags);
+    let own = format!("cycleway:{}", side.name());
+    let plain_here = match ow {
+        None => true,
+        Some(with) => {
+            let opposite = tags
+                .get("cycleway")
+                .is_some_and(|v| v.starts_with("opposite"));
+            let left = drivers_left(with);
+            (side == left) == opposite
+        }
+    };
+    let prefix = [own.as_str(), "cycleway:both"]
+        .into_iter()
+        .chain(plain_here.then_some("cycleway"))
+        .find(|k| tags.get(k).is_some())?;
+    let value = tags.get(prefix)?;
+    let (kind, opposite) = match value {
+        "lane" => (CycleKind::Lane, false),
+        "track" => (CycleKind::Track, false),
+        "shared_lane" => (CycleKind::SharedLane, false),
+        "share_busway" => (CycleKind::ShareBusway, false),
+        "opposite_lane" => (CycleKind::Lane, true),
+        "opposite_track" => (CycleKind::Track, true),
+        "opposite_share_busway" => (CycleKind::ShareBusway, true),
+        _ => return None,
+    };
+    let sub = |suffix: &str| {
+        tags.get(&format!("{prefix}:{suffix}")).or_else(|| {
+            (prefix != own)
+                .then(|| tags.get(&format!("{own}:{suffix}")))
+                .flatten()
+        })
+    };
+    let against = |with: bool| {
+        if with {
+            CycleDir::Backward
+        } else {
+            CycleDir::Forward
+        }
+    };
+    let dir = match (sub("oneway"), ow) {
+        (Some("yes" | "1"), _) => CycleDir::Forward,
+        (Some("-1"), _) => CycleDir::Backward,
+        (Some("no"), _) => CycleDir::Both,
+        (_, None) => match side {
+            Side::Right => CycleDir::Forward,
+            Side::Left => CycleDir::Backward,
+        },
+        (_, Some(with)) => {
+            let contraflow = opposite
+                || (tags.get("oneway:bicycle") == Some("no") && side == drivers_left(with));
+            if contraflow {
+                against(with)
+            } else if with {
+                CycleDir::Forward
+            } else {
+                CycleDir::Backward
+            }
+        }
+    };
+    Some(CycleSide {
+        kind,
+        dir,
+        advisory: kind == CycleKind::Lane && sub("lane") == Some("advisory"),
+    })
+}
+
 /// A way's whole lane layout, as the Lanes editor shows and changes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LaneConfig {
@@ -432,8 +570,13 @@ pub struct LaneConfig {
     pub backward: Option<DirLanes>,
     /// Shared centre turn lanes (`lanes:both_ways`); `count` 0 for none.
     pub both_ways: DirLanes,
-    /// Contraflow cycling on a oneway.
+    /// Contraflow cycling on a oneway, as the editor changes it. Read from
+    /// the same tags as `cycle_left`/`cycle_right`, which are what's drawn.
     pub contraflow: Option<Contraflow>,
+    /// Each side's cycle lane or track (read only: the editor changes them
+    /// through `contraflow`).
+    pub cycle_left: Option<CycleSide>,
+    pub cycle_right: Option<CycleSide>,
     pub parking_left: ParkingSide,
     pub parking_right: ParkingSide,
 }
@@ -501,6 +644,36 @@ fn group_key(tags: &Tags, base: &str, group: Group, oneway: bool) -> Option<Stri
     (oneway && group != Group::BothWays && tags.get(base).is_some()).then(|| base.to_string())
 }
 
+/// A group's share of a plain `base` (`bus:lanes=designated|||designated`)
+/// on a two-way road without directional `base:*` keys: it lists every lane
+/// left to right going forward, the backward lanes first. `None` unless it
+/// has one value per lane.
+fn split_two_way_list(tags: &Tags, base: &str, group: Group) -> Option<Vec<String>> {
+    let directional = ["forward", "backward", "both_ways"]
+        .iter()
+        .any(|g| tags.get(&format!("{base}:{g}")).is_some());
+    if directional {
+        return None;
+    }
+    let all: Vec<String> = tags
+        .get(base)?
+        .split('|')
+        .map(|s| s.trim().to_string())
+        .collect();
+    let count = |forward| lane_group(tags, forward).map_or(0, |g| g.count as usize);
+    let (b, f) = (count(false), count(true));
+    let w = parse_count(tags, "lanes:both_ways").unwrap_or(0) as usize;
+    if all.len() != b + w + f {
+        return None;
+    }
+    Some(match group {
+        // Listed from the way's left edge: the backward driver's rightmost.
+        Group::Backward => all[..b].iter().rev().cloned().collect(),
+        Group::BothWays => all[b..b + w].to_vec(),
+        Group::Forward => all[b + w..].to_vec(),
+    })
+}
+
 fn read_parking(tags: &Tags, side: Side) -> ParkingSide {
     let get = |key: String| tags.get(&key).map(str::to_string);
     let both = |suffix: &str| get(format!("parking:both{suffix}"));
@@ -547,6 +720,11 @@ impl LaneConfig {
                     if let Some(list) = read_list(tags, &k, d.count as usize) {
                         d.attrs.insert(cat, list);
                     }
+                } else if let Some(list) = (!one_way)
+                    .then(|| split_two_way_list(tags, cat.key(), g))
+                    .flatten()
+                {
+                    d.attrs.insert(cat, list);
                 }
             }
             // Lanes closed to cars aren't in `lanes`, so the lists can run
@@ -568,29 +746,52 @@ impl LaneConfig {
         };
         let forward = lane_group(tags, true).map(|_| group(Group::Forward));
         let backward = lane_group(tags, false).map(|_| group(Group::Backward));
-        let contraflow =
-            (ow == Some(true) && tags.get("oneway:bicycle") == Some("no")).then(|| {
-                let side = [Side::Left, Side::Right]
-                    .into_iter()
-                    .find(|s| {
-                        matches!(
-                            tags.get(&format!("cycleway:{}", s.name())),
-                            Some("lane" | "track")
-                        )
-                    })
-                    .unwrap_or(Side::Left);
-                let kind = match tags.get(&format!("cycleway:{}", side.name())) {
-                    Some("lane") => ContraflowKind::Lane,
-                    Some("track") => ContraflowKind::Track,
-                    _ => ContraflowKind::Shared,
+        let cycle_left = read_cycle_side(tags, Side::Left);
+        let cycle_right = read_cycle_side(tags, Side::Right);
+        // Contraflow: bikes allowed against a oneway, in the side lane or
+        // track that runs against it if there is one.
+        let opposite = |k: &str| tags.get(k).is_some_and(|v| v.starts_with("opposite"));
+        let contraflow = ow
+            .filter(|_| {
+                tags.get("oneway:bicycle") == Some("no")
+                    || [
+                        "cycleway",
+                        "cycleway:left",
+                        "cycleway:right",
+                        "cycleway:both",
+                    ]
+                    .iter()
+                    .any(|k| opposite(k))
+            })
+            .map(|with| {
+                let traffic = if with {
+                    CycleDir::Forward
+                } else {
+                    CycleDir::Backward
                 };
-                Contraflow { side, kind }
+                [(Side::Left, cycle_left), (Side::Right, cycle_right)]
+                    .into_iter()
+                    .find_map(|(side, c)| {
+                        let c = c.filter(|c| c.dir != traffic)?;
+                        let kind = match c.kind {
+                            CycleKind::Lane => ContraflowKind::Lane,
+                            CycleKind::Track => ContraflowKind::Track,
+                            _ => return None,
+                        };
+                        Some(Contraflow { side, kind })
+                    })
+                    .unwrap_or(Contraflow {
+                        side: drivers_left(with),
+                        kind: ContraflowKind::Shared,
+                    })
             });
         LaneConfig {
             forward,
             backward,
             both_ways: group(Group::BothWays),
             contraflow,
+            cycle_left,
+            cycle_right,
             parking_left: read_parking(tags, Side::Left),
             parking_right: read_parking(tags, Side::Right),
         }
@@ -849,17 +1050,30 @@ impl LaneConfig {
             }
             (None, None) => {}
         }
-        // Contraflow cycling, on a oneway with the node order only.
-        if oneway(tags) == Some(true) && !two_way {
-            let (cf, prev) = (self.contraflow, LaneConfig::read(tags).contraflow);
+        // Contraflow cycling, on a oneway, written only when it changed: the
+        // tags it is read from have several spellings.
+        let (cf, prev) = (self.contraflow, base.contraflow);
+        if let Some(with) = oneway(tags).filter(|_| !two_way && cf != prev) {
             put("oneway:bicycle".into(), cf.map(|_| "no".to_string()));
+            // The old `opposite*` values say the same and would outlive the edit.
+            for k in [
+                "cycleway",
+                "cycleway:left",
+                "cycleway:right",
+                "cycleway:both",
+            ] {
+                if tags.get(k).is_some_and(|v| v.starts_with("opposite")) {
+                    put(k.into(), None);
+                }
+            }
+            let against = if with { "-1" } else { "yes" };
             for side in [Side::Left, Side::Right] {
                 let tag_of =
                     |c: Option<Contraflow>| c.filter(|c| c.side == side).and_then(|c| c.kind.tag());
                 let (mine, was) = (tag_of(cf), tag_of(prev));
                 if mine.is_some() || was.is_some() {
                     let k = format!("cycleway:{}", side.name());
-                    put(format!("{k}:oneway"), mine.map(|_| "-1".to_string()));
+                    put(format!("{k}:oneway"), mine.map(|_| against.to_string()));
                     put(k, mine.map(str::to_string));
                 }
             }
@@ -1369,6 +1583,157 @@ mod tests {
         // Not on a two-way road.
         let mut two = LaneConfig::read(&Tags::from([("highway", "residential")]));
         assert!(!two.apply(cf(Side::Left, ContraflowKind::Lane)));
+    }
+
+    fn sides(tags: &[(&str, &str)]) -> (Option<CycleSide>, Option<CycleSide>) {
+        let c = LaneConfig::read(&Tags::from(tags));
+        (c.cycle_left, c.cycle_right)
+    }
+
+    fn lane(dir: CycleDir) -> Option<CycleSide> {
+        Some(CycleSide {
+            kind: CycleKind::Lane,
+            dir,
+            advisory: false,
+        })
+    }
+
+    #[test]
+    fn cycle_lanes_go_with_the_traffic_beside_them_on_a_two_way_road() {
+        let (l, r) = sides(&[("highway", "secondary"), ("cycleway:both", "lane")]);
+        assert_eq!((l, r), (lane(CycleDir::Backward), lane(CycleDir::Forward)));
+        // A plain `cycleway` means both sides; a side's own key wins.
+        let (l, r) = sides(&[
+            ("highway", "secondary"),
+            ("cycleway", "lane"),
+            ("cycleway:left", "no"),
+        ]);
+        assert_eq!((l, r), (None, lane(CycleDir::Forward)));
+        let (_, r) = sides(&[
+            ("highway", "secondary"),
+            ("cycleway:right", "track"),
+            ("cycleway:right:oneway", "no"),
+        ]);
+        assert_eq!(
+            r.map(|s| (s.kind, s.dir)),
+            Some((CycleKind::Track, CycleDir::Both))
+        );
+        for none in ["no", "separate", "shoulder", "opposite"] {
+            assert_eq!(
+                sides(&[("highway", "secondary"), ("cycleway:both", none)]),
+                (None, None)
+            );
+        }
+    }
+
+    #[test]
+    fn a_left_lane_on_a_oneway_is_contraflow_only_with_oneway_bicycle_no() {
+        let base = [
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("cycleway:left", "lane"),
+        ];
+        assert_eq!(sides(&base).0, lane(CycleDir::Forward));
+        let c = LaneConfig::read(&Tags::from(&base[..]));
+        assert_eq!(c.contraflow, None);
+        let mut t = base.to_vec();
+        t.push(("oneway:bicycle", "no"));
+        assert_eq!(sides(&t).0, lane(CycleDir::Backward));
+        let c = LaneConfig::read(&Tags::from(&t[..]));
+        assert_eq!(
+            c.contraflow,
+            Some(Contraflow {
+                side: Side::Left,
+                kind: ContraflowKind::Lane
+            })
+        );
+        // An explicit `:oneway` wins.
+        t.push(("cycleway:left:oneway", "yes"));
+        assert_eq!(sides(&t).0, lane(CycleDir::Forward));
+        // Against the node order the driver's left is the way's right.
+        let (l, r) = sides(&[
+            ("highway", "secondary"),
+            ("oneway", "-1"),
+            ("oneway:bicycle", "no"),
+            ("cycleway:right", "lane"),
+        ]);
+        assert_eq!((l, r), (None, lane(CycleDir::Forward)));
+    }
+
+    #[test]
+    fn the_old_opposite_values_are_contraflow() {
+        let tags = [
+            ("highway", "residential"),
+            ("oneway", "yes"),
+            ("cycleway", "opposite_lane"),
+        ];
+        assert_eq!(sides(&tags), (lane(CycleDir::Backward), None));
+        let c = LaneConfig::read(&Tags::from(&tags[..]));
+        assert_eq!(c.contraflow.map(|c| c.kind), Some(ContraflowKind::Lane));
+        // Unchanged, nothing is written; removed, the old value goes too.
+        assert_eq!(changes(&tags, |_| {}), []);
+        let out = changes(&tags, |c| {
+            c.apply(LaneEdit::Contraflow(None));
+        });
+        assert_eq!(out, [unset("cycleway")]);
+        let c = LaneConfig::read(&Tags::from([
+            ("highway", "residential"),
+            ("oneway", "yes"),
+            ("cycleway", "opposite"),
+        ]));
+        assert_eq!(c.contraflow.map(|c| c.kind), Some(ContraflowKind::Shared));
+    }
+
+    #[test]
+    fn an_advisory_lane_is_marked() {
+        let (_, r) = sides(&[
+            ("highway", "residential"),
+            ("cycleway:right", "lane"),
+            ("cycleway:right:lane", "advisory"),
+        ]);
+        assert!(r.unwrap().advisory);
+    }
+
+    #[test]
+    fn a_plain_lanes_list_on_a_two_way_road_is_split_by_direction() {
+        let tags = Tags::from([
+            ("highway", "secondary"),
+            ("lanes", "4"),
+            ("bus:lanes", "designated|||yes"),
+        ]);
+        let c = LaneConfig::read(&tags);
+        let f = c.forward.as_ref().unwrap();
+        let b = c.backward.as_ref().unwrap();
+        // Backward lanes are listed from the way's left edge, their driver's
+        // rightmost lane.
+        assert_eq!(b.attr(Category::BusOnly, 0), "");
+        assert_eq!(b.attr(Category::BusOnly, 1), "designated");
+        assert_eq!(f.attr(Category::BusOnly, 1), "yes");
+        // Not one value per lane: ignored.
+        let c = LaneConfig::read(&Tags::from([
+            ("highway", "secondary"),
+            ("lanes", "4"),
+            ("bus:lanes", "designated|"),
+        ]));
+        assert!(!c.forward.unwrap().attrs.contains_key(&Category::BusOnly));
+    }
+
+    #[test]
+    fn moving_a_lane_keeps_bus_and_hov_lanes_in_step() {
+        let tags = &[
+            ("highway", "primary"),
+            ("oneway", "yes"),
+            ("lanes", "2"),
+            ("hov:lanes", "designated|"),
+        ][..];
+        let out = changes(tags, |c| {
+            assert!(c.apply(LaneEdit::Move {
+                group: Group::Forward,
+                lane: 0,
+                left: false
+            }));
+        });
+        assert_eq!(out, [set("hov:lanes", "|designated")]);
     }
 
     #[test]

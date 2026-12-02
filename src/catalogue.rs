@@ -171,27 +171,38 @@ impl<'a> Catalogue<'a> {
     /// Presets for the picker's search box: every match of `geometries[0]`,
     /// then those of the later geometries not already listed (a closed way
     /// is offered area presets first, then line ones). Within a geometry,
-    /// the `suggested` ids (see [`Self::expected_vertex_ids`]) come first.
+    /// the `suggested` ids (see [`Self::expected_vertex_ids`]) come first,
+    /// and the `frequent` ones (see [`crate::preset_recents::frequent_ids`])
+    /// lead the rest after an exact name match.
     pub fn search_presets(
         &self,
         query: &str,
         geometries: &[Geometry],
         suggested: &[String],
+        frequent: &[String],
         limit: usize,
     ) -> Vec<&'a Preset> {
-        self.presets
-            .search_preferring_in(self.translations, query, geometries, suggested, limit)
+        self.presets.search_preferring_in(
+            self.translations,
+            query,
+            geometries,
+            suggested,
+            frequent,
+            limit,
+        )
     }
 
     /// The picker's list before anything is typed: the `suggested` presets,
-    /// recents, then the common presets of each geometry.
+    /// the `frequent` ones and recents, then the common presets of each
+    /// geometry.
     pub fn default_presets(
         &self,
         suggested: &[String],
+        frequent: &[String],
         recents: &[String],
         geometries: &[Geometry],
     ) -> Vec<(Section, &'a Preset)> {
-        crate::preset_recents::default_list(self.presets, suggested, recents, geometries)
+        crate::preset_recents::default_list(self.presets, suggested, frequent, recents, geometries)
     }
 
     /// The ids of the vertex presets the schema expects on a node of the
@@ -309,7 +320,7 @@ mod tests {
         let fields = FieldIndex::from_json(FIELDS).unwrap();
         let cat = Catalogue::new(&presets, &fields, None);
         let ids = |geoms: &[Geometry]| -> Vec<String> {
-            cat.search_presets("", geoms, &[], 10)
+            cat.search_presets("", geoms, &[], &[], 10)
                 .iter()
                 .map(|p| p.id.clone())
                 .collect()
@@ -396,10 +407,40 @@ mod tests {
 
         // Typing "t" lists the tower first, not whatever comes first in the
         // schema.
-        let hits = cat.search_presets("t", &[Geometry::Vertex], &suggested, 30);
+        let hits = cat.search_presets("t", &[Geometry::Vertex], &suggested, &[], 30);
         assert_eq!(hits[0].id, "power/tower");
-        let plain = cat.search_presets("t", &[Geometry::Vertex], &[], 30);
+        let plain = cat.search_presets("t", &[Geometry::Vertex], &[], &[], 30);
         assert_ne!(plain[0].id, "power/tower");
+    }
+
+    #[test]
+    fn many_recent_wind_turbines_outrank_the_tower_but_a_couple_do_not() {
+        use crate::preset_recents::{boost_suggested, count_use, frequent_ids};
+        let cat = Catalogue::bundled();
+        let line = (tags(&[("power", "line")]), Geometry::Line);
+        let expected = cat.expected_vertex_ids(std::slice::from_ref(&line));
+        let wind = "power/generator/source/wind";
+        let now = 1_800_000_000;
+        let first_two = |uses: usize| {
+            let mut usage = Vec::new();
+            for i in 0..uses {
+                count_use(&mut usage, wind, now - 60 * (uses - i) as u64);
+            }
+            let frequent = frequent_ids(&usage, now);
+            let suggested = boost_suggested(&expected, &frequent);
+            let list = cat.default_presets(&suggested, &frequent, &[], &[Geometry::Vertex]);
+            let hits = cat.search_presets("t", &[Geometry::Vertex], &suggested, &frequent, 5);
+            (
+                [list[0].1.id.as_str(), list[1].1.id.as_str()].map(String::from),
+                hits[0].id.clone(),
+            )
+        };
+        let (list, hit) = first_two(20);
+        assert_eq!(list, [wind, "power/tower"]);
+        assert_eq!(hit, wind);
+        let (list, hit) = first_two(2);
+        assert_eq!(list, ["power/tower", "power/portal"]);
+        assert_eq!(hit, "power/tower");
     }
 
     #[test]

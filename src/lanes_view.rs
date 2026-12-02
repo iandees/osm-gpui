@@ -10,17 +10,19 @@ use gpui_component::ActiveTheme;
 use osm_gpui::ids::{NodeId, WayId};
 use osm_gpui::lanes::{
     is_road, lane_tags_text, parking_is_physical, parse_lane_tags, paste_changes, Arrow, Category,
-    Contraflow, ContraflowKind, DirLanes, Group, LaneConfig, LaneEdit, ParkingSide, Side,
-    PARKING_KINDS, PARKING_ORIENTATIONS,
+    Contraflow, ContraflowKind, CycleDir, CycleKind, CycleSide, DirLanes, Group, LaneConfig,
+    LaneEdit, ParkingSide, Side, PARKING_KINDS, PARKING_ORIENTATIONS,
 };
 use osm_gpui::layers::{EditableLayer, LayerId};
+use osm_gpui::map_lanes::{lane_tint, BIKE_TINT, KERB_STRIP};
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::tags::Tags;
 use osm_gpui::ui::style::muted_text_size;
 use osm_gpui::{tr, tr_count};
 
 use crate::road_paint::{
-    fill, lane_divider, lane_glyph, stroke, ASPHALT, CENTRE_LINE, LANE_LINE, V,
+    bike_glyph_on, fill, lane_divider, lane_glyph, stroke, WindowCanvas, ARROW, ASPHALT,
+    CENTRE_LINE, LANE_LINE, V,
 };
 use crate::selection_actions::{record_edit, refused};
 use crate::side_panel::SidePanelSection;
@@ -105,26 +107,42 @@ fn rows(c: &LaneConfig, left_hand: bool) -> Vec<Row> {
     rows
 }
 
-/// Height of a parking band beside the road, and of a contraflow lane.
+/// Height of a parking band beside the road, of a cycle lane or track, and
+/// of the kerb strip between a track and the road.
 const PARK_H: f32 = 22.0;
-const CONTRA_H: f32 = 16.0;
+const CYCLE_H: f32 = 16.0;
+const KERB_H: f32 = 4.0;
 
 fn parking_band(p: &ParkingSide) -> bool {
     parking_is_physical(&p.kind)
 }
 
+/// A side's cycle lane or track, if it has one drawn beside the lanes.
+fn cycle_band(c: &LaneConfig, side: Side) -> Option<CycleSide> {
+    match side {
+        Side::Left => c.cycle_left,
+        Side::Right => c.cycle_right,
+    }
+    .filter(|cs| matches!(cs.kind, CycleKind::Lane | CycleKind::Track))
+}
+
 /// Space above (`Side::Left`, the way's left) or below the lanes for the
-/// contraflow lane and parking band on that side.
+/// cycle lane or track and parking band on that side.
 fn side_extra(c: &LaneConfig, side: Side) -> f32 {
     let p = if side == Side::Left {
         &c.parking_left
     } else {
         &c.parking_right
     };
-    let contra = c
-        .contraflow
-        .is_some_and(|cf| cf.side == side && cf.kind != ContraflowKind::Shared);
-    contra as u8 as f32 * CONTRA_H + parking_band(p) as u8 as f32 * PARK_H
+    let cycle = cycle_band(c, side).map_or(0.0, |cs| {
+        CYCLE_H
+            + if cs.kind == CycleKind::Track {
+                KERB_H
+            } else {
+                0.0
+            }
+    });
+    cycle + parking_band(p) as u8 as f32 * PARK_H
 }
 
 /// Top of the first lane row.
@@ -143,33 +161,15 @@ fn strip_height(c: &LaneConfig) -> f32 {
         + MARGIN
 }
 
-/// A lane's fill when its tags give it a purpose, or `None` for ordinary
-/// asphalt.
-fn lane_tint(d: &DirLanes, lane: usize) -> Option<u32> {
-    let a = |cat| d.attr(cat, lane);
-    let no_cars = a(Category::Vehicle) == "no";
-    if matches!(a(Category::Cycleway), "lane" | "track")
-        || (no_cars && a(Category::Bicycle) == "designated")
-    {
-        Some(0x4E9B63)
-    } else if a(Category::Bus) == "designated" {
-        Some(0xB5604F)
-    } else if matches!(a(Category::Vehicle), "hov" | "designated") {
-        Some(0x9B7A2F)
-    } else if no_cars {
-        Some(0x7A4C4C)
-    } else {
-        None
-    }
-}
-
 /// A short description of a lane's access tags, for its label in the strip.
 fn lane_label(d: &DirLanes, lane: usize) -> String {
     [
         (Category::Vehicle, "vehicle"),
         (Category::Bicycle, "bicycle"),
         (Category::Cycleway, "cycleway"),
-        (Category::Bus, "bus"),
+        (Category::Bus, "psv"),
+        (Category::BusOnly, "bus"),
+        (Category::Hov, "hov"),
     ]
     .iter()
     .filter_map(|&(cat, name)| {
@@ -229,44 +229,61 @@ fn paint_strip(c: &LaneConfig, left_hand: bool, width: f32, o: Point<Pixels>, wi
     let top = road_top(c);
     let bottom = top + rows.len() as f32 * LANE_H;
     let y = |i: usize| top + i as f32 * LANE_H;
-    // Outer bands, outermost parking, then contraflow next to the lanes.
+    // Outer bands, outermost parking, then the cycle lane or track next to
+    // the lanes (a track behind a kerb strip), as the map draws them.
     for side in [Side::Left, Side::Right] {
-        let (p, cf) = if side == Side::Left {
-            (
-                &c.parking_left,
-                c.contraflow.filter(|cf| cf.side == Side::Left),
-            )
+        let p = if side == Side::Left {
+            &c.parking_left
         } else {
-            (
-                &c.parking_right,
-                c.contraflow.filter(|cf| cf.side == Side::Right),
-            )
+            &c.parking_right
         };
-        let contra = cf.is_some_and(|cf| cf.kind != ContraflowKind::Shared);
         let (inner, dir) = if side == Side::Left {
             (top, -1.0)
         } else {
             (bottom, 1.0)
         };
         let mut edge = inner;
-        if contra {
-            let far = edge + dir * CONTRA_H;
-            let (ya, yb) = (edge.min(far), edge.max(far));
+        let band = |window: &mut Window, a: f32, b: f32, colour: u32| {
+            let (ya, yb) = (a.min(b), a.max(b));
             fill(
                 window,
                 o,
                 &[V(x0, ya), V(x1, ya), V(x1, yb), V(x0, yb)],
-                0x4E9B63,
+                colour,
             );
-            // Against the oneway: pointing at A.
-            lane_glyph(
-                window,
-                o,
-                V(x1 - 20.0, (ya + yb) / 2.0),
-                V(-1.0, 0.0),
-                CONTRA_H + 4.0,
-                &[Arrow::Through],
+            stroke(window, o, &[V(x0, b), V(x1, b)], 1.0, LANE_LINE);
+        };
+        if let Some(cs) = cycle_band(c, side) {
+            if cs.kind == CycleKind::Track {
+                band(window, edge, edge + dir * KERB_H, KERB_STRIP);
+                edge += dir * KERB_H;
+            }
+            let far = edge + dir * CYCLE_H;
+            let colour = if cs.advisory { ASPHALT } else { BIKE_TINT };
+            band(window, edge, far, colour);
+            let cy = (edge + far) / 2.0;
+            // Pointing the way bikes ride: towards B with the node order.
+            let (h, x) = match cs.dir {
+                CycleDir::Backward => (V(-1.0, 0.0), x1 - 24.0),
+                CycleDir::Forward | CycleDir::Both => (V(1.0, 0.0), x0 + 24.0),
+            };
+            bike_glyph_on(
+                &mut WindowCanvas { window, o },
+                V(x, cy),
+                h,
+                CYCLE_H * 0.8,
+                ARROW,
             );
+            if cs.dir != CycleDir::Both {
+                lane_glyph(
+                    window,
+                    o,
+                    V(x, cy).add(h.mul(10.0)),
+                    h,
+                    CYCLE_H,
+                    &[Arrow::Through],
+                );
+            }
             edge = far;
         }
         if parking_band(p) {
@@ -717,7 +734,7 @@ impl MapViewer {
                     .child(small_button(("lanes-add", k), "+", false).on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            let defaults = Category::ALL
+                            let defaults = Category::EDITABLE
                                 .into_iter()
                                 .zip(this.lane_defaults.iter().cloned())
                                 .collect::<Vec<_>>();
@@ -756,7 +773,7 @@ impl MapViewer {
                 .child(small_button(("lanes-add", 2), "+", false).on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        let defaults = Category::ALL
+                        let defaults = Category::EDITABLE
                             .into_iter()
                             .zip(this.lane_defaults.iter().cloned())
                             .collect::<Vec<_>>();
@@ -827,13 +844,15 @@ impl MapViewer {
                             .child(move_button(1, "▶", false, lane + 1 < count)),
                     )
                     .child(div().flex().flex_wrap().gap_1().children(buttons));
-                for (ci, cat) in Category::ALL.into_iter().enumerate() {
+                for (ci, cat) in Category::EDITABLE.into_iter().enumerate() {
                     let now = d.map_or("", |d| d.attr(cat, lane)).to_string();
                     let name = match cat {
                         Category::Bicycle => tr!("panel.lanes.cat_bicycle"),
                         Category::Vehicle => tr!("panel.lanes.cat_vehicle"),
                         Category::Cycleway => tr!("panel.lanes.cat_cycleway"),
                         Category::Bus => tr!("panel.lanes.cat_bus"),
+                        // Not in `EDITABLE`.
+                        Category::BusOnly | Category::Hov => cat.key().into(),
                     };
                     let buttons = cat.values().iter().enumerate().map(|(vi, &value)| {
                         small_button(("lane-attr", ci * 10 + vi), value, now == value)
@@ -1019,7 +1038,7 @@ impl MapViewer {
             .flex_col()
             .gap_1()
             .child(caption(tr!("panel.lanes.defaults")));
-        for (ci, cat) in Category::ALL.into_iter().enumerate() {
+        for (ci, cat) in Category::EDITABLE.into_iter().enumerate() {
             let now = self.lane_defaults[ci].clone();
             let buttons = cat.values().iter().enumerate().map(|(vi, &value)| {
                 small_button(("lane-default", ci * 10 + vi), value, now == value).on_mouse_down(
@@ -1046,6 +1065,8 @@ impl MapViewer {
                         Category::Vehicle => "vehicle".into(),
                         Category::Cycleway => "cycleway".into(),
                         Category::Bus => "psv".into(),
+                        Category::BusOnly => "bus".into(),
+                        Category::Hov => "hov".into(),
                     })))
                     .children(buttons),
             );
@@ -1054,7 +1075,7 @@ impl MapViewer {
             tool(3, tr!("panel.lanes.apply_all"), false).on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    let values = Category::ALL
+                    let values = Category::EDITABLE
                         .into_iter()
                         .zip(this.lane_defaults.iter().cloned())
                         .collect();
@@ -1154,7 +1175,7 @@ mod tests {
         t.insert("oneway:bicycle", "no");
         t.insert("cycleway:right", "lane");
         let c = LaneConfig::read(&t);
-        assert_eq!(strip_height(&c), h0 + PARK_H + CONTRA_H);
+        assert_eq!(strip_height(&c), h0 + PARK_H + CYCLE_H);
         assert_eq!(road_top(&c), MARGIN + PARK_H);
     }
 }

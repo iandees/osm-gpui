@@ -444,27 +444,27 @@ impl PresetIndex {
         geometries: &[Geometry],
         limit: usize,
     ) -> Vec<&Preset> {
-        self.search_preferring_in(translations, query, geometries, &[], limit)
+        self.search_preferring_in(translations, query, geometries, &[], &[], limit)
     }
 
     /// [`Self::search_geometries_in`], except that within each geometry the
     /// matches whose id is in `preferred` come first, in `preferred`'s order
     /// (e.g. the vertex presets the parent ways expect; see
     /// [`Self::expected_vertices`]), so typing "t" on a power line offers the
-    /// tower before anything else with a "t" in its name.
+    /// tower before anything else with a "t" in its name. After those and an
+    /// exact name match, the ids in `frequent` (the presets the user applies
+    /// often, most used first) lead the rest.
     pub fn search_preferring_in(
         &self,
         translations: Option<&PresetTranslations>,
         query: &str,
         geometries: &[Geometry],
         preferred: &[String],
+        frequent: &[String],
         limit: usize,
     ) -> Vec<&Preset> {
-        let rank = |p: &Preset| {
-            preferred
-                .iter()
-                .position(|id| *id == p.id)
-                .unwrap_or(usize::MAX)
+        let position = |ids: &[String], p: &Preset| {
+            ids.iter().position(|id| *id == p.id).unwrap_or(usize::MAX)
         };
         let q = query.to_lowercase();
         let mut out: Vec<&Preset> = Vec::new();
@@ -482,12 +482,12 @@ impl PresetIndex {
                 .collect::<Vec<_>>();
             // Within a geometry, preferred presets lead; then an exact name
             // match ("Building") ranks above longer names that merely contain
-            // the query (stable).
-            if !q.is_empty() || !preferred.is_empty() {
+            // the query; then the frequent ones (stable).
+            if !q.is_empty() || !preferred.is_empty() || !frequent.is_empty() {
                 found.sort_by_key(|p| {
                     let inexact = p.name.to_lowercase() != q
                         && p.display_name(translations).to_lowercase() != q;
-                    (rank(p), inexact)
+                    (position(preferred, p), inexact, position(frequent, p))
                 });
             }
             out.extend(found);

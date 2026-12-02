@@ -9,9 +9,10 @@ use crate::coordinates::{lat_lon_to_mercator, LatLon};
 use crate::ids::NodeId;
 use crate::lanes::LaneConfig;
 use crate::map_lanes::{self, Candidate, LaneWay, LANE_WIDTH_M};
+use crate::map_paths::{self, PathWay, Sidewalks, Streets};
 use crate::osm::OsmData;
 use crate::road_paint::{SvgCanvas, V};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// One case, drawn.
 pub struct CaseRender {
@@ -124,6 +125,9 @@ fn render_case(
     };
 
     let mut candidates = Vec::new();
+    let mut sidewalks = Vec::new();
+    let mut paths = Vec::new();
+    let mut crossing_nodes = HashMap::new();
     let mut centres: Vec<Vec<V>> = Vec::new();
     for w in ways {
         let pts: Option<Vec<(NodeId, V, bool)>> = w
@@ -131,6 +135,9 @@ fn render_case(
             .iter()
             .map(|n| {
                 data.nodes.get(n).map(|node| {
+                    if node.tags.is("highway", "crossing") {
+                        crossing_nodes.insert(*n, map_paths::markings(&node.tags));
+                    }
                     (
                         *n,
                         project(node.lat_lon()),
@@ -144,9 +151,19 @@ fn render_case(
             continue;
         };
         centres.push(pts.iter().map(|p| p.1).collect());
+        if let Some(style) = map_paths::read_path(&w.tags) {
+            paths.push(PathWay {
+                nodes: pts.iter().map(|p| p.0).collect(),
+                centre: pts.iter().map(|p| p.1).collect(),
+                style,
+            });
+            continue;
+        }
         if !map_lanes::is_candidate(&w.tags) {
             continue;
         }
+        let sw = Sidewalks::read(&w.tags);
+        sidewalks.push(sw);
         candidates.push(Candidate {
             way: LaneWay {
                 nodes: pts.iter().map(|p| p.0).collect(),
@@ -159,11 +176,23 @@ fn render_case(
                     .map(|(i, _)| i)
                     .collect(),
             },
-            explicit: map_lanes::has_lane_tags(&w.tags),
+            explicit: map_lanes::has_lane_tags(&w.tags) || sw.any(),
             key: map_lanes::candidate_key(&w.tags),
         });
     }
-    let selected = map_lanes::select_ways(candidates);
+    let keep = map_lanes::selected(&candidates);
+    let sidewalks: Vec<Sidewalks> = sidewalks
+        .into_iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(s, _)| s)
+        .collect();
+    let selected: Vec<LaneWay> = candidates
+        .into_iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(c, _)| c.way)
+        .collect();
     let widest_m = selected
         .iter()
         .map(|w| {
@@ -175,7 +204,17 @@ fn render_case(
         .fold(LANE_WIDTH_M, f32::max);
     let mut canvas = SvgCanvas::default();
     canvas.tint_stages = opts.tint_stages;
-    let drawn = map_lanes::paint_all_on(&mut canvas, &selected, false, px_per_m);
+    let streets = Streets {
+        roads: &selected,
+        sidewalks: &sidewalks,
+        paths: &paths,
+        crossing_nodes: &crossing_nodes,
+        left_hand: false,
+        px_per_m,
+    };
+    let mut drawn = map_paths::paint_under(&mut canvas, &streets);
+    drawn += map_lanes::paint_all_on(&mut canvas, &selected, false, px_per_m);
+    drawn += map_paths::paint_over(&mut canvas, &streets);
     if drawn == 0 {
         problems.push("nothing drawn".into());
     }

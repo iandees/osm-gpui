@@ -112,7 +112,11 @@ pub fn lane_glyph(
 
 /// [`lane_glyph`] on any [`Canvas`].
 pub fn lane_glyph_on(c: &mut dyn Canvas, base: V, h: V, len: f32, arrows: &[Arrow]) {
-    let w = (len / 9.0).max(1.4);
+    lane_glyph_sized_on(c, base, h, len, (len / 9.0).max(1.4), arrows);
+}
+
+/// [`lane_glyph_on`] with stems `w` px wide.
+pub fn lane_glyph_sized_on(c: &mut dyn Canvas, base: V, h: V, len: f32, w: f32, arrows: &[Arrow]) {
     let head = len * 0.3;
     if arrows.is_empty() {
         // `none`: a short bar.
@@ -144,6 +148,38 @@ pub fn lane_glyph_on(c: &mut dyn Canvas, base: V, h: V, len: f32, arrows: &[Arro
             }
         }
     }
+}
+
+/// A bicycle as painted on a cycle lane: seen from the side, standing
+/// upright for a rider going along `h` (so its wheels sit side by side across
+/// the lane), `w` px across and about `0.65 w` along, centred on `at`.
+pub fn bike_glyph_on(c: &mut dyn Canvas, at: V, h: V, w: f32, colour: u32) {
+    // Local coordinates in units of `w`: x to the rider's right, y ahead.
+    let right = V(-h.1, h.0);
+    let p = |x: f32, y: f32| at.add(right.mul(x * w)).add(h.mul(y * w));
+    let lw = (w / 14.0).max(0.8);
+    let r = 0.2;
+    for cx in [-0.28f32, 0.28] {
+        let mut ring: Vec<V> = (0..=12)
+            .map(|k| {
+                let a = k as f32 / 12.0 * std::f32::consts::TAU;
+                p(cx + r * a.cos(), -0.12 + r * a.sin())
+            })
+            .collect();
+        ring.push(ring[1]);
+        c.stroke(&ring, lw, colour);
+    }
+    let (rear, crank, seat, head, front) = (
+        p(-0.28, -0.12),
+        p(-0.02, -0.12),
+        p(-0.12, 0.18),
+        p(0.18, 0.18),
+        p(0.28, -0.12),
+    );
+    c.stroke(&[rear, crank, seat, rear], lw, colour);
+    c.stroke(&[seat, head, crank], lw, colour);
+    c.stroke(&[front, head, p(0.14, 0.3)], lw, colour);
+    c.stroke(&[p(-0.2, 0.22), p(-0.06, 0.22)], lw, colour);
 }
 
 /// Somewhere to draw filled polygons and polylines, in canvas pixels: the
@@ -190,6 +226,7 @@ pub const STAGE_TINTS: &[(&str, u32)] = &[
     ("taper", 0x3A78C9),
     ("patch", 0xC9883A),
     ("junction", 0xC94F7A),
+    ("island", 0x2F9EA8),
     ("fillet", 0x2E9E6B),
     ("circle", 0x9A4FC0),
 ];

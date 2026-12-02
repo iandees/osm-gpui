@@ -574,6 +574,182 @@
   <node id="815" version="1" lat="45.0784405" lon="-93.1492222"></node>
   <node id="816" version="1" lat="45.0776321" lon="-93.1480768"></node>
   <node id="817" version="1" lat="45.0794107" lon="-93.1480768"><tag k="fixture:case" v="M18"/><tag k="fixture:centre" v="45.0784405,-93.1480768"/><tag k="fixture:title" v="bike lane on a 90 degree bend (cycleway:right=lane)"/><tag k="name" v="M18 bike lane on a 90 degree bend (cycleway:right=lane)"/><tag k="tourism" v="information"/></node>
+  <node id="819" version="1" lat="45.0762846" lon="-93.2000000"></node>
+  <node id="820" version="1" lat="45.0761651" lon="-93.1998867"></node>
+  <node id="821" version="1" lat="45.0762127" lon="-93.2000204"></node>
+  <node id="822" version="1" lat="45.0753809" lon="-93.1997798"></node>
+  <node id="823" version="1" lat="45.0758399" lon="-93.1997862"></node>
+  <node id="824" version="1" lat="45.0759720" lon="-93.1998040"></node>
+  <node id="825" version="1" lat="45.0760977" lon="-93.1998320"></node>
+  <node id="826" version="1" lat="45.0760995" lon="-93.2000178"></node>
+  <node id="827" version="1" lat="45.0759495" lon="-93.2000089"></node>
+  <node id="828" version="1" lat="45.0756854" lon="-93.2000102"></node>
+  <node id="829" version="1" lat="45.0754698" lon="-93.2000102"></node>
+  <node id="830" version="1" lat="45.0763493" lon="-93.2000165"></node>
+  <node id="831" version="1" lat="45.0765316" lon="-93.2000204"></node>
+  <node id="832" version="1" lat="45.0769502" lon="-93.2000280"></node>
+  <node id="833" version="1" lat="45.0772143" lon="-93.2000267"></node>
+  <node id="834" version="1" lat="45.0757124" lon="-93.1987274"></node>
+  <node id="835" version="1" lat="45.0758229" lon="-93.1990188"></node>
+  <node id="836" version="1" lat="45.0761328" lon="-93.1998066"></node>
+  <node id="837" version="1" lat="45.0764238" lon="-93.2005498"></node>
+  <node id="838" version="1" lat="45.0767122" lon="-93.2012726"></node>
+  <node id="839" version="1" lat="45.0772548" lon="-93.2000000"><tag k="fixture:case" v="N01"/><tag k="fixture:centre" v="45.0762846,-93.2000000"/><tag k="fixture:title" v="Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing"/><tag k="name" v="N01 Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing"/><tag k="tourism" v="information"/></node>
+  <node id="844" version="1" lat="45.0762846" lon="-93.1980911"></node>
+  <node id="845" version="1" lat="45.0762846" lon="-93.1969457"></node>
+  <node id="846" version="1" lat="45.0762846" lon="-93.1958003"></node>
+  <node id="847" version="1" lat="45.0772548" lon="-93.1969457"><tag k="fixture:case" v="N02"/><tag k="fixture:centre" v="45.0762846,-93.1969457"/><tag k="fixture:title" v="Minneapolis SE Oak St: 2+2 -&gt; 2+2 with left;through|right, centre line stays put"/><tag k="name" v="N02 Minneapolis SE Oak St: 2+2 -&gt; 2+2 with left;through|right, centre line stays put"/><tag k="tourism" v="information"/></node>
+  <node id="850" version="1" lat="45.0741286" lon="-93.2011454"></node>
+  <node id="851" version="1" lat="45.0741286" lon="-93.1988546"></node>
+  <node id="852" version="1" lat="45.0750988" lon="-93.2000000"><tag k="fixture:case" v="P01"/><tag k="fixture:centre" v="45.0741286,-93.2000000"/><tag k="fixture:title" v="sidewalk=both on a 1+1 residential: grey strips either side"/><tag k="name" v="P01 sidewalk=both on a 1+1 residential: grey strips either side"/><tag k="tourism" v="information"/></node>
+  <node id="854" version="1" lat="45.0741286" lon="-93.1980911"></node>
+  <node id="855" version="1" lat="45.0741286" lon="-93.1958003"></node>
+  <node id="856" version="1" lat="45.0750988" lon="-93.1969457"><tag k="fixture:case" v="P02"/><tag k="fixture:centre" v="45.0741286,-93.1969457"/><tag k="fixture:title" v="2+2 with sidewalk:right=yes, sidewalk:right:width=4: a wide strip on the south side only"/><tag k="name" v="P02 2+2 with sidewalk:right=yes, sidewalk:right:width=4: a wide strip on the south side only"/><tag k="tourism" v="information"/></node>
+  <node id="858" version="1" lat="45.0741286" lon="-93.1938914"></node>
+  <node id="859" version="1" lat="45.0741286" lon="-93.1950368"></node>
+  <node id="860" version="1" lat="45.0733202" lon="-93.1938914"></node>
+  <node id="861" version="1" lat="45.0750988" lon="-93.1938914"><tag k="fixture:case" v="P03"/><tag k="fixture:centre" v="45.0741286,-93.1938914"/><tag k="fixture:title" v="sidewalk=both on a 90 degree bend: strips follow the curve"/><tag k="name" v="P03 sidewalk=both on a 90 degree bend: strips follow the curve"/><tag k="tourism" v="information"/></node>
+  <node id="863" version="1" lat="45.0741286" lon="-93.1908371"></node>
+  <node id="864" version="1" lat="45.0741286" lon="-93.1919825"></node>
+  <node id="865" version="1" lat="45.0741286" lon="-93.1896917"></node>
+  <node id="866" version="1" lat="45.0733202" lon="-93.1908371"></node>
+  <node id="867" version="1" lat="45.0750988" lon="-93.1908371"><tag k="fixture:case" v="P04"/><tag k="fixture:centre" v="45.0741286,-93.1908371"/><tag k="fixture:title" v="T: both roads sidewalk=both, rounded corners cut the sidewalk"/><tag k="name" v="P04 T: both roads sidewalk=both, rounded corners cut the sidewalk"/><tag k="tourism" v="information"/></node>
+  <node id="870" version="1" lat="45.0741286" lon="-93.1877828"></node>
+  <node id="871" version="1" lat="45.0741286" lon="-93.1889281"></node>
+  <node id="872" version="1" lat="45.0741286" lon="-93.1866374"></node>
+  <node id="873" version="1" lat="45.0733202" lon="-93.1877828"></node>
+  <node id="874" version="1" lat="45.0749371" lon="-93.1877828"></node>
+  <node id="875" version="1" lat="45.0750988" lon="-93.1877828"><tag k="fixture:case" v="P05"/><tag k="fixture:centre" v="45.0741286,-93.1877828"/><tag k="fixture:title" v="crossroads: 2+2 and 1+1, both sidewalk=both"/><tag k="name" v="P05 crossroads: 2+2 and 1+1, both sidewalk=both"/><tag k="tourism" v="information"/></node>
+  <node id="878" version="1" lat="45.0741286" lon="-93.1847285"><tag k="highway" v="crossing"/></node>
+  <node id="879" version="1" lat="45.0741286" lon="-93.1858738"></node>
+  <node id="880" version="1" lat="45.0741286" lon="-93.1835831"></node>
+  <node id="881" version="1" lat="45.0741960" lon="-93.1858738"></node>
+  <node id="882" version="1" lat="45.0741960" lon="-93.1847285"></node>
+  <node id="883" version="1" lat="45.0741960" lon="-93.1835831"></node>
+  <node id="884" version="1" lat="45.0740613" lon="-93.1858738"></node>
+  <node id="885" version="1" lat="45.0740613" lon="-93.1847285"></node>
+  <node id="886" version="1" lat="45.0740613" lon="-93.1835831"></node>
+  <node id="887" version="1" lat="45.0750988" lon="-93.1847285"><tag k="fixture:case" v="P06"/><tag k="fixture:centre" v="45.0741286,-93.1847285"/><tag k="fixture:title" v="separate sidewalks and a zebra crossing way (crossing:markings=zebra)"/><tag k="name" v="P06 separate sidewalks and a zebra crossing way (crossing:markings=zebra)"/><tag k="tourism" v="information"/></node>
+  <node id="892" version="1" lat="45.0741286" lon="-93.1816742"><tag k="highway" v="crossing"/></node>
+  <node id="893" version="1" lat="45.0741286" lon="-93.1828195"></node>
+  <node id="894" version="1" lat="45.0741286" lon="-93.1805288"></node>
+  <node id="895" version="1" lat="45.0741960" lon="-93.1828195"></node>
+  <node id="896" version="1" lat="45.0741960" lon="-93.1816742"></node>
+  <node id="897" version="1" lat="45.0741960" lon="-93.1805288"></node>
+  <node id="898" version="1" lat="45.0740613" lon="-93.1828195"></node>
+  <node id="899" version="1" lat="45.0740613" lon="-93.1816742"></node>
+  <node id="900" version="1" lat="45.0740613" lon="-93.1805288"></node>
+  <node id="901" version="1" lat="45.0750988" lon="-93.1816742"><tag k="fixture:case" v="P07"/><tag k="fixture:centre" v="45.0741286,-93.1816742"/><tag k="fixture:title" v="crossing way with crossing:markings=lines: two edge lines"/><tag k="name" v="P07 crossing way with crossing:markings=lines: two edge lines"/><tag k="tourism" v="information"/></node>
+  <node id="906" version="1" lat="45.0741286" lon="-93.1786199"><tag k="highway" v="crossing"/></node>
+  <node id="907" version="1" lat="45.0741286" lon="-93.1797652"></node>
+  <node id="908" version="1" lat="45.0741286" lon="-93.1774745"></node>
+  <node id="909" version="1" lat="45.0741960" lon="-93.1797652"></node>
+  <node id="910" version="1" lat="45.0741960" lon="-93.1786199"></node>
+  <node id="911" version="1" lat="45.0741960" lon="-93.1774745"></node>
+  <node id="912" version="1" lat="45.0740613" lon="-93.1797652"></node>
+  <node id="913" version="1" lat="45.0740613" lon="-93.1786199"></node>
+  <node id="914" version="1" lat="45.0740613" lon="-93.1774745"></node>
+  <node id="915" version="1" lat="45.0750988" lon="-93.1786199"><tag k="fixture:case" v="P08"/><tag k="fixture:centre" v="45.0741286,-93.1786199"/><tag k="fixture:title" v="crossing way with crossing:markings=ladder: edge lines and bars"/><tag k="name" v="P08 crossing way with crossing:markings=ladder: edge lines and bars"/><tag k="tourism" v="information"/></node>
+  <node id="920" version="1" lat="45.0741286" lon="-93.1755656"><tag k="highway" v="crossing"/><tag k="crossing" v="traffic_signals"/></node>
+  <node id="921" version="1" lat="45.0741286" lon="-93.1767109"></node>
+  <node id="922" version="1" lat="45.0741286" lon="-93.1744202"></node>
+  <node id="923" version="1" lat="45.0741691" lon="-93.1767109"></node>
+  <node id="924" version="1" lat="45.0741691" lon="-93.1755656"></node>
+  <node id="925" version="1" lat="45.0741691" lon="-93.1744202"></node>
+  <node id="926" version="1" lat="45.0740882" lon="-93.1767109"></node>
+  <node id="927" version="1" lat="45.0740882" lon="-93.1755656"></node>
+  <node id="928" version="1" lat="45.0740882" lon="-93.1744202"></node>
+  <node id="929" version="1" lat="45.0750988" lon="-93.1755656"><tag k="fixture:case" v="P09"/><tag k="fixture:centre" v="45.0741286,-93.1755656"/><tag k="fixture:title" v="crossing=traffic_signals on the node only: lines"/><tag k="name" v="P09 crossing=traffic_signals on the node only: lines"/><tag k="tourism" v="information"/></node>
+  <node id="934" version="1" lat="45.0741286" lon="-93.1725113"><tag k="highway" v="crossing"/><tag k="crossing" v="unmarked"/></node>
+  <node id="935" version="1" lat="45.0741286" lon="-93.1736566"></node>
+  <node id="936" version="1" lat="45.0741286" lon="-93.1713659"></node>
+  <node id="937" version="1" lat="45.0741691" lon="-93.1736566"></node>
+  <node id="938" version="1" lat="45.0741691" lon="-93.1725113"></node>
+  <node id="939" version="1" lat="45.0741691" lon="-93.1713659"></node>
+  <node id="940" version="1" lat="45.0740882" lon="-93.1736566"></node>
+  <node id="941" version="1" lat="45.0740882" lon="-93.1725113"></node>
+  <node id="942" version="1" lat="45.0740882" lon="-93.1713659"></node>
+  <node id="943" version="1" lat="45.0750988" lon="-93.1725113"><tag k="fixture:case" v="P10"/><tag k="fixture:centre" v="45.0741286,-93.1725113"/><tag k="fixture:title" v="crossing=unmarked: sidewalks and the crossing's ends, nothing on the road"/><tag k="name" v="P10 crossing=unmarked: sidewalks and the crossing's ends, nothing on the road"/><tag k="tourism" v="information"/></node>
+  <node id="948" version="1" lat="45.0741286" lon="-93.1694570"><tag k="highway" v="crossing"/></node>
+  <node id="949" version="1" lat="45.0741286" lon="-93.1706023"></node>
+  <node id="950" version="1" lat="45.0741286" lon="-93.1683116"></node>
+  <node id="951" version="1" lat="45.0741691" lon="-93.1706023"></node>
+  <node id="952" version="1" lat="45.0741691" lon="-93.1694570"></node>
+  <node id="953" version="1" lat="45.0741691" lon="-93.1683116"></node>
+  <node id="954" version="1" lat="45.0740882" lon="-93.1706023"></node>
+  <node id="955" version="1" lat="45.0740882" lon="-93.1694570"></node>
+  <node id="956" version="1" lat="45.0740882" lon="-93.1683116"></node>
+  <node id="957" version="1" lat="45.0750988" lon="-93.1694570"><tag k="fixture:case" v="P11"/><tag k="fixture:centre" v="45.0741286,-93.1694570"/><tag k="fixture:title" v="crossing:markings=surface: a coloured crosswalk"/><tag k="name" v="P11 crossing:markings=surface: a coloured crosswalk"/><tag k="tourism" v="information"/></node>
+  <node id="962" version="1" lat="45.0741286" lon="-93.1664026"><tag k="highway" v="crossing"/><tag k="crossing:markings" v="zebra"/></node>
+  <node id="963" version="1" lat="45.0741286" lon="-93.1675480"></node>
+  <node id="964" version="1" lat="45.0741286" lon="-93.1652573"></node>
+  <node id="965" version="1" lat="45.0750988" lon="-93.1664026"><tag k="fixture:case" v="P12"/><tag k="fixture:centre" v="45.0741286,-93.1664026"/><tag k="fixture:title" v="crossing node on a 2+2 road with no footway: zebra across the road"/><tag k="name" v="P12 crossing node on a 2+2 road with no footway: zebra across the road"/><tag k="tourism" v="information"/></node>
+  <node id="967" version="1" lat="45.0741286" lon="-93.1633483"><tag k="highway" v="crossing"/></node>
+  <node id="968" version="1" lat="45.0741286" lon="-93.1644937"></node>
+  <node id="969" version="1" lat="45.0741286" lon="-93.1622030"></node>
+  <node id="970" version="1" lat="45.0741691" lon="-93.1644937"></node>
+  <node id="971" version="1" lat="45.0741691" lon="-93.1633483"></node>
+  <node id="972" version="1" lat="45.0741691" lon="-93.1622030"></node>
+  <node id="973" version="1" lat="45.0740882" lon="-93.1644937"></node>
+  <node id="974" version="1" lat="45.0740882" lon="-93.1633483"></node>
+  <node id="975" version="1" lat="45.0740882" lon="-93.1622030"></node>
+  <node id="976" version="1" lat="45.0750988" lon="-93.1633483"><tag k="fixture:case" v="P13"/><tag k="fixture:centre" v="45.0741286,-93.1633483"/><tag k="fixture:title" v="plain footway (no crossing tag) through a crossing node: zebra on the road only"/><tag k="name" v="P13 plain footway (no crossing tag) through a crossing node: zebra on the road only"/><tag k="tourism" v="information"/></node>
+  <node id="981" version="1" lat="45.0741286" lon="-93.1602940"><tag k="highway" v="crossing"/></node>
+  <node id="982" version="1" lat="45.0741286" lon="-93.1614394"></node>
+  <node id="983" version="1" lat="45.0741286" lon="-93.1591487"></node>
+  <node id="984" version="1" lat="45.0741736" lon="-93.1614394"></node>
+  <node id="985" version="1" lat="45.0741736" lon="-93.1602940"></node>
+  <node id="986" version="1" lat="45.0741736" lon="-93.1591487"></node>
+  <node id="987" version="1" lat="45.0740837" lon="-93.1614394"></node>
+  <node id="988" version="1" lat="45.0740837" lon="-93.1602940"></node>
+  <node id="989" version="1" lat="45.0740837" lon="-93.1591487"></node>
+  <node id="990" version="1" lat="45.0750988" lon="-93.1602940"><tag k="fixture:case" v="P14"/><tag k="fixture:centre" v="45.0741286,-93.1602940"/><tag k="fixture:title" v="cycleway crossing (cycleway=crossing, crossing:markings=dashes): dashed edges"/><tag k="name" v="P14 cycleway crossing (cycleway=crossing, crossing:markings=dashes): dashed edges"/><tag k="tourism" v="information"/></node>
+  <node id="995" version="1" lat="45.0741286" lon="-93.1572397"><tag k="highway" v="crossing"/></node>
+  <node id="996" version="1" lat="45.0741286" lon="-93.1583851"></node>
+  <node id="997" version="1" lat="45.0741286" lon="-93.1560944"></node>
+  <node id="998" version="1" lat="45.0740747" lon="-93.1572397"></node>
+  <node id="999" version="1" lat="45.0741825" lon="-93.1572397"></node>
+  <node id="1000" version="1" lat="45.0750988" lon="-93.1572397"><tag k="fixture:case" v="P15"/><tag k="fixture:centre" v="45.0741286,-93.1572397"/><tag k="fixture:title" v="footway crossing a highway=service road (no lanes drawn): marked along the whole way"/><tag k="name" v="P15 footway crossing a highway=service road (no lanes drawn): marked along the whole way"/><tag k="tourism" v="information"/></node>
+  <node id="1003" version="1" lat="45.0741286" lon="-93.1541854"></node>
+  <node id="1004" version="1" lat="45.0741286" lon="-93.1553308"></node>
+  <node id="1005" version="1" lat="45.0741286" lon="-93.1530401"></node>
+  <node id="1006" version="1" lat="45.0749371" lon="-93.1541854"></node>
+  <node id="1007" version="1" lat="45.0733202" lon="-93.1541854"></node>
+  <node id="1008" version="1" lat="45.0746676" lon="-93.1536764"></node>
+  <node id="1009" version="1" lat="45.0741286" lon="-93.1536764"></node>
+  <node id="1010" version="1" lat="45.0741286" lon="-93.1546945"></node>
+  <node id="1011" version="1" lat="45.0745778" lon="-93.1549490"></node>
+  <node id="1012" version="1" lat="45.0748473" lon="-93.1544400"></node>
+  <node id="1013" version="1" lat="45.0750988" lon="-93.1541854"><tag k="fixture:case" v="P16"/><tag k="fixture:centre" v="45.0741286,-93.1541854"/><tag k="fixture:title" v="path network: footway, asphalt path, unpaved path, cycleway, steps, 6 m pedestrian street"/><tag k="name" v="P16 path network: footway, asphalt path, unpaved path, cycleway, steps, 6 m pedestrian street"/><tag k="tourism" v="information"/></node>
+  <node id="1020" version="1" lat="45.0741286" lon="-93.1511311"></node>
+  <node id="1021" version="1" lat="45.0741286" lon="-93.1522765"></node>
+  <node id="1022" version="1" lat="45.0741286" lon="-93.1499858"></node>
+  <node id="1023" version="1" lat="45.0733202" lon="-93.1511311"></node>
+  <node id="1024" version="1" lat="45.0740208" lon="-93.1511311"></node>
+  <node id="1025" version="1" lat="45.0742364" lon="-93.1511311"></node>
+  <node id="1026" version="1" lat="45.0749371" lon="-93.1511311"></node>
+  <node id="1027" version="1" lat="45.0750988" lon="-93.1511311"><tag k="fixture:case" v="P17"/><tag k="fixture:centre" v="45.0741286,-93.1511311"/><tag k="fixture:title" v="footbridge (bridge=yes) over a 2+2 road: drawn over the asphalt"/><tag k="name" v="P17 footbridge (bridge=yes) over a 2+2 road: drawn over the asphalt"/><tag k="tourism" v="information"/></node>
+  <node id="1032" version="1" lat="45.0741286" lon="-93.1480768"></node>
+  <node id="1033" version="1" lat="45.0741286" lon="-93.1492222"></node>
+  <node id="1034" version="1" lat="45.0741286" lon="-93.1469315"></node>
+  <node id="1035" version="1" lat="45.0733202" lon="-93.1480768"></node>
+  <node id="1036" version="1" lat="45.0741286" lon="-93.1482295"><tag k="highway" v="crossing"/></node>
+  <node id="1037" version="1" lat="45.0740208" lon="-93.1480768"><tag k="highway" v="crossing"/></node>
+  <node id="1038" version="1" lat="45.0741691" lon="-93.1492222"></node>
+  <node id="1039" version="1" lat="45.0741691" lon="-93.1482295"></node>
+  <node id="1040" version="1" lat="45.0741691" lon="-93.1469315"></node>
+  <node id="1041" version="1" lat="45.0740882" lon="-93.1492222"></node>
+  <node id="1042" version="1" lat="45.0740882" lon="-93.1482295"></node>
+  <node id="1043" version="1" lat="45.0740882" lon="-93.1481659"></node>
+  <node id="1044" version="1" lat="45.0740658" lon="-93.1481341"></node>
+  <node id="1045" version="1" lat="45.0740208" lon="-93.1481341"></node>
+  <node id="1046" version="1" lat="45.0733202" lon="-93.1481341"></node>
+  <node id="1047" version="1" lat="45.0740882" lon="-93.1469315"></node>
+  <node id="1048" version="1" lat="45.0740882" lon="-93.1479877"></node>
+  <node id="1049" version="1" lat="45.0740658" lon="-93.1480196"></node>
+  <node id="1050" version="1" lat="45.0740208" lon="-93.1480196"></node>
+  <node id="1051" version="1" lat="45.0733202" lon="-93.1480196"></node>
+  <node id="1052" version="1" lat="45.0750988" lon="-93.1480768"><tag k="fixture:case" v="P18"/><tag k="fixture:centre" v="45.0741286,-93.1480768"/><tag k="fixture:title" v="corner: separate sidewalks round a T, crossings over both roads"/><tag k="name" v="P18 corner: separate sidewalks round a T, crossings over both roads"/><tag k="tourism" v="information"/></node>
   <way id="4" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="A01"/></way>
   <way id="8" version="1"><nd ref="5"/><nd ref="6"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="A02"/></way>
   <way id="12" version="1"><nd ref="9"/><nd ref="10"/><tag k="highway" v="primary"/><tag k="lanes" v="3"/><tag k="lanes:forward" v="2"/><tag k="lanes:backward" v="1"/><tag k="fixture:case" v="A03"/></way>
@@ -819,4 +995,69 @@
   <way id="812" version="1"><nd ref="808"/><nd ref="807"/><nd ref="809"/><tag k="highway" v="secondary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="parking:both" v="lane"/><tag k="parking:both:orientation" v="parallel"/><tag k="fixture:case" v="M17"/></way>
   <way id="813" version="1"><nd ref="807"/><nd ref="810"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="M17"/></way>
   <way id="818" version="1"><nd ref="815"/><nd ref="814"/><nd ref="816"/><tag k="highway" v="secondary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="cycleway:right" v="lane"/><tag k="fixture:case" v="M18"/></way>
+  <way id="840" version="1"><nd ref="822"/><nd ref="823"/><nd ref="824"/><nd ref="825"/><nd ref="820"/><nd ref="819"/><tag k="highway" v="service"/><tag k="lanes" v="1"/><tag k="oneway" v="yes"/><tag k="name" v="Southeast 29th Avenue"/><tag k="fixture:case" v="N01"/></way>
+  <way id="841" version="1"><nd ref="819"/><nd ref="821"/><nd ref="826"/><nd ref="827"/><nd ref="828"/><nd ref="829"/><tag k="highway" v="service"/><tag k="lanes" v="1"/><tag k="oneway" v="yes"/><tag k="name" v="Southeast 29th Avenue"/><tag k="fixture:case" v="N01"/></way>
+  <way id="842" version="1"><nd ref="819"/><nd ref="830"/><nd ref="831"/><nd ref="832"/><nd ref="833"/><tag k="highway" v="service"/><tag k="lanes" v="2"/><tag k="oneway" v="no"/><tag k="fixture:case" v="N01"/></way>
+  <way id="843" version="1"><nd ref="834"/><nd ref="835"/><nd ref="836"/><nd ref="820"/><nd ref="821"/><nd ref="837"/><nd ref="838"/><tag k="highway" v="service"/><tag k="lanes" v="2"/><tag k="name" v="University of Minnesota Transitway"/><tag k="fixture:case" v="N01"/></way>
+  <way id="848" version="1"><nd ref="844"/><nd ref="845"/><tag k="highway" v="tertiary"/><tag k="lanes" v="4"/><tag k="oneway" v="no"/><tag k="name" v="Southeast Oak Street"/><tag k="fixture:case" v="N02"/></way>
+  <way id="849" version="1"><nd ref="845"/><nd ref="846"/><tag k="highway" v="tertiary"/><tag k="lanes" v="4"/><tag k="lanes:forward" v="2"/><tag k="lanes:backward" v="2"/><tag k="oneway" v="no"/><tag k="turn:lanes:forward" v="left;through|right"/><tag k="name" v="Southeast Oak Street"/><tag k="fixture:case" v="N02"/></way>
+  <way id="853" version="1"><nd ref="850"/><nd ref="851"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="sidewalk" v="both"/><tag k="fixture:case" v="P01"/></way>
+  <way id="857" version="1"><nd ref="854"/><nd ref="855"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="sidewalk:right" v="yes"/><tag k="sidewalk:right:width" v="4"/><tag k="fixture:case" v="P02"/></way>
+  <way id="862" version="1"><nd ref="859"/><nd ref="858"/><nd ref="860"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="sidewalk" v="both"/><tag k="fixture:case" v="P03"/></way>
+  <way id="868" version="1"><nd ref="864"/><nd ref="863"/><nd ref="865"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="both"/><tag k="fixture:case" v="P04"/></way>
+  <way id="869" version="1"><nd ref="863"/><nd ref="866"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="sidewalk" v="both"/><tag k="fixture:case" v="P04"/></way>
+  <way id="876" version="1"><nd ref="871"/><nd ref="870"/><nd ref="872"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="sidewalk" v="both"/><tag k="fixture:case" v="P05"/></way>
+  <way id="877" version="1"><nd ref="873"/><nd ref="870"/><nd ref="874"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Cross St"/><tag k="sidewalk" v="both"/><tag k="fixture:case" v="P05"/></way>
+  <way id="888" version="1"><nd ref="879"/><nd ref="878"/><nd ref="880"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P06"/></way>
+  <way id="889" version="1"><nd ref="881"/><nd ref="882"/><nd ref="883"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P06"/></way>
+  <way id="890" version="1"><nd ref="884"/><nd ref="885"/><nd ref="886"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P06"/></way>
+  <way id="891" version="1"><nd ref="885"/><nd ref="878"/><nd ref="882"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="zebra"/><tag k="fixture:case" v="P06"/></way>
+  <way id="902" version="1"><nd ref="893"/><nd ref="892"/><nd ref="894"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P07"/></way>
+  <way id="903" version="1"><nd ref="895"/><nd ref="896"/><nd ref="897"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P07"/></way>
+  <way id="904" version="1"><nd ref="898"/><nd ref="899"/><nd ref="900"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P07"/></way>
+  <way id="905" version="1"><nd ref="899"/><nd ref="892"/><nd ref="896"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="lines"/><tag k="fixture:case" v="P07"/></way>
+  <way id="916" version="1"><nd ref="907"/><nd ref="906"/><nd ref="908"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P08"/></way>
+  <way id="917" version="1"><nd ref="909"/><nd ref="910"/><nd ref="911"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P08"/></way>
+  <way id="918" version="1"><nd ref="912"/><nd ref="913"/><nd ref="914"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P08"/></way>
+  <way id="919" version="1"><nd ref="913"/><nd ref="906"/><nd ref="910"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="ladder"/><tag k="fixture:case" v="P08"/></way>
+  <way id="930" version="1"><nd ref="921"/><nd ref="920"/><nd ref="922"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P09"/></way>
+  <way id="931" version="1"><nd ref="923"/><nd ref="924"/><nd ref="925"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P09"/></way>
+  <way id="932" version="1"><nd ref="926"/><nd ref="927"/><nd ref="928"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P09"/></way>
+  <way id="933" version="1"><nd ref="927"/><nd ref="920"/><nd ref="924"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="fixture:case" v="P09"/></way>
+  <way id="944" version="1"><nd ref="935"/><nd ref="934"/><nd ref="936"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P10"/></way>
+  <way id="945" version="1"><nd ref="937"/><nd ref="938"/><nd ref="939"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P10"/></way>
+  <way id="946" version="1"><nd ref="940"/><nd ref="941"/><nd ref="942"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P10"/></way>
+  <way id="947" version="1"><nd ref="941"/><nd ref="934"/><nd ref="938"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="fixture:case" v="P10"/></way>
+  <way id="958" version="1"><nd ref="949"/><nd ref="948"/><nd ref="950"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P11"/></way>
+  <way id="959" version="1"><nd ref="951"/><nd ref="952"/><nd ref="953"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P11"/></way>
+  <way id="960" version="1"><nd ref="954"/><nd ref="955"/><nd ref="956"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P11"/></way>
+  <way id="961" version="1"><nd ref="955"/><nd ref="948"/><nd ref="952"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="surface"/><tag k="fixture:case" v="P11"/></way>
+  <way id="966" version="1"><nd ref="963"/><nd ref="962"/><nd ref="964"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="P12"/></way>
+  <way id="977" version="1"><nd ref="968"/><nd ref="967"/><nd ref="969"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P13"/></way>
+  <way id="978" version="1"><nd ref="970"/><nd ref="971"/><nd ref="972"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P13"/></way>
+  <way id="979" version="1"><nd ref="973"/><nd ref="974"/><nd ref="975"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P13"/></way>
+  <way id="980" version="1"><nd ref="974"/><nd ref="967"/><nd ref="971"/><tag k="highway" v="footway"/><tag k="fixture:case" v="P13"/></way>
+  <way id="991" version="1"><nd ref="982"/><nd ref="981"/><nd ref="983"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P14"/></way>
+  <way id="992" version="1"><nd ref="984"/><nd ref="985"/><nd ref="986"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P14"/></way>
+  <way id="993" version="1"><nd ref="987"/><nd ref="988"/><nd ref="989"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P14"/></way>
+  <way id="994" version="1"><nd ref="988"/><nd ref="981"/><nd ref="985"/><tag k="highway" v="cycleway"/><tag k="cycleway" v="crossing"/><tag k="crossing:markings" v="dashes"/><tag k="fixture:case" v="P14"/></way>
+  <way id="1001" version="1"><nd ref="996"/><nd ref="995"/><nd ref="997"/><tag k="highway" v="service"/><tag k="fixture:case" v="P15"/></way>
+  <way id="1002" version="1"><nd ref="998"/><nd ref="995"/><nd ref="999"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="zebra"/><tag k="fixture:case" v="P15"/></way>
+  <way id="1014" version="1"><nd ref="1004"/><nd ref="1003"/><tag k="highway" v="pedestrian"/><tag k="width" v="6"/><tag k="fixture:case" v="P16"/></way>
+  <way id="1015" version="1"><nd ref="1003"/><nd ref="1005"/><tag k="highway" v="footway"/><tag k="fixture:case" v="P16"/></way>
+  <way id="1016" version="1"><nd ref="1003"/><nd ref="1006"/><tag k="highway" v="path"/><tag k="surface" v="asphalt"/><tag k="fixture:case" v="P16"/></way>
+  <way id="1017" version="1"><nd ref="1003"/><nd ref="1007"/><tag k="highway" v="cycleway"/><tag k="fixture:case" v="P16"/></way>
+  <way id="1018" version="1"><nd ref="1009"/><nd ref="1008"/><tag k="highway" v="steps"/><tag k="fixture:case" v="P16"/></way>
+  <way id="1019" version="1"><nd ref="1010"/><nd ref="1011"/><nd ref="1012"/><tag k="highway" v="path"/><tag k="surface" v="dirt"/><tag k="fixture:case" v="P16"/></way>
+  <way id="1028" version="1"><nd ref="1021"/><nd ref="1020"/><nd ref="1022"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="P17"/></way>
+  <way id="1029" version="1"><nd ref="1023"/><nd ref="1024"/><tag k="highway" v="footway"/><tag k="fixture:case" v="P17"/></way>
+  <way id="1030" version="1"><nd ref="1024"/><nd ref="1025"/><tag k="highway" v="footway"/><tag k="bridge" v="yes"/><tag k="layer" v="1"/><tag k="width" v="3"/><tag k="fixture:case" v="P17"/></way>
+  <way id="1031" version="1"><nd ref="1025"/><nd ref="1026"/><tag k="highway" v="footway"/><tag k="fixture:case" v="P17"/></way>
+  <way id="1053" version="1"><nd ref="1033"/><nd ref="1036"/><nd ref="1032"/><nd ref="1034"/><tag k="highway" v="primary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P18"/></way>
+  <way id="1054" version="1"><nd ref="1032"/><nd ref="1037"/><nd ref="1035"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="sidewalk" v="separate"/><tag k="fixture:case" v="P18"/></way>
+  <way id="1055" version="1"><nd ref="1038"/><nd ref="1039"/><nd ref="1040"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P18"/></way>
+  <way id="1056" version="1"><nd ref="1041"/><nd ref="1042"/><nd ref="1043"/><nd ref="1044"/><nd ref="1045"/><nd ref="1046"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P18"/></way>
+  <way id="1057" version="1"><nd ref="1047"/><nd ref="1048"/><nd ref="1049"/><nd ref="1050"/><nd ref="1051"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/><tag k="fixture:case" v="P18"/></way>
+  <way id="1058" version="1"><nd ref="1042"/><nd ref="1036"/><nd ref="1039"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="zebra"/><tag k="fixture:case" v="P18"/></way>
+  <way id="1059" version="1"><nd ref="1045"/><nd ref="1037"/><nd ref="1050"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/><tag k="crossing:markings" v="zebra"/><tag k="fixture:case" v="P18"/></way>
 </osm>
