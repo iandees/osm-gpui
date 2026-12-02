@@ -11,6 +11,7 @@
 | E | Crossings by road type: 2+2 and 1+1, all arms split, full approaches with turn lanes in both node orders, oneway grids, 5 arms, offset T's |
 | F | Ramps and divided roads: exits and on-ramps, lane drops at an exit, dual carriageways crossed or splitting, two roads merging |
 | G | Turning circles, junctions very close together, a roundabout, dense vertices, dead ends, service roads |
+| M | Special lanes: bike lanes and tracks, contraflow, parking, bus, HOV and closed lanes, on straight roads and meeting tapers, bends and junctions. Each title says what should be drawn |
 | J | Junction grid, 3 legs: T's, Y's and forks at a range of angles |
 | K | Junction grid, 4 legs: square, skewed and irregular crossings |
 | L | Junction grid, 5 and 6 legs |
@@ -18,6 +19,15 @@
 The junction grid (J, K, L) varies only what shapes a junction most: how many legs meet and the angles between them. Each case is a list of the angles between neighbouring legs, every leg its own way drawn from the centre, alternating 2+2 and 1+1. Rows D and E keep to right angles and vary the roads instead.
 
 Every way is tagged `fixture:case=<id>`; a node at the top of each square names the case (it shows as a map label). Ids are numbered in order within each row when the file is generated, so they shift when a case is added or removed above them.
+
+## Known gaps (row M)
+
+Row M was added before the drawing supports most of it. As of this writing:
+
+- Drawn: `psv:lanes` bus lanes (M08, M12, M16), lanes closed to cars (M11), and bike lanes tagged per lane with `vehicle:lanes=…|no` + `bicycle:lanes=…|designated` (M14).
+- Not drawn at all: `cycleway:right/left/both=lane` and `=track` (M01–M03, M13, M15, M18), contraflow bike lanes (M04), and parking (`parking:*`, M05–M07, M17). The lane model reads contraflow and parking (`LaneConfig::contraflow`, `parking_left/right`), but `map_lanes` doesn't draw them. Nothing reads `cycleway:<side>` as a lane.
+- Not read: `bus:lanes` (M09, and A08): the model's bus category reads only `psv:lanes`. `hov:lanes` (M10): only `vehicle:lanes=hov` is recognised.
+- Drawn but rough: a bike lane is a full car-lane width (`LANE_WIDTH_M`, 3 m), and coloured lanes end square at rounded junction corners (M14) or on a slant at a junction (M16).
 
 ## Changing the cases
 

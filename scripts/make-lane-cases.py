@@ -473,6 +473,68 @@ c.way(["w", "c"], **P22)
 c.way(["s", "c", "n"], **R11)
 
 
+# ---------------------------------------------------------------- M: special lanes
+# Bike, bus, HOV and parking lanes, tagged the ways mappers tag them, on
+# straight roads and then meeting a lane-count change and junctions. Each
+# title says what should be drawn; several aren't drawn yet.
+S11 = dict(highway="secondary", lanes=2, name="Main St")
+S22 = dict(highway="secondary", lanes=4, name="Main St")
+c = case("M01", "cycleway:right=lane on 1+1: bike lane at the right edge")
+horizontal(c, dict(S11, cycleway__right="lane"))
+c = case("M02", "cycleway:both=lane on 2+2: bike lane at both edges")
+horizontal(c, dict(S22, cycleway__both="lane"))
+c = case("M03", "cycleway:right=track on 1+1: separated track beside the road")
+horizontal(c, dict(S11, cycleway__right="track"))
+c = case("M04", "oneway 2, oneway:bicycle=no, cycleway:left=lane: contraflow bike lane on the left")
+horizontal(c, dict(highway="secondary", oneway="yes", lanes=2, oneway__bicycle="no",
+                   cycleway__left="lane", name="Main St"))
+c = case("M05", "parking:both=lane on 1+1: parking strip at both edges")
+horizontal(c, dict(S11, parking__both="lane", parking__both__orientation="parallel"))
+c = case("M06", "parking:right=lane outside cycleway:right=lane: parking, then bike lane, then traffic")
+horizontal(c, dict(S11, parking__right="lane", parking__right__orientation="parallel",
+                   cycleway__right="lane"))
+c = case("M07", "parking:right=lane, diagonal: wider parking strip at the right")
+horizontal(c, dict(S11, parking__right="lane", parking__right__orientation="diagonal"))
+c = case("M08", "psv:lanes:forward=|designated on 2+2: bus lane at the right (red)")
+horizontal(c, dict(S22, lanes__forward=2, lanes__backward=2, psv__lanes__forward="|designated"))
+c = case("M09", "bus:lanes=designated|||designated on 2+2: bus lanes at both edges (red)")
+horizontal(c, dict(S22, bus__lanes="designated|||designated"))
+c = case("M10", "hov:lanes:forward=designated| on 2+2: HOV lane on the left (ochre)")
+horizontal(c, dict(S22, lanes__forward=2, lanes__backward=2, hov__lanes__forward="designated|"))
+c = case("M11", "vehicle:lanes:forward=yes|no, no designation: lane closed to cars")
+horizontal(c, dict(S11, lanes__forward=1, lanes__backward=1,
+                   vehicle__lanes__forward="yes|no"))
+c = case("M12", "1+1 -> bus lane added at a taper (psv:lanes:forward=|designated)")
+chain(c, [(90, S11), (90, dict(S11, lanes=3, lanes__forward=2, lanes__backward=1,
+                                psv__lanes__forward="|designated"))])
+c = case("M13", "cycleway:right=lane 1+1 -> 2+2 with the bike lane carrying on")
+chain(c, [(90, dict(S11, cycleway__right="lane")), (90, dict(S22, cycleway__right="lane"))])
+c = case("M14", "bike lane (bicycle:lanes) on both roads through a crossing")
+BIKE11 = dict(S11, lanes__forward=1, lanes__backward=1,
+              vehicle__lanes__forward="yes|no", bicycle__lanes__forward="yes|designated",
+              vehicle__lanes__backward="yes|no", bicycle__lanes__backward="yes|designated")
+cross(c, BIKE11, dict(BIKE11, name="Cross St"))
+c = case("M15", "cycleway:both=lane main road, side road joins (T): bike lanes stop for the side road")
+tee(c, dict(S11, cycleway__both="lane"), R11)
+c = case("M16", "bus lane on the west approach to a crossing, 1+1 cross street")
+c.n("c", 0, 0)
+c.arm("w", 180)
+c.arm("e", 0)
+c.arm("s", -90)
+c.arm("n", 90)
+c.way(["w", "c"], **dict(S22, lanes__forward=2, lanes__backward=2,
+                         psv__lanes__forward="|designated"))
+c.way(["c", "e"], **S22)
+c.way(["s", "c", "n"], **dict(R11, name="Cross St"))
+c = case("M17", "parking:both=lane main road, side road joins (T): parking stops at the junction")
+tee(c, dict(S11, parking__both="lane", parking__both__orientation="parallel"), R11)
+c = case("M18", "bike lane on a 90 degree bend (cycleway:right=lane)")
+c.n("m", 0, 0)
+c.arm("a", 180)
+c.arm("b", -90)
+c.way(["a", "m", "b"], **dict(S11, cycleway__right="lane"))
+
+
 # ---------------------------------------------------------------- J, K, L: junction grid
 # What matters most at a junction is how many legs meet and the angles
 # between them. Each case is the list of angles between consecutive legs,

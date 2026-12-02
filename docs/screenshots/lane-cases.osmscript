@@ -378,3 +378,75 @@ capture target/lane-cases/L04.png
 viewport 45.0805965 -93.1877828 18.7
 wait 300ms
 capture target/lane-cases/L05.png
+# M01 cycleway:right=lane on 1+1: bike lane at the right edge
+viewport 45.0784405 -93.2000000 18.7
+wait 300ms
+capture target/lane-cases/M01.png
+# M02 cycleway:both=lane on 2+2: bike lane at both edges
+viewport 45.0784405 -93.1969457 18.7
+wait 300ms
+capture target/lane-cases/M02.png
+# M03 cycleway:right=track on 1+1: separated track beside the road
+viewport 45.0784405 -93.1938914 18.7
+wait 300ms
+capture target/lane-cases/M03.png
+# M04 oneway 2, oneway:bicycle=no, cycleway:left=lane: contraflow bike lane on the left
+viewport 45.0784405 -93.1908371 18.7
+wait 300ms
+capture target/lane-cases/M04.png
+# M05 parking:both=lane on 1+1: parking strip at both edges
+viewport 45.0784405 -93.1877828 18.7
+wait 300ms
+capture target/lane-cases/M05.png
+# M06 parking:right=lane outside cycleway:right=lane: parking, then bike lane, then traffic
+viewport 45.0784405 -93.1847285 18.7
+wait 300ms
+capture target/lane-cases/M06.png
+# M07 parking:right=lane, diagonal: wider parking strip at the right
+viewport 45.0784405 -93.1816742 18.7
+wait 300ms
+capture target/lane-cases/M07.png
+# M08 psv:lanes:forward=|designated on 2+2: bus lane at the right (red)
+viewport 45.0784405 -93.1786199 18.7
+wait 300ms
+capture target/lane-cases/M08.png
+# M09 bus:lanes=designated|||designated on 2+2: bus lanes at both edges (red)
+viewport 45.0784405 -93.1755656 18.7
+wait 300ms
+capture target/lane-cases/M09.png
+# M10 hov:lanes:forward=designated| on 2+2: HOV lane on the left (ochre)
+viewport 45.0784405 -93.1725113 18.7
+wait 300ms
+capture target/lane-cases/M10.png
+# M11 vehicle:lanes:forward=yes|no, no designation: lane closed to cars
+viewport 45.0784405 -93.1694570 18.7
+wait 300ms
+capture target/lane-cases/M11.png
+# M12 1+1 -> bus lane added at a taper (psv:lanes:forward=|designated)
+viewport 45.0784405 -93.1664026 18.7
+wait 300ms
+capture target/lane-cases/M12.png
+# M13 cycleway:right=lane 1+1 -> 2+2 with the bike lane carrying on
+viewport 45.0784405 -93.1633483 18.7
+wait 300ms
+capture target/lane-cases/M13.png
+# M14 bike lane (bicycle:lanes) on both roads through a crossing
+viewport 45.0784405 -93.1602940 18.7
+wait 300ms
+capture target/lane-cases/M14.png
+# M15 cycleway:both=lane main road, side road joins (T): bike lanes stop for the side road
+viewport 45.0784405 -93.1572397 18.7
+wait 300ms
+capture target/lane-cases/M15.png
+# M16 bus lane on the west approach to a crossing, 1+1 cross street
+viewport 45.0784405 -93.1541854 18.7
+wait 300ms
+capture target/lane-cases/M16.png
+# M17 parking:both=lane main road, side road joins (T): parking stops at the junction
+viewport 45.0784405 -93.1511311 18.7
+wait 300ms
+capture target/lane-cases/M17.png
+# M18 bike lane on a 90 degree bend (cycleway:right=lane)
+viewport 45.0784405 -93.1480768 18.7
+wait 300ms
+capture target/lane-cases/M18.png
