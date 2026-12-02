@@ -21,7 +21,7 @@ osm-gpui can upload to the live OpenStreetMap database. Read the [OSM editing gu
 You only need to sign in to upload (and to work with notes). Everything else, including downloading and editing, works without an account.
 
 1. Open **Settings** (`⌘,` on macOS, or the Settings item in the app or Edit menu) and go to **Account**.
-2. Pick the **Server**: Primary (`api.openstreetmap.org`), Dev / testing (`master.apis.dev.openstreetmap.org`), OpenGeofiction (`opengeofiction.net`), or Custom. The dev server is a safe place to practise; it needs its own account. [OpenGeofiction](https://opengeofiction.net) is a shared fictional world mapped with the OSM software, with its own accounts and data: never copy OpenStreetMap data into it, or the reverse. On OpenGeofiction the map starts with its own OpenGeofiction Carto, and the **Imagery** menu lists its Carto, Topo and CyclOGF maps.
+2. Pick the **Server**: Primary (`api.openstreetmap.org`), Dev / testing (`master.apis.dev.openstreetmap.org`), OpenGeofiction (`opengeofiction.net`), OpenHistoricalMap (`www.openhistoricalmap.org`), or Custom. The dev server is a safe place to practise; it needs its own account. [OpenGeofiction](https://opengeofiction.net) is a shared fictional world mapped with the OSM software, with its own accounts and data: never copy OpenStreetMap data into it, or the reverse. On OpenGeofiction the map starts with its own OpenGeofiction Carto, and the **Imagery** menu lists its Carto, Topo and CyclOGF maps. [OpenHistoricalMap](https://www.openhistoricalmap.org) maps the world's history with the OSM software, with its own accounts and data; don't copy OpenStreetMap data into it. It publishes no raster map tiles, so OpenStreetMap Carto stays the default background there.
 3. Click **Sign in with OpenStreetMap**. Your browser opens; approve the request there. The app shows "Logged in as *name*" when it is done.
 
 Your login is kept in the system keychain, so you stay signed in between runs. The first time, the OS may ask whether the app may use the keychain. **Sign out** is in the same place.
@@ -195,7 +195,7 @@ Presets come from the [iD tagging schema](https://github.com/openstreetmap/id-ta
 
 To change what a feature is:
 
-- **Edit > Change Feature Type…** (or **Change feature type…** in the Fields section) opens a searchable list of presets. Recently used presets are shown first. Choosing one rewrites the tags for the new type.
+- **Edit > Change Feature Type…** (or **Change feature type…** in the Fields section) opens a searchable list of presets. Recently used presets are shown first. Presets you use often (five or more times lately) move ahead of the others, in the list and in search results. Choosing one rewrites the tags for the new type.
 - **Edit > Apply NSI Preset…** applies a [Name Suggestion Index](https://nsi.guide/) brand, such as a particular chain, adding the brand's tags in one step.
 
 Some fields have helpers. The opening hours field has an editor that can convert pasted text from a website ("Monday – Friday: 9 AM – 5 PM") into the OSM format; check the result before applying. Address fields suggest nearby street names.

@@ -1053,6 +1053,28 @@ impl EditableLayer for OsmLayer {
             .collect()
     }
 
+    fn parent_ways(
+        &self,
+        feature: &FeatureRef,
+        area_keys: &crate::presets::AreaKeys,
+    ) -> Vec<(Tags, crate::presets::Geometry)> {
+        if feature.layer_id != self.id || feature.kind != FeatureKind::Node {
+            return Vec::new();
+        }
+        let Some(data) = self.store.osm_data.as_ref() else {
+            return Vec::new();
+        };
+        self.derived
+            .node_to_ways
+            .ways(NodeId(feature.id))
+            .filter_map(|idx| data.ways.get(self.derived.way_ids.get(idx)?))
+            .map(|way| {
+                let geometry = crate::presets::way_geometry(&way.tags, way.is_closed(), area_keys);
+                (way.tags.clone(), geometry)
+            })
+            .collect()
+    }
+
     fn feature_is_closed_way(&self, feature: &FeatureRef) -> bool {
         feature.layer_id == self.id
             && feature.kind == FeatureKind::Way

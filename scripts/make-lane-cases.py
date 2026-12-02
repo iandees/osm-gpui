@@ -535,6 +535,51 @@ c.arm("b", -90)
 c.way(["a", "m", "b"], **dict(S11, cycleway__right="lane"))
 
 
+# ---------------------------------------------------------------- N: real places
+# Layouts copied from OSM (positions in metres from one node, tags trimmed to
+# what lane drawing reads), for problems the synthetic rows didn't catch.
+
+
+def real(c, nodes, ways):
+    """`nodes`: name -> (x, y); `ways`: (node names, tags)."""
+    for name, (x, y) in nodes.items():
+        c.n(name, x, y)
+    for names, tags in ways:
+        c.way(names, **tags)
+
+
+c = case("N01", "Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing")
+# Nodes 1321098519 (A, the merge), 33378891 (B) and 1693524878 (C), with the
+# University of Minnesota Transitway crossing at B and C.
+real(c, {
+    "A": (0.0, 0.0), "B": (8.9, -13.3), "C": (-1.6, -8.0),
+    "nb0": (17.3, -100.6), "nb1": (16.8, -49.5), "nb2": (15.4, -34.8), "nb3": (13.2, -20.8),
+    "sb0": (-1.4, -20.6), "sb1": (-0.7, -37.3), "sb2": (-0.8, -66.7), "sb3": (-0.8, -90.7),
+    "n0": (-1.3, 7.2), "n1": (-1.6, 27.5), "n2": (-2.2, 74.1), "n3": (-2.1, 103.5),
+    "t0": (100.0, -63.7), "t1": (77.1, -51.4), "t2": (15.2, -16.9), "t3": (-43.2, 15.5),
+    "t4": (-100.0, 47.6),
+}, [
+    # Way 660413033, northbound.
+    (["nb0", "nb1", "nb2", "nb3", "B", "A"],
+     dict(highway="service", lanes=1, oneway="yes", name="Southeast 29th Avenue")),
+    # Way 157118582, southbound.
+    (["A", "C", "sb0", "sb1", "sb2", "sb3"],
+     dict(highway="service", lanes=1, oneway="yes", name="Southeast 29th Avenue")),
+    # Way 174402354, two-way north of the merge.
+    (["A", "n0", "n1", "n2", "n3"], dict(highway="service", lanes=2, oneway="no")),
+    # Way 1303770173, the Transitway.
+    (["t0", "t1", "t2", "B", "C", "t3", "t4"],
+     dict(highway="service", lanes=2, name="University of Minnesota Transitway")),
+])
+
+c = case("N02", "Minneapolis SE Oak St: 2+2 -> 2+2 with left;through|right, centre line stays put")
+# Ways 6020162 then 1528702963: the right-turn lane is one of the two
+# forward lanes, not a bay.
+chain(c, [(90, dict(highway="tertiary", lanes=4, oneway="no", name="Southeast Oak Street")),
+          (90, dict(highway="tertiary", lanes=4, lanes__forward=2, lanes__backward=2, oneway="no",
+                    turn__lanes__forward="left;through|right", name="Southeast Oak Street"))])
+
+
 # ---------------------------------------------------------------- J, K, L: junction grid
 # What matters most at a junction is how many legs meet and the angles
 # between them. Each case is the list of angles between consecutive legs,

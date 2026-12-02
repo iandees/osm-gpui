@@ -222,6 +222,7 @@ pub const STAGE_TINTS: &[(&str, u32)] = &[
     ("taper", 0x3A78C9),
     ("patch", 0xC9883A),
     ("junction", 0xC94F7A),
+    ("island", 0x2F9EA8),
     ("fillet", 0x2E9E6B),
     ("circle", 0x9A4FC0),
 ];

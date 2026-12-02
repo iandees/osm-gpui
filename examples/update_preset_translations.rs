@@ -1,7 +1,7 @@
 //! Vendors preset translations from the iD tagging schema into
 //! `assets/presets/translations/<locale>.json`. Run manually with:
 //!   cargo run --example update_preset_translations -- <schema-version> <locale>...
-//! for example `... -- 6.19.2 de fr`. Use the same schema version as the
+//! for example `... -- 7.3.0 de fr`. Use the same schema version as the
 //! vendored `presets.json` / `fields.json` (see `assets/presets/LICENSE`), so
 //! the translated ids line up with the English ones.
 //!

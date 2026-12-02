@@ -574,6 +574,31 @@
   <node id="815" version="1" lat="45.0784405" lon="-93.1492222"></node>
   <node id="816" version="1" lat="45.0776321" lon="-93.1480768"></node>
   <node id="817" version="1" lat="45.0794107" lon="-93.1480768"><tag k="fixture:case" v="M18"/><tag k="fixture:centre" v="45.0784405,-93.1480768"/><tag k="fixture:title" v="bike lane on a 90 degree bend (cycleway:right=lane)"/><tag k="name" v="M18 bike lane on a 90 degree bend (cycleway:right=lane)"/><tag k="tourism" v="information"/></node>
+  <node id="819" version="1" lat="45.0762846" lon="-93.2000000"></node>
+  <node id="820" version="1" lat="45.0761651" lon="-93.1998867"></node>
+  <node id="821" version="1" lat="45.0762127" lon="-93.2000204"></node>
+  <node id="822" version="1" lat="45.0753809" lon="-93.1997798"></node>
+  <node id="823" version="1" lat="45.0758399" lon="-93.1997862"></node>
+  <node id="824" version="1" lat="45.0759720" lon="-93.1998040"></node>
+  <node id="825" version="1" lat="45.0760977" lon="-93.1998320"></node>
+  <node id="826" version="1" lat="45.0760995" lon="-93.2000178"></node>
+  <node id="827" version="1" lat="45.0759495" lon="-93.2000089"></node>
+  <node id="828" version="1" lat="45.0756854" lon="-93.2000102"></node>
+  <node id="829" version="1" lat="45.0754698" lon="-93.2000102"></node>
+  <node id="830" version="1" lat="45.0763493" lon="-93.2000165"></node>
+  <node id="831" version="1" lat="45.0765316" lon="-93.2000204"></node>
+  <node id="832" version="1" lat="45.0769502" lon="-93.2000280"></node>
+  <node id="833" version="1" lat="45.0772143" lon="-93.2000267"></node>
+  <node id="834" version="1" lat="45.0757124" lon="-93.1987274"></node>
+  <node id="835" version="1" lat="45.0758229" lon="-93.1990188"></node>
+  <node id="836" version="1" lat="45.0761328" lon="-93.1998066"></node>
+  <node id="837" version="1" lat="45.0764238" lon="-93.2005498"></node>
+  <node id="838" version="1" lat="45.0767122" lon="-93.2012726"></node>
+  <node id="839" version="1" lat="45.0772548" lon="-93.2000000"><tag k="fixture:case" v="N01"/><tag k="fixture:centre" v="45.0762846,-93.2000000"/><tag k="fixture:title" v="Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing"/><tag k="name" v="N01 Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing"/><tag k="tourism" v="information"/></node>
+  <node id="844" version="1" lat="45.0762846" lon="-93.1980911"></node>
+  <node id="845" version="1" lat="45.0762846" lon="-93.1969457"></node>
+  <node id="846" version="1" lat="45.0762846" lon="-93.1958003"></node>
+  <node id="847" version="1" lat="45.0772548" lon="-93.1969457"><tag k="fixture:case" v="N02"/><tag k="fixture:centre" v="45.0762846,-93.1969457"/><tag k="fixture:title" v="Minneapolis SE Oak St: 2+2 -&gt; 2+2 with left;through|right, centre line stays put"/><tag k="name" v="N02 Minneapolis SE Oak St: 2+2 -&gt; 2+2 with left;through|right, centre line stays put"/><tag k="tourism" v="information"/></node>
   <way id="4" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="A01"/></way>
   <way id="8" version="1"><nd ref="5"/><nd ref="6"/><tag k="highway" v="primary"/><tag k="lanes" v="4"/><tag k="name" v="Main St"/><tag k="fixture:case" v="A02"/></way>
   <way id="12" version="1"><nd ref="9"/><nd ref="10"/><tag k="highway" v="primary"/><tag k="lanes" v="3"/><tag k="lanes:forward" v="2"/><tag k="lanes:backward" v="1"/><tag k="fixture:case" v="A03"/></way>
@@ -819,4 +844,10 @@
   <way id="812" version="1"><nd ref="808"/><nd ref="807"/><nd ref="809"/><tag k="highway" v="secondary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="parking:both" v="lane"/><tag k="parking:both:orientation" v="parallel"/><tag k="fixture:case" v="M17"/></way>
   <way id="813" version="1"><nd ref="807"/><nd ref="810"/><tag k="highway" v="residential"/><tag k="lanes" v="2"/><tag k="name" v="Side St"/><tag k="fixture:case" v="M17"/></way>
   <way id="818" version="1"><nd ref="815"/><nd ref="814"/><nd ref="816"/><tag k="highway" v="secondary"/><tag k="lanes" v="2"/><tag k="name" v="Main St"/><tag k="cycleway:right" v="lane"/><tag k="fixture:case" v="M18"/></way>
+  <way id="840" version="1"><nd ref="822"/><nd ref="823"/><nd ref="824"/><nd ref="825"/><nd ref="820"/><nd ref="819"/><tag k="highway" v="service"/><tag k="lanes" v="1"/><tag k="oneway" v="yes"/><tag k="name" v="Southeast 29th Avenue"/><tag k="fixture:case" v="N01"/></way>
+  <way id="841" version="1"><nd ref="819"/><nd ref="821"/><nd ref="826"/><nd ref="827"/><nd ref="828"/><nd ref="829"/><tag k="highway" v="service"/><tag k="lanes" v="1"/><tag k="oneway" v="yes"/><tag k="name" v="Southeast 29th Avenue"/><tag k="fixture:case" v="N01"/></way>
+  <way id="842" version="1"><nd ref="819"/><nd ref="830"/><nd ref="831"/><nd ref="832"/><nd ref="833"/><tag k="highway" v="service"/><tag k="lanes" v="2"/><tag k="oneway" v="no"/><tag k="fixture:case" v="N01"/></way>
+  <way id="843" version="1"><nd ref="834"/><nd ref="835"/><nd ref="836"/><nd ref="820"/><nd ref="821"/><nd ref="837"/><nd ref="838"/><tag k="highway" v="service"/><tag k="lanes" v="2"/><tag k="name" v="University of Minnesota Transitway"/><tag k="fixture:case" v="N01"/></way>
+  <way id="848" version="1"><nd ref="844"/><nd ref="845"/><tag k="highway" v="tertiary"/><tag k="lanes" v="4"/><tag k="oneway" v="no"/><tag k="name" v="Southeast Oak Street"/><tag k="fixture:case" v="N02"/></way>
+  <way id="849" version="1"><nd ref="845"/><nd ref="846"/><tag k="highway" v="tertiary"/><tag k="lanes" v="4"/><tag k="lanes:forward" v="2"/><tag k="lanes:backward" v="2"/><tag k="oneway" v="no"/><tag k="turn:lanes:forward" v="left;through|right"/><tag k="name" v="Southeast Oak Street"/><tag k="fixture:case" v="N02"/></way>
 </osm>

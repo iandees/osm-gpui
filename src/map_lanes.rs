@@ -197,8 +197,27 @@ fn lane_bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
         }
         1 + it.take_while(|r| r.0 == first.0 && turn_only(r)).count()
     };
-    let lead = edge_run(Box::new(rows.iter()));
-    let trail = edge_run(Box::new(rows.iter().rev()));
+    // On a two-way road an edge turn lane is only added beside the through
+    // lanes as far as its direction has more lanes than the other (a turn
+    // bay widening the road). Where both directions have as many lanes, a
+    // turn-only lane is one of the road's own (`left;through|right` on a
+    // 2+2 road), and the road stays centred.
+    let count = |g: Group| rows.iter().filter(|r| r.0 == g).count();
+    let added = |run: usize, edge: Option<&(Group, usize)>| -> usize {
+        let Some(&(g, _)) = edge else { return 0 };
+        let other = match g {
+            Group::Forward => Group::Backward,
+            Group::Backward => Group::Forward,
+            Group::BothWays => return 0,
+        };
+        if count(other) == 0 {
+            run
+        } else {
+            run.min(count(g).saturating_sub(count(other)))
+        }
+    };
+    let lead = added(edge_run(Box::new(rows.iter())), rows.first());
+    let trail = added(edge_run(Box::new(rows.iter().rev())), rows.last());
     let through = rows.len().saturating_sub(lead + trail);
     let bike: Vec<bool> = rows
         .iter()
@@ -1783,6 +1802,144 @@ fn junction_shapes(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> JunctionShap
     shapes
 }
 
+/// How small (inscribed radius, in units of the widest road's half-width) an
+/// enclosed space between roads may be before it is paved over.
+const ISLAND_FILL: f32 = 1.5;
+
+/// The spaces enclosed by three or four stretches of road between junctions
+/// that are too small to be anything but road: where two carriageways merge
+/// just past a crossing, say, the roads themselves nearly cover the space
+/// between them, and what's left would be drawn as a sliver of ground with
+/// tiny rounded corners. Each is the polygon of the roads' centre lines
+/// around it.
+fn islands(ways: &[LaneWay], half_px: &[f32]) -> Vec<Vec<V>> {
+    let index = node_index(ways);
+    let junction = |n: NodeId| index.get(&n).is_some_and(|e| e.len() > 1);
+    // Stretches of road between consecutive junction nodes: (from, to,
+    // centre line, half-width).
+    let mut edges: Vec<(NodeId, NodeId, Vec<V>, f32)> = Vec::new();
+    for (wi, w) in ways.iter().enumerate() {
+        if w.nodes.len() != w.centre.len() {
+            continue;
+        }
+        let stops: Vec<usize> = (0..w.nodes.len())
+            .filter(|&i| w.nodes[i] != NO_NODE && junction(w.nodes[i]))
+            .collect();
+        for p in stops.windows(2) {
+            let (i, j) = (p[0], p[1]);
+            if w.nodes[i] != w.nodes[j] {
+                edges.push((
+                    w.nodes[i],
+                    w.nodes[j],
+                    w.centre[i..=j].to_vec(),
+                    half_px[wi],
+                ));
+            }
+        }
+    }
+    // Edge `k` walked from `n` to its other end.
+    let walk = |k: usize, n: NodeId| -> Option<(NodeId, Vec<V>)> {
+        let (a, b, line, _) = &edges[k];
+        if *a == n {
+            Some((*b, line.clone()))
+        } else if *b == n {
+            Some((*a, line.iter().rev().copied().collect()))
+        } else {
+            None
+        }
+    };
+    // The stretches at each junction node.
+    let mut at_node: HashMap<NodeId, Vec<usize>> = HashMap::new();
+    for (k, e) in edges.iter().enumerate() {
+        at_node.entry(e.0).or_default().push(k);
+        at_node.entry(e.1).or_default().push(k);
+    }
+    let other_end = |k: usize, n: NodeId| {
+        let e = &edges[k];
+        if e.0 == n {
+            Some(e.1)
+        } else if e.1 == n {
+            Some(e.0)
+        } else {
+            None
+        }
+    };
+    // Cycles of three or four stretches, each found from its lowest edge
+    // (every other edge in it numbered higher).
+    let mut cycles: Vec<Vec<usize>> = Vec::new();
+    for (k0, edge) in edges.iter().enumerate() {
+        let (start, n1) = (edge.0, edge.1);
+        let next = |at: NodeId, used: &[usize]| -> Vec<(usize, NodeId)> {
+            at_node
+                .get(&at)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&k| k > k0 && !used.contains(&k))
+                .filter_map(|k| other_end(k, at).map(|n| (k, n)))
+                .collect()
+        };
+        for (k1, n2) in next(n1, &[k0]) {
+            if n2 == start {
+                continue;
+            }
+            for (k2, n3) in next(n2, &[k0, k1]) {
+                if n3 == start {
+                    cycles.push(vec![k0, k1, k2]);
+                    continue;
+                }
+                for (k3, n4) in next(n3, &[k0, k1, k2]) {
+                    if n4 == start {
+                        cycles.push(vec![k0, k1, k2, k3]);
+                    }
+                }
+            }
+        }
+    }
+    let mut seen: Vec<Vec<usize>> = Vec::new();
+    let mut out = Vec::new();
+    for cycle in cycles {
+        let mut key = cycle.clone();
+        key.sort_unstable();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        // The polygon, walking the cycle from the first edge's start.
+        let mut poly: Vec<V> = Vec::new();
+        let mut at = edges[cycle[0]].0;
+        let mut ok = true;
+        for &k in &cycle {
+            let Some((next, line)) = walk(k, at) else {
+                ok = false;
+                break;
+            };
+            poly.extend(line.iter().skip(if poly.is_empty() { 0 } else { 1 }));
+            at = next;
+        }
+        if !ok || poly.len() < 3 {
+            continue;
+        }
+        let area = poly
+            .iter()
+            .zip(poly.iter().cycle().skip(1))
+            .map(|(p, q)| p.0 * q.1 - q.0 * p.1)
+            .sum::<f32>()
+            .abs()
+            / 2.0;
+        let perimeter: f32 = poly
+            .iter()
+            .zip(poly.iter().cycle().skip(1))
+            .map(|(p, q)| (q.0 - p.0).hypot(q.1 - p.1))
+            .sum();
+        let widest = cycle.iter().map(|&k| edges[k].3).fold(0.0f32, f32::max);
+        if perimeter > 0.0 && 2.0 * area / perimeter < ISLAND_FILL * widest {
+            out.push(poly);
+        }
+    }
+    out
+}
+
 /// A circle of radius `r` around `c`, as a polygon.
 fn disc(c: V, r: f32) -> Vec<V> {
     (0..24)
@@ -1940,6 +2097,17 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     for f in &junctions.fillets {
         c.fill(&f.poly, ASPHALT);
     }
+    // Spaces between roads too small to be anything but road are paved;
+    // nothing inside them (edge lines, curbs, rounded corners) is drawn.
+    let island_polys = islands(ways, &half_px);
+    c.stage("island");
+    for poly in &island_polys {
+        c.fill(poly, ASPHALT);
+    }
+    let island_clips: Vec<ClipPoly> = island_polys
+        .iter()
+        .map(|p| ClipPoly::new(usize::MAX, p.clone()))
+        .collect();
     let circles = turning_circles(ways, &half_px, px_per_m);
     c.stage("circle");
     for (_, poly) in &circles {
@@ -1994,6 +2162,7 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
             .filter(|c| c.way != i && !partners[i].contains(&c.way))
             .collect();
         others.extend(disc_clips.iter());
+        others.extend(island_clips.iter());
         let own_tapers: Vec<&Taper> = tapers.iter().filter(|t| t.way == i).collect();
         paint_markings(
             c,
@@ -2011,8 +2180,14 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     // Curbs: the arcs of rounded corners, the straight sides of junction
     // tapers and bevels, and the rim of each turning circle outside the
     // roads' own asphalt.
-    let all: Vec<&ClipPoly> = clips.iter().collect();
+    let mut all: Vec<&ClipPoly> = clips.iter().collect();
+    all.extend(island_clips.iter());
     for f in &junctions.fillets {
+        // A corner rounded inside a paved-over space isn't there.
+        let mid = f.arc[f.arc.len() / 2];
+        if island_clips.iter().any(|c| c.contains(mid)) {
+            continue;
+        }
         c.stroke(&f.arc, 1.0, LANE_LINE);
     }
     for curb in junctions.curbs.iter().chain(&joint_curbs) {
@@ -2570,6 +2745,43 @@ mod tests {
             divider_links(&p11, &bay, false),
             vec![(0.0, 1.5, Line::Centre)]
         );
+    }
+
+    #[test]
+    fn a_space_between_roads_smaller_than_the_roads_is_paved() {
+        // Three roads 12 px half-width enclosing a triangle with 40 px sides
+        // (inscribed radius about 11.5 px): paved. Scaled up tenfold, a
+        // city block: left alone.
+        for (scale, want) in [(1.0f32, 1), (10.0, 0)] {
+            let p = |x: f32, y: f32| (x * scale, y * scale);
+            let ways = [
+                way(&[1, 2], &[p(0.0, 0.0), p(40.0, 0.0)]),
+                way(&[2, 3], &[p(40.0, 0.0), p(20.0, 34.6)]),
+                way(&[3, 1], &[p(20.0, 34.6), p(0.0, 0.0)]),
+                // Something else at each corner, so they are junctions.
+                way(&[1, 7], &[p(0.0, 0.0), p(-50.0, 0.0)]),
+                way(&[2, 8], &[p(40.0, 0.0), p(90.0, 0.0)]),
+                way(&[3, 9], &[p(20.0, 34.6), p(20.0, 90.0)]),
+            ];
+            assert_eq!(islands(&ways, &[12.0; 6]).len(), want, "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn a_turn_lane_that_is_one_of_the_roads_own_lanes_stays_centred() {
+        // SE Oak St, Minneapolis (way 1528702963): 2+2, the forward lanes
+        // `left;through|right`. The right-turn lane isn't a bay: the
+        // directions have two lanes each, as on the way before.
+        let c = cfg(&[
+            ("highway", "tertiary"),
+            ("lanes", "4"),
+            ("lanes:forward", "2"),
+            ("lanes:backward", "2"),
+            ("turn:lanes:forward", "left;through|right"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!((b[0].from, b[3].to), (-6.0, 6.0));
+        assert_eq!(b[1].to, 0.0, "centre line moved");
     }
 
     #[test]
