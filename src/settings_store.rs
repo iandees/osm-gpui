@@ -11,12 +11,17 @@ use std::path::{Path, PathBuf};
 
 pub const PRIMARY_API_URL: &str = "https://api.openstreetmap.org";
 pub const DEV_API_URL: &str = "https://master.apis.dev.openstreetmap.org";
+/// OpenGeofiction, a shared fictional world mapped with the OSM software. Its
+/// API and OAuth endpoints are both on this host. Its data is its own: never
+/// OpenStreetMap's, and the two must not be copied into each other.
+pub const OGF_API_URL: &str = "https://opengeofiction.net";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ApiServerChoice {
     #[default]
     Primary,
     Dev,
+    OpenGeofiction,
     Custom,
 }
 
@@ -343,6 +348,7 @@ impl AppSettings {
         match self.api_server {
             ApiServerChoice::Primary => PRIMARY_API_URL.to_string(),
             ApiServerChoice::Dev => DEV_API_URL.to_string(),
+            ApiServerChoice::OpenGeofiction => OGF_API_URL.to_string(),
             ApiServerChoice::Custom => self.custom_api_url.trim_end_matches('/').to_string(),
         }
     }
@@ -501,12 +507,13 @@ pub fn effective_base_url(settings: &AppSettings, over: Option<&str>) -> String 
     }
 }
 
-/// Parse the value of `--api-server`: `primary`, `dev`, or an `http(s)://` base
-/// URL. `None` for anything else.
+/// Parse the value of `--api-server`: `primary`, `dev`, `ogf` (OpenGeofiction),
+/// or an `http(s)://` base URL. `None` for anything else.
 pub fn parse_api_server_arg(value: &str) -> Option<String> {
     match value {
         "primary" => Some(PRIMARY_API_URL.to_string()),
         "dev" => Some(DEV_API_URL.to_string()),
+        "ogf" => Some(OGF_API_URL.to_string()),
         url if url.starts_with("https://") || url.starts_with("http://") => {
             Some(url.trim_end_matches('/').to_string())
         }
@@ -541,6 +548,13 @@ pub fn is_dev_server(url: &str) -> bool {
 /// Whether `url` is the production OSM API.
 pub fn is_primary_server(url: &str) -> bool {
     url_host(url) == url_host(PRIMARY_API_URL)
+}
+
+/// Whether `url` is OpenGeofiction's API (exact host match, `www.` too, which
+/// the site also answers on).
+pub fn is_ogf_server(url: &str) -> bool {
+    let host = url_host(url);
+    host == url_host(OGF_API_URL) || host.strip_prefix("www.") == Some(&url_host(OGF_API_URL))
 }
 
 /// The host to show in the status bar and window title when the active server is
@@ -895,6 +909,7 @@ mod tests {
             parse_api_server_arg("https://example.com/").as_deref(),
             Some("https://example.com")
         );
+        assert_eq!(parse_api_server_arg("ogf").as_deref(), Some(OGF_API_URL));
         assert_eq!(parse_api_server_arg("prod"), None);
         assert_eq!(parse_api_server_arg(""), None);
         assert_eq!(parse_api_server_arg("ftp://x"), None);
@@ -918,6 +933,23 @@ mod tests {
             "https://master.apis.dev.openstreetmap.org@evil.example"
         ));
         assert!(!is_dev_server("https://xmaster.apis.dev.openstreetmap.org"));
+    }
+
+    #[test]
+    fn ogf_server_match_is_exact_on_the_host() {
+        assert!(is_ogf_server(OGF_API_URL));
+        assert!(is_ogf_server("https://opengeofiction.net/api/0.6"));
+        assert!(is_ogf_server("https://www.opengeofiction.net/"));
+        assert!(!is_ogf_server(PRIMARY_API_URL));
+        assert!(!is_ogf_server("https://wiki.opengeofiction.net"));
+        assert!(!is_ogf_server("https://opengeofiction.net.evil.example"));
+        assert!(!is_ogf_server("https://evil.example/opengeofiction.net"));
+        assert!(!is_ogf_server("https://opengeofiction.net@evil.example"));
+        let ogf = AppSettings {
+            api_server: ApiServerChoice::OpenGeofiction,
+            ..AppSettings::default()
+        };
+        assert_eq!(ogf.api_base_url(), OGF_API_URL);
     }
 
     #[test]

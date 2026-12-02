@@ -201,18 +201,42 @@ pub(crate) fn add_osm_carto(_: &AddOsmCarto, cx: &mut App) {
     });
 }
 
+/// OpenGeofiction's own maps for the Imagery menu, while it is the server
+/// (`api_base_url`); none otherwise. Built in, so they are there offline too
+/// and never cut by the index's entry cap. The menu follows a server change
+/// through `MapViewer::sync_server_menu`.
+fn ogf_imagery_items(api_base_url: &str) -> Vec<MenuItem> {
+    if !osm_gpui::settings_store::is_ogf_server(api_base_url) {
+        return Vec::new();
+    }
+    imagery::ogf_entries()
+        .into_iter()
+        .map(|entry| {
+            MenuItem::action(
+                entry.name,
+                AddImageryLayer {
+                    id: entry.id.into(),
+                },
+            )
+        })
+        .collect()
+}
+
 pub(crate) fn add_imagery_layer(action: &AddImageryLayer, cx: &mut App) {
     let id = action.id.to_string();
-    let Some(index) = IMAGERY_INDEX.get() else {
-        return;
-    };
     // The index is only ever replaced whole, so poison is recovered.
-    let entry = index
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|e| e.id == id)
-        .cloned();
+    let entry = IMAGERY_INDEX
+        .get()
+        .and_then(|index| {
+            index
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|e| e.id == id)
+                .cloned()
+        })
+        // OpenGeofiction's maps are built in, not in the index.
+        .or_else(|| imagery::ogf_entries().into_iter().find(|e| e.id == id));
     let Some(entry) = entry else { return };
     with_map_viewer(cx, |v, cx| {
         v.apply_layer_request(
@@ -820,6 +844,9 @@ fn build_menus(
         }),
         MenuItem::separator(),
         MenuItem::action(tr!("menu.imagery.osm_carto"), AddOsmCarto),
+    ];
+    imagery_items.extend(ogf_imagery_items(&osm_gpui::settings_store::api_base_url()));
+    imagery_items.extend([
         MenuItem::action(
             tr!("menu.imagery.photo_add"),
             crate::photo_overlay_ui::AddPhotoOverlay,
@@ -833,7 +860,7 @@ fn build_menus(
             tr!("menu.imagery.reset_offset"),
             crate::imagery_offset_ui::ResetImageryOffset,
         ),
-    ];
+    ]);
 
     match state {
         ImageryLoadState::Loading => {
@@ -1382,6 +1409,28 @@ mod tests {
 
     fn has<T: gpui::Action>(actions: &[Box<dyn gpui::Action>]) -> bool {
         actions.iter().any(|a| a.as_any().is::<T>())
+    }
+
+    #[test]
+    fn opengeofiction_maps_are_listed_only_on_opengeofiction() {
+        use osm_gpui::settings_store::{DEV_API_URL, OGF_API_URL, PRIMARY_API_URL};
+        let ids = |url: &str| -> Vec<String> {
+            ogf_imagery_items(url)
+                .into_iter()
+                .map(|i| match i.owned() {
+                    gpui::OwnedMenuItem::Action { action, .. } => action
+                        .as_any()
+                        .downcast_ref::<AddImageryLayer>()
+                        .expect("an AddImageryLayer")
+                        .id
+                        .to_string(),
+                    _ => panic!("not an action"),
+                })
+                .collect()
+        };
+        assert_eq!(ids(OGF_API_URL), ["ogf-carto", "ogf-topo", "ogf-cyclogf"]);
+        assert!(ids(PRIMARY_API_URL).is_empty());
+        assert!(ids(DEV_API_URL).is_empty());
     }
 
     fn act(name: &str, action: impl gpui::Action) -> gpui::OwnedMenuItem {

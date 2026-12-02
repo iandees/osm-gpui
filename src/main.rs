@@ -756,7 +756,7 @@ struct CliArgs {
     /// Colour theme for this run (`--theme light|dark`); the app otherwise
     /// starts light and does not follow the system appearance.
     theme: Option<gpui_component::ThemeMode>,
-    /// API server base URL for this run only (`--api-server dev|primary|URL`),
+    /// API server base URL for this run only (`--api-server dev|primary|ogf|URL`),
     /// overriding the saved setting. Never written to `settings.json`.
     api_server: Option<String>,
     /// Pause between script ops (`--script-delay-ms N`), so a person can
@@ -802,10 +802,10 @@ fn parse_cli_args_from(args: impl IntoIterator<Item = String>) -> CliArgs {
             "--api-server" => {
                 let v = args
                     .next()
-                    .expect("--api-server needs dev, primary or a URL");
+                    .expect("--api-server needs dev, primary, ogf or a URL");
                 out.api_server = Some(
                     settings_store::parse_api_server_arg(&v)
-                        .expect("--api-server needs dev, primary or an http(s) URL"),
+                        .expect("--api-server needs dev, primary, ogf or an http(s) URL"),
                 );
             }
             "--autosave-dir" => {
@@ -5388,6 +5388,17 @@ impl MapViewer {
         }
     }
 
+    /// Keep the Imagery menu's OpenGeofiction maps in step with the server
+    /// (changed in Settings, or by `--api-server`). Rebuilds the menus,
+    /// deferred as this runs during a render, only when it changed.
+    fn sync_server_menu(&mut self, cx: &mut Context<Self>) {
+        let ogf = settings_store::is_ogf_server(&settings_store::api_base_url());
+        if ogf != self.menu_sync.ogf_imagery {
+            self.menu_sync.ogf_imagery = ogf;
+            cx.defer(menu::rebuild_menus_for_live_viewer);
+        }
+    }
+
     /// Window-scoped handler for the `UploadToOsm` action (File > Upload to
     /// OSM and its shortcut). Registered on the render tree like `on_quit`:
     /// the global `menu::upload_to_osm` handler runs while this window is
@@ -7156,6 +7167,7 @@ impl Render for MapViewer {
         self.process_script_command(window, cx);
         self.sync_upload_menu(cx);
         self.sync_label_menu(cx);
+        self.sync_server_menu(cx);
 
         // Requests that need a render pass (they need the `Window`, or, for
         // inline edits, their inputs must be built in the pass that first

@@ -10,6 +10,7 @@ use gpui_component::{
     v_flex, ActiveTheme, Disableable, IconName, Sizable as _,
 };
 use osm_gpui::coordinates::GeoBounds;
+use osm_gpui::imagery;
 use osm_gpui::layers::{tile_layer::TileLayer, LayerManager};
 use osm_gpui::tr;
 use osm_gpui::ui::style::muted_text_size;
@@ -19,10 +20,25 @@ use crate::{MapViewer, OpenOsmFile};
 /// Name of the built-in OSM Carto imagery layer.
 pub(crate) const CARTO_LAYER_NAME: &str = "OpenStreetMap Carto";
 
-/// Whether the standard OSM Carto layer should be added: only when the layer
-/// stack doesn't already have one.
+/// Name of OpenGeofiction's standard map, the default imagery there.
+pub(crate) const OGF_CARTO_LAYER_NAME: &str = "OpenGeofiction Carto";
+
+/// Whether a standard map layer should be added: only when the layer stack
+/// doesn't already have one (OSM Carto, or OpenGeofiction's).
 pub(crate) fn needs_default_imagery(layers: &LayerManager) -> bool {
     layers.layer_named(CARTO_LAYER_NAME).is_none()
+        && layers.layer_named(OGF_CARTO_LAYER_NAME).is_none()
+}
+
+/// The built-in map to start with on `api_base_url`: OpenGeofiction's own on
+/// OpenGeofiction (Earth's map is of no use there), else `None` for OSM Carto.
+pub(crate) fn default_imagery_entry(api_base_url: &str) -> Option<imagery::ImageryEntry> {
+    if !osm_gpui::settings_store::is_ogf_server(api_base_url) {
+        return None;
+    }
+    imagery::ogf_entries()
+        .into_iter()
+        .find(|e| e.id == imagery::OGF_CARTO_ID)
 }
 
 /// Whether the welcome card shows: until some layer holds editable OSM data
@@ -78,13 +94,27 @@ pub(crate) fn download_state(visible: &GeoBounds, downloading: bool) -> Download
 }
 
 impl MapViewer {
-    /// Put the standard OSM Carto layer under whatever else is loaded. Called
-    /// once when the main window is created, never again, so a user who
-    /// removes it keeps it removed.
+    /// Put the standard OSM Carto layer (OpenGeofiction's map on
+    /// OpenGeofiction) under whatever else is loaded. Called once when the
+    /// main window is created, never again, so a user who removes it keeps it
+    /// removed.
     pub(crate) fn add_default_layers(&mut self) {
         if needs_default_imagery(&self.layer_manager) {
             let layer_id = self.layer_manager.alloc_id();
-            let tile_layer = TileLayer::new(layer_id, self.tile_cache.clone());
+            let tile_layer = match default_imagery_entry(&osm_gpui::settings_store::api_base_url())
+            {
+                Some(e) => TileLayer::new_with_template(
+                    layer_id,
+                    e.name,
+                    e.url_template,
+                    self.tile_cache.clone(),
+                )
+                .with_min_zoom(e.min_zoom)
+                .with_max_zoom(e.max_zoom)
+                .with_attribution(e.attribution)
+                .with_imagery_id(e.id),
+                None => TileLayer::new(layer_id, self.tile_cache.clone()),
+            };
             self.layer_manager.add_layer(Box::new(tile_layer));
         }
     }
@@ -305,6 +335,14 @@ mod tests {
                 assert!(needs_default_imagery(&view.layer_manager));
             })
             .unwrap();
+    }
+
+    #[test]
+    fn default_imagery_is_opengeofictions_map_there() {
+        let e = default_imagery_entry(osm_gpui::settings_store::OGF_API_URL).unwrap();
+        assert_eq!(e.name, OGF_CARTO_LAYER_NAME);
+        assert!(default_imagery_entry(osm_gpui::settings_store::PRIMARY_API_URL).is_none());
+        assert!(default_imagery_entry(osm_gpui::settings_store::DEV_API_URL).is_none());
     }
 
     #[test]

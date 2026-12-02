@@ -44,14 +44,21 @@ pub fn client_id_for(oauth_base_url: &str) -> String {
 /// PKCE client, not a secret). Used for the dev server when settings hold no override.
 const DEV_CLIENT_ID: &str = "Wg9OmNYvMvftXbLvVnMX-9QJHiFzOXJbtNgVDSNRBRU";
 
+/// Client ID registered on OpenGeofiction (`settings_store::OGF_API_URL`), a public
+/// PKCE client like the others. Used there when settings hold no override.
+const OGF_CLIENT_ID: &str = "JLAruB012TqA-O-aozlAltkcJFgNDgFD5HaZ6VT8axQ";
+
 /// `client_id_for` against an explicit override map: the override for the server wins,
-/// then the built-in id for the dev server, then `DEFAULT_CLIENT_ID`.
+/// then the built-in id for the dev server or OpenGeofiction, then `DEFAULT_CLIENT_ID`.
 fn client_id_from(overrides: &HashMap<String, String>, oauth_base_url: &str) -> String {
     if let Some(id) = overrides.get(oauth_base_url).filter(|s| !s.is_empty()) {
         return id.clone();
     }
     if oauth_base_url.trim_end_matches('/') == crate::settings_store::DEV_API_URL {
         return DEV_CLIENT_ID.to_string();
+    }
+    if crate::settings_store::is_ogf_server(oauth_base_url) {
+        return OGF_CLIENT_ID.to_string();
     }
     DEFAULT_CLIENT_ID.to_string()
 }
@@ -1094,6 +1101,22 @@ mod tests {
         assert_eq!(client_id_from(&m, &dev), "mine");
         m.insert(dev.clone(), String::new());
         assert_eq!(client_id_from(&m, &dev), DEV_CLIENT_ID);
+    }
+
+    #[test]
+    fn client_id_for_opengeofiction_is_its_own() {
+        let none = HashMap::new();
+        let ogf = oauth_base_for(crate::settings_store::OGF_API_URL);
+        assert_eq!(ogf, "https://opengeofiction.net");
+        assert_eq!(client_id_from(&none, &ogf), OGF_CLIENT_ID);
+        assert_ne!(OGF_CLIENT_ID, DEFAULT_CLIENT_ID);
+        assert_eq!(
+            client_id_from(&none, "https://opengeofiction.net.evil.com"),
+            DEFAULT_CLIENT_ID
+        );
+        let mut m = HashMap::new();
+        m.insert(ogf.clone(), "mine".to_string());
+        assert_eq!(client_id_from(&m, &ogf), "mine");
     }
 
     #[test]
