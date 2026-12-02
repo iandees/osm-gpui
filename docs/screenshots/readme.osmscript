@@ -1,28 +1,26 @@
-# Hero screenshots for the README and user guide.
-#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/readme.osmscript
-#     --window-size 1400x900
-# Output goes to docs/screenshots/readme-*.png. The fixtures are generated data,
-# not real places.
+# Hero screenshots for the README and user guide, from a real OSM extract
+# (fixtures/readme-real.osm: the Mill District in Minneapolis, (c) OpenStreetMap
+# contributors, ODbL) over Esri World Imagery. Needs the network for the imagery.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/readme.osmscript --window-size 1400x900
+# Output goes to docs/screenshots/readme-*.png.
 
 window 1400 900
-load_osm docs/screenshots/fixtures/map-styles.osm
-viewport 40.7120 -74.0064 17
-action MapStyle:default
-wait_idle 5s
-wait 800ms
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 17.5
+# The imagery index is fetched at startup; give it time before asking for an id.
+wait 8s
+action AddImageryLayer {"id":"EsriWorldImagery"}
+wait 3s
+# Stack is bottom-up: Carto 0, Esri 1, data 2. Drop Carto.
+action layers::DeleteLayer {"index":0}
+wait_idle 15s
+wait 3s
 capture docs/screenshots/readme-01-overview.png
 
-# Select a feature: the side panel shows its preset fields, tags and history.
-click geo:40.71236,-74.00711
+# Select a building: the side panel shows its preset fields and tags.
+click geo:44.980565,-93.25989
 wait_idle 2s
 capture docs/screenshots/readme-02-select-tags.png
-
-# The same area as a wireframe.
-action MapStyle:wireframe
-wait 800ms
-capture docs/screenshots/readme-03-wireframe.png
-action MapStyle:default
-wait 500ms
 
 # Command palette.
 key cmd+shift+p
@@ -33,22 +31,10 @@ capture docs/screenshots/readme-04-command-palette.png
 key escape
 wait 300ms
 
-# Relations: a route and a turn restriction.
-action layers::DeleteLayer {"index":1}
-wait 500ms
-load_osm docs/screenshots/fixtures/relation-editor.osm
-viewport 40.7120 -74.0060 18
-wait_idle 5s
-click geo:40.7127644,-74.0052
-wait_idle 2s
-capture docs/screenshots/readme-05-relations.png
-
-# Validator.
-action layers::DeleteLayer {"index":1}
-wait 500ms
-load_osm docs/screenshots/fixtures/validator.osm
-viewport 40.7120 -74.0060 18
-wait_idle 5s
+# Validator: tagging an existing object marks it modified, so it is checked.
+click geo:44.980565,-93.25989
+wait_idle 1s
+set_tag fixme check the building outline
 action Validate
 wait_idle 2s
 panel validation expand

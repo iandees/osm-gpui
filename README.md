@@ -20,6 +20,8 @@ This is early software. It can upload edits to the live OpenStreetMap database, 
 
 ![The command palette finds modes, tools and imagery](docs/screenshots/readme-04-command-palette.png)
 
+Screenshots show OpenStreetMap data (© OpenStreetMap contributors, ODbL) over Esri World Imagery.
+
 ## Using it
 
 See the [user guide](docs/user-guide.md) for signing in, downloading data, editing, validating and uploading.
