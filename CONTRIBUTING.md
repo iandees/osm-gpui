@@ -88,8 +88,10 @@ cargo run --release
 
 Scripted screenshot sessions:
 ```bash
-cargo run --release -- --script docs/screenshots/smoke.osmscript --window-size 1200x800
+cargo run --release --features screenshots -- --script docs/screenshots/smoke.osmscript --window-size 1200x800
 ```
+
+`capture` needs the `screenshots` feature (macOS only); without it the op fails. It turns on gpui's `test-support`, which makes gpui draw far more often than it presents, so never ship a build with it.
 
 The app always starts in the light theme (it does not follow the system appearance). To check the dark theme without the Settings window, start with `--theme dark` (or `--theme light`), or switch inside a script with `action SetThemeDark` / `action SetThemeLight` (see `docs/screenshots/interface-polish.osmscript`).
 

@@ -3,8 +3,10 @@
 An `.osmscript` file is a line-oriented script that `--script <file>` runs against the live app, one op per line, in order. A run stops at the first failing op.
 
 ```bash
-cargo run -- --script docs/screenshots/smoke.osmscript --window-size 1200x800
+cargo run --features screenshots -- --script docs/screenshots/smoke.osmscript --window-size 1200x800
 ```
+
+`capture` only works in a build with `--features screenshots` (macOS only); other ops work in any build.
 
 ## A covered or hidden window
 
@@ -57,7 +59,7 @@ The parser is `src/script/parser.rs` (plus `src/script/note_ops.rs` for the note
 | `pause [DURATION] MESSAGE` | Show MESSAGE in the status bar and wait (default 2s) so a person can follow a live run. |
 | `log MESSAGE` | Print MESSAGE to the harness output. |
 | `frame_stats [LABEL]` | Print and clear the per-phase frame timings since the last report (only with `OSM_GPUI_FRAME_STATS=1`). |
-| `capture PATH` | Save a PNG screenshot of the window to PATH. |
+| `capture PATH` | Save a PNG screenshot of the window to PATH. Needs `--features screenshots`. |
 | `capture_while_transferring PREFIX [every=DUR] [timeout=DUR]` | While a download or upload runs, save `PREFIX-NN.png` every `every` (default 700ms) until it ends or `timeout` (default 120s). |
 | `crash` | Exit at once without cleaning up, as a crash would, so the next run finds an unclean session. |
 

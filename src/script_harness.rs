@@ -690,6 +690,7 @@ impl MapViewer {
                     }
                 }
                 ScriptCommand::Capture { path } => {
+                    #[cfg(any(test, feature = "screenshots"))]
                     let result = (|| -> Result<(), String> {
                         let image = window.render_to_image().map_err(|e| e.to_string())?;
                         if let Some(parent) = path.parent() {
@@ -699,6 +700,11 @@ impl MapViewer {
                         }
                         image.save(&path).map_err(|e| e.to_string())
                     })();
+                    #[cfg(not(any(test, feature = "screenshots")))]
+                    let result: Result<(), String> = {
+                        let _ = &path;
+                        Err("capture needs a build with `--features screenshots`".into())
+                    };
                     bus.set_capture_result(result);
                 }
                 ScriptCommand::LoadOsm { name, loaded } => {
