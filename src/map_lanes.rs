@@ -11,7 +11,7 @@ use gpui::{Pixels, Point, Window};
 
 use crate::ids::NodeId;
 use crate::lanes::{Arrow, Category, DirLanes, Group, LaneConfig};
-use crate::road_paint::{fill, lane_glyph, stroke, ASPHALT, CENTRE_LINE, LANE_LINE, V};
+use crate::road_paint::{lane_glyph_on, Canvas, WindowCanvas, ASPHALT, CENTRE_LINE, LANE_LINE, V};
 use crate::tags::Tags;
 use std::collections::HashMap;
 
@@ -232,7 +232,7 @@ fn strip(line: &[V], from_px: f32, to_px: f32) -> Vec<V> {
 }
 
 /// A dashed stroke along a polyline.
-fn dashed(window: &mut Window, o: Point<Pixels>, line: &[V], width: f32, colour: u32) {
+fn dashed(c: &mut dyn Canvas, line: &[V], width: f32, colour: u32) {
     let (dash, gap) = (6.0f32, 6.0f32);
     let mut on = true;
     let mut left = dash;
@@ -259,7 +259,7 @@ fn dashed(window: &mut Window, o: Point<Pixels>, line: &[V], width: f32, colour:
             }
             if left <= 0.0 {
                 if on {
-                    stroke(window, o, &cur, width, colour);
+                    c.stroke(&cur, width, colour);
                     cur.clear();
                     on = false;
                     left = gap;
@@ -272,7 +272,7 @@ fn dashed(window: &mut Window, o: Point<Pixels>, line: &[V], width: f32, colour:
         }
     }
     if on && cur.len() > 1 {
-        stroke(window, o, &cur, width, colour);
+        c.stroke(&cur, width, colour);
     }
 }
 
@@ -301,6 +301,91 @@ pub struct LaneWay {
     pub cfg: LaneConfig,
     /// Vertex indices tagged `highway=turning_circle`.
     pub circles: Vec<usize>,
+}
+
+/// A road in view that might be drawn with lanes.
+pub struct Candidate {
+    pub way: LaneWay,
+    /// Whether its own tags carry lane information ([`has_lane_tags`]).
+    pub explicit: bool,
+    /// Its `highway` and `name`: a tag-less road is followed into the ways
+    /// that continue it only when these match.
+    pub key: (String, String),
+}
+
+/// The roads to draw: those with lane tags, plus the tag-less roads that meet
+/// them (with an inferred layout) and those roads' end-to-end continuations
+/// of the same class and name.
+pub fn select_ways(candidates: Vec<Candidate>) -> Vec<LaneWay> {
+    let touch: std::collections::HashSet<NodeId> = candidates
+        .iter()
+        .filter(|c| c.explicit)
+        .flat_map(|c| c.way.nodes.iter().copied())
+        .collect();
+    if touch.is_empty() {
+        return Vec::new();
+    }
+    let mut included: Vec<bool> = candidates
+        .iter()
+        .map(|c| c.explicit || c.way.nodes.iter().any(|n| touch.contains(n)))
+        .collect();
+    let mut ends: std::collections::HashSet<(NodeId, (String, String))> = Default::default();
+    let add_ends = |ends: &mut std::collections::HashSet<_>, c: &Candidate| {
+        if !c.explicit {
+            for n in [c.way.nodes.first(), c.way.nodes.last()]
+                .into_iter()
+                .flatten()
+            {
+                ends.insert((*n, c.key.clone()));
+            }
+        }
+    };
+    for (c, &inc) in candidates.iter().zip(&included) {
+        if inc {
+            add_ends(&mut ends, c);
+        }
+    }
+    for _ in 0..8 {
+        let mut changed = false;
+        for (i, c) in candidates.iter().enumerate() {
+            if included[i] {
+                continue;
+            }
+            let continues = [c.way.nodes.first(), c.way.nodes.last()]
+                .into_iter()
+                .flatten()
+                .any(|n| ends.contains(&(*n, c.key.clone())));
+            if continues {
+                included[i] = true;
+                add_ends(&mut ends, c);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    candidates
+        .into_iter()
+        .zip(included)
+        .filter(|(_, inc)| *inc)
+        .map(|(c, _)| c.way)
+        .collect()
+}
+
+/// Whether a road is a candidate for lane drawing at all: it has lane tags,
+/// or it is a road (not a driveway or parking aisle) that may get an inferred
+/// layout where it meets one that does.
+pub fn is_candidate(tags: &Tags) -> bool {
+    has_lane_tags(tags) || (crate::lanes::is_road(tags) && !tags.is("highway", "service"))
+}
+
+/// A candidate's [`Candidate::key`].
+pub fn candidate_key(tags: &Tags) -> (String, String) {
+    (
+        tags.get("highway").unwrap_or("").to_string(),
+        tags.get("name").unwrap_or("").to_string(),
+    )
 }
 
 /// Cumulative arc length at each vertex.
@@ -1025,6 +1110,11 @@ pub fn paint_all(
     left_hand: bool,
     px_per_m: f32,
 ) -> usize {
+    paint_all_on(&mut WindowCanvas { window, o }, ways, left_hand, px_per_m)
+}
+
+/// [`paint_all`] on any [`Canvas`], with `ways` in canvas pixels.
+pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_per_m: f32) -> usize {
     if LANE_WIDTH_M * px_per_m < MIN_LANE_PX {
         return 0;
     }
@@ -1045,11 +1135,11 @@ pub fn paint_all(
     let ways = &*ways;
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
-        paint_asphalt(window, o, &w.centre, &w.cfg, &all_bands[i], px_per_m);
+        paint_asphalt(c, &w.centre, &w.cfg, &all_bands[i], px_per_m);
     }
     let tapers = tapers(ways, &ext, px_per_m);
     for t in &tapers {
-        fill(window, o, &t.poly, ASPHALT);
+        c.fill(&t.poly, ASPHALT);
     }
     // A patch at each junction node closes the slivers left where the roads'
     // square-cut ends meet at different angles.
@@ -1061,16 +1151,16 @@ pub fn paint_all(
             * 0.98;
         let (w0, v0) = entries[0];
         if r > 1.0 && r.is_finite() {
-            fill(window, o, &disc(ways[w0].centre[v0], r), ASPHALT);
+            c.fill(&disc(ways[w0].centre[v0], r), ASPHALT);
         }
     }
     let (corners, edge_cuts) = fillets(ways, &ext, px_per_m);
     for f in &corners {
-        fill(window, o, &f.poly, ASPHALT);
+        c.fill(&f.poly, ASPHALT);
     }
     let circles = turning_circles(ways, &half_px, px_per_m);
     for (_, poly) in &circles {
-        fill(window, o, poly, ASPHALT);
+        c.fill(poly, ASPHALT);
     }
     let cuts = junction_cuts(ways, &half_px);
     // Edge lines stop at the asphalt of other roads. A road continuing into
@@ -1106,8 +1196,7 @@ pub fn paint_all(
         others.extend(disc_clips.iter());
         let own_tapers: Vec<&Taper> = tapers.iter().filter(|t| t.way == i).collect();
         paint_markings(
-            window,
-            o,
+            c,
             &w.centre,
             &w.cfg,
             &all_bands[i],
@@ -1123,40 +1212,28 @@ pub fn paint_all(
     // outside the roads' own asphalt.
     let all: Vec<&ClipPoly> = clips.iter().collect();
     for f in &corners {
-        stroke(window, o, &f.arc, 1.0, LANE_LINE);
+        c.stroke(&f.arc, 1.0, LANE_LINE);
     }
     for (_, poly) in &circles {
         let mut ring = poly.clone();
         ring.push(ring[0]);
         for p in outside(&ring, &all) {
-            stroke(window, o, &p, 1.0, LANE_LINE);
+            c.stroke(&p, 1.0, LANE_LINE);
         }
     }
     drawn
 }
 
 /// Asphalt, then tinted lanes on top.
-fn paint_asphalt(
-    window: &mut Window,
-    o: Point<Pixels>,
-    centre: &[V],
-    c: &LaneConfig,
-    bands: &[Band],
-    px_per_m: f32,
-) {
+fn paint_asphalt(cv: &mut dyn Canvas, centre: &[V], c: &LaneConfig, bands: &[Band], px_per_m: f32) {
     let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
         return;
     };
     let px = |m: f32| m * px_per_m;
-    fill(
-        window,
-        o,
-        &strip(centre, px(first.from), px(last.to)),
-        ASPHALT,
-    );
+    cv.fill(&strip(centre, px(first.from), px(last.to)), ASPHALT);
     for b in bands {
         if let Some(t) = c.group(b.group).and_then(|d| lane_tint(d, b.lane)) {
-            fill(window, o, &strip(centre, px(b.from), px(b.to)), t);
+            cv.fill(&strip(centre, px(b.from), px(b.to)), t);
         }
     }
 }
@@ -1164,8 +1241,7 @@ fn paint_asphalt(
 /// Dividers, edges and arrows, except within the `cut` arc-length ranges.
 #[allow(clippy::too_many_arguments)]
 fn paint_markings(
-    window: &mut Window,
-    o: Point<Pixels>,
+    cv: &mut dyn Canvas,
     centre: &[V],
     c: &LaneConfig,
     bands: &[Band],
@@ -1188,12 +1264,12 @@ fn paint_markings(
     for w in bands.windows(2) {
         if w[0].group == w[1].group {
             for p in pieces(w[0].to) {
-                dashed(window, o, &p, 1.0, LANE_LINE);
+                dashed(cv, &p, 1.0, LANE_LINE);
             }
         } else {
             for d in [-1.2f32, 1.2] {
                 for p in pieces(w[0].to + d / px_per_m) {
-                    stroke(window, o, &p, 1.0, CENTRE_LINE);
+                    cv.stroke(&p, 1.0, CENTRE_LINE);
                 }
             }
         }
@@ -1216,7 +1292,7 @@ fn paint_markings(
         // are measured in.
         for piece in without(&line, &along, &drop) {
             for p in outside(&piece, clips) {
-                stroke(window, o, &p, 1.0, LANE_LINE);
+                cv.stroke(&p, 1.0, LANE_LINE);
             }
         }
     }
@@ -1242,7 +1318,7 @@ fn paint_markings(
                     } else {
                         dir.mul(-1.0)
                     };
-                    lane_glyph(window, o, at.sub(h.mul(len / 2.0)), h, len, arrows);
+                    lane_glyph_on(cv, at.sub(h.mul(len / 2.0)), h, len, arrows);
                 }
                 Group::BothWays => {}
             }

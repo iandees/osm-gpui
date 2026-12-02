@@ -44,6 +44,7 @@ pub mod improve_way;
 pub mod interaction;
 pub mod junction;
 pub mod keybindings;
+pub mod lane_cases;
 pub mod lanes;
 pub mod layers;
 pub mod limits;
