@@ -112,7 +112,11 @@ pub fn lane_glyph(
 
 /// [`lane_glyph`] on any [`Canvas`].
 pub fn lane_glyph_on(c: &mut dyn Canvas, base: V, h: V, len: f32, arrows: &[Arrow]) {
-    let w = (len / 9.0).max(1.4);
+    lane_glyph_sized_on(c, base, h, len, (len / 9.0).max(1.4), arrows);
+}
+
+/// [`lane_glyph_on`] with stems `w` px wide.
+pub fn lane_glyph_sized_on(c: &mut dyn Canvas, base: V, h: V, len: f32, w: f32, arrows: &[Arrow]) {
     let head = len * 0.3;
     if arrows.is_empty() {
         // `none`: a short bar.

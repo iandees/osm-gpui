@@ -12,7 +12,8 @@ use gpui::{Pixels, Point, Window};
 use crate::ids::NodeId;
 use crate::lanes::{Arrow, Category, CycleDir, CycleKind, CycleSide, DirLanes, Group, LaneConfig};
 use crate::road_paint::{
-    bike_glyph_on, lane_glyph_on, Canvas, WindowCanvas, ARROW, ASPHALT, CENTRE_LINE, LANE_LINE, V,
+    bike_glyph_on, lane_glyph_on, lane_glyph_sized_on, Canvas, WindowCanvas, ARROW, ASPHALT,
+    CENTRE_LINE, LANE_LINE, V,
 };
 use crate::tags::Tags;
 use std::collections::HashMap;
@@ -369,9 +370,19 @@ fn strip(line: &[V], from_px: f32, to_px: f32) -> Vec<V> {
     poly
 }
 
-/// A dashed stroke along a polyline.
-fn dashed(c: &mut dyn Canvas, line: &[V], width: f32, colour: u32) {
-    let (dash, gap) = (6.0f32, 6.0f32);
+/// Painted lengths on the ground, in metres: a lane line's dash and the gap
+/// after it (US MUTCD: 10 ft and 30 ft), and a `turn:lanes` arrow.
+pub const DASH_M: f32 = 3.0;
+pub const DASH_GAP_M: f32 = 9.0;
+pub const TURN_ARROW_M: f32 = 6.0;
+/// Shortest dash or gap drawn, in pixels, so a line stays visibly dashed
+/// when zoomed out.
+const MIN_DASH_PX: f32 = 2.0;
+
+/// A dashed stroke along a polyline, with dashes and gaps `dash` and `gap`
+/// px long.
+fn dashed(c: &mut dyn Canvas, line: &[V], width: f32, colour: u32, dash: f32, gap: f32) {
+    let (dash, gap) = (dash.max(MIN_DASH_PX), gap.max(MIN_DASH_PX));
     let mut on = true;
     let mut left = dash;
     let mut cur: Vec<V> = Vec::new();
@@ -2391,7 +2402,7 @@ fn paint_markings(
                 match kind {
                     Line::Centre => cv.stroke(&p, 1.0, CENTRE_LINE),
                     Line::Solid => cv.stroke(&p, 1.0, LANE_LINE),
-                    Line::Dashed => dashed(cv, &p, 1.0, LANE_LINE),
+                    Line::Dashed => dashed(cv, &p, 1.0, LANE_LINE, px(DASH_M), px(DASH_GAP_M)),
                 }
             }
         }
@@ -2419,8 +2430,8 @@ fn paint_markings(
         }
     }
     // turn:lanes arrows at the middle of the longest segment, unless that is
-    // inside a junction.
-    let len = (LANE_WIDTH_M * px_per_m * 1.3).min(30.0);
+    // inside a junction, at their painted length.
+    let len = px(TURN_ARROW_M);
     let site = arrow_site(centre, &cum, len * 2.0)
         .filter(|&(_, _, s)| !cut.iter().any(|&(a, b)| s > a - len && s < b + len));
     if let Some((mid, dir, _)) = site {
@@ -2454,7 +2465,25 @@ fn paint_markings(
                     } else {
                         dir.mul(-1.0)
                     };
-                    lane_glyph_on(cv, at.sub(h.mul(len / 2.0)), h, len, arrows);
+                    // Long and narrow like a painted arrow: squeezed across
+                    // so a turn arm stays inside its lane, with a thin stem.
+                    let reach = 0.5 * len; // a turn arm's sideways reach
+                    let k = (0.4 * px(b.to - b.from) / reach).min(1.0);
+                    let mut narrow = Squeezed {
+                        inner: &mut *cv,
+                        origin: at,
+                        along: h,
+                        k,
+                    };
+                    let stem = px(0.3).max(1.4);
+                    lane_glyph_sized_on(
+                        &mut narrow,
+                        at.sub(h.mul(len / 2.0)),
+                        h,
+                        len,
+                        stem,
+                        arrows,
+                    );
                 }
                 Group::BothWays => {}
             }
@@ -2494,6 +2523,40 @@ fn paint_markings(
                 );
             }
         }
+    }
+}
+
+/// A [`Canvas`] that squeezes what is drawn on it across the line through
+/// `origin` along `along` (a unit vector) by `k`, leaving lengths along it
+/// and stroke widths alone.
+struct Squeezed<'a> {
+    inner: &'a mut dyn Canvas,
+    origin: V,
+    along: V,
+    k: f32,
+}
+
+impl Squeezed<'_> {
+    fn map(&self, pts: &[V]) -> Vec<V> {
+        let (a, n) = (self.along, V(-self.along.1, self.along.0));
+        pts.iter()
+            .map(|p| {
+                let d = p.sub(self.origin);
+                let (s, t) = (d.0 * a.0 + d.1 * a.1, d.0 * n.0 + d.1 * n.1);
+                self.origin.add(a.mul(s)).add(n.mul(t * self.k))
+            })
+            .collect()
+    }
+}
+
+impl Canvas for Squeezed<'_> {
+    fn fill(&mut self, pts: &[V], colour: u32) {
+        let pts = self.map(pts);
+        self.inner.fill(&pts, colour);
+    }
+    fn stroke(&mut self, pts: &[V], width: f32, colour: u32) {
+        let pts = self.map(pts);
+        self.inner.stroke(&pts, width, colour);
     }
 }
 
@@ -2548,6 +2611,29 @@ mod tests {
         assert!(b[2..].iter().all(|x| x.group == Group::Forward));
         // Backward's leftmost lane is the one at the way's right.
         assert_eq!(b[1].lane, 0);
+    }
+
+    #[test]
+    fn dashes_are_their_painted_length() {
+        let mut svg = crate::road_paint::SvgCanvas::default();
+        // 4 px/m: 12 px dashes, 36 px gaps, along 100 px.
+        dashed(&mut svg, &[V(0.0, 0.0), V(100.0, 0.0)], 1.0, LANE_LINE, 12.0, 36.0);
+        let xs: Vec<f32> = svg.points.iter().map(|p| p.0).collect();
+        assert_eq!(xs, [0.0, 12.0, 48.0, 60.0, 96.0, 100.0]);
+    }
+
+    #[test]
+    fn squeezing_keeps_lengths_along_and_narrows_across() {
+        let mut svg = crate::road_paint::SvgCanvas::default();
+        let mut s = Squeezed {
+            inner: &mut svg,
+            origin: V(10.0, 10.0),
+            along: V(1.0, 0.0),
+            k: 0.5,
+        };
+        s.stroke(&[V(10.0, 10.0), V(30.0, 18.0)], 1.0, ARROW);
+        assert_eq!(svg.points[1].0, 30.0);
+        assert_eq!(svg.points[1].1, 14.0);
     }
 
     #[test]
