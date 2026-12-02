@@ -3368,7 +3368,11 @@ impl MapViewer {
                 }
             }
         }
-        osm_gpui::preset_recents::record(&mut osm_gpui::preset_recents::SettingsRecents, id);
+        osm_gpui::preset_recents::record(
+            &mut osm_gpui::preset_recents::SettingsRecents,
+            id,
+            osm_gpui::preset_recents::now_secs(),
+        );
     }
 
     /// Add a node at the map centre tagged as `preset` (its `addTags`), as
