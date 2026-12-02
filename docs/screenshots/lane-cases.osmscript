@@ -450,3 +450,11 @@ capture target/lane-cases/M17.png
 viewport 45.0784405 -93.1480768 18.7
 wait 300ms
 capture target/lane-cases/M18.png
+# N01 Minneapolis SE 29th Ave: one-way pair merging 8 m past a diagonal crossing
+viewport 45.0762846 -93.2000000 18.7
+wait 300ms
+capture target/lane-cases/N01.png
+# N02 Minneapolis SE Oak St: 2+2 -> 2+2 with left;through|right, centre line stays put
+viewport 45.0762846 -93.1969457 18.7
+wait 300ms
+capture target/lane-cases/N02.png
