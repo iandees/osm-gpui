@@ -132,6 +132,9 @@ pub struct AppSettings {
     /// Ids of the presets most recently applied in the preset picker, most
     /// recent first (see `crate::preset_recents`).
     pub recent_presets: Vec<String>,
+    /// How often each preset has been applied, with decay, so the picker can
+    /// boost the frequent ones (see `crate::preset_recents::frequent_ids`).
+    pub preset_usage: Vec<crate::preset_recents::PresetUsage>,
     /// Light, dark, or follow the OS.
     #[serde(deserialize_with = "persist::lenient")]
     pub theme: ThemePreference,
@@ -304,6 +307,7 @@ impl Default for AppSettings {
             side_panel_width: None,
             language: None,
             recent_presets: Vec::new(),
+            preset_usage: Vec::new(),
             theme: ThemePreference::default(),
             autosave: default_autosave(),
             welcome_dismissed: false,
@@ -826,6 +830,11 @@ mod tests {
             side_panel_width: Some(340.0),
             language: Some("en".into()),
             recent_presets: vec!["building".into(), "natural/tree".into()],
+            preset_usage: vec![crate::preset_recents::PresetUsage {
+                id: "building".into(),
+                count: 6.5,
+                last_used: 1_800_000_000,
+            }],
             theme: ThemePreference::Dark,
             autosave: false,
             welcome_dismissed: true,
@@ -1108,6 +1117,7 @@ mod tests {
             side_panel_width: None,
             language: None,
             recent_presets: Vec::new(),
+            preset_usage: Vec::new(),
             theme: ThemePreference::default(),
             autosave: true,
             welcome_dismissed: false,
