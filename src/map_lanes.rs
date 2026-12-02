@@ -438,15 +438,6 @@ fn without(line: &[V], cum: &[f32], cut: &[(f32, f32)]) -> Vec<Vec<V>> {
         .collect()
 }
 
-/// Unit direction of `line` at vertex `i`.
-fn tangent(line: &[V], i: usize) -> V {
-    let a = line[i.saturating_sub(1)];
-    let b = line[(i + 1).min(line.len() - 1)];
-    let d = b.sub(a);
-    let l = d.0.hypot(d.1).max(1e-6);
-    d.mul(1.0 / l)
-}
-
 /// Which (way, vertex) pairs sit at each node.
 fn node_index(ways: &[LaneWay]) -> HashMap<NodeId, Vec<(usize, usize)>> {
     let mut at_node: HashMap<NodeId, Vec<(usize, usize)>> = HashMap::new();
@@ -809,10 +800,65 @@ fn outside(line: &[V], clips: &[&ClipPoly]) -> Vec<Vec<V>> {
     pieces
 }
 
+/// A narrower road leaving or joining within this angle of a road (a ramp, a
+/// slip road) doesn't interrupt that road's markings: its lanes run on.
+const SHALLOW_FORK: f32 = 35.0 * std::f32::consts::PI / 180.0;
+
+/// How far along an arm (unit direction `u` from the node, half-width `ha`)
+/// its markings run inside another arm's road (direction `v`, half-width
+/// `hb`): the furthest point of the arm's cross-section that lies on the
+/// other road's strip, which starts at the node and runs along `v`.
+fn reach_into(u: V, ha: f32, v: V, hb: f32) -> f32 {
+    let dot = |p: V, q: V| p.0 * q.0 + p.1 * q.1;
+    let (n, nv) = (V(-u.1, u.0), V(-v.1, v.0));
+    let mut far = 0.0f32;
+    for o in [-ha, 0.0, ha] {
+        // The point s*u + o*n is on the other road when it is past the node
+        // along v (c1*s + k1 >= 0) and within hb of its axis
+        // (|c2*s + k2| <= hb).
+        let (c1, k1) = (dot(u, v), o * dot(n, v));
+        let (c2, k2) = (dot(u, nv), o * dot(n, nv));
+        let (mut lo, mut hi) = (0.0f32, f32::INFINITY);
+        if c1.abs() < 1e-6 {
+            if k1 < 0.0 {
+                continue;
+            }
+        } else if c1 > 0.0 {
+            lo = lo.max(-k1 / c1);
+        } else {
+            hi = hi.min(k1 / -c1);
+        }
+        if c2.abs() < 1e-6 {
+            if k2.abs() > hb {
+                continue;
+            }
+        } else {
+            let (a, b) = ((-hb - k2) / c2, (hb - k2) / c2);
+            lo = lo.max(a.min(b));
+            hi = hi.min(a.max(b));
+        }
+        if lo <= hi {
+            far = far.max(hi);
+        }
+    }
+    // Roads lying along each other overlap without end; keep it to a few
+    // road-widths.
+    far.min(8.0 * (ha + hb))
+}
+
 /// Arc-length ranges of each road's centre line to leave unmarked, where
-/// another road crosses or joins it. A road that just continues into another
-/// at its end (a change of lane count) is not a junction.
+/// another road crosses or joins it: each arm leaving the node stays
+/// unmarked as far as it runs over another arm's road. A road that just
+/// continues into another at its end (a change of lane count), or carries on
+/// through the node in another way, is not in its way.
 fn junction_cuts(ways: &[LaneWay], half_px: &[f32]) -> Vec<Vec<(f32, f32)>> {
+    struct Arm {
+        entry: usize,
+        s: f32,
+        forward: bool,
+        u: V,
+        h: f32,
+    }
     let cums: Vec<Vec<f32>> = ways.iter().map(|w| cumulative(&w.centre)).collect();
     let at_node = node_index(ways);
     let is_end = |wi: usize, vi: usize| vi == 0 || vi + 1 == ways[wi].centre.len();
@@ -821,21 +867,75 @@ fn junction_cuts(ways: &[LaneWay], half_px: &[f32]) -> Vec<Vec<(f32, f32)>> {
         if entries.len() == 2 && entries.iter().all(|&(w, v)| is_end(w, v)) {
             continue;
         }
-        for &(wi, vi) in entries {
-            let t = tangent(&ways[wi].centre, vi);
-            let mut r = 0.0f32;
-            for &(wj, vj) in entries {
-                if wj == wi {
+        let mut arms: Vec<Arm> = Vec::new();
+        for (entry, &(wi, vi)) in entries.iter().enumerate() {
+            let (c, cum) = (&ways[wi].centre, &cums[wi]);
+            let h = half_px[wi];
+            let total = *cum.last().unwrap_or(&0.0);
+            for (forward, ok) in [(false, vi > 0), (true, vi + 1 < c.len())] {
+                if !ok {
                     continue;
                 }
-                let u = tangent(&ways[wj].centre, vj);
-                let sin = (t.0 * u.1 - t.1 * u.0).abs().max(0.35);
-                r = r.max(half_px[wj] / sin);
+                // Its direction about a road-width out, not just to the next
+                // vertex.
+                let ahead = (2.0 * h).max(1.0);
+                let s = if forward {
+                    (cum[vi] + ahead).min(total)
+                } else {
+                    (cum[vi] - ahead).max(0.0)
+                };
+                let d = point_at(c, cum, s).sub(c[vi]);
+                let l = d.0.hypot(d.1);
+                if l > 1e-3 {
+                    arms.push(Arm {
+                        entry,
+                        s: cum[vi],
+                        forward,
+                        u: d.mul(1.0 / l),
+                        h,
+                    });
+                }
             }
-            if r > 0.0 {
-                let s = cums[wi][vi];
-                cuts[wi].push((s - r - 1.0, s + r + 1.0));
+        }
+        let dot = |p: V, q: V| p.0 * q.0 + p.1 * q.1;
+        // The arm most nearly straight on from `a` (within the shallow-fork
+        // angle): `a`'s own road carrying on, whether as the same way or not.
+        let straight_on = |a: &Arm| {
+            (0..arms.len())
+                .filter(|&k| dot(arms[k].u, a.u) < -SHALLOW_FORK.cos())
+                .min_by(|&i, &j| dot(arms[i].u, a.u).total_cmp(&dot(arms[j].u, a.u)))
+        };
+        // Per entry, how far to leave unmarked behind and ahead of the node.
+        let mut reach = vec![(0.0f32, 0.0f32); entries.len()];
+        for a in &arms {
+            let own = straight_on(a);
+            let mut r = 0.0f32;
+            for b in &arms {
+                if b.entry == a.entry {
+                    continue;
+                }
+                // A narrower road forking off (or merging) at a shallow angle
+                // and ending here leaves this road's lanes running on; one
+                // that carries on across, on an arm that isn't this road's
+                // own continuation, is a crossing.
+                let crosses = (0..arms.len())
+                    .any(|k| Some(k) != own && dot(arms[k].u, b.u) < -SHALLOW_FORK.cos());
+                if dot(a.u, b.u) > SHALLOW_FORK.cos() && b.h < a.h - 0.5 && !crosses {
+                    continue;
+                }
+                r = r.max(reach_into(a.u, a.h, b.u, b.h));
             }
+            let e = &mut reach[a.entry];
+            if a.forward {
+                e.1 = e.1.max(r);
+            } else {
+                e.0 = e.0.max(r);
+            }
+        }
+        for (a, &(back, ahead)) in reach.iter().enumerate().filter(|(_, r)| r.0 + r.1 > 0.0) {
+            let s = arms.iter().find(|x| x.entry == a).map_or(0.0, |x| x.s);
+            let way = entries[a].0;
+            cuts[way].push((s - back - 1.0, s + ahead + 1.0));
         }
     }
     cuts
@@ -1535,6 +1635,66 @@ mod tests {
             // Perpendicular: radius = half width, centred on s = 50.
             assert!((c[0].0 - 39.0).abs() < 1e-3 && (c[0].1 - 61.0).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn a_through_road_split_at_the_junction_is_cut_like_one_way() {
+        // A main road along y=0 with a side road south from node 2, the main
+        // road first as one way, then as two ways ending at the node.
+        let side = way(&[2, 9], &[(100.0, 0.0), (100.0, 200.0)]);
+        let one = [
+            way(&[1, 2, 3], &[(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)]),
+            side.clone(),
+        ];
+        let split = [
+            way(&[1, 2], &[(0.0, 0.0), (100.0, 0.0)]),
+            way(&[2, 3], &[(100.0, 0.0), (200.0, 0.0)]),
+            side,
+        ];
+        let (one, split) = (
+            junction_cuts(&one, &[20.0, 10.0]),
+            junction_cuts(&split, &[20.0, 10.0, 10.0]),
+        );
+        // One way: the side road's half-width (plus a pixel) either side.
+        assert_eq!(one[0], vec![(89.0, 111.0)]);
+        // Split: the same, each piece on its own side of the node (the west
+        // piece ends at s=100, the east one starts there at s=0).
+        assert_eq!(split[0], vec![(89.0, 101.0)]);
+        assert_eq!(split[1], vec![(-1.0, 11.0)]);
+    }
+
+    #[test]
+    fn a_narrower_ramp_leaves_the_main_roads_markings_alone() {
+        // A motorway along y=0 and a narrower ramp leaving node 2 at 15°.
+        let (s, c) = 15f32.to_radians().sin_cos();
+        let ways = [
+            way(&[1, 2, 3], &[(0.0, 0.0), (500.0, 0.0), (1000.0, 0.0)]),
+            way(&[2, 9], &[(500.0, 0.0), (500.0 + 400.0 * c, 400.0 * s)]),
+        ];
+        let cuts = junction_cuts(&ways, &[18.0, 6.0]);
+        assert!(cuts[0].is_empty(), "motorway cut: {:?}", cuts[0]);
+        // The ramp is cut until it is clear of the motorway.
+        let (a, b) = cuts[1][0];
+        assert!(b - a > (18.0 + 6.0) / s * 0.8, "ramp cut only {a}..{b}");
+    }
+
+    #[test]
+    fn a_narrower_road_crossing_at_a_shallow_angle_still_cuts_the_markings() {
+        // The same narrower road at 15°, but carrying on across node 2.
+        let (s, c) = 15f32.to_radians().sin_cos();
+        let ways = [
+            way(&[1, 2, 3], &[(0.0, 0.0), (500.0, 0.0), (1000.0, 0.0)]),
+            way(
+                &[8, 2, 9],
+                &[
+                    (500.0 - 400.0 * c, -400.0 * s),
+                    (500.0, 0.0),
+                    (500.0 + 400.0 * c, 400.0 * s),
+                ],
+            ),
+        ];
+        let cuts = junction_cuts(&ways, &[18.0, 6.0]);
+        assert!(!cuts[0].is_empty());
     }
 
     #[test]
