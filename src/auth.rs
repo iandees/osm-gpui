@@ -48,8 +48,13 @@ const DEV_CLIENT_ID: &str = "Wg9OmNYvMvftXbLvVnMX-9QJHiFzOXJbtNgVDSNRBRU";
 /// PKCE client like the others. Used there when settings hold no override.
 const OGF_CLIENT_ID: &str = "JLAruB012TqA-O-aozlAltkcJFgNDgFD5HaZ6VT8axQ";
 
+/// Client ID registered on OpenHistoricalMap (`settings_store::OHM_API_URL`), a
+/// public PKCE client like the others. Used there when settings hold no override.
+const OHM_CLIENT_ID: &str = "xf7e08x3OQ8MdgeljT23krZjxvlqjVft2yJ8gPrCN7I";
+
 /// `client_id_for` against an explicit override map: the override for the server wins,
-/// then the built-in id for the dev server or OpenGeofiction, then `DEFAULT_CLIENT_ID`.
+/// then the built-in id for the dev server, OpenGeofiction or OpenHistoricalMap, then
+/// `DEFAULT_CLIENT_ID`.
 fn client_id_from(overrides: &HashMap<String, String>, oauth_base_url: &str) -> String {
     if let Some(id) = overrides.get(oauth_base_url).filter(|s| !s.is_empty()) {
         return id.clone();
@@ -59,6 +64,9 @@ fn client_id_from(overrides: &HashMap<String, String>, oauth_base_url: &str) -> 
     }
     if crate::settings_store::is_ogf_server(oauth_base_url) {
         return OGF_CLIENT_ID.to_string();
+    }
+    if crate::settings_store::is_ohm_server(oauth_base_url) {
+        return OHM_CLIENT_ID.to_string();
     }
     DEFAULT_CLIENT_ID.to_string()
 }
@@ -1117,6 +1125,23 @@ mod tests {
         let mut m = HashMap::new();
         m.insert(ogf.clone(), "mine".to_string());
         assert_eq!(client_id_from(&m, &ogf), "mine");
+    }
+
+    #[test]
+    fn client_id_for_openhistoricalmap_is_its_own() {
+        let none = HashMap::new();
+        let ohm = oauth_base_for(crate::settings_store::OHM_API_URL);
+        assert_eq!(ohm, "https://www.openhistoricalmap.org");
+        assert_eq!(client_id_from(&none, &ohm), OHM_CLIENT_ID);
+        assert_ne!(OHM_CLIENT_ID, DEFAULT_CLIENT_ID);
+        assert_ne!(OHM_CLIENT_ID, OGF_CLIENT_ID);
+        assert_eq!(
+            client_id_from(&none, "https://www.openhistoricalmap.org.evil.com"),
+            DEFAULT_CLIENT_ID
+        );
+        let mut m = HashMap::new();
+        m.insert(ohm.clone(), "mine".to_string());
+        assert_eq!(client_id_from(&m, &ohm), "mine");
     }
 
     #[test]

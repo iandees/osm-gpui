@@ -756,7 +756,7 @@ struct CliArgs {
     /// Colour theme for this run (`--theme light|dark`); the app otherwise
     /// starts light and does not follow the system appearance.
     theme: Option<gpui_component::ThemeMode>,
-    /// API server base URL for this run only (`--api-server dev|primary|ogf|URL`),
+    /// API server base URL for this run only (`--api-server dev|primary|ogf|ohm|URL`),
     /// overriding the saved setting. Never written to `settings.json`.
     api_server: Option<String>,
     /// Pause between script ops (`--script-delay-ms N`), so a person can
@@ -802,10 +802,10 @@ fn parse_cli_args_from(args: impl IntoIterator<Item = String>) -> CliArgs {
             "--api-server" => {
                 let v = args
                     .next()
-                    .expect("--api-server needs dev, primary, ogf or a URL");
+                    .expect("--api-server needs dev, primary, ogf, ohm or a URL");
                 out.api_server = Some(
                     settings_store::parse_api_server_arg(&v)
-                        .expect("--api-server needs dev, primary, ogf or an http(s) URL"),
+                        .expect("--api-server needs dev, primary, ogf, ohm or an http(s) URL"),
                 );
             }
             "--autosave-dir" => {
