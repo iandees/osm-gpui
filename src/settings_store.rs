@@ -165,6 +165,10 @@ pub struct AppSettings {
     /// Whether the tag key/value inputs ask taginfo.openstreetmap.org for
     /// suggestions (see `crate::taginfo`). On by default.
     pub suggest_from_taginfo: bool,
+    /// The Nominatim-compatible search endpoint the command palette's
+    /// "Search places" row sends the typed text to (see `crate::geocode`);
+    /// nothing is sent unless the user picks that row.
+    pub place_search_url: String,
     /// Download the visible area automatically once the map has been still
     /// for a moment at high zoom (see `crate::auto_fetch`). Off by default.
     pub auto_fetch_data: bool,
@@ -320,6 +324,7 @@ impl Default for AppSettings {
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: default_suggest_from_taginfo(),
+            place_search_url: crate::geocode::DEFAULT_URL.to_string(),
             auto_fetch_data: false,
             simplify_tolerance_m: default_simplify_tolerance_m(),
             map_styles: Vec::new(),
@@ -847,6 +852,7 @@ mod tests {
             last_source: "survey; GPS".into(),
             recent_comments: vec!["Add a cafe".into(), "Fix \"quotes\" #tag".into()],
             suggest_from_taginfo: false,
+            place_search_url: "https://example.org/search".into(),
             auto_fetch_data: true,
             simplify_tolerance_m: 7.5,
             map_styles: vec!["/s/a.mapcss".into()],
@@ -1130,6 +1136,7 @@ mod tests {
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: true,
+            place_search_url: crate::geocode::DEFAULT_URL.to_string(),
             auto_fetch_data: false,
             simplify_tolerance_m: 3.0,
             map_styles: Vec::new(),
@@ -1267,6 +1274,20 @@ mod tests {
         let path = dir.join("settings.json");
         fs::write(&path, br#"{"api_server":"Primary","custom_api_url":""}"#).unwrap();
         assert!(load_from(&path).suggest_from_taginfo);
+    }
+
+    #[test]
+    fn a_file_with_the_retired_place_search_switch_still_loads() {
+        let dir = tmp_dir("legacy-place-search-switch");
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            br#"{"api_server":"Primary","place_search":false,"place_search_url":"https://geo.example.org/search","cache_budget_mb":250}"#,
+        )
+        .unwrap();
+        let loaded = load_from(&path);
+        assert_eq!(loaded.place_search_url, "https://geo.example.org/search");
+        assert_eq!(loaded.cache_budget_mb, 250);
     }
 
     #[test]

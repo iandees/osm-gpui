@@ -88,6 +88,16 @@ enum CustomApiUrl {
     NotHttp,
 }
 
+/// The place search URL to store for what was typed: the default service
+/// for a blank field, `None` when it is not an http(s) URL with a host.
+fn place_search_url_to_save(raw: &str) -> Option<String> {
+    match parse_custom_api_url(raw) {
+        CustomApiUrl::Empty => Some(crate::geocode::DEFAULT_URL.to_string()),
+        CustomApiUrl::Valid(url) => Some(url),
+        CustomApiUrl::NotHttp => None,
+    }
+}
+
 fn parse_custom_api_url(raw: &str) -> CustomApiUrl {
     let url = raw.trim();
     if url.is_empty() {
@@ -277,6 +287,8 @@ pub struct SettingsWindow {
     app_settings: AppSettings,
     custom_api_url_input: Entity<InputState>,
     custom_url_error: Option<SharedString>,
+    place_search_url_input: Entity<InputState>,
+    place_search_url_error: Option<SharedString>,
     client_id_input: Entity<InputState>,
     edit_cache_budget: Entity<InputState>,
     cache_budget_error: Option<SharedString>,
@@ -307,6 +319,11 @@ impl SettingsWindow {
             InputState::new(window, cx)
                 .placeholder("https://example.com")
                 .default_value(app_settings.custom_api_url.clone())
+        });
+        let place_search_url_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(crate::geocode::DEFAULT_URL)
+                .default_value(app_settings.place_search_url.clone())
         });
         let oauth_base = Self::acting_server(&app_settings).oauth_base_url;
         let client_id_input = cx.new(|cx| {
@@ -365,6 +382,8 @@ impl SettingsWindow {
             app_settings,
             custom_api_url_input,
             custom_url_error: None,
+            place_search_url_input,
+            place_search_url_error: None,
             client_id_input,
             edit_cache_budget,
             cache_budget_error: None,
@@ -457,6 +476,24 @@ impl SettingsWindow {
     /// store, which the main window reads before every lookup.
     fn set_suggest_from_taginfo(&mut self, on: bool, cx: &mut Context<Self>) {
         self.commit(|s| s.suggest_from_taginfo = on);
+        cx.notify();
+    }
+
+    /// Save the place search URL field: blank restores the default
+    /// service, anything else must be an http(s) URL with a host.
+    fn save_place_search_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.place_search_url_input.read(cx).value().to_string();
+        let Some(url) = place_search_url_to_save(&raw) else {
+            self.place_search_url_error = Some(tr!("settings.account.error.invalid_url"));
+            cx.notify();
+            return;
+        };
+        self.place_search_url_error = None;
+        if raw.trim() != url {
+            self.place_search_url_input
+                .update(cx, |state, cx| state.set_value(url.clone(), window, cx));
+        }
+        self.commit(|s| s.place_search_url = url);
         cx.notify();
     }
 
@@ -1149,6 +1186,23 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.editing.taginfo_description"));
+        let place_url_view = view.clone();
+        let place_url_input = self.place_search_url_input.clone();
+        let place_url_error = self.place_search_url_error.clone();
+        let place_url_item = SettingItem::new(
+            tr!("settings.editing.place_search_url"),
+            SettingField::render(move |_options, window, cx| {
+                render_place_search_url(
+                    place_url_view.clone(),
+                    place_url_input.clone(),
+                    place_url_error.clone(),
+                    window,
+                    cx,
+                )
+            }),
+        )
+        .description(tr!("settings.editing.place_search_url_description"))
+        .layout(Axis::Vertical);
         let auto_fetch_view = view.clone();
         let auto_fetch_item = SettingItem::new(
             tr!("settings.editing.auto_fetch"),
@@ -1242,6 +1296,9 @@ impl SettingsWindow {
                 SettingGroup::new()
                     .title(tr!("settings.editing.taginfo_group"))
                     .item(taginfo_item),
+                SettingGroup::new()
+                    .title(tr!("settings.editing.place_search_group"))
+                    .item(place_url_item),
                 SettingGroup::new()
                     .title(tr!("settings.editing.simplify_group"))
                     .item(simplify_item),
@@ -1638,6 +1695,33 @@ fn render_custom_api_url(
             .compact()
             .on_click(move |_ev, window, cx| {
                 view.update(cx, |this, cx| this.save_custom_api_url(window, cx));
+            }),
+    )
+}
+
+fn render_place_search_url(
+    view: Entity<SettingsWindow>,
+    input: Entity<InputState>,
+    error: Option<SharedString>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let danger = cx.theme().danger;
+
+    let mut row = v_flex()
+        .gap_2()
+        .child(field_row(tr!("settings.account.url"), &input, muted));
+    if let Some(err) = error {
+        row = row.child(Label::new(err).text_color(danger));
+    }
+    row.child(
+        Button::new("save-place-search-url")
+            .label(tr!("settings.save"))
+            .primary()
+            .compact()
+            .on_click(move |_ev, window, cx| {
+                view.update(cx, |this, cx| this.save_place_search_url(window, cx));
             }),
     )
 }
@@ -2127,9 +2211,9 @@ mod tests {
     // Not `super::*`: it carries `gpui::*`, whose `test` macro shadows `#[test]`.
     use super::{
         acting_server, keybindings, login_state_for, parse_cache_budget, parse_client_id,
-        parse_custom_api_url, parse_map_style_location, rejection_message, truncate_middle,
-        CacheBudget, ClientIdEdit, CustomApiUrl, LoginState, MapStyleLocation, PageSelection,
-        SettingsPage, MIN_CACHE_BUDGET_MB,
+        parse_custom_api_url, parse_map_style_location, place_search_url_to_save,
+        rejection_message, truncate_middle, CacheBudget, ClientIdEdit, CustomApiUrl, LoginState,
+        MapStyleLocation, PageSelection, SettingsPage, MIN_CACHE_BUDGET_MB,
     };
     use crate::auth::StoredToken;
     use crate::settings_store::{ApiServerChoice, AppSettings, DEV_API_URL, PRIMARY_API_URL};
@@ -2350,6 +2434,20 @@ mod tests {
         assert!(shortcut_matches("edit", "Undo", "Edit", "cmd-z"));
         assert!(shortcut_matches("cmd-z", "Undo", "Edit", "cmd-z"));
         assert!(!shortcut_matches("zoom", "Undo", "Edit", "cmd-z"));
+    }
+
+    #[test]
+    fn place_search_url_blank_means_the_default_and_other_schemes_are_refused() {
+        assert_eq!(
+            place_search_url_to_save("  ").as_deref(),
+            Some(crate::geocode::DEFAULT_URL)
+        );
+        assert_eq!(
+            place_search_url_to_save(" https://geo.example.org/search/ ").as_deref(),
+            Some("https://geo.example.org/search")
+        );
+        assert_eq!(place_search_url_to_save("geo.example.org/search"), None);
+        assert_eq!(place_search_url_to_save("ftp://geo.example.org"), None);
     }
 
     #[test]

@@ -939,6 +939,9 @@ struct MapViewer {
     /// Menu paths of the commands last run from the command palette, newest
     /// first (this session only).
     palette_recent: Vec<SharedString>,
+    /// Place search for the command palette: debounce, stale answers and
+    /// the rate limit (see `osm_gpui::geocode`).
+    place_lookup: osm_gpui::geocode::PlaceLookup,
     /// The mode Find was last used in; the dialog opens with it.
     find_mode: osm_gpui::search::SearchMode,
     /// The side panel's Validation section, once Tools > Validate has run
@@ -1200,6 +1203,7 @@ impl MapViewer {
             object_history: Default::default(),
             find_history: Default::default(),
             palette_recent: Vec::new(),
+            place_lookup: Default::default(),
             find_mode: Default::default(),
             validation: None,
             auto_fetch: Default::default(),
@@ -3098,6 +3102,7 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         if self.dialogs.command_palette.take().is_some() {
+            self.place_lookup.cancel();
             window.focus(&self.focus_handle, cx);
             cx.notify();
             return;
@@ -3108,28 +3113,59 @@ impl MapViewer {
         let (center, state) = self.imagery_menu_context();
         let entries = crate::menu::palette_entries(cx, center, state, self.menu_toggles());
         let recent = self.palette_recent.clone();
+        let options = self.palette_options();
         let palette = cx.new(|cx| {
-            osm_gpui::ui::command_palette::CommandPalette::new(entries, recent, window, cx)
+            osm_gpui::ui::command_palette::CommandPalette::new_with(
+                entries, recent, options, window, cx,
+            )
         });
         cx.subscribe_in(
             &palette,
             window,
             |this: &mut Self,
-             _,
+             palette,
              event: &osm_gpui::ui::command_palette::PaletteEvent,
              window,
              cx| {
                 use osm_gpui::ui::command_palette::PaletteEvent;
+                if let PaletteEvent::QueryChanged { query } = event {
+                    this.palette_query_changed(palette, query, cx);
+                    return;
+                }
+                if let PaletteEvent::SearchPlaces { query } = event {
+                    this.palette_search_places(palette, query, cx);
+                    return;
+                }
                 // Close first and hand focus back to the map: the command
                 // is dispatched from the focused element, so it must find
                 // the map viewer's own handlers.
                 this.dialogs.command_palette = None;
+                this.place_lookup.cancel();
                 window.focus(&this.focus_handle, cx);
-                if let PaletteEvent::Run { action, path } = event {
-                    this.palette_recent.retain(|p| p != path);
-                    this.palette_recent.insert(0, path.clone());
-                    this.palette_recent.truncate(8);
-                    window.dispatch_action(action.boxed_clone(), cx);
+                match event {
+                    PaletteEvent::Run { action, path } => {
+                        this.palette_recent.retain(|p| p != path);
+                        this.palette_recent.insert(0, path.clone());
+                        this.palette_recent.truncate(8);
+                        window.dispatch_action(action.boxed_clone(), cx);
+                    }
+                    PaletteEvent::GoTo {
+                        lat,
+                        lon,
+                        zoom,
+                        bounds,
+                    } => this.palette_go_to(*lat, *lon, *zoom, *bounds),
+                    PaletteEvent::Find { query } => {
+                        if let Err(e) =
+                            this.apply_find(query, osm_gpui::search::SearchMode::Replace)
+                        {
+                            this.set_status(e.to_string());
+                        }
+                    }
+                    PaletteEvent::Preset { id, mode } => this.palette_preset(id, *mode, cx),
+                    PaletteEvent::QueryChanged { .. }
+                    | PaletteEvent::SearchPlaces { .. }
+                    | PaletteEvent::Cancelled => {}
                 }
                 cx.notify();
             },
@@ -3137,6 +3173,263 @@ impl MapViewer {
         .detach();
         self.dialogs.command_palette = Some(palette);
         cx.notify();
+    }
+
+    /// What the command palette may offer besides commands: presets for the
+    /// one selected feature (or, with nothing selected, points to add), Find
+    /// over the active data layer, and places when place search is on.
+    fn palette_options(&self) -> osm_gpui::ui::command_palette::PaletteOptions {
+        use osm_gpui::presets::Geometry;
+        use osm_gpui::ui::command_palette::{PaletteOptions, PresetMode, PresetScope};
+
+        let editable = self
+            .active_layer
+            .and_then(|id| self.layer_manager.find_layer(id))
+            .and_then(|l| l.as_editable());
+        let presets = match self.selected.as_slice() {
+            [] => editable.is_some().then(|| PresetScope {
+                mode: PresetMode::Add,
+                geometries: vec![Geometry::Point],
+            }),
+            [target] => self
+                .layer_manager
+                .find_layer(target.layer_id)
+                .and_then(|l| l.as_editable())
+                .map(|e| e.feature_geometry_candidates(target, osm_gpui::presets::area_keys()))
+                .filter(|g| !g.is_empty())
+                .map(|geometries| PresetScope {
+                    mode: PresetMode::Apply,
+                    geometries,
+                }),
+            _ => None,
+        };
+        PaletteOptions {
+            presets,
+            find: editable.is_some(),
+            place_service: Some(osm_gpui::geocode::service_host(&Self::place_search_base()).into()),
+        }
+    }
+
+    /// The configured place search endpoint (the default when blank).
+    fn place_search_base() -> String {
+        let url = osm_gpui::settings_store::snapshot().place_search_url;
+        let url = url.trim();
+        if url.is_empty() {
+            osm_gpui::geocode::DEFAULT_URL.to_string()
+        } else {
+            url.to_string()
+        }
+    }
+
+    /// The search URL for `query` (sendable text, see
+    /// `geocode::query_to_send`), biased to the current view.
+    fn place_search_url_for(&self, query: &str) -> Option<String> {
+        let q = osm_gpui::geocode::query_to_send(query)?;
+        Some(osm_gpui::geocode::search_url(
+            &Self::place_search_base(),
+            &q,
+            Some(self.viewport.visible_bounds()),
+            &osm_gpui::i18n::current_locale(),
+        ))
+    }
+
+    /// The palette's text changed: report how many features it matches as a
+    /// Find query, drop any place search for the old text, and show places
+    /// already found for this text (nothing is sent until the user picks
+    /// "Search places").
+    fn palette_query_changed(
+        &mut self,
+        palette: &Entity<osm_gpui::ui::command_palette::CommandPalette>,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let count = if query.is_empty() {
+            None
+        } else {
+            self.find_match_count(query, osm_gpui::search::SearchMode::Replace)
+        };
+        palette.update(cx, |p, cx| p.set_find_count(query, count, cx));
+
+        self.place_lookup.cancel();
+        if let Some(places) = self
+            .place_search_url_for(query)
+            .and_then(|url| self.place_lookup.cached(&url))
+        {
+            palette.update(cx, |p, cx| p.set_places(query, places, cx));
+        }
+    }
+
+    /// The user picked "Search places": send `query` to the place search
+    /// service (or answer from the cache).
+    fn palette_search_places(
+        &mut self,
+        palette: &Entity<osm_gpui::ui::command_palette::CommandPalette>,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(url) = self.place_search_url_for(query) else {
+            palette.update(cx, |p, cx| p.set_places(query, Vec::new(), cx));
+            return;
+        };
+        if let Some(places) = self.place_lookup.start(query.to_string(), url) {
+            palette.update(cx, |p, cx| p.set_places(query, places, cx));
+            return;
+        }
+        self.schedule_place_poll(cx);
+    }
+
+    fn schedule_place_poll(&mut self, cx: &mut Context<Self>) {
+        let Some(wait) = self.place_lookup.wake_in(std::time::Instant::now()) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.place_poll(cx));
+        })
+        .detach();
+    }
+
+    /// Send the place search the user asked for once the rate limit allows;
+    /// the answer goes to the palette if it is still open on that text.
+    fn place_poll(&mut self, cx: &mut Context<Self>) {
+        if self.dialogs.command_palette.is_none() {
+            self.place_lookup.cancel();
+            return;
+        }
+        let Some(job) = self.place_lookup.poll(std::time::Instant::now()) else {
+            // Still inside the rate limit (or the search was dropped).
+            self.schedule_place_poll(cx);
+            return;
+        };
+        let http = self.http.clone();
+        let url = job.url.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { osm_gpui::geocode::fetch(http.as_ref(), &url) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(e) = &result {
+                    eprintln!("place search failed: {e}");
+                }
+                let query = job.query.clone();
+                if let Some(places) = this.place_lookup.finish(job, result) {
+                    if let Some(palette) = this.dialogs.command_palette.clone() {
+                        palette.update(cx, |p, cx| p.set_places(&query, places, cx));
+                    }
+                }
+                this.schedule_place_poll(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Move the map to a position the palette read, or a place it found
+    /// (fitting the place's extent when it has one). Without a zoom, the map
+    /// zooms in to street level unless it already is closer.
+    fn palette_go_to(&mut self, lat: f64, lon: f64, zoom: Option<f64>, bounds: Option<GeoBounds>) {
+        if let Some(bounds) = bounds {
+            self.fit_to_extent(bounds);
+            return;
+        }
+        self.viewport.pan_to(LatLon::new(lat, lon));
+        let zoom = zoom.unwrap_or_else(|| self.viewport.zoom_level().max(17.0));
+        self.viewport.set_zoom(zoom.clamp(1.0, 22.0));
+    }
+
+    /// A preset picked in the palette: change the one selected feature to
+    /// it, or add a point with its tags at the map centre.
+    fn palette_preset(
+        &mut self,
+        id: &str,
+        mode: osm_gpui::ui::command_palette::PresetMode,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::command_palette::PresetMode;
+
+        if self.edits_blocked(cx) {
+            return;
+        }
+        let Some(preset) = osm_gpui::presets::preset_index().get(id) else {
+            return;
+        };
+        match mode {
+            PresetMode::Apply => {
+                let [target] = self.selected.as_slice() else {
+                    return;
+                };
+                let target = *target;
+                let geometry = preset.geometry.clone();
+                self.apply_preset(&target, &preset.tags, &geometry, Some(id));
+            }
+            PresetMode::Add => {
+                if !self.add_preset_point(preset) {
+                    return;
+                }
+            }
+        }
+        osm_gpui::preset_recents::record(
+            &mut osm_gpui::preset_recents::SettingsRecents,
+            id,
+            osm_gpui::preset_recents::now_secs(),
+        );
+    }
+
+    /// Add a node at the map centre tagged as `preset` (its `addTags`), as
+    /// one undo step, and select it. False when there is nowhere to add it.
+    fn add_preset_point(&mut self, preset: &osm_gpui::presets::Preset) -> bool {
+        use osm_gpui::presets::Geometry;
+        use osm_gpui::selection::{FeatureKind, FeatureRef};
+
+        if !preset.geometry.contains(&Geometry::Point) {
+            return false;
+        }
+        let Some(layer_id) = self.active_layer else {
+            return false;
+        };
+        let at = self.viewport.center();
+        let tags = osm_gpui::presets::preset_tag_changes(
+            preset.add_tags.as_ref().unwrap_or(&preset.tags),
+            &[Geometry::Point],
+            &Tags::default(),
+            false,
+            osm_gpui::presets::area_keys(),
+        );
+        let Some(editable) = self
+            .layer_manager
+            .find_layer_mut(layer_id)
+            .and_then(|l| l.as_editable_mut())
+        else {
+            return false;
+        };
+        let mut rec = osm_gpui::edit_ops::Recording::new(layer_id, editable);
+        let node = rec.add_node(at);
+        for (key, value) in tags {
+            if let Some(value) = value {
+                if rec
+                    .set_tag(FeatureKind::Node, node.get(), &key, &value)
+                    .is_err()
+                {
+                    rec.roll_back();
+                    return false;
+                }
+            }
+        }
+        let selection = vec![FeatureRef {
+            layer_id,
+            kind: FeatureKind::Node,
+            id: node.get(),
+        }];
+        self.undo_stack.push(
+            UndoableAction::edit(
+                layer_id,
+                crate::undo::EditLabel::CreatedNode,
+                rec.into_ops(),
+            )
+            .selecting(selection.clone()),
+        );
+        self.set_selection(selection);
+        true
     }
 
     /// Edit > Find: open the query dialog on the active data layer.

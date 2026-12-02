@@ -601,6 +601,9 @@ settings:
     taginfo_group: "Tag-Vorschläge"
     taginfo: "Verwandte Tags von taginfo vorschlagen"
     taginfo_description: "Den Haupt-Tag des gewählten Objekts (z. B. amenity=bank) für bessere Vorschläge an taginfo.openstreetmap.org senden. Namen und Adressen werden nie gesendet. Ausgeschaltet kommen Vorschläge nur aus Offline-Daten."
+    place_search_group: "Ortssuche"
+    place_search_url: "Dienst für die Ortssuche"
+    place_search_url_description: "Wohin der Eintrag „Orte suchen“ der Befehlspalette deinen Text sendet, nur wenn du ihn auswählst. Jeder Nominatim-kompatible Such-Endpunkt geht. Leer lassen für nominatim.openstreetmap.org."
   account:
     title: "Konto"
     api_server_group: "API-Server"
@@ -1316,8 +1319,20 @@ dialog:
       other: "vor %{count} Jahren"
   palette:
     title: "Befehlspalette"
-    placeholder: "Befehl oder Modus eingeben …"
-    empty: "Keine passenden Befehle"
+    placeholder: "Befehl, Vorlage, Tag-Abfrage, Koordinate oder Ort eingeben …"
+    empty: "Keine Treffer"
+    go_to: "Gehe zu %{position}"
+    find: "%{query} auswählen"
+    preset_apply: "Ändern in %{name}"
+    preset_add: "%{name} in der Kartenmitte hinzufügen"
+    places_searching: "Orte werden gesucht …"
+    places_none: "Keine Orte gefunden"
+    search_places: "Orte suchen nach „%{query}“"
+    kind:
+      position: "Position"
+      find: "Suchen"
+      preset: "Vorlage"
+      place: "Ort"
   find:
     title: "Suchen"
     placeholder: "Tags, Typen und Zustände suchen, z. B. amenity=cafe"

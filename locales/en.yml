@@ -625,6 +625,9 @@ settings:
     taginfo_group: "Tag suggestions"
     taginfo: "Suggest related tags from taginfo"
     taginfo_description: "Send the selected feature's main tag (e.g. amenity=bank) to taginfo.openstreetmap.org for better suggestions. Names and addresses are never sent. When off, suggestions use offline data only."
+    place_search_group: "Place search"
+    place_search_url: "Place search service"
+    place_search_url_description: "Where the command palette's \"Search places\" item sends your text, only when you pick it. Any Nominatim-compatible search endpoint works. Leave blank to use nominatim.openstreetmap.org."
   account:
     title: "Account"
     api_server_group: "API Server"
@@ -1368,8 +1371,20 @@ dialog:
       other: "%{count} years ago"
   palette:
     title: "Command Palette"
-    placeholder: "Type a command or mode…"
-    empty: "No matching commands"
+    placeholder: "Type a command, preset, tag query, coordinate or place…"
+    empty: "No matches"
+    go_to: "Go to %{position}"
+    find: "Select %{query}"
+    preset_apply: "Change to %{name}"
+    preset_add: "Add %{name} at the map centre"
+    places_searching: "Searching places…"
+    places_none: "No places found"
+    search_places: "Search places for “%{query}”"
+    kind:
+      position: "Position"
+      find: "Find"
+      preset: "Preset"
+      place: "Place"
   find:
     title: "Find"
     placeholder: "Search tags, types and states, e.g. amenity=cafe"
