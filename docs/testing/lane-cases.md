@@ -12,6 +12,7 @@
 | F | Ramps and divided roads: exits and on-ramps, lane drops at an exit, dual carriageways crossed or splitting, two roads merging |
 | G | Turning circles, junctions very close together, a roundabout, dense vertices, dead ends, service roads |
 | M | Special lanes: bike lanes and tracks, contraflow, parking, bus, HOV and closed lanes, on straight roads and meeting tapers, bends and junctions. Each title says what should be drawn |
+| P | People on foot and bike (`map_paths.rs`): `sidewalk=*` on roads, separately mapped sidewalks, footways, paths, cycleways, steps and a footbridge, and crossings by `crossing:markings` (zebra, lines, ladder, dashes, surface, unmarked), as ways and as bare nodes. Each title says what should be drawn |
 | J | Junction grid, 3 legs: T's, Y's and forks at a range of angles |
 | K | Junction grid, 4 legs: square, skewed and irregular crossings |
 | L | Junction grid, 5 and 6 legs |

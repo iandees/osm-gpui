@@ -338,13 +338,24 @@ pub struct Candidate {
 /// them (with an inferred layout) and those roads' end-to-end continuations
 /// of the same class and name.
 pub fn select_ways(candidates: Vec<Candidate>) -> Vec<LaneWay> {
+    let keep = selected(&candidates);
+    candidates
+        .into_iter()
+        .zip(keep)
+        .filter(|(_, inc)| *inc)
+        .map(|(c, _)| c.way)
+        .collect()
+}
+
+/// Which of `candidates` [`select_ways`] keeps.
+pub fn selected(candidates: &[Candidate]) -> Vec<bool> {
     let touch: std::collections::HashSet<NodeId> = candidates
         .iter()
         .filter(|c| c.explicit)
         .flat_map(|c| c.way.nodes.iter().copied())
         .collect();
     if touch.is_empty() {
-        return Vec::new();
+        return vec![false; candidates.len()];
     }
     let mut included: Vec<bool> = candidates
         .iter()
@@ -386,12 +397,7 @@ pub fn select_ways(candidates: Vec<Candidate>) -> Vec<LaneWay> {
             break;
         }
     }
-    candidates
-        .into_iter()
-        .zip(included)
-        .filter(|(_, inc)| *inc)
-        .map(|(c, _)| c.way)
-        .collect()
+    included
 }
 
 /// Whether a road is a candidate for lane drawing at all: it has lane tags,
