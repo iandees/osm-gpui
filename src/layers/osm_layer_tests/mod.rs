@@ -18,6 +18,7 @@ mod relations;
 mod render_geometry;
 mod upload_diff;
 mod vertex_preview;
+mod viewfields;
 mod way_lod;
 
 use crate::coordinates::{LatLon, Mercator};

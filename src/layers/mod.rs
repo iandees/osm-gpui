@@ -23,6 +23,7 @@ pub mod reference_layer;
 pub mod resolve;
 pub mod tile_layer;
 pub mod vector_tile_layer;
+pub mod view_direction;
 pub mod way_stroke;
 
 /// Wash laid over the part of the map that was not downloaded (RGBA): a deep
