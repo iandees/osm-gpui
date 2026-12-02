@@ -74,29 +74,31 @@ pub fn bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
         both(&mut rows);
         forward(&mut rows);
     }
-    // On a one-direction road the through lanes stay centred on the way's
-    // line, in line with the through lanes of the ways before and after, and
-    // turn-only lanes at its outer edges are added beside them: a left-turn
-    // lane to the left, a right-turn lane to the right. (A two-way road keeps
-    // its lanes centred as a whole: the turn lane then sits in the middle.)
-    let one_direction = rows
-        .iter()
-        .all(|r| r.0 != Group::BothWays && r.0 == rows[0].0);
+    // The through lanes stay centred on the way's line, in line with the
+    // through lanes of the ways before and after, and lanes at the road's
+    // outer edges that don't go straight on are added beside them: a
+    // left-turn lane to the left of a oneway, a right-turn lane at the right
+    // of either, and a lane that ends by merging into its neighbour (a lane
+    // drop) on its own side. A left-turn lane in the middle of a two-way road
+    // counts with the through lanes, so both directions move out around it.
     let turn_only = |&(g, lane): &(Group, usize)| {
         c.group(g)
             .and_then(|d| d.arrows.as_ref())
             .and_then(|a| a.get(lane))
-            .is_some_and(|a| {
-                !a.is_empty()
-                    && a.iter().all(|x| {
-                        !matches!(x, Arrow::Through | Arrow::MergeToLeft | Arrow::MergeToRight)
-                    })
-            })
+            .is_some_and(|a| !a.is_empty() && a.iter().all(|x| *x != Arrow::Through))
     };
-    let lead = rows.iter().take_while(|r| turn_only(r)).count();
-    let trail = rows.iter().rev().take_while(|r| turn_only(r)).count();
+    // The turn-only lanes at one edge, all in the edge lane's direction.
+    let edge_run = |mut it: Box<dyn Iterator<Item = &(Group, usize)> + '_>| {
+        let Some(first) = it.next() else { return 0 };
+        if !turn_only(first) {
+            return 0;
+        }
+        1 + it.take_while(|r| r.0 == first.0 && turn_only(r)).count()
+    };
+    let lead = edge_run(Box::new(rows.iter()));
+    let trail = edge_run(Box::new(rows.iter().rev()));
     let through = rows.len().saturating_sub(lead + trail);
-    let left = if one_direction && !rows.is_empty() && through > 0 {
+    let left = if !rows.is_empty() && through > 0 {
         -(through as f32) * LANE_WIDTH_M / 2.0 - lead as f32 * LANE_WIDTH_M
     } else {
         -(rows.len() as f32) * LANE_WIDTH_M / 2.0
@@ -463,22 +465,91 @@ fn same_lanes(a: &LaneConfig, b: &LaneConfig) -> bool {
     a.forward == b.forward && a.backward == b.backward && a.both_ways == b.both_ways
 }
 
+/// A placeholder for a way merged into another.
+fn empty_way() -> LaneWay {
+    LaneWay {
+        nodes: Vec::new(),
+        centre: Vec::new(),
+        cfg: LaneConfig::read(&Tags::default()),
+        circles: Vec::new(),
+    }
+}
+
+/// `c` as seen from the other end of its way: forward and backward swap,
+/// and so do the sides.
+fn reversed_cfg(c: &LaneConfig) -> LaneConfig {
+    let mut both = c.both_ways.clone();
+    // Centre lanes are listed left to right along the way.
+    if let Some(a) = both.arrows.as_mut() {
+        a.reverse();
+    }
+    for v in both.attrs.values_mut() {
+        v.reverse();
+    }
+    LaneConfig {
+        forward: c.backward.clone(),
+        backward: c.forward.clone(),
+        both_ways: both,
+        contraflow: c.contraflow.map(|cf| crate::lanes::Contraflow {
+            side: match cf.side {
+                crate::lanes::Side::Left => crate::lanes::Side::Right,
+                crate::lanes::Side::Right => crate::lanes::Side::Left,
+            },
+            ..cf
+        }),
+        parking_left: c.parking_right.clone(),
+        parking_right: c.parking_left.clone(),
+    }
+}
+
+/// The way drawn from its other end, with its lanes as seen from there.
+fn reversed_way(w: &LaneWay) -> LaneWay {
+    let n = w.centre.len();
+    LaneWay {
+        nodes: w.nodes.iter().rev().copied().collect(),
+        centre: w.centre.iter().rev().copied().collect(),
+        cfg: reversed_cfg(&w.cfg),
+        circles: w.circles.iter().map(|&i| n - 1 - i).collect(),
+    }
+}
+
 /// Join ways that continue into each other end to end, with the same lanes,
 /// into one way, so a bend between them is drawn as one road (mitred strips,
-/// unbroken markings) rather than two butted ones.
+/// unbroken markings) rather than two butted ones. A way drawn the other way
+/// round whose lanes match once reversed is turned round to join.
 fn merge_continuations(ways: &[LaneWay]) -> Vec<LaneWay> {
     let mut ways: Vec<Option<LaneWay>> = ways.iter().cloned().map(Some).collect();
+    // Turn round each way that meets an equivalent way head to head or tail
+    // to tail; a way is turned at most once, so this settles.
+    let mut turned = vec![false; ways.len()];
     loop {
         let flat: Vec<LaneWay> = ways
             .iter()
-            .map(|w| {
-                w.clone().unwrap_or(LaneWay {
-                    nodes: Vec::new(),
-                    centre: Vec::new(),
-                    cfg: LaneConfig::read(&Tags::default()),
-                    circles: Vec::new(),
-                })
-            })
+            .map(|w| w.clone().unwrap_or_else(empty_way))
+            .collect();
+        let mut flip = None;
+        for entries in node_index(&flat).values() {
+            let [(p, vp), (q, vq)] = entries[..] else {
+                continue;
+            };
+            let last = |w: usize| flat[w].centre.len() - 1;
+            let head_to_head = (vp == last(p) && vq == last(q)) || (vp == 0 && vq == 0);
+            if p != q && head_to_head && same_lanes(&flat[p].cfg, &reversed_cfg(&flat[q].cfg)) {
+                // Turn whichever hasn't been turned yet.
+                flip = [q, p].into_iter().find(|&w| !turned[w]);
+                if flip.is_some() {
+                    break;
+                }
+            }
+        }
+        let Some(w) = flip else { break };
+        turned[w] = true;
+        ways[w] = ways[w].as_ref().map(reversed_way);
+    }
+    loop {
+        let flat: Vec<LaneWay> = ways
+            .iter()
+            .map(|w| w.clone().unwrap_or_else(empty_way))
             .collect();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         for entries in node_index(&flat).values() {
@@ -524,6 +595,92 @@ fn merge_continuations(ways: &[LaneWay]) -> Vec<LaneWay> {
 
 /// Round the sharp bends of a way's centre line (those at nodes no other way
 /// uses) with a smooth curve, wide enough that the road's edges curve too.
+/// Round the bend where two ways that weren't joined (their lanes differ)
+/// meet end to end at an angle: the same curve [`smooth_bends`] would draw,
+/// split at the node between the two ways, so both still end there, on a
+/// smooth line that a taper between them can follow.
+fn smooth_joints(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
+    let index = node_index(ways);
+    let mut joints: Vec<(NodeId, usize, usize)> = Vec::new();
+    for (&n, entries) in &index {
+        let [(a, va), (b, vb)] = entries[..] else {
+            continue;
+        };
+        let end = |w: usize, v: usize| v == 0 || v + 1 == ways[w].centre.len();
+        if a != b && end(a, va) && end(b, vb) {
+            joints.push((n, a, b));
+        }
+    }
+    joints.sort_unstable_by_key(|j| j.0 .0);
+    for (n, a, b) in joints {
+        // `a` ending at the node and `b` starting there (turned round if not).
+        let a_at_end = ways[a].nodes.last() == Some(&n);
+        let b_at_start = ways[b].nodes.first() == Some(&n);
+        let mut wa = if a_at_end {
+            ways[a].clone()
+        } else {
+            reversed_way(&ways[a])
+        };
+        let mut wb = if b_at_start {
+            ways[b].clone()
+        } else {
+            reversed_way(&ways[b])
+        };
+        let (la, lb) = (wa.centre.len(), wb.centre.len());
+        if la < 2 || lb < 2 || wa.nodes[la - 1] != n || wb.nodes[0] != n {
+            continue;
+        }
+        let v = wa.centre[la - 1];
+        let (din, dout) = (v.sub(wa.centre[la - 2]), wb.centre[1].sub(v));
+        let (lin, lout) = (din.0.hypot(din.1), dout.0.hypot(dout.1));
+        if lin < 1e-3 || lout < 1e-3 {
+            continue;
+        }
+        let (u, t) = (din.mul(1.0 / lin), dout.mul(1.0 / lout));
+        let turn = (u.0 * t.1 - u.1 * t.0).atan2(u.0 * t.0 + u.1 * t.1).abs();
+        if turn < 0.12 {
+            continue;
+        }
+        let r = (half_px[a].max(half_px[b]) * 2.2).max(6.0 * px_per_m);
+        let d = (r * (turn / 2.0).tan()).min(lin * 0.45).min(lout * 0.45);
+        let (p0, p2) = (v.sub(u.mul(d)), v.add(t.mul(d)));
+        let curve: Vec<V> = (0..=8)
+            .map(|k| {
+                let s = k as f32 / 8.0;
+                p0.mul((1.0 - s) * (1.0 - s))
+                    .add(v.mul(2.0 * s * (1.0 - s)))
+                    .add(p2.mul(s * s))
+            })
+            .collect();
+        // `a` runs on to the middle of the curve, which stands for the node.
+        wa.centre.truncate(la - 1);
+        wa.nodes.truncate(la - 1);
+        wa.centre.extend_from_slice(&curve[..=4]);
+        wa.nodes.extend([NO_NODE, NO_NODE, NO_NODE, NO_NODE, n]);
+        wa.circles = wa
+            .circles
+            .iter()
+            .map(|&i| if i == la - 1 { i + 4 } else { i })
+            .collect();
+        // `b` starts there.
+        let mut centre = curve[4..].to_vec();
+        centre.extend_from_slice(&wb.centre[1..]);
+        let mut nodes = vec![n, NO_NODE, NO_NODE, NO_NODE, NO_NODE];
+        nodes.extend_from_slice(&wb.nodes[1..]);
+        wb.circles = wb
+            .circles
+            .iter()
+            .map(|&i| if i == 0 { 0 } else { i + 4 })
+            .collect();
+        wb.centre = centre;
+        wb.nodes = nodes;
+        // Back the way round each was (turning round twice restores the
+        // lanes too).
+        ways[a] = if a_at_end { wa } else { reversed_way(&wa) };
+        ways[b] = if b_at_start { wb } else { reversed_way(&wb) };
+    }
+}
+
 fn smooth_bends(ways: &mut [LaneWay], half_px: &[f32], px_per_m: f32) {
     let mut uses: HashMap<NodeId, u32> = HashMap::new();
     for w in ways.iter() {
@@ -606,10 +763,10 @@ fn tapers(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> Vec<Taper> {
         // The narrower road (by total width) flares to the other's extent on
         // each side; a road that is wider on one side keeps that.
         let width = |w: usize| ext[w].0 + ext[w].1;
-        let (n, vn, o) = if width(a) <= width(b) {
-            (a, va, b)
+        let (n, vn, o, vo) = if width(a) <= width(b) {
+            (a, va, b, vb)
         } else {
-            (b, vb, a)
+            (b, vb, a, va)
         };
         let own = ext[n];
         let wide = (own.0.max(ext[o].0), own.1.max(ext[o].1));
@@ -661,6 +818,9 @@ fn tapers(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> Vec<Taper> {
         out.push(Taper {
             way: n,
             at_start: vn == 0,
+            other: o,
+            same_dir: (vn == 0) != (vo == 0),
+            links: Vec::new(),
             len,
             own,
             wide,
@@ -670,10 +830,115 @@ fn tapers(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> Vec<Taper> {
     out
 }
 
+/// A way's lane lines: offset in metres right of its centre line, and
+/// whether it is a centre line (between the directions).
+fn dividers(bands: &[Band]) -> Vec<(f32, bool)> {
+    bands
+        .windows(2)
+        .map(|w| (w[0].to, w[0].group != w[1].group))
+        .collect()
+}
+
+/// Which lane lines of a narrower way carry on into which of the wider way's
+/// where they meet: (offset on the narrow way, offset on the other in the
+/// narrow way's terms, centre line), in metres. Lines pair with their own
+/// kind, in order across the road, each moving as little as possible and no
+/// more than about a lane and a half; a single centre line forks round a
+/// centre turn lane (or two join). Lines left over start or end at the node.
+fn divider_links(narrow: &[Band], other: &[Band], same_dir: bool) -> Vec<(f32, f32, bool)> {
+    const REACH: f32 = 1.6 * LANE_WIDTH_M;
+    let mut out = Vec::new();
+    for centre in [true, false] {
+        let mut a: Vec<f32> = dividers(narrow)
+            .into_iter()
+            .filter(|d| d.1 == centre)
+            .map(|d| d.0)
+            .collect();
+        let mut b: Vec<f32> = dividers(other)
+            .into_iter()
+            .filter(|d| d.1 == centre)
+            .map(|d| if same_dir { d.0 } else { -d.0 })
+            .collect();
+        a.sort_by(f32::total_cmp);
+        b.sort_by(f32::total_cmp);
+        if centre && a.len() == 1 && b.len() > 1 {
+            out.extend(
+                b.iter()
+                    .filter(|y| (*y - a[0]).abs() <= REACH)
+                    .map(|&y| (a[0], y, true)),
+            );
+            continue;
+        }
+        if centre && b.len() == 1 && a.len() > 1 {
+            out.extend(
+                a.iter()
+                    .filter(|x| (*x - b[0]).abs() <= REACH)
+                    .map(|&x| (x, b[0], true)),
+            );
+            continue;
+        }
+        // Order-preserving matching: as many pairs as possible, then the
+        // least total movement.
+        let (n, m) = (a.len(), b.len());
+        let mut best = vec![vec![(0usize, 0.0f32); m + 1]; n + 1];
+        let better = |x: (usize, f32), y: (usize, f32)| x.0 > y.0 || (x.0 == y.0 && x.1 < y.1);
+        for i in 0..=n {
+            for j in 0..=m {
+                if i == 0 && j == 0 {
+                    continue;
+                }
+                let mut c = (0usize, f32::MAX);
+                if i > 0 && better(best[i - 1][j], c) {
+                    c = best[i - 1][j];
+                }
+                if j > 0 && better(best[i][j - 1], c) {
+                    c = best[i][j - 1];
+                }
+                if i > 0 && j > 0 && (a[i - 1] - b[j - 1]).abs() <= REACH {
+                    let p = best[i - 1][j - 1];
+                    let take = (p.0 + 1, p.1 + (a[i - 1] - b[j - 1]).abs());
+                    if better(take, c) {
+                        c = take;
+                    }
+                }
+                best[i][j] = c;
+            }
+        }
+        let (mut i, mut j) = (n, m);
+        while i > 0 && j > 0 {
+            let here = best[i][j];
+            if (a[i - 1] - b[j - 1]).abs() <= REACH {
+                let p = best[i - 1][j - 1];
+                if here.0 == p.0 + 1 && (here.1 - (p.1 + (a[i - 1] - b[j - 1]).abs())).abs() < 1e-4
+                {
+                    out.push((a[i - 1], b[j - 1], centre));
+                    i -= 1;
+                    j -= 1;
+                    continue;
+                }
+            }
+            if best[i - 1][j] == here {
+                i -= 1;
+            } else {
+                j -= 1;
+            }
+        }
+    }
+    out
+}
+
 /// The flare at one end of a narrower way.
 struct Taper {
     way: usize,
     at_start: bool,
+    /// The wider way it meets, and whether that runs the same way round
+    /// (one ends at the node, the other starts there).
+    other: usize,
+    same_dir: bool,
+    /// Lane lines carried through the taper to the other way's, as
+    /// (offset here, offset on the other way in this way's terms, whether
+    /// it's a centre line), in metres right of the centre line.
+    links: Vec<(f32, f32, bool)>,
     len: f32,
     /// The way's own extents (left, right of travel) and those it flares to
     /// at the shared node.
@@ -1292,20 +1557,78 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
         .collect();
     let half_px: Vec<f32> = ext.iter().map(|e| e.0.max(e.1)).collect();
     smooth_bends(ways, &half_px, px_per_m);
+    smooth_joints(ways, &half_px, px_per_m);
     let ways = &*ways;
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
     c.stage("asphalt");
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
         paint_asphalt(c, &w.centre, &w.cfg, &all_bands[i], px_per_m);
     }
-    let tapers = tapers(ways, &ext, px_per_m);
+    let mut tapers = tapers(ways, &ext, px_per_m);
+    for t in &mut tapers {
+        t.links = divider_links(&all_bands[t.way], &all_bands[t.other], t.same_dir);
+    }
     c.stage("taper");
     for t in &tapers {
         c.fill(&t.poly, ASPHALT);
     }
-    // A patch at each junction node closes the slivers left where the roads'
-    // square-cut ends meet at different angles.
+    // Where two ways meet end to end at an angle (a smoothed joint between
+    // different layouts), their square ends leave a hairline wedge on the
+    // outside of the bend: fill it, and carry the curb across.
     c.stage("patch");
+    let mut joint_curbs: Vec<Vec<V>> = Vec::new();
+    for entries in node_index(ways).values() {
+        let [(a, va), (b, vb)] = entries[..] else {
+            continue;
+        };
+        let last = |w: usize| ways[w].centre.len() - 1;
+        if a == b || !(va == 0 || va == last(a)) || !(vb == 0 || vb == last(b)) {
+            continue;
+        }
+        if last(a) == 0 || last(b) == 0 {
+            continue;
+        }
+        let unit = |p: V, q: V| {
+            let d = q.sub(p);
+            d.mul(1.0 / d.0.hypot(d.1).max(1e-6))
+        };
+        let (ca, cb) = (&ways[a].centre, &ways[b].centre);
+        let node = ca[va];
+        // Into the node along `a`, out of it along `b`.
+        let ua = if va == 0 {
+            unit(ca[1], ca[0])
+        } else {
+            unit(ca[va - 1], ca[va])
+        };
+        let ub = if vb == 0 {
+            unit(cb[0], cb[1])
+        } else {
+            unit(cb[vb], cb[vb - 1])
+        };
+        let cross = ua.0 * ub.1 - ua.1 * ub.0;
+        if cross.abs() < 1e-3 {
+            continue;
+        }
+        // The outside of the bend: left of travel on a right turn.
+        let side = if cross > 0.0 { -1.0f32 } else { 1.0 };
+        // How far each way reaches on that side (its extents are left and
+        // right of its own node order).
+        let reach = |w: usize, along_order: bool| {
+            let right = (side > 0.0) == along_order;
+            if right {
+                ext[w].1
+            } else {
+                ext[w].0
+            }
+        };
+        let h = reach(a, va != 0).max(reach(b, vb == 0));
+        let (pa, pb) = (
+            node.add(V(-ua.1, ua.0).mul(side * h)),
+            node.add(V(-ub.1, ub.0).mul(side * h)),
+        );
+        c.fill(&[node, pa, pb], ASPHALT);
+        joint_curbs.push(vec![pa, pb]);
+    }
     for entries in node_index(ways).values().filter(|e| e.len() > 1) {
         let r = entries
             .iter()
@@ -1386,7 +1709,7 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     for f in &junctions.fillets {
         c.stroke(&f.arc, 1.0, LANE_LINE);
     }
-    for curb in &junctions.curbs {
+    for curb in junctions.curbs.iter().chain(&joint_curbs) {
         for p in outside(curb, &all) {
             c.stroke(&p, 1.0, LANE_LINE);
         }
@@ -1436,17 +1759,71 @@ fn paint_markings(
     // A marking line at `m` metres from the centre, as the pieces left after
     // trimming (offset lines share the centre's vertices, so its arc lengths
     // apply).
-    let pieces = |m: f32| without(&offset_polyline(centre, px(m)), &cum, cut);
-    // Dividers: dashed within a direction, double yellow between them.
-    for w in bands.windows(2) {
-        if w[0].group == w[1].group {
-            for p in pieces(w[0].to) {
-                dashed(cv, &p, 1.0, LANE_LINE);
-            }
+    let total = *cum.last().unwrap_or(&0.0);
+    // A line moving across through a taper: from `from` metres off the centre
+    // line where the taper starts to `to` at the shared node, easing in and
+    // out, as a polyline `d` px further right.
+    let moving = |t: &Taper, from: f32, to: f32, d: f32| -> Vec<V> {
+        let (s0, s1) = if t.at_start {
+            (0.0, t.len.min(total))
         } else {
-            for d in [-1.2f32, 1.2] {
-                for p in pieces(w[0].to + d / px_per_m) {
+            ((total - t.len).max(0.0), total)
+        };
+        let mut stops: Vec<f32> = cum.iter().copied().filter(|&s| s > s0 && s < s1).collect();
+        // Enough points for the ease to read as a curve.
+        stops.extend((0..=12).map(|k| s0 + (s1 - s0) * k as f32 / 12.0));
+        stops.sort_by(f32::total_cmp);
+        stops.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+        let pts: Vec<V> = stops.iter().map(|&s| point_at(centre, &cum, s)).collect();
+        let unit = offset_polyline(&pts, 1.0);
+        pts.iter()
+            .zip(&unit)
+            .zip(&stops)
+            .map(|((p, u), &s)| {
+                let k = if t.at_start {
+                    1.0 - s / t.len
+                } else {
+                    1.0 - (total - s) / t.len
+                }
+                .clamp(0.0, 1.0);
+                let k = k * k * (3.0 - 2.0 * k);
+                p.add(u.sub(*p).mul(px(from + (to - from) * k) + d))
+            })
+            .collect()
+    };
+    // Dividers: dashed within a direction, double yellow between them. One
+    // that carries on into a differently laid out way moves across through
+    // the taper to meet its counterpart there.
+    for w in bands.windows(2) {
+        let (m, is_centre) = (w[0].to, w[0].group != w[1].group);
+        let mut own_cut: Vec<(f32, f32)> = cut.to_vec();
+        let mut moves: Vec<(&Taper, f32)> = Vec::new();
+        for t in tapers {
+            let to: Vec<f32> = t
+                .links
+                .iter()
+                .filter(|l| l.2 == is_centre && (l.0 - m).abs() < 1e-3 && (l.1 - l.0).abs() > 0.05)
+                .map(|l| l.1)
+                .collect();
+            if to.is_empty() {
+                continue;
+            }
+            own_cut.push(if t.at_start {
+                (-1.0, t.len)
+            } else {
+                (total - t.len, total + 1.0)
+            });
+            moves.extend(to.into_iter().map(|to| (*t, to)));
+        }
+        let offsets: &[f32] = if is_centre { &[-1.2, 1.2] } else { &[0.0] };
+        for &d in offsets {
+            let mut lines = without(&offset_polyline(centre, px(m) + d), &cum, &own_cut);
+            lines.extend(moves.iter().map(|&(t, to)| moving(t, m, to, d)));
+            for p in lines {
+                if is_centre {
                     cv.stroke(&p, 1.0, CENTRE_LINE);
+                } else {
+                    dashed(cv, &p, 1.0, LANE_LINE);
                 }
             }
         }
@@ -1567,6 +1944,89 @@ mod tests {
         let b = bands(&c, false);
         assert_eq!((b[0].from, b[1].to), (-3.0, 3.0));
         assert_eq!((b[2].from, b[2].to), (3.0, 6.0));
+    }
+
+    #[test]
+    fn a_right_turn_bay_on_a_two_way_road_leaves_the_centre_line_in_place() {
+        // One lane each way plus a right-turn lane northbound... eastbound:
+        // the centre line stays on the way, as on a plain 1+1 road.
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "3"),
+            ("lanes:forward", "2"),
+            ("lanes:backward", "1"),
+            ("turn:lanes:forward", "through|right"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!(
+            (b[0].group, b[0].from, b[0].to),
+            (Group::Backward, -3.0, 0.0)
+        );
+        assert_eq!((b[1].from, b[1].to), (0.0, 3.0));
+        assert_eq!((b[2].from, b[2].to), (3.0, 6.0));
+    }
+
+    #[test]
+    fn lane_lines_carry_on_into_a_differently_laid_out_way() {
+        let p11 = bands(&cfg(&[("highway", "primary"), ("lanes", "2")]), false);
+        // A left-turn bay: the centre line moves 1.5 m left to meet the bay's;
+        // the bay's own lane line starts at the node.
+        let bay = bands(
+            &cfg(&[
+                ("highway", "primary"),
+                ("lanes", "3"),
+                ("lanes:forward", "2"),
+                ("lanes:backward", "1"),
+                ("turn:lanes:forward", "left|through"),
+            ]),
+            false,
+        );
+        assert_eq!(divider_links(&p11, &bay, true), vec![(0.0, -1.5, true)]);
+        // A centre turn lane: the centre line forks round it.
+        let twltl = bands(
+            &cfg(&[
+                ("highway", "primary"),
+                ("lanes", "3"),
+                ("lanes:forward", "1"),
+                ("lanes:backward", "1"),
+                ("lanes:both_ways", "1"),
+            ]),
+            false,
+        );
+        let mut fork = divider_links(&p11, &twltl, true);
+        fork.sort_by(|a, b| a.1.total_cmp(&b.1));
+        assert_eq!(fork, vec![(0.0, -1.5, true), (0.0, 1.5, true)]);
+        // A oneway gaining a left-turn lane: the existing line carries on
+        // where it is, and the new one starts at the node.
+        let ow2 = bands(
+            &cfg(&[("highway", "primary"), ("oneway", "yes"), ("lanes", "2")]),
+            false,
+        );
+        let ow3 = bands(
+            &cfg(&[
+                ("highway", "primary"),
+                ("oneway", "yes"),
+                ("lanes", "3"),
+                ("turn:lanes", "left||"),
+            ]),
+            false,
+        );
+        assert_eq!(divider_links(&ow2, &ow3, true), vec![(0.0, 0.0, false)]);
+        // Drawn the other way round, the other way's offsets flip.
+        assert_eq!(divider_links(&p11, &bay, false), vec![(0.0, 1.5, true)]);
+    }
+
+    #[test]
+    fn a_left_turn_lane_in_the_middle_of_a_two_way_road_stays_centred() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "3"),
+            ("lanes:forward", "2"),
+            ("lanes:backward", "1"),
+            ("turn:lanes:forward", "left|through"),
+        ]);
+        let b = bands(&c, false);
+        assert_eq!((b[0].from, b[2].to), (-4.5, 4.5));
     }
 
     #[test]
@@ -2039,13 +2499,31 @@ mod tests {
     }
 
     #[test]
-    fn ways_meeting_head_on_are_not_merged() {
-        // Both end at node 2: one would have to be reversed.
-        let ways = [
-            way(&[1, 2], &[(0.0, 0.0), (50.0, 0.0)]),
-            way(&[3, 2], &[(50.0, 50.0), (50.0, 0.0)]),
-        ];
-        assert_eq!(merge_continuations(&ways).len(), 2);
+    fn ways_meeting_head_on_with_the_same_lanes_reversed_are_merged() {
+        // Both end at node 2. The second has 1 lane forward and 2 backward,
+        // which is the first's 2 forward and 1 backward seen from its far end.
+        let mut a = way(&[1, 2], &[(0.0, 0.0), (50.0, 0.0)]);
+        a.cfg = cfg(&[
+            ("highway", "primary"),
+            ("lanes", "3"),
+            ("lanes:forward", "2"),
+            ("lanes:backward", "1"),
+        ]);
+        let mut b = way(&[3, 2], &[(50.0, 50.0), (50.0, 0.0)]);
+        b.cfg = cfg(&[
+            ("highway", "primary"),
+            ("lanes", "3"),
+            ("lanes:forward", "1"),
+            ("lanes:backward", "2"),
+        ]);
+        let merged = merge_continuations(&[a.clone(), b.clone()]);
+        assert_eq!(merged.len(), 1);
+        let m = &merged[0];
+        assert_eq!(m.nodes, vec![NodeId(1), NodeId(2), NodeId(3)]);
+        assert_eq!(m.cfg.forward.as_ref().unwrap().count, 2);
+        // The same lanes both ways round is not a match.
+        b.cfg = a.cfg.clone();
+        assert_eq!(merge_continuations(&[a, b]).len(), 2);
     }
 
     #[test]
