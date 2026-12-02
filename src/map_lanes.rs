@@ -864,10 +864,26 @@ struct Fillet {
 /// (side sign, from arc length, to arc length) along the way's own vertices.
 type EdgeCuts = Vec<Vec<(f32, f32, f32)>>;
 
-/// Round off the corners where three or more road arms meet at a node: the
-/// notch between each pair of neighbouring arms gets an arc tangent to both
-/// roads' edges.
-fn fillets(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> (Vec<Fillet>, EdgeCuts) {
+/// The pavement where three or more road arms meet at a node, gap by gap
+/// between neighbouring arms.
+#[derive(Default)]
+struct JunctionShapes {
+    /// Asphalt behind the roads' square-cut ends: up to where two roads'
+    /// edges meet, a taper where one road's corner stands out past a
+    /// narrower one's edge, or a bevel across an open gap.
+    fills: Vec<Vec<V>>,
+    /// Rounded corners.
+    fillets: Vec<Fillet>,
+    /// Straight curbs along the outer side of tapers and bevels.
+    curbs: Vec<Vec<V>>,
+    /// Edge-line stretches the shapes above replace.
+    cuts: EdgeCuts,
+}
+
+/// Shape the junctions where three or more road arms meet: each gap between
+/// neighbouring arms is filled behind the roads' square ends, and a corner
+/// between them gets an arc tangent to both roads' edges.
+fn junction_shapes(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> JunctionShapes {
     struct Arm {
         way: usize,
         /// Where this way's centre line passes through the junction node.
@@ -892,9 +908,29 @@ fn fillets(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> (Vec<Fillet>, EdgeCu
             a.ext.0
         }
     };
+    /// Drop `arm`'s edge line on the side `normal` points to, from the node
+    /// out to `dist` along the arm.
+    fn cut_edge(cuts: &mut EdgeCuts, arm: &Arm, normal: V, dist: f32) {
+        let right = V(-arm.u.1, arm.u.0);
+        let faces_right = normal.0 * right.0 + normal.1 * right.1 > 0.0;
+        // Edge side in the way's own travel direction.
+        let sign = if faces_right == arm.forward {
+            1.0
+        } else {
+            -1.0
+        };
+        let (s0, s1) = if arm.forward {
+            (arm.s_node - 1.0, arm.s_node + dist)
+        } else {
+            (arm.s_node - dist, arm.s_node + 1.0)
+        };
+        cuts[arm.way].push((sign, s0, s1));
+    }
     let cums: Vec<Vec<f32>> = ways.iter().map(|w| cumulative(&w.centre)).collect();
-    let mut out = Vec::new();
-    let mut cuts: EdgeCuts = vec![Vec::new(); ways.len()];
+    let mut shapes = JunctionShapes {
+        cuts: vec![Vec::new(); ways.len()],
+        ..Default::default()
+    };
     let index = node_index(ways);
     let is_junction = |n: NodeId| index.get(&n).is_some_and(|e| e.len() > 1);
     for entries in index.values().filter(|e| e.len() > 1) {
@@ -975,32 +1011,70 @@ fn fillets(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> (Vec<Fillet>, EdgeCu
         if arms.len() < 3 {
             continue;
         }
-        arms.sort_by(|a, b| a.u.1.atan2(a.u.0).total_cmp(&b.u.1.atan2(b.u.0)));
+        let angle = |a: &Arm| a.u.1.atan2(a.u.0);
+        arms.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
         let n = arms.len();
         for k in 0..n {
             let (a, b) = (&arms[k], &arms[(k + 1) % n]);
-            let cross = a.u.0 * b.u.1 - a.u.1 * b.u.0;
-            let dot = a.u.0 * b.u.0 + a.u.1 * b.u.1;
-            // Corner angle between the arms, on the side `b` is on.
-            let theta = cross.atan2(dot);
-            if theta <= MIN_CORNER_ANGLE || theta >= std::f32::consts::PI - 0.2 {
+            // The two arms of one way passing through: its own strip joins them.
+            if a.way == b.way && a.s_node == b.s_node {
                 continue;
+            }
+            // The gap from `a` round to `b`, 0 to a full turn.
+            let mut theta = angle(b) - angle(a);
+            if theta <= 0.0 {
+                theta += std::f32::consts::TAU;
             }
             // Unit normals pointing out of each road into the gap.
             let na = V(-a.u.1, a.u.0);
             let nb = V(b.u.1, -b.u.0);
-            // Where the two edge lines meet (each road reaches a different
-            // distance on the side facing the other, and the roads' centre
-            // lines may pass the node at slightly different places), as
-            // distances along each arm from its edge line's start.
+            // Each road's corner at the node on the side facing the other.
             let (ha, hb) = (facing(a, true), facing(b, false));
             let (pa0, pb0) = (a.node.add(na.mul(ha)), b.node.add(nb.mul(hb)));
-            let Some(p) = line_cross(pa0, pa0.add(a.u), pb0, pb0.add(b.u)) else {
+            let dot = |p: V, q: V| p.0 * q.0 + p.1 * q.1;
+            // Where the two edge lines meet (each road reaches a different
+            // distance on the side facing the other), as distances along
+            // each arm from its corner at the node. Only a corner in front
+            // of both roads (or just at one's corner) is a real corner.
+            let corner = (theta < std::f32::consts::PI - 0.2)
+                .then(|| line_cross(pa0, pa0.add(a.u), pb0, pb0.add(b.u)))
+                .flatten()
+                .map(|p| (p, dot(p.sub(pa0), a.u), dot(p.sub(pb0), b.u)))
+                .filter(|&(_, x, y)| x.is_finite() && y.is_finite() && x > -1.0 && y > -1.0);
+            let Some((p, x, y)) = corner else {
+                // No corner in front of both roads: the gap is open (wider
+                // than a straight line) or one road's corner stands out past
+                // the other's edge. How far each corner stands out:
+                let out_a = dot(pa0.sub(b.node), nb) - hb;
+                let out_b = dot(pb0.sub(a.node), na) - ha;
+                let (fill, curb) = if out_a > 0.5 && out_a >= out_b {
+                    // The narrower road `b` widens to meet `a`'s corner.
+                    let t = (out_a * TAPER_PER_WIDTH).min(b.room).max(0.0);
+                    let tb = pb0.add(b.u.mul(t));
+                    cut_edge(&mut shapes.cuts, b, nb, t);
+                    (vec![a.node, pa0, tb], vec![pa0, tb])
+                } else if out_b > 0.5 {
+                    let t = (out_b * TAPER_PER_WIDTH).min(a.room).max(0.0);
+                    let ta = pa0.add(a.u.mul(t));
+                    cut_edge(&mut shapes.cuts, a, na, t);
+                    (vec![a.node, ta, pb0], vec![ta, pb0])
+                } else {
+                    // A bevel across the notch between the two square ends.
+                    (vec![a.node, pa0, pb0], vec![pa0, pb0])
+                };
+                shapes.fills.push(fill);
+                let l = curb[1].sub(curb[0]);
+                if l.0.hypot(l.1) > 0.5 {
+                    shapes.curbs.push(curb);
+                }
                 continue;
             };
-            let along = |from: V, u: V| (p.0 - from.0) * u.0 + (p.1 - from.1) * u.1;
-            let (x, y) = (along(pa0, a.u), along(pb0, b.u));
-            if !(x.is_finite() && y.is_finite()) || x <= 0.0 || y <= 0.0 {
+            let (x, y) = (x.max(0.0), y.max(0.0));
+            // Behind the roads' square ends, up to where their edges meet.
+            shapes.fills.push(vec![a.node, pa0, p, pb0]);
+            cut_edge(&mut shapes.cuts, a, na, x);
+            cut_edge(&mut shapes.cuts, b, nb, y);
+            if theta <= MIN_CORNER_ANGLE {
                 continue;
             }
             let tan_half = (theta / 2.0).tan();
@@ -1045,27 +1119,13 @@ fn fillets(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> (Vec<Fillet>, EdgeCu
             poly.extend(arc.iter().copied());
             poly.push(tb_in);
             poly.push(p.sub(na.mul(ka)).sub(nb.mul(kb)));
-            out.push(Fillet { poly, arc });
+            shapes.fillets.push(Fillet { poly, arc });
             // The straight edge from the node out to the tangent point goes.
-            for (arm, dist, normal) in [(a, x + d, na), (b, y + d, nb)] {
-                let right = V(-arm.u.1, arm.u.0);
-                let faces_right = normal.0 * right.0 + normal.1 * right.1 > 0.0;
-                // Edge side in the way's own travel direction.
-                let sign = if faces_right == arm.forward {
-                    1.0
-                } else {
-                    -1.0
-                };
-                let (s0, s1) = if arm.forward {
-                    (arm.s_node - 1.0, arm.s_node + dist)
-                } else {
-                    (arm.s_node - dist, arm.s_node + 1.0)
-                };
-                cuts[arm.way].push((sign, s0, s1));
-            }
+            cut_edge(&mut shapes.cuts, a, na, x + d);
+            cut_edge(&mut shapes.cuts, b, nb, y + d);
         }
     }
-    (out, cuts)
+    shapes
 }
 
 /// A circle of radius `r` around `c`, as a polygon.
@@ -1134,15 +1194,18 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     smooth_bends(ways, &half_px, px_per_m);
     let ways = &*ways;
     let drawable = |i: usize| ways[i].centre.len() >= 2 && !all_bands[i].is_empty();
+    c.stage("asphalt");
     for (i, w) in ways.iter().enumerate().filter(|&(i, _)| drawable(i)) {
         paint_asphalt(c, &w.centre, &w.cfg, &all_bands[i], px_per_m);
     }
     let tapers = tapers(ways, &ext, px_per_m);
+    c.stage("taper");
     for t in &tapers {
         c.fill(&t.poly, ASPHALT);
     }
     // A patch at each junction node closes the slivers left where the roads'
     // square-cut ends meet at different angles.
+    c.stage("patch");
     for entries in node_index(ways).values().filter(|e| e.len() > 1) {
         let r = entries
             .iter()
@@ -1154,14 +1217,22 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
             c.fill(&disc(ways[w0].centre[v0], r), ASPHALT);
         }
     }
-    let (corners, edge_cuts) = fillets(ways, &ext, px_per_m);
-    for f in &corners {
+    let junctions = junction_shapes(ways, &ext, px_per_m);
+    let edge_cuts = &junctions.cuts;
+    c.stage("junction");
+    for poly in &junctions.fills {
+        c.fill(poly, ASPHALT);
+    }
+    c.stage("fillet");
+    for f in &junctions.fillets {
         c.fill(&f.poly, ASPHALT);
     }
     let circles = turning_circles(ways, &half_px, px_per_m);
+    c.stage("circle");
     for (_, poly) in &circles {
         c.fill(poly, ASPHALT);
     }
+    c.stage("markings");
     let cuts = junction_cuts(ways, &half_px);
     // Edge lines stop at the asphalt of other roads. A road continuing into
     // this one end to end is no obstacle.
@@ -1208,11 +1279,17 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
         );
         drawn += 1;
     }
-    // Curbs: the arcs of rounded corners, and the rim of each turning circle
-    // outside the roads' own asphalt.
+    // Curbs: the arcs of rounded corners, the straight sides of junction
+    // tapers and bevels, and the rim of each turning circle outside the
+    // roads' own asphalt.
     let all: Vec<&ClipPoly> = clips.iter().collect();
-    for f in &corners {
+    for f in &junctions.fillets {
         c.stroke(&f.arc, 1.0, LANE_LINE);
+    }
+    for curb in &junctions.curbs {
+        for p in outside(curb, &all) {
+            c.stroke(&p, 1.0, LANE_LINE);
+        }
     }
     for (_, poly) in &circles {
         let mut ring = poly.clone();
@@ -1587,6 +1664,79 @@ mod tests {
         assert!((end.1 - 10.0).abs() < 3.1, "stopped at {}", end.1);
         // Nothing to clip against: untouched.
         assert_eq!(outside(&edge, &[]).len(), 1);
+    }
+
+    fn fillets(ways: &[LaneWay], ext: &[Ext], px_per_m: f32) -> (Vec<Fillet>, EdgeCuts) {
+        let s = junction_shapes(ways, ext, px_per_m);
+        (s.fillets, s.cuts)
+    }
+
+    /// Whether `p` is inside (or on) the polygon `poly`.
+    fn covers(poly: &[V], p: V) -> bool {
+        ClipPoly::new(0, poly.to_vec()).contains(p)
+    }
+
+    #[test]
+    fn a_wide_roads_corner_beside_a_narrower_straight_on_road_tapers() {
+        // A T: a 20 px half-width road from the west and a 10 px one to the
+        // east, each ending at node 2, and a side road north.
+        let ways = [
+            way(&[1, 2], &[(-300.0, 0.0), (0.0, 0.0)]),
+            way(&[2, 3], &[(0.0, 0.0), (300.0, 0.0)]),
+            way(&[2, 4], &[(0.0, 0.0), (0.0, -300.0)]),
+        ];
+        let s = junction_shapes(&ways, &sym(&[20.0, 10.0, 10.0]), 2.0);
+        // South of the node, the wide road's square corner at (0, 20) is
+        // joined to the narrow road's edge further east, not left as a step.
+        let taper = s
+            .curbs
+            .iter()
+            .find(|c| {
+                c.iter()
+                    .any(|p| (p.0).abs() < 0.1 && (p.1 - 20.0).abs() < 0.1)
+            })
+            .expect("a curb from the wide road's corner");
+        let end = taper.iter().find(|p| p.0 > 1.0).unwrap();
+        assert!(
+            (end.1 - 10.0).abs() < 0.1,
+            "ends at {end:?}, off the narrow edge"
+        );
+        assert!(end.0 >= 4.0 * 10.0 - 0.1, "too steep: ends at x={}", end.0);
+        // And the triangle under it is asphalt.
+        assert!(s.fills.iter().any(|f| covers(f, V(5.0, 15.0))));
+        // The narrow road's south edge is dropped where the taper replaces it.
+        assert!(s.cuts[1].iter().any(|&(_, a, b)| a <= 0.0 && b >= 39.9));
+    }
+
+    #[test]
+    fn every_gap_at_a_junction_is_filled_behind_the_square_ends() {
+        // Four roads of mixed widths ending at one node at uneven angles.
+        let arm = |deg: f32, id: i64| {
+            let (s, c) = deg.to_radians().sin_cos();
+            way(&[0, id], &[(0.0, 0.0), (300.0 * c, 300.0 * s)])
+        };
+        let ways = [arm(0.0, 1), arm(150.0, 2), arm(180.0, 3), arm(330.0, 4)];
+        let half = [20.0, 10.0, 20.0, 10.0];
+        let s = junction_shapes(&ways, &sym(&half), 2.0);
+        assert_eq!(s.fills.len(), 4);
+        // Asphalt: the roads themselves and the junction fills.
+        let mut asphalt: Vec<Vec<V>> = s.fills.clone();
+        asphalt.extend(ways.iter().zip(half).map(|(w, h)| strip(&w.centre, -h, h)));
+        // Every road's two corners at the node are covered, so no square
+        // end shows.
+        for (w, h) in ways.iter().zip(half) {
+            let d = w.centre[1].sub(w.centre[0]).mul(1.0 / 300.0);
+            for side in [-1.0f32, 1.0] {
+                // Just behind the road's square end, by its corner (the road's
+                // own strip covers everything in front).
+                let corner = V(-d.1, d.0).mul(side * (h - 0.5)).sub(d.mul(0.5));
+                assert!(
+                    asphalt.iter().any(|f| covers(f, corner)),
+                    "corner {corner:?} of the road toward {:?} is bare",
+                    w.centre[1]
+                );
+            }
+        }
     }
 
     #[test]

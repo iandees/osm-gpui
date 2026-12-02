@@ -31,8 +31,30 @@ pub const CANVAS_PX: f32 = 900.0;
 /// in metres.
 const STRAY_SLACK_M: f32 = 14.0;
 
-/// Every case in `data`, in id order, drawn at `px_per_m`.
-pub fn render_cases(data: &OsmData, px_per_m: f32) -> Vec<CaseRender> {
+/// How to draw the cases.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Screen pixels per ground metre.
+    pub px_per_m: f32,
+    /// Fill asphalt in a colour per paint stage (see
+    /// [`crate::road_paint::STAGE_TINTS`]).
+    pub tint_stages: bool,
+    /// Only the cases whose id starts with one of these (all when empty).
+    pub only: Vec<String>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            px_per_m: 4.0,
+            tint_stages: false,
+            only: Vec::new(),
+        }
+    }
+}
+
+/// Every case in `data` that `opts` selects, in id order.
+pub fn render_cases(data: &OsmData, opts: &Options) -> Vec<CaseRender> {
     let mut ways_by_case: BTreeMap<String, Vec<&crate::osm::OsmWay>> = BTreeMap::new();
     let mut titles: BTreeMap<String, String> = BTreeMap::new();
     let mut centres: BTreeMap<String, LatLon> = BTreeMap::new();
@@ -57,10 +79,11 @@ pub fn render_cases(data: &OsmData, px_per_m: f32) -> Vec<CaseRender> {
     }
     ways_by_case
         .into_iter()
+        .filter(|(id, _)| opts.only.is_empty() || opts.only.iter().any(|p| id.starts_with(p)))
         .map(|(id, ways)| {
             let title = titles.get(&id).cloned().unwrap_or_default();
             let centre = centres.get(&id).copied();
-            render_case(data, id, title, &ways, centre, px_per_m)
+            render_case(data, id, title, &ways, centre, opts)
         })
         .collect()
 }
@@ -71,8 +94,9 @@ fn render_case(
     title: String,
     ways: &[&crate::osm::OsmWay],
     centre: Option<LatLon>,
-    px_per_m: f32,
+    opts: &Options,
 ) -> CaseRender {
+    let px_per_m = opts.px_per_m;
     let mut problems = Vec::new();
     // The case's centre as tagged, else the middle of its nodes' bounding box.
     let centre = centre.unwrap_or_else(|| {
@@ -150,6 +174,7 @@ fn render_case(
         })
         .fold(LANE_WIDTH_M, f32::max);
     let mut canvas = SvgCanvas::default();
+    canvas.tint_stages = opts.tint_stages;
     let drawn = map_lanes::paint_all_on(&mut canvas, &selected, false, px_per_m);
     if drawn == 0 {
         problems.push("nothing drawn".into());

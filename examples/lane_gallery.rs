@@ -1,33 +1,42 @@
 //! Draw every lane-drawing test case without a window and write a gallery
 //! page to look them over side by side. Run with:
-//!   cargo run --example lane_gallery [-- [--ppm N] [--out DIR] [FILE.osm]]
+//!   cargo run --example lane_gallery [-- [--ppm N] [--stages] [--only PREFIX...] [--out DIR] [FILE.osm]]
 //!
 //! Defaults: `tests/fixtures/lane-cases.osm` (built by
 //! `scripts/make-lane-cases.py`), 4 px per metre (about zoom 19.2 at 45°N),
 //! `target/lane-gallery/`. The OSM centre lines and nodes are overlaid in
-//! magenta. Cases whose geometry fails a sanity check are outlined in red,
+//! magenta. `--stages` fills asphalt in a colour per paint stage (grey: the
+//! way itself, blue: taper, orange: junction patch, green: fillet, purple:
+//! turning circle). `--only J --only K02` draws just the cases whose ids
+//! start with those. `--crop PX` sets how much of each case, centred on its
+//! junction, the contact sheets show (default 440 of the 900 px canvas). Cases whose geometry fails a sanity check are outlined in red,
 //! with the reason, and listed on stdout.
 
-use osm_gpui::lane_cases::{render_cases, CaseRender, CANVAS_PX};
+use osm_gpui::lane_cases::{render_cases, CaseRender, Options, CANVAS_PX};
 use osm_gpui::osm::OsmParser;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 fn main() {
     let mut file = "tests/fixtures/lane-cases.osm".to_string();
-    let mut ppm = 4.0f32;
+    let mut opts = Options::default();
     let mut out = PathBuf::from("target/lane-gallery");
+    let mut crop = 440.0f32;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--ppm" => ppm = args.next().and_then(|v| v.parse().ok()).expect("--ppm N"),
+            "--ppm" => opts.px_per_m = args.next().and_then(|v| v.parse().ok()).expect("--ppm N"),
+            "--stages" => opts.tint_stages = true,
+            "--only" => opts.only.push(args.next().expect("--only PREFIX")),
             "--out" => out = args.next().expect("--out DIR").into(),
+            "--crop" => crop = args.next().and_then(|v| v.parse().ok()).expect("--crop PX"),
             _ => file = a,
         }
     }
+    let ppm = opts.px_per_m;
     let data = OsmParser::parse_file(&file).unwrap_or_else(|e| panic!("{file}: {e}"));
     std::fs::create_dir_all(&out).expect("create output dir");
-    let cases = render_cases(&data, ppm);
+    let cases = render_cases(&data, &opts);
 
     let mut html = String::new();
     let _ = write!(
@@ -77,7 +86,7 @@ fn main() {
             ));
         }
     }
-    write_sheets(&out, &cases);
+    write_sheets(&out, &cases, crop);
     let index = out.join("index.html");
     std::fs::write(&index, html).expect("write index");
     println!("{} cases -> {}", cases.len(), index.display());
@@ -88,9 +97,8 @@ fn main() {
 
 /// Contact sheets of nine cases per category (`sheet-A1.svg`, ...): each
 /// case cropped to the middle of its canvas, where its junction is.
-fn write_sheets(out: &Path, cases: &[CaseRender]) {
+fn write_sheets(out: &Path, cases: &[CaseRender], crop: f32) {
     const TILE: f32 = 500.0;
-    const CROP: f32 = 440.0;
     const COLS: usize = 3;
     let mut groups: std::collections::BTreeMap<char, Vec<&CaseRender>> = Default::default();
     for c in cases {
@@ -113,7 +121,7 @@ fn write_sheets(out: &Path, cases: &[CaseRender]) {
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\">\
                  <rect width=\"{w}\" height=\"{h}\" fill=\"#fff\"/>"
             );
-            let c0 = (CANVAS_PX - CROP) / 2.0;
+            let c0 = (CANVAS_PX - crop) / 2.0;
             for (i, c) in cases.iter().enumerate() {
                 let (x, y) = ((i % COLS) as f32 * TILE, (i / COLS) as f32 * (TILE + 24.0));
                 // The case's drawing, minus its own <svg> wrapper.
@@ -125,7 +133,7 @@ fn write_sheets(out: &Path, cases: &[CaseRender]) {
                 let _ = write!(
                     svg,
                     "<text x=\"{tx}\" y=\"{ty}\" font-family=\"sans-serif\" font-size=\"15\">{} {}</text>\
-                     <svg x=\"{x}\" y=\"{iy}\" width=\"{s}\" height=\"{s}\" viewBox=\"{c0} {c0} {CROP} {CROP}\">{inner}</svg>",
+                     <svg x=\"{x}\" y=\"{iy}\" width=\"{s}\" height=\"{s}\" viewBox=\"{c0} {c0} {crop} {crop}\">{inner}</svg>",
                     c.id,
                     esc(&c.title),
                     tx = x + 6.0,

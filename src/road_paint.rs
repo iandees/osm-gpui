@@ -151,6 +151,9 @@ pub fn lane_glyph_on(c: &mut dyn Canvas, base: V, h: V, len: f32, arrows: &[Arro
 pub trait Canvas {
     fn fill(&mut self, pts: &[V], colour: u32);
     fn stroke(&mut self, pts: &[V], width: f32, colour: u32);
+    /// Names what is drawn from here on (`"asphalt"`, `"fillet"`, ...), for
+    /// canvases that tell the stages apart when debugging. The window ignores it.
+    fn stage(&mut self, _name: &'static str) {}
 }
 
 /// The window, with canvas pixels relative to `o`.
@@ -175,7 +178,21 @@ impl Canvas for WindowCanvas<'_> {
 pub struct SvgCanvas {
     pub body: String,
     pub points: Vec<V>,
+    /// Fill asphalt in a colour per [`Canvas::stage`], to see which stage
+    /// drew which piece.
+    pub tint_stages: bool,
+    stage: &'static str,
 }
+
+/// Debug colours for asphalt by stage (see [`SvgCanvas::tint_stages`]).
+pub const STAGE_TINTS: &[(&str, u32)] = &[
+    ("asphalt", ASPHALT),
+    ("taper", 0x3A78C9),
+    ("patch", 0xC9883A),
+    ("junction", 0xC94F7A),
+    ("fillet", 0x2E9E6B),
+    ("circle", 0x9A4FC0),
+];
 
 impl SvgCanvas {
     fn path(pts: &[V], close: bool) -> String {
@@ -206,10 +223,23 @@ impl Canvas for SvgCanvas {
             return;
         }
         self.points.extend_from_slice(pts);
+        let colour = match STAGE_TINTS.iter().find(|s| s.0 == self.stage) {
+            Some(&(_, tint)) if self.tint_stages && colour == ASPHALT => tint,
+            _ => colour,
+        };
+        let opacity = if self.tint_stages && self.stage != "asphalt" {
+            " fill-opacity=\"0.75\""
+        } else {
+            ""
+        };
         self.body.push_str(&format!(
-            "<path d=\"{}\" fill=\"#{colour:06X}\"/>",
+            "<path data-stage=\"{}\" d=\"{}\" fill=\"#{colour:06X}\"{opacity}/>",
+            self.stage,
             Self::path(pts, true)
         ));
+    }
+    fn stage(&mut self, name: &'static str) {
+        self.stage = name;
     }
     fn stroke(&mut self, pts: &[V], width: f32, colour: u32) {
         if pts.len() < 2 {
