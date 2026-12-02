@@ -22,12 +22,11 @@ Every way is tagged `fixture:case=<id>`; a node at the top of each square names 
 
 ## Known gaps (row M)
 
-Row M was added before the drawing supports most of it. As of this writing:
+As of this writing:
 
-- Drawn: `psv:lanes` bus lanes (M08, M12, M16), lanes closed to cars (M11), and bike lanes tagged per lane with `vehicle:lanes=…|no` + `bicycle:lanes=…|designated` (M14).
-- Not drawn at all: `cycleway:right/left/both=lane` and `=track` (M01–M03, M13, M15, M18), contraflow bike lanes (M04), and parking (`parking:*`, M05–M07, M17). The lane model reads contraflow and parking (`LaneConfig::contraflow`, `parking_left/right`), but `map_lanes` doesn't draw them. Nothing reads `cycleway:<side>` as a lane.
-- Not read: `bus:lanes` (M09, and A08): the model's bus category reads only `psv:lanes`. `hov:lanes` (M10): only `vehicle:lanes=hov` is recognised.
-- Drawn but rough: a bike lane is a full car-lane width (`LANE_WIDTH_M`, 3 m), and coloured lanes end square at rounded junction corners (M14) or on a slant at a junction (M16).
+- Drawn: bike lanes and tracks from `cycleway`, `cycleway:both/left/right` (M01–M04, M13, M15, M18), with `:oneway`, `:lane=advisory` and the old `opposite*` values; bus lanes from `psv:lanes` and `bus:lanes` (M08, M09, M12, M16); HOV lanes from `hov:lanes` (M10); lanes closed to cars (M11); and bike lanes tagged per lane (M14). Side bike lanes are 1.5 m outside the traffic lanes, and tracks are 2 m beyond a 0.6 m kerb strip. Coloured lanes stop where the markings and edge lines do at a junction.
+- Not drawn: parking (`parking:*`, M05–M07, M17). The lane model reads it (`LaneConfig::parking_left/right`), but `map_lanes` doesn't draw it.
+- Assumed: right-hand traffic when working out which way an untagged side's bike lane runs.
 
 ## Changing the cases
 
