@@ -328,12 +328,12 @@ impl Render for PresetPickerDialog {
             )
             .build();
 
-        modal::scrim_dismissing(
+        modal::top_aligned(modal::scrim_dismissing(
             &self.focus_handle,
             cx.listener(Self::on_key_down),
             cx.listener(|this, _, _, cx| this.cancel(cx)),
             frame,
-        )
+        ))
     }
 }
 
@@ -401,12 +401,10 @@ mod tests {
             |_, _| gpui::AnyView::from(root.clone()),
         );
 
-        // The card is centred in the window.
-        let centre = vcx.update(|window, _| {
-            let v = window.viewport_size();
-            point(v.width / 2.0, v.height / 2.0)
-        });
-        vcx.simulate_click(centre, gpui::Modifiers::none());
+        // The card is centred horizontally, its top edge 96px down (see
+        // `modal::top_aligned`).
+        let on_card = vcx.update(|window, _| point(window.viewport_size().width / 2.0, px(140.0)));
+        vcx.simulate_click(on_card, gpui::Modifiers::none());
         assert_eq!(cancelled.get(), 0, "a click on the card keeps it open");
         vcx.simulate_click(point(px(10.0), px(10.0)), gpui::Modifiers::none());
         assert_eq!(cancelled.get(), 1, "a click on the scrim closes it");

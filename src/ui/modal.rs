@@ -108,6 +108,13 @@ pub fn scrim_dismissing(
     .on_mouse_down(MouseButton::Left, on_backdrop_click)
 }
 
+/// Pin a [`scrim`]'s card near the top of the window instead of centring
+/// it, for search dialogs: the card's top edge (and so the search field)
+/// stays put while the results below it grow and shrink.
+pub fn top_aligned(scrim: Div) -> Div {
+    scrim.items_start().pt(gpui::px(96.0))
+}
+
 /// The card chrome every dialog shares: a title header, a padded body and an
 /// optional footer, sized to `width`. [`dialog_frame`] is the common case (a
 /// footer and nothing else); build one with [`card`] when a dialog needs a
