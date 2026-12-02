@@ -690,7 +690,6 @@ settings:
   validation:
     title: "Validation"
     intro: "Add JOSM MapCSS validator rules. They check your changes alongside the built-in checks. Unsupported rules are skipped and listed."
-    license: "JOSM's rules are GPL-licensed and not part of this program. \"Get JOSM's rules\" downloads them only when you click it."
     files_group: "Rule files"
     add_group: "Add rules"
     none: "No rule files added yet."

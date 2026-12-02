@@ -666,7 +666,6 @@ settings:
   validation:
     title: "Validierung"
     intro: "JOSM-Validierungsregeln im MapCSS-Format hinzufügen. Sie prüfen Ihre Änderungen zusätzlich zu den eingebauten Prüfungen. Nicht unterstützte Regeln werden übersprungen und aufgelistet."
-    license: "JOSMs Regeln stehen unter der GPL und sind nicht Teil dieses Programms. \"JOSM-Regeln laden\" lädt sie nur, wenn Sie darauf klicken."
     files_group: "Regeldateien"
     add_group: "Regeln hinzufügen"
     none: "Noch keine Regeldateien hinzugefügt."
