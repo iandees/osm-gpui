@@ -3598,6 +3598,7 @@ impl MapViewer {
                         osm_gpui::preset_recents::record(
                             &mut osm_gpui::preset_recents::SettingsRecents,
                             preset_id,
+                            osm_gpui::preset_recents::now_secs(),
                         );
                         this.dialogs.preset_picker_dialog = None;
                         cx.notify();

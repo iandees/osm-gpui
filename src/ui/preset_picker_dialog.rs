@@ -129,18 +129,21 @@ impl PresetPickerDialog {
     fn results(&self, cx: &Context<Self>) -> Vec<PickerRow> {
         let text = self.query.read(cx).value().to_string();
         let catalogue = Catalogue::bundled();
+        let recents = preset_recents::RecentsStore::load(&preset_recents::SettingsRecents);
+        let frequent = preset_recents::frequent_ids(&recents.usage, preset_recents::now_secs());
+        let suggested = preset_recents::boost_suggested(&self.suggested, &frequent);
         if text.trim().is_empty() {
-            // Before any search: suggestions, recents, then common presets.
-            let recents = preset_recents::RecentsStore::load(&preset_recents::SettingsRecents);
+            // Before any search: suggestions, frequent and recent presets,
+            // then common presets.
             return catalogue
-                .default_presets(&self.suggested, &recents, &self.geometries)
+                .default_presets(&suggested, &frequent, &recents.ids, &self.geometries)
                 .into_iter()
                 .take(MAX_RESULTS)
                 .map(|(section, p)| PickerRow::from_preset(p, &catalogue, Some(section)))
                 .collect();
         }
         catalogue
-            .search_presets(&text, &self.geometries, &self.suggested, MAX_RESULTS)
+            .search_presets(&text, &self.geometries, &suggested, &frequent, MAX_RESULTS)
             .into_iter()
             .map(|p| PickerRow::from_preset(p, &catalogue, None))
             .collect()
