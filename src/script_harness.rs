@@ -777,6 +777,10 @@ impl MapViewer {
                                     self.edit_feature_filter(&arg["edit:".len()..], window, cx);
                                     Ok(())
                                 }
+                                _ if arg.starts_with("only:") => {
+                                    self.hide_other_feature_filters(&arg["only:".len()..], cx);
+                                    Ok(())
+                                }
                                 _ if arg.starts_with("remove:") => {
                                     self.remove_feature_filter(&arg["remove:".len()..], cx);
                                     Ok(())

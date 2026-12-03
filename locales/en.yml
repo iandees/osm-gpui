@@ -378,6 +378,8 @@ panel:
     menu:
       hide: "Hide"
       show: "Show"
+      # Hides every filter but this one.
+      hide_all_others: "Hide all others"
       edit: "Edit…"
       reset: "Reset to default"
       remove: "Remove from list"

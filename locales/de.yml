@@ -359,6 +359,7 @@ panel:
     menu:
       hide: "Ausblenden"
       show: "Einblenden"
+      hide_all_others: "Alle anderen ausblenden"
       edit: "Bearbeiten…"
       reset: "Auf Standard zurücksetzen"
       remove: "Aus der Liste entfernen"

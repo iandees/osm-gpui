@@ -8018,6 +8018,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_move_layer))
             .on_action(cx.listener(Self::on_delete_layer))
             .on_action(cx.listener(Self::on_toggle_feature_filter))
+            .on_action(cx.listener(Self::on_hide_other_feature_filters))
             .on_action(cx.listener(Self::on_edit_feature_filter))
             .on_action(cx.listener(Self::on_remove_feature_filter))
             .on_action(cx.listener(Self::on_reset_feature_filter))

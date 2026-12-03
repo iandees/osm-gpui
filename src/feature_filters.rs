@@ -109,6 +109,12 @@ impl FilterSettings {
         self.hidden.clear();
     }
 
+    /// Show only the filter `keep`: hide every other one of `all` (the keys
+    /// of the filters in use).
+    pub fn hide_all_but(&mut self, all: &[String], keep: &str) {
+        self.hidden = all.iter().filter(|k| *k != keep).cloned().collect();
+    }
+
     /// Add a custom filter (after the others of its kind).
     pub fn add_custom(&mut self, def: CustomFilterDef) {
         self.custom.push(def);
@@ -538,6 +544,19 @@ mod tests {
         assert_eq!(set.classify_way(&house, true), set.others());
         s.restore_built_ins();
         assert!(keys(&FeatureFilterSet::from_settings(&s)).contains(&"buildings"));
+    }
+
+    #[test]
+    fn hide_all_but_leaves_only_that_filter_shown() {
+        let mut s = FilterSettings::default();
+        s.set_hidden("buildings", true);
+        let set = FeatureFilterSet::from_settings(&s);
+        let all: Vec<String> = set.filters().iter().map(|f| f.key.clone()).collect();
+        s.hide_all_but(&all, "buildings");
+        let set = FeatureFilterSet::from_settings(&s);
+        for f in set.filters() {
+            assert_eq!(f.hidden, f.key != "buildings", "{}", f.key);
+        }
     }
 
     #[test]

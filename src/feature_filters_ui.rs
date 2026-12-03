@@ -28,6 +28,14 @@ pub(crate) struct ToggleFeatureFilter {
     pub(crate) key: String,
 }
 
+/// Map Features row menu: show only the filter `key`, hiding every other one.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, gpui::Action)]
+#[action(namespace = feature_filters)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HideOtherFeatureFilters {
+    pub(crate) key: String,
+}
+
 /// Map Features row menu: change the filter `key`'s name or selectors.
 #[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, gpui::Action)]
 #[action(namespace = feature_filters)]
@@ -73,6 +81,10 @@ fn row_menu(
             tr!("panel.features.menu.hide")
         },
         Box::new(ToggleFeatureFilter { key: key.clone() }),
+    );
+    menu = menu.menu(
+        tr!("panel.features.menu.hide_all_others"),
+        Box::new(HideOtherFeatureFilters { key: key.clone() }),
     );
     // "Others" is whatever no other filter takes: nothing to edit or remove.
     if filter.is_others() {
@@ -147,6 +159,27 @@ impl MapViewer {
     /// Show every feature again.
     pub(crate) fn show_all_features(&mut self, cx: &mut Context<Self>) {
         self.update_feature_filters(FilterSettings::show_all, cx);
+    }
+
+    /// Show only the filter `key`: hide every other one.
+    pub(crate) fn hide_other_feature_filters(&mut self, key: &str, cx: &mut Context<Self>) {
+        let all: Vec<String> = self
+            .layer_manager
+            .feature_filters()
+            .filters()
+            .iter()
+            .map(|f| f.key.clone())
+            .collect();
+        self.update_feature_filters(|s| s.hide_all_but(&all, key), cx);
+    }
+
+    pub(crate) fn on_hide_other_feature_filters(
+        &mut self,
+        action: &HideOtherFeatureFilters,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.hide_other_feature_filters(&action.key, cx);
     }
 
     /// Save a new custom filter and use it.
