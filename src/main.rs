@@ -2536,6 +2536,20 @@ impl MapViewer {
                 selection_actions::TodoOp::Add => self.add_selection_to_todo(cx),
                 selection_actions::TodoOp::Done => self.mark_selection_todo_done(cx),
             },
+            selection_actions::Run::Select(select) => {
+                let result = self.active_layer.and_then(|layer| {
+                    let editable = self.layer_manager.find_layer(layer)?.as_editable()?;
+                    Some(select(editable, layer, &self.selected))
+                });
+                match result {
+                    Some(Ok((selection, status))) => {
+                        self.set_selection(selection);
+                        self.set_status(status);
+                    }
+                    Some(Err(status)) => self.set_status(status),
+                    None => {}
+                }
+            }
             selection_actions::Run::Interactive(interactive) => {
                 self.start_transform(match interactive {
                     selection_actions::Interactive::Rotate => TransformKind::Rotate,

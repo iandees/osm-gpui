@@ -87,6 +87,7 @@ pub mod scale;
 pub mod script;
 pub mod search;
 pub mod secrets;
+pub mod select_related;
 pub mod selection;
 pub mod settings_store;
 pub mod snap;

@@ -1093,6 +1093,18 @@ action:
       relation_in_relation: "Relation %{relation} kann nicht gelöscht werden: Sie ist Mitglied der Relation %{parent}"
       relation_empty: "%{what} %{id} kann nicht gelöscht werden: Er ist das einzige Mitglied der Relation %{relation}"
       restriction_role: "%{what} %{id} kann nicht gelöscht werden: Der Abbiegebeschränkung %{relation} würde das Mitglied mit der Rolle „%{role}“ fehlen"
+  select_connected:
+    label: "Verbundene auswählen"
+    hint: "Einen getaggten Weg auswählen, um die verbundenen Wege desselben Objekts (gleicher Typ und Name) hinzuzufügen"
+    done:
+      one: "%{count} verbundener Weg ausgewählt"
+      other: "%{count} verbundene Wege ausgewählt"
+  select_similar:
+    label: "Ähnliche auswählen"
+    hint: "Ein getaggtes Objekt auswählen, um alle Objekte der Ebene mit gleichem Typ und Name hinzuzufügen"
+    done:
+      one: "%{count} ähnliches Objekt ausgewählt"
+      other: "%{count} ähnliche Objekte ausgewählt"
   todo_add:
     label: "Zur To-do-Liste hinzufügen"
     hint: "Objekte auswählen, die noch nicht auf der To-do-Liste stehen"
