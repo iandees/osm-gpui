@@ -33,6 +33,7 @@ mod change;
 mod derived;
 mod edit;
 mod fill;
+mod filters;
 mod highlight;
 mod hit_test;
 #[cfg(test)]
@@ -49,6 +50,7 @@ mod viewfields;
 
 use self::change::*;
 use self::derived::*;
+use self::filters::FilterState;
 use self::hit_test::*;
 use self::markers::*;
 use self::multipolygon::*;
@@ -103,6 +105,8 @@ pub struct OsmLayer {
     derived: Derived,
     render: RenderCaches,
     view: ViewState,
+    /// Which features the feature filters hide; see `filters`.
+    filter: FilterState,
 }
 
 /// Authoritative state: the data, its baseline and the counters edits allocate from.
@@ -333,6 +337,7 @@ impl OsmLayer {
                 drag_preview: None,
                 drag_ways: HashSet::new(),
             },
+            filter: FilterState::default(),
         }
     }
 
@@ -415,6 +420,7 @@ impl OsmLayer {
                 drag_preview: None,
                 drag_ways: HashSet::new(),
             },
+            filter: FilterState::default(),
         }
     }
 
@@ -497,6 +503,7 @@ impl OsmLayer {
         self.store.original_data = Some(merged.original);
         // `modified` stays as it was: pending edits stay pending.
         self.store.revision += 1;
+        self.refresh_hidden();
         Ok(merged.stats)
     }
 
@@ -576,6 +583,7 @@ impl OsmLayer {
         self.derived.way_id_to_index.clear();
         self.derived.node_to_ways = NodeWays::default();
         self.view.drag_preview = None;
+        self.clear_hidden();
         self.view.drag_ways.clear();
         self.store.modified = false;
         self.store.revision += 1;
@@ -716,7 +724,8 @@ impl MapLayer for OsmLayer {
         let mut simple_bounds = EMPTY_BOUNDS;
         let node_zoom_table = self.node_zoom_table(zoom);
         for (idx, &(id, mx, my)) in self.derived.node_cache.flat.iter().enumerate() {
-            if mx < vmin_x || mx > vmax_x || my < vmin_y || my > vmax_y {
+            if mx < vmin_x || mx > vmax_x || my < vmin_y || my > vmax_y || self.node_hidden_at(idx)
+            {
                 continue;
             }
             nodes_in_view += 1;

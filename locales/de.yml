@@ -350,6 +350,31 @@ limits:
 panel:
   extensions:
     title: "Erweiterungen"
+  features:
+    title: "Kartenobjekte"
+    show_all: "Alle zeigen"
+    add: "Filter hinzufügen…"
+    hidden_kinds:
+      one: "%{count} Art ausgeblendet"
+      other: "%{count} Arten ausgeblendet"
+    hidden_count:
+      one: "%{count} Objekt ausgeblendet"
+      other: "%{count} Objekte ausgeblendet"
+    filter:
+      points: "Punkte"
+      traffic_roads: "Straßen"
+      service_roads: "Erschließungswege"
+      paths: "Wege"
+      buildings: "Gebäude"
+      building_parts: "Gebäudeteile"
+      indoor: "Innenräume"
+      water: "Gewässer"
+      landuse: "Landnutzung"
+      boundaries: "Grenzen"
+      past_future: "Vergangen / geplant"
+      rail: "Bahn"
+      power: "Energie"
+      others: "Sonstiges"
   layers:
     title: "Ebenen"
     empty: "Noch keine Ebenen"
@@ -1395,6 +1420,17 @@ dialog:
       min_zoom_invalid: "Min. Zoom muss eine ganze Zahl von 0 bis 24 sein."
       max_zoom_invalid: "Max. Zoom muss eine ganze Zahl von 0 bis 24 sein."
       min_zoom_above_max: "Min. Zoom darf nicht größer als Max. Zoom sein."
+  feature_filter:
+    title: "Kartenobjekt-Filter hinzufügen"
+    name: "Name"
+    name_placeholder: "Parkplatzgassen"
+    selector: "MapCSS-Selektoren"
+    selector_help: "Objekte, auf die ein Selektor passt, gehören zu diesem Filter, vor den eingebauten. Mit node, way oder area und Tag-Tests: way[highway=service][service=parking_aisle], node[amenity=bench]"
+    confirm: "Hinzufügen"
+    error:
+      name_empty: "Ein Name ist erforderlich."
+      name_taken: "Es gibt schon einen Filter mit diesem Namen."
+      selector: "Problem im Selektor: %{message}"
   pmtiles:
     title: "PMTiles-Vektorebene hinzufügen"
     source: "Adresse oder Datei des Archivs"

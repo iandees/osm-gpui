@@ -754,6 +754,44 @@ impl MapViewer {
                                 None => Err(format!("unknown built-in map style '{id}'")),
                             }
                         }
+                        // The Map Features section, e.g. `action FeatureFilter:open`,
+                        // `FeatureFilter:buildings` (toggle a filter),
+                        // `FeatureFilter:show_all` or
+                        // `FeatureFilter:add:Name=way[building=retail]`.
+                        Ok(ActionTarget::FeatureFilter(arg)) => {
+                            let result = match arg.as_str() {
+                                "open" => {
+                                    self.side_panel_open
+                                        .set(crate::side_panel::SidePanelSection::Features, true);
+                                    Ok(())
+                                }
+                                "show_all" => {
+                                    self.show_all_features(cx);
+                                    Ok(())
+                                }
+                                _ => match arg.strip_prefix("add:").map(|a| a.split_once('=')) {
+                                    Some(Some((name, selector))) => {
+                                        self.add_custom_feature_filter(
+                                            osm_gpui::feature_filters::CustomFilterDef {
+                                                name: name.to_string(),
+                                                selector: selector.to_string(),
+                                            },
+                                            cx,
+                                        );
+                                        Ok(())
+                                    }
+                                    Some(None) => {
+                                        Err(format!("FeatureFilter:{arg}: want add:Name=selector"))
+                                    }
+                                    None => {
+                                        self.toggle_feature_filter(&arg, cx);
+                                        Ok(())
+                                    }
+                                },
+                            };
+                            cx.notify();
+                            result
+                        }
                         Ok(ActionTarget::Registered { qualified, json }) => {
                             let data = json.and_then(|j| serde_json::from_str(&j).ok());
                             match cx.build_action(&qualified, data) {

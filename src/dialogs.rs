@@ -18,6 +18,9 @@ use osm_gpui::ui::{
 #[derive(Default)]
 pub(crate) struct Dialogs {
     pub(crate) custom_imagery_dialog: Option<gpui::Entity<CustomImageryDialog>>,
+    /// "Add Map Feature Filter…", while open.
+    pub(crate) feature_filter_dialog:
+        Option<gpui::Entity<osm_gpui::ui::feature_filter_dialog::FeatureFilterDialog>>,
     /// Active Esri (ArcGIS REST) layer browser, if open.
     pub(crate) esri_layer_dialog: Option<gpui::Entity<EsriLayerDialog>>,
     pub(crate) pmtiles_dialog: Option<gpui::Entity<PmtilesDialog>>,

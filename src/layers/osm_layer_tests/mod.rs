@@ -6,6 +6,7 @@ mod chunked;
 mod conflicts;
 mod create_and_delete;
 mod edit_ops;
+mod feature_filters;
 mod fresh_rebuild;
 mod hit_testing;
 mod layer_primitives;

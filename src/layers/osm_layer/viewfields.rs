@@ -96,6 +96,9 @@ impl OsmLayer {
             let Some(&idx) = self.derived.node_cache.index_by_id.get(&id) else {
                 continue;
             };
+            if self.node_hidden_at(idx) {
+                continue;
+            }
             let (_, mx, my) = self.derived.node_cache.flat[idx];
             if mx < vmin_x - pad || mx > vmax_x + pad || my < vmin_y - pad || my > vmax_y + pad {
                 continue;

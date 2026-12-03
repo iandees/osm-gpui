@@ -598,6 +598,75 @@ impl Declaration {
     }
 }
 
+/// A comma-separated list of MapCSS selectors with no declaration block
+/// (`way[highway=service][service=parking_aisle], node[amenity=bench]`),
+/// matched against a feature's kind and tags. Zoom ranges and the
+/// node-connection pseudo-classes are ignored: what it answers is "is this
+/// feature one of these", whatever the view. Feature filters use it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeatureMatcher {
+    selectors: Vec<Selector>,
+}
+
+impl FeatureMatcher {
+    /// Parse a selector list. An empty list, a declaration block, or only
+    /// unsupported selectors (`relation`, `*`) is an error.
+    pub fn parse(src: &str) -> Result<Self, ParseError> {
+        let text = strip_comments(src);
+        let text = text.trim();
+        let fail = |message: &str| ParseError {
+            message: message.to_string(),
+            position: 0,
+        };
+        if text.is_empty() {
+            return Err(fail("expected a selector"));
+        }
+        if text.contains('{') || text.contains('}') {
+            return Err(fail("selectors only: no { } block"));
+        }
+        let sheet = Stylesheet::parse(&format!("{text} {{}}"))?;
+        let selectors: Vec<Selector> = sheet
+            .rules
+            .into_iter()
+            .flat_map(|r| r.selectors)
+            .filter(|s| s.kind != TargetKind::Canvas)
+            // Pseudo-classes that need context a filter does not have are
+            // treated as satisfied, all but `:tagged`.
+            .map(|s| Selector {
+                pseudo: s.pseudo & P_TAGGED,
+                ..s
+            })
+            .collect();
+        if selectors.is_empty() {
+            return Err(fail("no supported selector (use node, way or area)"));
+        }
+        Ok(Self { selectors })
+    }
+
+    fn any(&self, kind: TargetKind, closed: bool, tags: &Tags) -> bool {
+        let ctx = Context::default();
+        self.selectors
+            .iter()
+            .any(|s| s.matches(kind, closed, tags, ctx))
+    }
+
+    /// Whether a node with `tags` matches.
+    pub fn matches_node(&self, tags: &Tags) -> bool {
+        self.any(TargetKind::Node, false, tags)
+    }
+
+    /// Whether a way with `tags` matches; `closed` lets `area` selectors in.
+    pub fn matches_way(&self, tags: &Tags, closed: bool) -> bool {
+        self.any(TargetKind::Way, closed, tags)
+    }
+
+    /// Whether an area relation (a multipolygon) with `tags` matches: as a
+    /// closed way would.
+    pub fn matches_area(&self, tags: &Tags) -> bool {
+        self.any(TargetKind::Way, true, tags)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Rule {
     selectors: Vec<Selector>,

@@ -21,11 +21,15 @@ impl OsmLayer {
 
     /// The nodes whose position is inside `envelope` (Web Mercator meters).
     fn nodes_in(&self, envelope: &AABB<[f64; 2]>) -> Vec<NodeId> {
-        self.derived.node_index.in_rect(
+        let mut ids = self.derived.node_index.in_rect(
             &self.derived.node_cache,
             envelope.lower(),
             envelope.upper(),
-        )
+        );
+        if !self.filter.node_hidden.is_empty() {
+            ids.retain(|&id| !self.is_node_hidden(id));
+        }
+        ids
     }
 
     /// Distance in pixels from `pt` to the polyline of way `way_id`.
@@ -153,6 +157,9 @@ impl OsmLayer {
             let Some(&way_idx) = self.derived.way_id_to_index.get(&way_id) else {
                 continue;
             };
+            if self.way_hidden_at(way_idx) {
+                continue;
+            }
             let preferred = prefer_way == Some(way_id);
             let verts = &self.derived.way_vertices[way_idx];
             for i in 0..verts.len().saturating_sub(1) {
@@ -218,6 +225,9 @@ impl OsmLayer {
             let Some(&way_idx) = self.derived.way_id_to_index.get(&way_id) else {
                 continue;
             };
+            if self.way_hidden_at(way_idx) {
+                continue;
+            }
             let verts = &self.derived.way_vertices[way_idx];
             for i in 0..verts.len().saturating_sub(1) {
                 let (id_a, ax, ay) = verts[i];
@@ -351,6 +361,9 @@ impl OsmLayer {
             let Some(&way_idx) = self.derived.way_id_to_index.get(&way_id) else {
                 continue;
             };
+            if self.way_hidden_at(way_idx) {
+                continue;
+            }
             let verts = &self.derived.way_vertices[way_idx];
             if verts.len() < 2 {
                 continue;
@@ -407,6 +420,9 @@ impl OsmLayer {
             let Some(&way_idx) = self.derived.way_id_to_index.get(&way_id) else {
                 continue;
             };
+            if self.way_hidden_at(way_idx) {
+                continue;
+            }
             let verts = &self.derived.way_vertices[way_idx];
             // Closed-ring convention: first and last node ref are the same
             // (mirrors `OsmWay::is_closed`).
@@ -444,7 +460,13 @@ impl OsmLayer {
         let m_per_px = (x1 - x0).abs();
         for (&relation_id, entry) in &self.derived.mp.entries {
             let b = &entry.bbox;
-            if !entry.tagged || mx < b.min_x || mx > b.max_x || my < b.min_y || my > b.max_y {
+            if self.is_relation_hidden(relation_id)
+                || !entry.tagged
+                || mx < b.min_x
+                || mx > b.max_x
+                || my < b.min_y
+                || my > b.max_y
+            {
                 continue;
             }
             let xy = |v: &(NodeId, f64, f64)| (v.1, v.2);
@@ -510,6 +532,9 @@ impl OsmLayer {
             }
         }
         for item in self.derived.way_index.locate_in_envelope(envelope) {
+            if self.is_way_hidden(item.data) {
+                continue;
+            }
             out.push(FeatureRef {
                 layer_id: self.id,
                 kind: FeatureKind::Way,

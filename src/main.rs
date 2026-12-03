@@ -31,6 +31,7 @@ mod dialog_tests;
 mod dialogs;
 #[cfg(test)]
 mod edge_case_tests;
+mod feature_filters_ui;
 mod fields_section;
 mod gps_traces_ui;
 mod history_actions;
@@ -1176,7 +1177,8 @@ impl MapViewer {
         // Use the global idle tracker (set before Application::new().run(...))
         let idle = GLOBAL_IDLE.get().cloned().unwrap_or_else(IdleTracker::new);
         let tile_cache = Arc::new(Mutex::new(TileCache::new(executor, idle)));
-        let layer_manager = LayerManager::new();
+        let mut layer_manager = LayerManager::new();
+        layer_manager.set_feature_filters(feature_filters_ui::filters_from_settings());
         // No layers here: the window setup adds OSM Carto (see
         // `add_default_layers`), imagery comes from the menu, and loaded
         // files add their own OSM layer.
@@ -4089,6 +4091,7 @@ impl MapViewer {
         use osm_gpui::ui::modal::open_modal;
         [
             open_modal(&self.dialogs.custom_imagery_dialog, cx),
+            open_modal(&self.dialogs.feature_filter_dialog, cx),
             open_modal(&self.dialogs.esri_layer_dialog, cx),
             open_modal(&self.dialogs.pmtiles_dialog, cx),
             open_modal(&self.dialogs.quit_confirm_dialog, cx),

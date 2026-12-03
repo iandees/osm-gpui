@@ -7,6 +7,9 @@ pub enum ActionTarget {
     LabelBench,
     /// `MapStyle:<id>`: switch to a built-in map style, not a registered action.
     MapStyle(String),
+    /// `FeatureFilter:<arg>`: drive the Map Features section (see the
+    /// harness), not a registered action.
+    FeatureFilter(String),
     /// A registered action (fully qualified name) and the JSON that fills its fields.
     Registered {
         qualified: String,
@@ -25,6 +28,9 @@ pub fn resolve_action(requested: &str, registered: &[&str]) -> Result<ActionTarg
     }
     if let Some(id) = requested.strip_prefix("MapStyle:") {
         return Ok(ActionTarget::MapStyle(id.to_string()));
+    }
+    if let Some(arg) = requested.strip_prefix("FeatureFilter:") {
+        return Ok(ActionTarget::FeatureFilter(arg.to_string()));
     }
     let (name, json) = match requested.split_once(char::is_whitespace) {
         Some((n, json)) => (n, Some(json.to_string())),

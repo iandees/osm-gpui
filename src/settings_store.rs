@@ -205,6 +205,11 @@ pub struct AppSettings {
     /// `remote_control::consent::Permission::key`. Anything else waits for
     /// the user's answer in a dialog. Revoked in Settings > Editing.
     pub remote_control_allowed: Vec<String>,
+    /// Keys of the feature filters hidden from the map (see
+    /// `crate::feature_filters`).
+    pub hidden_feature_filters: Vec<String>,
+    /// The user's own feature filters, in matching order.
+    pub custom_feature_filters: Vec<crate::feature_filters::CustomFilterDef>,
 }
 
 /// A saved window placement in logical pixels (screen coordinates).
@@ -336,6 +341,8 @@ impl Default for AppSettings {
             check_for_updates: true,
             remote_control: false,
             remote_control_allowed: crate::remote_control::consent::default_allowed(),
+            hidden_feature_filters: Vec::new(),
+            custom_feature_filters: Vec::new(),
         }
     }
 }
@@ -876,6 +883,11 @@ mod tests {
             check_for_updates: false,
             remote_control: true,
             remote_control_allowed: vec!["load_api".to_string(), "import_url".to_string()],
+            hidden_feature_filters: vec!["buildings".into()],
+            custom_feature_filters: vec![crate::feature_filters::CustomFilterDef {
+                name: "Aisles".into(),
+                selector: "way[service=parking_aisle]".into(),
+            }],
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);
@@ -1148,6 +1160,8 @@ mod tests {
             check_for_updates: true,
             remote_control: false,
             remote_control_allowed: Vec::new(),
+            hidden_feature_filters: Vec::new(),
+            custom_feature_filters: Vec::new(),
         };
         save_to(&path, &settings).unwrap();
         let loaded = load_from(&path);
