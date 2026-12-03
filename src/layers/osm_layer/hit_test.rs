@@ -273,6 +273,9 @@ impl OsmLayer {
         if viewport.zoom_level() >= VERTEX_MIN_ZOOM {
             let mut marker_hits: Vec<HitCandidate> = Vec::new();
             for (&relation_id, r) in &self.derived.mp.restrictions {
+                if self.is_restriction_hidden(r) {
+                    continue;
+                }
                 let sp = viewport.mercator_to_screen(r.at);
                 if !is_point_valid(sp) {
                     continue;

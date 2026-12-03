@@ -70,9 +70,13 @@ impl OsmLayer {
     }
 
     /// Identifies what label placement depends on besides the data: the
-    /// stylesheet and the tuning, so changing either forces a new placement.
+    /// stylesheet, the tuning and which features the feature filters hide,
+    /// so changing any of them forces a new placement.
     pub(super) fn label_sheet_id(&self, tuning: &labels::LabelTuning) -> usize {
-        Arc::as_ptr(&self.store.stylesheet) as usize ^ tuning.stamp()
+        // Spread the small counter over the word so it can't cancel the
+        // tuning stamp out.
+        let filters = (self.filter.generation as usize).wrapping_mul(0x9E37_79B9);
+        Arc::as_ptr(&self.store.stylesheet) as usize ^ tuning.stamp() ^ filters
     }
 
     /// Apply a `LabelBench` script spec to this layer's labels (see

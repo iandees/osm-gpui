@@ -1457,13 +1457,26 @@ impl MapViewer {
                 StackPart::Canvas(run) => {
                     let viewport = self.viewport.clone();
                     let entity = cx.entity();
+                    let selected = self.selected.clone();
+                    let hovered = self.pointer.hovered.filter(|h| !self.selected.contains(h));
                     children.push(
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, cx| {
-                                entity
-                                    .read(cx)
-                                    .paint_layer_run(&run, &viewport, bounds, window);
+                                let this = entity.read(cx);
+                                this.paint_layer_run(&run, &viewport, bounds, window);
+                                // The run's labels and icons go on its own
+                                // canvas, under any imagery stacked above it.
+                                this.layer_manager.render_run_labels(
+                                    &run.layers,
+                                    &viewport,
+                                    bounds,
+                                    &selected,
+                                    hovered.as_ref(),
+                                    osm_gpui::settings_store::snapshot().label_visibility(),
+                                    window,
+                                    cx,
+                                );
                             },
                         )
                         .absolute()
@@ -7786,7 +7799,10 @@ impl Render for MapViewer {
                                                     );
                                                 }
 
-                                                this.layer_manager.render_all_labels(
+                                                // The top run's labels; lower runs
+                                                // paint theirs on their own canvas.
+                                                this.layer_manager.render_run_labels(
+                                                    &top_run.layers,
                                                     &viewport_clone,
                                                     bounds,
                                                     &selected,
