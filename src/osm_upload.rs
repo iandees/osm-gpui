@@ -616,7 +616,7 @@ fn node_xml(n: &OsmNode, changeset_id: u64) -> String {
         r#"<node id="{}" lat="{}" lon="{}" version="{}" changeset="{}">"#,
         n.id, n.lat, n.lon, n.version, changeset_id
     );
-    for (k, v) in n.tags.sorted() {
+    for (k, v) in crate::discardable_tags::kept_tags(&n.tags) {
         s.push_str(&format!(
             r#"<tag k="{}" v="{}"/>"#,
             xml_escape(k),
@@ -635,7 +635,7 @@ fn way_xml(w: &OsmWay, changeset_id: u64) -> String {
     for nd in &w.nodes {
         s.push_str(&format!(r#"<nd ref="{}"/>"#, nd));
     }
-    for (k, v) in w.tags.sorted() {
+    for (k, v) in crate::discardable_tags::kept_tags(&w.tags) {
         s.push_str(&format!(
             r#"<tag k="{}" v="{}"/>"#,
             xml_escape(k),
@@ -662,7 +662,7 @@ fn relation_xml(r: &OsmRelation, changeset_id: u64) -> String {
             xml_escape(&m.role)
         ));
     }
-    for (k, v) in r.tags.sorted() {
+    for (k, v) in crate::discardable_tags::kept_tags(&r.tags) {
         s.push_str(&format!(
             r#"<tag k="{}" v="{}"/>"#,
             xml_escape(k),
@@ -1148,6 +1148,25 @@ mod tests {
             Some(&(RelationId(76), 1))
         );
         assert_eq!(result.relation_id_remap.get(&RelationId(600)), None);
+    }
+
+    #[test]
+    fn discardable_tags_are_left_out_of_uploaded_objects() {
+        let node = OsmNode {
+            id: NodeId(1),
+            lat: 0.0,
+            lon: 0.0,
+            version: 2,
+            tags: tags(&[
+                ("amenity", "cafe"),
+                ("tiger:tlid", "123"),
+                ("created_by", "JOSM"),
+            ]),
+        };
+        let xml = node_xml(&node, 9);
+        assert!(xml.contains(r#"k="amenity""#));
+        assert!(!xml.contains("tiger:tlid"));
+        assert!(!xml.contains("created_by"));
     }
 
     #[test]
