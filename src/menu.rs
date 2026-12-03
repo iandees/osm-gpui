@@ -909,6 +909,10 @@ fn build_menus(
         MenuItem::action(tr!("menu.file.export"), ExportOsmFile),
         MenuItem::separator(),
         MenuItem::action(tr!("menu.file.download"), DownloadFromOsm),
+        MenuItem::action(
+            tr!("menu.file.download_object"),
+            crate::download_object::DownloadObject::default(),
+        ),
         MenuItem::action(tr!("gps_traces.menu.download"), DownloadGpsTraces),
     ];
     file_items.extend(extension_commands("data"));
@@ -1756,7 +1760,8 @@ mod tests {
             .iter()
             .filter(|i| matches!(i, gpui::OwnedMenuItem::Action { .. }))
             .count();
-        // Open, Export, Download, Download GPS Traces, Revert Changeset, Upload.
-        assert_eq!(actions, 6);
+        // Open, Export, Download, Download Object, Download GPS Traces, Revert
+        // Changeset, Upload.
+        assert_eq!(actions, 7);
     }
 }

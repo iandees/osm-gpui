@@ -3,14 +3,14 @@
 use osm_gpui::ui::{
     about_dialog::AboutDialog, command_palette::CommandPalette,
     custom_imagery_dialog::CustomImageryDialog, delete_layer_dialog::DeleteLayerDialog,
-    esri_layer_dialog::EsriLayerDialog, find_dialog::FindDialog, notice_dialog::NoticeDialog,
-    nsi_dialog::NsiPresetDialog, opening_hours_dialog::OpeningHoursDialog,
-    parallel_dialog::ParallelDialog, pmtiles_dialog::PmtilesDialog,
-    preset_picker_dialog::PresetPickerDialog, quit_confirm_dialog::QuitConfirmDialog,
-    relation_picker_dialog::RelationPickerDialog, restore_dialog::RestoreDialog,
-    revert_changeset_dialog::RevertChangesetDialog, sign_in_dialog::SignInDialog,
-    split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog, update_dialog::UpdateDialog,
-    upload_dialog::UploadDialog,
+    download_object_dialog::DownloadObjectDialog, esri_layer_dialog::EsriLayerDialog,
+    find_dialog::FindDialog, notice_dialog::NoticeDialog, nsi_dialog::NsiPresetDialog,
+    opening_hours_dialog::OpeningHoursDialog, parallel_dialog::ParallelDialog,
+    pmtiles_dialog::PmtilesDialog, preset_picker_dialog::PresetPickerDialog,
+    quit_confirm_dialog::QuitConfirmDialog, relation_picker_dialog::RelationPickerDialog,
+    restore_dialog::RestoreDialog, revert_changeset_dialog::RevertChangesetDialog,
+    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog,
+    update_dialog::UpdateDialog, upload_dialog::UploadDialog,
 };
 
 /// Each dialog is `Some` while it is open. `MapViewer::open_modals` lists them
@@ -78,6 +78,12 @@ pub(crate) struct Dialogs {
     /// What a script asked the revert dialog to be answered with.
     pub(crate) pending_revert_text: Option<String>,
     pub(crate) revert_dialog: Option<gpui::Entity<RevertChangesetDialog>>,
+    /// Set by File > "Download Object…"; `render` opens the dialog and
+    /// clears it.
+    pub(crate) pending_download_object_dialog: bool,
+    /// What a script asked the download-object dialog to be answered with.
+    pub(crate) pending_download_object_text: Option<String>,
+    pub(crate) download_object_dialog: Option<gpui::Entity<DownloadObjectDialog>>,
     /// A notice (title, message) a background task wants shown; `render` opens
     /// it (it needs the window) and clears it.
     pub(crate) pending_notice: Option<(String, String)>,

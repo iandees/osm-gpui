@@ -4,6 +4,7 @@ pub mod about_dialog;
 pub mod command_palette;
 pub mod custom_imagery_dialog;
 pub mod delete_layer_dialog;
+pub mod download_object_dialog;
 pub mod esri_layer_dialog;
 pub mod extensions_page;
 pub mod feature_filter_dialog;

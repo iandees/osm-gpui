@@ -23,6 +23,7 @@ menu:
     open: "Öffnen …"
     export: "Exportieren …"
     download: "Von OSM herunterladen"
+    download_object: "Objekt herunterladen …"
     revert_changeset: "Änderungssatz zurücknehmen …"
     upload: "Auf OSM hochladen …"
   edit:
@@ -279,6 +280,8 @@ status:
     done: "Mitglieder der Relation %{id} heruntergeladen: %{summary}"
     none: "Alle Mitglieder der Relation %{id} sind bereits heruntergeladen"
     failed: "Mitglieder der Relation %{id} konnten nicht heruntergeladen werden: %{detail}"
+  download_object:
+    downloading: "%{objects} wird heruntergeladen …"
   remote_control:
     loading: "Fernsteuerung: %{count} Objekt(e) werden heruntergeladen …"
     failed: "Fernsteuerung: Objekte konnten nicht heruntergeladen werden: %{detail}"
@@ -798,6 +801,7 @@ shortcut:
   quit: "Beenden"
   open_osm_file: "Öffnen …"
   download_osm: "Von OSM herunterladen"
+  download_object: "Objekt herunterladen …"
   upload_osm: "Auf OSM hochladen …"
   export_osm_file: "Exportieren …"
   undo: "Widerrufen"
@@ -1835,6 +1839,22 @@ relation_sort:
     one: "Mitglieder zu einer zusammenhängenden Kette sortiert"
     other: "Mitglieder sortiert; die Wege bilden %{count} getrennte Ketten"
   already: "Die Mitglieder sind bereits in Reihenfolge"
+
+download_object:
+  title: "Objekt herunterladen"
+  hint: "Lade Objekte anhand ihrer Kennung so herunter, wie der Server sie jetzt hat, in die Bearbeitungsebene. Gib n123, way 456, relation/789 oder eine Seitenadresse ein; trenne mehrere mit Kommas."
+  placeholder: "n123, w456, r789 oder eine Seitenadresse"
+  field: "Objekte"
+  relation_members: "Relationsmitglieder herunterladen"
+  action: "Herunterladen"
+  working: "Wird heruntergeladen …"
+  empty: "Gib ein Objekt wie n123, w456 oder r789 ein, oder die Adresse seiner Seite."
+  bad_ref: "„%{part}“ ist kein Objekt. Verwende n123, w456, r789 oder die Adresse seiner Seite."
+  too_many: "Höchstens %{max} Objekte können auf einmal heruntergeladen werden."
+  not_found: "%{object} gibt es auf dem Server nicht."
+  deleted: "%{object} wurde gelöscht."
+  failed: "%{object} konnte nicht heruntergeladen werden: %{detail}"
+  busy: "Eine andere Übertragung läuft. Versuche es erneut, wenn sie beendet ist."
 
 revert:
   title: "Änderungssatz zurücknehmen"

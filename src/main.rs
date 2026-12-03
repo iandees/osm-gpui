@@ -29,6 +29,7 @@ mod clipboard_actions;
 #[cfg(test)]
 mod dialog_tests;
 mod dialogs;
+mod download_object;
 #[cfg(test)]
 mod edge_case_tests;
 mod feature_filters_ui;
@@ -55,6 +56,7 @@ mod panel_zoom;
 mod photo_overlay_ui;
 mod relation_download;
 mod remote_control_ui;
+use download_object::DownloadObject;
 use modes::AddProgress;
 #[cfg(test)]
 use modes::{BuildingReference, ExtrudeDrag, ExtrudeStyle};
@@ -245,6 +247,7 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "quit" => Some(KeyBinding::new(spec, Quit, None)),
         "open_osm_file" => Some(KeyBinding::new(spec, OpenOsmFile, None)),
         "download_osm" => Some(KeyBinding::new(spec, DownloadFromOsm, None)),
+        "download_object" => Some(KeyBinding::new(spec, DownloadObject::default(), None)),
         "upload_osm" => Some(KeyBinding::new(spec, UploadToOsm, None)),
         "export_osm_file" => Some(KeyBinding::new(spec, ExportOsmFile, None)),
         "undo" => Some(KeyBinding::new(spec, Undo, Some(MAP_VIEWER_KEY_CONTEXT))),
@@ -4109,6 +4112,7 @@ impl MapViewer {
             open_modal(&self.dialogs.parallel_dialog, cx),
             open_modal(&self.dialogs.terrace_dialog, cx),
             open_modal(&self.dialogs.revert_dialog, cx),
+            open_modal(&self.dialogs.download_object_dialog, cx),
             open_modal(&self.dialogs.upload_dialog, cx),
             open_modal(&self.dialogs.sign_in_dialog, cx),
             open_modal(&self.dialogs.notice_dialog, cx),
@@ -7482,6 +7486,7 @@ impl Render for MapViewer {
         self.check_for_pending_parallel_dialog(window, cx);
         self.check_for_pending_terrace_dialog(window, cx);
         self.check_for_pending_revert_dialog(window, cx);
+        self.check_for_pending_download_object_dialog(window, cx);
         self.check_for_pending_notice(window, cx);
         self.sync_remote_consent(window, cx);
         self.check_for_pending_protection(window, cx);
@@ -8232,6 +8237,7 @@ fn main() {
         cx.on_action(add_osm_carto);
         cx.on_action(download_from_osm);
         cx.on_action(revert_changeset);
+        cx.on_action(download_object::download_object);
         cx.on_action(toggle_debug_overlay);
         cx.on_action(add_imagery_layer);
         cx.on_action(add_saved_custom_imagery);

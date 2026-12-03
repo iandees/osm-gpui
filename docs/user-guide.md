@@ -33,6 +33,7 @@ If you try to upload while signed out, the app asks you to sign in first.
 The first time the app starts, a welcome card offers **Download OSM data here** and **Open file…**.
 
 - **File > Download from OSM** (`⇧⌘D`) downloads what is in the current view. Zoom in first: the server limits the area (0.25 square degrees on openstreetmap.org), and the card shows "Zoom in to download" while the view is too large.
+- **File > Download Object…** (`⇧⌘O`) downloads objects by id, wherever they are: type `n123`, `way 456`, `relation/789` or an openstreetmap.org page address (several, separated by commas). A way comes with its nodes; a relation comes with its members unless you untick **Download relation members**. The objects are merged into the active layer, then selected and zoomed to.
 - Downloads show progress in the status bar and can be cancelled. Downloading again merges the new data into the active layer and keeps your local edits.
 - **File > Open…** (`⌘O`) opens `.osm` files, `.osm.pbf` extracts (for example from Geofabrik or BBBike), `.osm.bz2` and `.osm.gz` files, plus GPX and GeoJSON files (see [section 8](#8-gps-traces-gpx-and-geojson)). You can also pass these files on the command line or drop them on the window.
 - Opening a file runs in the background: the status bar shows how much of the file has been read, with a **Cancel** button, and the map stays usable. The bounding box in a PBF header becomes the downloaded area.
