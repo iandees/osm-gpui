@@ -763,8 +763,9 @@ pub struct LayerManager {
     id_floor: std::sync::Arc<std::sync::atomic::AtomicI64>,
     /// Monotonic counter backing `alloc_id`. Starts at 1; 0 is never handed out.
     next_id: u64,
-    /// Screen space the layers' labels share, refilled in layer order by
-    /// every `render_all_labels` so labels of different layers never overlap.
+    /// Screen space the labels of one canvas run's layers share, refilled
+    /// in layer order by every `render_run_labels` so labels of different
+    /// layers in a run never overlap.
     label_space: std::sync::Mutex<labels::LabelSpace>,
     /// The feature filters every OSM layer hides features by (see
     /// `crate::feature_filters`), handed to each OSM layer added.
@@ -1150,10 +1151,15 @@ impl LayerManager {
         }
     }
 
-    /// Paint every visible layer's labels and icons.
+    /// Paint the labels and icons of the visible layers among `ids`, one
+    /// canvas run of `draw_plan` (bottom first), on that run's canvas so
+    /// imagery stacked above the run covers them as it covers the run's
+    /// features. Each run starts with the screen to itself: labels under
+    /// imagery are out of sight, so the runs above don't make room for them.
     #[allow(clippy::too_many_arguments)]
-    pub fn render_all_labels(
+    pub fn render_run_labels(
         &self,
+        ids: &[LayerId],
         viewport: &Viewport,
         bounds: Bounds<Pixels>,
         selected: &[crate::selection::FeatureRef],
@@ -1165,13 +1171,15 @@ impl LayerManager {
         let size = viewport.transform.screen_size;
         let mut space = self.label_space.lock().unwrap_or_else(|e| e.into_inner());
         *space = labels::LabelSpace::new(f32::from(size.width), f32::from(size.height));
-        for layer in &self.layers {
-            if layer.is_visible() {
-                if let Some(osm) = layer.as_osm() {
-                    osm.render_labels(
-                        viewport, bounds, selected, hovered, vis, &mut space, window, cx,
-                    );
-                }
+        for id in ids {
+            if let Some(osm) = self
+                .find_layer(*id)
+                .filter(|l| l.is_visible())
+                .and_then(|l| l.as_osm())
+            {
+                osm.render_labels(
+                    viewport, bounds, selected, hovered, vis, &mut space, window, cx,
+                );
             }
         }
     }
