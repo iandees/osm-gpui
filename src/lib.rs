@@ -58,6 +58,7 @@ pub mod multipolygon;
 pub mod multipolygon_create;
 pub mod notes;
 pub mod nsi;
+pub mod object_download;
 pub mod object_history;
 pub mod open_files;
 pub mod opening_hours;

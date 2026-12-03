@@ -116,6 +116,10 @@ fn openers() -> Vec<(&'static str, Opener)> {
             v.dialogs.revert_dialog =
                 Some(cx.new(|cx| ui::revert_changeset_dialog::RevertChangesetDialog::new(w, cx)));
         }),
+        ("download object", |v, w, cx| {
+            v.dialogs.download_object_dialog =
+                Some(cx.new(|cx| ui::download_object_dialog::DownloadObjectDialog::new(w, cx)));
+        }),
         ("upload", |v, w, cx| {
             v.dialogs.upload_dialog =
                 Some(cx.new(|cx| ui::upload_dialog::UploadDialog::new(w, cx, Vec::new())));
@@ -453,6 +457,12 @@ fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
         revert_changeset_dialog::RevertChangesetDialog::new,
         revert_changeset_dialog::DialogEvent,
         revert_changeset_dialog::DialogEvent::Cancelled
+    );
+    closes_on_escape!(
+        cx,
+        download_object_dialog::DownloadObjectDialog::new,
+        download_object_dialog::DialogEvent,
+        download_object_dialog::DialogEvent::Cancelled
     );
     closes_on_escape!(
         cx,

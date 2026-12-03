@@ -105,6 +105,12 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         default_spec: "secondary-shift-d",
         category: ShortcutCategory::File,
     },
+    // JOSM's shortcut for Download Object.
+    ShortcutDef {
+        id: "download_object",
+        default_spec: "secondary-shift-o",
+        category: ShortcutCategory::File,
+    },
     ShortcutDef {
         id: "upload_osm",
         default_spec: "secondary-shift-u",

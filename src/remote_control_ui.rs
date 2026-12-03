@@ -47,7 +47,12 @@ pub(crate) struct RemotePending {
 }
 
 impl RemotePending {
-    fn new(select: Select, zoom_mode: ZoomMode, extras: &Extras, default_new_layer: bool) -> Self {
+    pub(crate) fn new(
+        select: Select,
+        zoom_mode: ZoomMode,
+        extras: &Extras,
+        default_new_layer: bool,
+    ) -> Self {
         Self {
             select,
             select_all: false,
@@ -176,7 +181,7 @@ fn fetch_objects(
         match result {
             Ok(data) => {
                 fetched_any = true;
-                merge_into(&mut out, data);
+                osm_gpui::object_download::merge_into(&mut out, data);
             }
             Err(osm_api::OsmApiError::Http { status: 404, .. }) => fetched_any = true,
             Err(e) => last_error = Some(e),
@@ -185,21 +190,6 @@ fn fetch_objects(
     match (fetched_any, last_error) {
         (false, Some(e)) => Err(e),
         _ => Ok(out),
-    }
-}
-
-/// Add `other`'s objects to `into` (the first copy of an object wins).
-fn merge_into(into: &mut OsmData, other: OsmData) {
-    for (id, node) in other.nodes {
-        into.nodes.entry(id).or_insert(node);
-    }
-    for (id, way) in other.ways {
-        into.ways.entry(id).or_insert(way);
-    }
-    for relation in other.relations {
-        if !into.relations.iter().any(|r| r.id == relation.id) {
-            into.relations.push(relation);
-        }
     }
 }
 

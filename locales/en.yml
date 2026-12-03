@@ -23,6 +23,7 @@ menu:
     open: "Open…"
     export: "Export…"
     download: "Download from OSM"
+    download_object: "Download Object…"
     revert_changeset: "Revert Changeset…"
     upload: "Upload to OSM…"
   edit:
@@ -290,6 +291,8 @@ status:
     done: "Downloaded the members of relation %{id}: %{summary}"
     none: "Every member of relation %{id} is already downloaded"
     failed: "Couldn't download the members of relation %{id}: %{detail}"
+  download_object:
+    downloading: "Downloading %{objects}…"
   remote_control:
     loading: "Remote control: downloading %{count} object(s)…"
     failed: "Remote control: couldn't download the objects: %{detail}"
@@ -826,6 +829,7 @@ shortcut:
   quit: "Quit"
   open_osm_file: "Open…"
   download_osm: "Download from OSM"
+  download_object: "Download object…"
   upload_osm: "Upload to OSM…"
   export_osm_file: "Export…"
   undo: "Undo"
@@ -1916,6 +1920,21 @@ relation_sort:
     other: "Sorted the members; the ways form %{count} separate chains"
   already: "The members are already in order"
 
+download_object:
+  title: "Download Object"
+  hint: "Download objects by id as the server has them now, into the editing layer. Type n123, way 456, relation/789 or a page address; separate several with commas."
+  placeholder: "n123, w456, r789 or a page address"
+  field: "Objects"
+  relation_members: "Download relation members"
+  action: "Download"
+  working: "Downloading…"
+  empty: "Enter an object such as n123, w456 or r789, or the address of its page."
+  bad_ref: "“%{part}” is not an object. Use n123, w456, r789 or the address of its page."
+  too_many: "At most %{max} objects can be downloaded at once."
+  not_found: "%{object} does not exist on the server."
+  deleted: "%{object} has been deleted."
+  failed: "Couldn't download %{object}: %{detail}"
+  busy: "Another transfer is running. Try again when it has finished."
 revert:
   title: "Revert Changeset"
   hint: "Undo a changeset by its number or page address. The changes are made here for you to review, then upload them as usual."
