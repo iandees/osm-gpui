@@ -76,6 +76,114 @@ pub struct CustomFilterDef {
     pub selector: String,
 }
 
+/// Everything the user chose about feature filters, as settings keep it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilterSettings {
+    /// Keys of the hidden filters.
+    pub hidden: Vec<String>,
+    /// The user's own filters, in matching order.
+    pub custom: Vec<CustomFilterDef>,
+    /// Keys of the built-in filters taken off the list.
+    pub removed: Vec<String>,
+    /// Built-in filters whose selectors the user changed: key -> selectors.
+    pub overrides: std::collections::BTreeMap<String, String>,
+}
+
+/// The shipped selectors of the built-in filter `key`.
+pub fn built_in_selector(key: &str) -> Option<&'static str> {
+    BUILT_IN.iter().find(|(k, _)| *k == key).map(|(_, s)| *s)
+}
+
+impl FilterSettings {
+    /// Hide or show the filter `key`.
+    pub fn set_hidden(&mut self, key: &str, hidden: bool) {
+        self.hidden.retain(|k| k != key);
+        if hidden {
+            self.hidden.push(key.to_string());
+        }
+    }
+
+    /// Show every filter.
+    pub fn show_all(&mut self) {
+        self.hidden.clear();
+    }
+
+    /// Add a custom filter (after the others of its kind).
+    pub fn add_custom(&mut self, def: CustomFilterDef) {
+        self.custom.push(def);
+    }
+
+    /// Replace the custom filter at `index` with `def`, keeping its place and
+    /// whether it is hidden under its new name.
+    pub fn edit_custom(&mut self, index: usize, def: CustomFilterDef) {
+        let Some(slot) = self.custom.get_mut(index) else {
+            return;
+        };
+        let (old, new) = (custom_key(&slot.name), custom_key(&def.name));
+        *slot = def;
+        for k in &mut self.hidden {
+            if *k == old {
+                *k = new.clone();
+            }
+        }
+    }
+
+    /// Use `selector` for the built-in filter `key`; the shipped selectors
+    /// clear the change.
+    pub fn edit_built_in(&mut self, key: &str, selector: &str) {
+        let selector = selector.trim();
+        match built_in_selector(key) {
+            Some(shipped) if normalise(shipped) == normalise(selector) => {
+                self.overrides.remove(key);
+            }
+            Some(_) => {
+                self.overrides.insert(key.to_string(), selector.to_string());
+            }
+            None => {}
+        }
+    }
+
+    /// Give the built-in filter `key` its shipped selectors back.
+    pub fn reset_built_in(&mut self, key: &str) {
+        self.overrides.remove(key);
+    }
+
+    /// Take the filter `key` off the list: a custom one is forgotten, a
+    /// built-in one is left out until restored. Its features go to the next
+    /// filter that matches them. "Others" cannot be removed.
+    pub fn remove(&mut self, key: &str) {
+        if key == OTHERS {
+            return;
+        }
+        self.hidden.retain(|k| k != key);
+        if let Some(name) = key.strip_prefix("custom:") {
+            self.custom.retain(|d| d.name != name);
+        } else if built_in_selector(key).is_some() {
+            self.overrides.remove(key);
+            if !self.removed.iter().any(|k| k == key) {
+                self.removed.push(key.to_string());
+            }
+        }
+    }
+
+    /// Whether any built-in filter was removed or changed.
+    pub fn built_ins_changed(&self) -> bool {
+        !self.removed.is_empty() || !self.overrides.is_empty()
+    }
+
+    /// Bring back every removed built-in filter and undo every change to one.
+    pub fn restore_built_ins(&mut self) {
+        self.removed.clear();
+        self.overrides.clear();
+    }
+}
+
+/// Selector text with its whitespace collapsed, for comparing.
+fn normalise(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Where a filter came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilterOrigin {
@@ -97,17 +205,30 @@ pub struct FeatureFilter {
     /// `None` only for "others", which takes whatever nothing else does.
     matcher: Option<FeatureMatcher>,
     pub hidden: bool,
+    /// A built-in filter whose selectors the user changed.
+    pub edited: bool,
+}
+
+impl FeatureFilter {
+    /// Whether it is the catch-all, which cannot be edited or removed.
+    pub fn is_others(&self) -> bool {
+        self.key == OTHERS
+    }
 }
 
 /// The filters in matching order, and which are hidden.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureFilterSet {
     filters: Vec<FeatureFilter>,
+    /// Indices into `filters` in the order they claim features: custom ones,
+    /// then built-in ones the user edited (an edit is a deliberate choice,
+    /// so it wins over the shipped filters), then the rest.
+    match_order: Vec<usize>,
 }
 
 impl Default for FeatureFilterSet {
     fn default() -> Self {
-        Self::new(&[], &[])
+        Self::from_settings(&FilterSettings::default())
     }
 }
 
@@ -122,9 +243,20 @@ impl FeatureFilterSet {
     /// not parse is kept (so the UI can show and remove it) but matches
     /// nothing.
     pub fn new(custom: &[CustomFilterDef], hidden: &[String]) -> Self {
-        let is_hidden = |key: &str| hidden.iter().any(|h| h == key);
-        let mut filters = Vec::with_capacity(custom.len() + BUILT_IN.len() + 1);
-        for (i, def) in custom.iter().enumerate() {
+        Self::from_settings(&FilterSettings {
+            hidden: hidden.to_vec(),
+            custom: custom.to_vec(),
+            ..Default::default()
+        })
+    }
+
+    /// The filters `settings` describe: the user's custom ones, then the
+    /// built-in ones not removed (with the user's selectors where changed),
+    /// then "others". A selector that does not parse matches nothing.
+    pub fn from_settings(settings: &FilterSettings) -> Self {
+        let is_hidden = |key: &str| settings.hidden.iter().any(|h| h == key);
+        let mut filters = Vec::with_capacity(settings.custom.len() + BUILT_IN.len() + 1);
+        for (i, def) in settings.custom.iter().enumerate() {
             let key = custom_key(&def.name);
             filters.push(FeatureFilter {
                 hidden: is_hidden(&key),
@@ -133,16 +265,23 @@ impl FeatureFilterSet {
                 origin: FilterOrigin::Custom(i),
                 selector: def.selector.clone(),
                 matcher: FeatureMatcher::parse(&def.selector).ok(),
+                edited: false,
             });
         }
-        for &(key, selector) in BUILT_IN {
+        for &(key, shipped) in BUILT_IN {
+            if settings.removed.iter().any(|k| k == key) {
+                continue;
+            }
+            let custom = settings.overrides.get(key);
+            let selector = custom.map_or(shipped, String::as_str);
             filters.push(FeatureFilter {
                 key: key.to_string(),
                 name: String::new(),
                 origin: FilterOrigin::BuiltIn,
                 selector: selector.to_string(),
-                matcher: Some(FeatureMatcher::parse(selector).expect("built-in filters parse")),
+                matcher: FeatureMatcher::parse(selector).ok(),
                 hidden: is_hidden(key),
+                edited: custom.is_some(),
             });
         }
         filters.push(FeatureFilter {
@@ -152,8 +291,19 @@ impl FeatureFilterSet {
             selector: String::new(),
             matcher: None,
             hidden: is_hidden(OTHERS),
+            edited: false,
         });
-        Self { filters }
+        let mut match_order: Vec<usize> = (0..filters.len()).collect();
+        // Stable: custom (0), edited built-in (1), other built-in (2).
+        match_order.sort_by_key(|&i| match (&filters[i].origin, filters[i].edited) {
+            (FilterOrigin::Custom(_), _) => 0,
+            (FilterOrigin::BuiltIn, true) => 1,
+            (FilterOrigin::BuiltIn, false) => 2,
+        });
+        Self {
+            filters,
+            match_order,
+        }
     }
 
     pub fn filters(&self) -> &[FeatureFilter] {
@@ -212,9 +362,10 @@ impl FeatureFilterSet {
     }
 
     fn first(&self, test: impl Fn(&FeatureMatcher) -> bool) -> usize {
-        self.filters
+        self.match_order
             .iter()
-            .position(|f| f.matcher.as_ref().is_some_and(&test))
+            .copied()
+            .find(|&i| self.filters[i].matcher.as_ref().is_some_and(&test))
             .unwrap_or(self.others())
     }
 
@@ -369,5 +520,78 @@ mod tests {
         assert!(validate_selector("").is_err());
         assert!(validate_selector("way[highway=service] { color: red }").is_err());
         assert!(validate_selector("relation[type=route]").is_err());
+    }
+
+    fn keys(set: &FeatureFilterSet) -> Vec<&str> {
+        set.filters().iter().map(|f| f.key.as_str()).collect()
+    }
+
+    #[test]
+    fn a_removed_built_in_hands_its_features_on() {
+        let mut s = FilterSettings::default();
+        s.set_hidden("buildings", true);
+        s.remove("buildings");
+        assert!(s.hidden.is_empty());
+        let set = FeatureFilterSet::from_settings(&s);
+        assert!(!keys(&set).contains(&"buildings"));
+        let house = tags(&[("building", "house")]);
+        assert_eq!(set.classify_way(&house, true), set.others());
+        s.restore_built_ins();
+        assert!(keys(&FeatureFilterSet::from_settings(&s)).contains(&"buildings"));
+    }
+
+    #[test]
+    fn others_cannot_be_removed() {
+        let mut s = FilterSettings::default();
+        s.remove(OTHERS);
+        let set = FeatureFilterSet::from_settings(&s);
+        assert_eq!(keys(&set).last(), Some(&OTHERS));
+    }
+
+    #[test]
+    fn an_edited_built_in_uses_the_new_selectors_until_reset() {
+        let mut s = FilterSettings::default();
+        s.edit_built_in("paths", "way[highway=footway], way[highway=track]");
+        let set = FeatureFilterSet::from_settings(&s);
+        let track = tags(&[("highway", "track")]);
+        // Service roads come first in the list, but an edited filter claims
+        // features ahead of the unedited ones, so Paths takes the tracks.
+        assert_eq!(key_of(&set, set.classify_way(&track, false)), "paths");
+        let paths = set.filters().iter().find(|f| f.key == "paths").unwrap();
+        assert!(paths.edited);
+        s.reset_built_in("paths");
+        let set = FeatureFilterSet::from_settings(&s);
+        assert_eq!(
+            key_of(&set, set.classify_way(&track, false)),
+            "service_roads"
+        );
+        assert!(!s.built_ins_changed());
+    }
+
+    #[test]
+    fn editing_a_built_in_back_to_its_shipped_selectors_clears_the_change() {
+        let mut s = FilterSettings::default();
+        s.edit_built_in("rail", "way[highway=x]");
+        assert!(s.built_ins_changed());
+        s.edit_built_in("rail", "  way[railway]  ");
+        assert!(!s.built_ins_changed());
+    }
+
+    #[test]
+    fn renaming_a_custom_filter_keeps_it_hidden_and_in_place() {
+        let mut s = FilterSettings::default();
+        let def = |name: &str| CustomFilterDef {
+            name: name.into(),
+            selector: "way[building=retail]".into(),
+        };
+        s.add_custom(def("A"));
+        s.add_custom(def("B"));
+        s.set_hidden("custom:A", true);
+        s.edit_custom(0, def("Shops"));
+        assert_eq!(s.custom[0].name, "Shops");
+        assert_eq!(s.hidden, vec!["custom:Shops".to_string()]);
+        s.remove("custom:Shops");
+        assert_eq!(s.custom.len(), 1);
+        assert!(s.hidden.is_empty());
     }
 }

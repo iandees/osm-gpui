@@ -354,6 +354,14 @@ panel:
     title: "Kartenobjekte"
     show_all: "Alle zeigen"
     add: "Filter hinzufügen…"
+    restore_built_in: "Eingebaute Filter wiederherstellen"
+    edited: "geändert"
+    menu:
+      hide: "Ausblenden"
+      show: "Einblenden"
+      edit: "Bearbeiten…"
+      reset: "Auf Standard zurücksetzen"
+      remove: "Aus der Liste entfernen"
     hidden_kinds:
       one: "%{count} Art ausgeblendet"
       other: "%{count} Arten ausgeblendet"
@@ -1422,10 +1430,14 @@ dialog:
       min_zoom_above_max: "Min. Zoom darf nicht größer als Max. Zoom sein."
   feature_filter:
     title: "Kartenobjekt-Filter hinzufügen"
+    title_edit: "Kartenobjekt-Filter bearbeiten"
+    title_edit_built_in: "Filter „%{name}“ bearbeiten"
+    confirm_edit: "Speichern"
     name: "Name"
     name_placeholder: "Parkplatzgassen"
     selector: "MapCSS-Selektoren"
     selector_help: "Objekte, auf die ein Selektor passt, gehören zu diesem Filter, vor den eingebauten. Mit node, way oder area und Tag-Tests: way[highway=service][service=parking_aisle], node[amenity=bench]"
+    selector_help_built_in: "Objekte, auf die ein Selektor passt, gehören zu diesem Filter. Ein geänderter Filter erhält seine Objekte vor den unveränderten eingebauten. Mit node, way oder area und Tag-Tests: way[highway=footway], area[leisure=park]"
     confirm: "Hinzufügen"
     error:
       name_empty: "Ein Name ist erforderlich."

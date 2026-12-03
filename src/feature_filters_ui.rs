@@ -5,24 +5,93 @@
 use std::sync::Arc;
 
 use gpui::{div, prelude::*, px, Context, MouseDownEvent, Window};
-use gpui_component::{ActiveTheme, Icon, IconName, Sizable};
+use gpui_component::{menu::ContextMenuExt, ActiveTheme, Icon, IconName, Sizable};
+use schemars::JsonSchema;
+use serde::Deserialize;
 
-use osm_gpui::feature_filters::{CustomFilterDef, FeatureFilterSet, FilterOrigin};
+use osm_gpui::feature_filters::{
+    CustomFilterDef, FeatureFilter, FeatureFilterSet, FilterOrigin, FilterSettings,
+};
 use osm_gpui::layers::MapLayer as _;
 use osm_gpui::settings_store;
-use osm_gpui::ui::feature_filter_dialog::{DialogEvent, FeatureFilterDialog};
+use osm_gpui::ui::feature_filter_dialog::{DialogEvent, DialogMode, FeatureFilterDialog};
 use osm_gpui::ui::style::{muted_text_size, panel_row};
 use osm_gpui::{i18n, tr, tr_count};
 
 use crate::MapViewer;
 
+/// Map Features row menu: hide or show the filter `key`.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, gpui::Action)]
+#[action(namespace = feature_filters)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ToggleFeatureFilter {
+    pub(crate) key: String,
+}
+
+/// Map Features row menu: change the filter `key`'s name or selectors.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, gpui::Action)]
+#[action(namespace = feature_filters)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EditFeatureFilter {
+    pub(crate) key: String,
+}
+
+/// Map Features row menu: take the filter `key` off the list.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, gpui::Action)]
+#[action(namespace = feature_filters)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemoveFeatureFilter {
+    pub(crate) key: String,
+}
+
+/// Map Features row menu: give the built-in filter `key` its shipped
+/// selectors back.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, gpui::Action)]
+#[action(namespace = feature_filters)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResetFeatureFilter {
+    pub(crate) key: String,
+}
+
 /// The filters the settings ask for.
 pub(crate) fn filters_from_settings() -> Arc<FeatureFilterSet> {
-    let s = settings_store::snapshot();
-    Arc::new(FeatureFilterSet::new(
-        &s.custom_feature_filters,
-        &s.hidden_feature_filters,
+    Arc::new(FeatureFilterSet::from_settings(
+        &settings_store::snapshot().feature_filters,
     ))
+}
+
+/// The right-click menu of a Map Features row.
+fn row_menu(
+    menu: gpui_component::menu::PopupMenu,
+    filter: &FeatureFilter,
+) -> gpui_component::menu::PopupMenu {
+    let key = filter.key.clone();
+    let mut menu = menu.menu(
+        if filter.hidden {
+            tr!("panel.features.menu.show")
+        } else {
+            tr!("panel.features.menu.hide")
+        },
+        Box::new(ToggleFeatureFilter { key: key.clone() }),
+    );
+    // "Others" is whatever no other filter takes: nothing to edit or remove.
+    if filter.is_others() {
+        return menu;
+    }
+    menu = menu.separator().menu(
+        tr!("panel.features.menu.edit"),
+        Box::new(EditFeatureFilter { key: key.clone() }),
+    );
+    if filter.edited {
+        menu = menu.menu(
+            tr!("panel.features.menu.reset"),
+            Box::new(ResetFeatureFilter { key: key.clone() }),
+        );
+    }
+    menu.separator().menu(
+        tr!("panel.features.menu.remove"),
+        Box::new(RemoveFeatureFilter { key }),
+    )
 }
 
 /// A filter's name as the panel shows it.
@@ -36,12 +105,16 @@ fn display_name(filter: &osm_gpui::feature_filters::FeatureFilter) -> String {
 }
 
 impl MapViewer {
-    /// Use `set` everywhere and keep its hidden filters in settings. A
+    /// Change the saved filter choices with `f`, then use them everywhere. A
     /// selected feature the filters now hide is deselected.
-    fn apply_feature_filters(&mut self, set: FeatureFilterSet, cx: &mut Context<Self>) {
-        let hidden = set.hidden_keys();
-        settings_store::update(true, |s| s.hidden_feature_filters = hidden);
-        self.layer_manager.set_feature_filters(Arc::new(set));
+    fn update_feature_filters(
+        &mut self,
+        f: impl FnOnce(&mut FilterSettings),
+        cx: &mut Context<Self>,
+    ) {
+        settings_store::update(true, |s| f(&mut s.feature_filters));
+        self.layer_manager
+            .set_feature_filters(filters_from_settings());
         let layers = &self.layer_manager;
         self.selected.retain(|f| {
             let Some(osm) = layers.find_layer(f.layer_id).and_then(|l| l.as_osm()) else {
@@ -62,19 +135,18 @@ impl MapViewer {
 
     /// Hide the filter `key` if shown, show it if hidden.
     pub(crate) fn toggle_feature_filter(&mut self, key: &str, cx: &mut Context<Self>) {
-        let mut set = (**self.layer_manager.feature_filters()).clone();
-        let hidden = set.filters().iter().any(|f| f.key == key && f.hidden);
-        if set.set_hidden(key, !hidden) {
-            self.apply_feature_filters(set, cx);
-        }
+        let hidden = self
+            .layer_manager
+            .feature_filters()
+            .filters()
+            .iter()
+            .any(|f| f.key == key && f.hidden);
+        self.update_feature_filters(|s| s.set_hidden(key, !hidden), cx);
     }
 
     /// Show every feature again.
     pub(crate) fn show_all_features(&mut self, cx: &mut Context<Self>) {
-        let mut set = (**self.layer_manager.feature_filters()).clone();
-        if set.show_all() {
-            self.apply_feature_filters(set, cx);
-        }
+        self.update_feature_filters(FilterSettings::show_all, cx);
     }
 
     /// Save a new custom filter and use it.
@@ -83,25 +155,91 @@ impl MapViewer {
         def: CustomFilterDef,
         cx: &mut Context<Self>,
     ) {
-        settings_store::update(true, |s| s.custom_feature_filters.push(def));
-        self.reload_feature_filters(cx);
+        self.update_feature_filters(|s| s.add_custom(def), cx);
     }
 
-    /// Forget the custom filter at `index` of the user's list.
-    pub(crate) fn remove_custom_feature_filter(&mut self, index: usize, cx: &mut Context<Self>) {
-        settings_store::update(true, |s| {
-            if index < s.custom_feature_filters.len() {
-                let gone = s.custom_feature_filters.remove(index);
-                let key = osm_gpui::feature_filters::custom_key(&gone.name);
-                s.hidden_feature_filters.retain(|k| *k != key);
-            }
-        });
-        self.reload_feature_filters(cx);
+    /// Take the filter `key` off the list (a built-in one can be restored).
+    pub(crate) fn remove_feature_filter(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.update_feature_filters(|s| s.remove(key), cx);
     }
 
-    fn reload_feature_filters(&mut self, cx: &mut Context<Self>) {
-        let set = (*filters_from_settings()).clone();
-        self.apply_feature_filters(set, cx);
+    /// Use `selector` for the built-in filter `key`.
+    pub(crate) fn set_built_in_feature_filter(
+        &mut self,
+        key: &str,
+        selector: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_feature_filters(|s| s.edit_built_in(key, selector), cx);
+    }
+
+    /// Bring back the removed built-in filters and undo changes to them.
+    pub(crate) fn restore_built_in_feature_filters(&mut self, cx: &mut Context<Self>) {
+        self.update_feature_filters(FilterSettings::restore_built_ins, cx);
+    }
+
+    pub(crate) fn on_toggle_feature_filter(
+        &mut self,
+        action: &ToggleFeatureFilter,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_feature_filter(&action.key, cx);
+    }
+
+    pub(crate) fn on_remove_feature_filter(
+        &mut self,
+        action: &RemoveFeatureFilter,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remove_feature_filter(&action.key, cx);
+    }
+
+    pub(crate) fn on_reset_feature_filter(
+        &mut self,
+        action: &ResetFeatureFilter,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_feature_filters(|s| s.reset_built_in(&action.key), cx);
+    }
+
+    pub(crate) fn on_edit_feature_filter(
+        &mut self,
+        action: &EditFeatureFilter,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_feature_filter(&action.key, window, cx);
+    }
+
+    /// Open the filter dialog to change the filter `key`.
+    pub(crate) fn edit_feature_filter(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let set = self.layer_manager.feature_filters().clone();
+        let Some(filter) = set.filters().iter().find(|f| f.key == key) else {
+            return;
+        };
+        if filter.is_others() {
+            return;
+        }
+        let mode = match filter.origin {
+            FilterOrigin::Custom(i) => DialogMode::EditCustom(i),
+            FilterOrigin::BuiltIn => DialogMode::EditBuiltIn {
+                key: filter.key.clone(),
+                name: display_name(filter),
+            },
+        };
+        let initial = CustomFilterDef {
+            name: filter.name.clone(),
+            selector: filter.selector.clone(),
+        };
+        self.open_feature_filter_dialog_for(mode, Some(initial), window, cx);
     }
 
     /// Open "Add Map Feature Filter…".
@@ -110,20 +248,48 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_feature_filter_dialog_for(DialogMode::Add, None, window, cx);
+    }
+
+    fn open_feature_filter_dialog_for(
+        &mut self,
+        mode: DialogMode,
+        initial: Option<CustomFilterDef>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.dialogs.feature_filter_dialog.is_some() {
             return;
         }
+        // The names the filter may not take: every other custom filter's.
+        let editing = match mode {
+            DialogMode::EditCustom(i) => Some(i),
+            _ => None,
+        };
         let taken: Vec<String> = settings_store::snapshot()
-            .custom_feature_filters
+            .feature_filters
+            .custom
             .into_iter()
-            .map(|d| d.name)
+            .enumerate()
+            .filter(|(i, _)| Some(*i) != editing)
+            .map(|(_, d)| d.name)
             .collect();
-        let dialog = cx.new(|cx| FeatureFilterDialog::new(taken, window, cx));
+        let dialog = cx.new(|cx| FeatureFilterDialog::new(mode, taken, initial, window, cx));
         cx.subscribe(&dialog, |this, _entity, event: &DialogEvent, cx| {
             this.dialogs.feature_filter_dialog = None;
             match event {
                 DialogEvent::Cancelled => cx.notify(),
-                DialogEvent::Submitted(def) => this.add_custom_feature_filter(def.clone(), cx),
+                DialogEvent::Submitted { mode, def } => {
+                    let def = def.clone();
+                    match mode.clone() {
+                        DialogMode::Add => this.add_custom_feature_filter(def, cx),
+                        DialogMode::EditCustom(i) => {
+                            this.update_feature_filters(|s| s.edit_custom(i, def), cx)
+                        }
+                        DialogMode::EditBuiltIn { key, .. } => this
+                            .update_feature_filters(|s| s.edit_built_in(&key, &def.selector), cx),
+                    }
+                }
             }
         })
         .detach();
@@ -203,12 +369,20 @@ impl MapViewer {
                 .text_color(if shown { foreground } else { muted })
                 .when(custom.is_some(), |d| d.italic())
                 .child(display_name(f));
+            let edited = f.edited.then(|| {
+                div()
+                    .flex_shrink_0()
+                    .text_size(muted_text_size())
+                    .text_color(muted)
+                    .child(tr!("panel.features.edited"))
+            });
             let count = div()
                 .flex_shrink_0()
                 .text_size(muted_text_size())
                 .text_color(muted)
                 .child(counts[i].to_string());
-            let remove = custom.map(|idx| {
+            let remove = custom.map(|_| {
+                let key = key.clone();
                 div()
                     .id(("feature-filter-remove", i))
                     .flex_shrink_0()
@@ -219,16 +393,18 @@ impl MapViewer {
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
-                            this.remove_custom_feature_filter(idx, cx);
+                            this.remove_feature_filter(&key, cx);
                         }),
                     )
             });
+            let menu_filter = f.clone();
             panel_row(("feature-filter-row", i))
                 .gap_2()
                 .cursor_pointer()
                 .hover(|d| d.bg(cx.theme().accent))
                 .child(eye)
                 .child(name)
+                .children(edited)
                 .child(count)
                 .children(remove)
                 .on_mouse_down(
@@ -237,7 +413,11 @@ impl MapViewer {
                         this.toggle_feature_filter(&key, cx);
                     }),
                 )
+                .context_menu(move |menu, _, _| row_menu(menu, &menu_filter))
         });
+        let built_ins_changed = settings_store::snapshot()
+            .feature_filters
+            .built_ins_changed();
 
         let link = |id: &'static str, label: gpui::SharedString| {
             div()
@@ -286,6 +466,20 @@ impl MapViewer {
             .gap_0p5()
             .children(rows)
             .child(footer)
+            .children(built_ins_changed.then(|| {
+                div().flex().flex_row().px_2().child(
+                    link(
+                        "feature-filters-restore",
+                        tr!("panel.features.restore_built_in"),
+                    )
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _ev: &MouseDownEvent, _, cx| {
+                            this.restore_built_in_feature_filters(cx)
+                        }),
+                    ),
+                )
+            }))
             .into_any_element()
     }
 }

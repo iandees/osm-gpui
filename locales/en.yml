@@ -372,6 +372,15 @@ panel:
     title: "Map Features"
     show_all: "Show all"
     add: "Add filter…"
+    restore_built_in: "Restore built-in filters"
+    # Tag after a built-in filter whose selectors the user changed.
+    edited: "edited"
+    menu:
+      hide: "Hide"
+      show: "Show"
+      edit: "Edit…"
+      reset: "Reset to default"
+      remove: "Remove from list"
     hidden_kinds:
       one: "%{count} kind hidden"
       other: "%{count} kinds hidden"
@@ -1478,10 +1487,15 @@ dialog:
   # syntax must not be translated.
   feature_filter:
     title: "Add Map Feature Filter"
+    title_edit: "Edit Map Feature Filter"
+    # %{name} is the built-in filter's name, e.g. "Buildings".
+    title_edit_built_in: "Edit “%{name}” Filter"
+    confirm_edit: "Save"
     name: "Name"
     name_placeholder: "Parking aisles"
     selector: "MapCSS selectors"
     selector_help: "Features matching any selector belong to this filter, ahead of the built-in ones. Use node, way or area, with tag tests: way[highway=service][service=parking_aisle], node[amenity=bench]"
+    selector_help_built_in: "Features matching any selector belong to this filter. An edited filter claims its features ahead of the unedited built-in ones. Use node, way or area, with tag tests: way[highway=footway], area[leisure=park]"
     confirm: "Add"
     error:
       name_empty: "Name is required."

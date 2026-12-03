@@ -769,6 +769,29 @@ impl MapViewer {
                                     self.show_all_features(cx);
                                     Ok(())
                                 }
+                                "restore" => {
+                                    self.restore_built_in_feature_filters(cx);
+                                    Ok(())
+                                }
+                                _ if arg.starts_with("edit:") => {
+                                    self.edit_feature_filter(&arg["edit:".len()..], window, cx);
+                                    Ok(())
+                                }
+                                _ if arg.starts_with("remove:") => {
+                                    self.remove_feature_filter(&arg["remove:".len()..], cx);
+                                    Ok(())
+                                }
+                                _ if arg.starts_with("set:") => {
+                                    match arg["set:".len()..].split_once('=') {
+                                        Some((key, selector)) => {
+                                            self.set_built_in_feature_filter(key, selector, cx);
+                                            Ok(())
+                                        }
+                                        None => Err(format!(
+                                            "FeatureFilter:{arg}: want set:key=selector"
+                                        )),
+                                    }
+                                }
                                 _ => match arg.strip_prefix("add:").map(|a| a.split_once('=')) {
                                     Some(Some((name, selector))) => {
                                         self.add_custom_feature_filter(
