@@ -808,7 +808,12 @@ impl MapLayer for OsmLayer {
         // Turn restrictions: a sign-like marker beside the via position.
         if show_vertices {
             for r in self.derived.mp.restrictions.values() {
-                if r.at.x < vmin_x || r.at.x > vmax_x || r.at.y < vmin_y || r.at.y > vmax_y {
+                if r.at.x < vmin_x
+                    || r.at.x > vmax_x
+                    || r.at.y < vmin_y
+                    || r.at.y > vmax_y
+                    || self.is_restriction_hidden(r)
+                {
                     continue;
                 }
                 let sp = viewport.mercator_to_screen(r.at);

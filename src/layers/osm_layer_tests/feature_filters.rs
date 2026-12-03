@@ -230,3 +230,63 @@ fn the_layer_manager_hands_its_filters_to_every_data_layer() {
         assert!(osm.is_way_hidden(WayId(10)), "layer {:?}", l.id());
     }
 }
+
+#[test]
+fn a_filter_change_forces_the_labels_to_be_placed_again() {
+    // Label placement is cached across frames and redone only when what it
+    // was built from changes; which features are hidden is part of that, or
+    // hidden POIs keep their icons and names until the next pan or zoom.
+    let mut layer = town();
+    let tuning = crate::layers::labels::LabelTuning::default();
+    layer.set_feature_filters(hiding(&[]));
+    let before = layer.label_sheet_id(&tuning);
+    layer.set_feature_filters(hiding(&["points"]));
+    let hidden = layer.label_sheet_id(&tuning);
+    assert_ne!(before, hidden);
+    layer.set_feature_filters(hiding(&[]));
+    assert_ne!(hidden, layer.label_sheet_id(&tuning));
+}
+
+#[test]
+fn a_turn_restriction_marker_is_hidden_only_with_all_its_ways() {
+    // `town`'s road (way 20) from node 1, a footway (way 30) on from it, and
+    // a no-left-turn from the road to the footway through node 1.
+    let mut data = (*town().get_osm_data().unwrap()).clone();
+    data.nodes
+        .insert(NodeId(7), node(7, -10.0 * D, -D, Tags::new()));
+    data.ways.insert(
+        WayId(30),
+        OsmWay {
+            id: WayId(30),
+            nodes: vec![NodeId(1), NodeId(7)],
+            version: 1,
+            tags: tags(&[("highway", "footway")]),
+        },
+    );
+    let member = |member_type, reference, role: &str| OsmMember {
+        member_type,
+        reference,
+        role: role.into(),
+    };
+    data.relations.push(OsmRelation {
+        id: RelationId(60),
+        members: vec![
+            member(MemberType::Way, 20, "from"),
+            member(MemberType::Node, 1, "via"),
+            member(MemberType::Way, 30, "to"),
+        ],
+        version: 1,
+        tags: tags(&[("type", "restriction"), ("restriction", "no_left_turn")]),
+    });
+    let mut layer = OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data));
+    let hidden = |layer: &OsmLayer| {
+        let r = &layer.derived.mp.restrictions[&RelationId(60)];
+        layer.is_restriction_hidden(r)
+    };
+    layer.set_feature_filters(hiding(&[]));
+    assert!(!hidden(&layer));
+    layer.set_feature_filters(hiding(&["traffic_roads"]));
+    assert!(!hidden(&layer), "the footway is still shown");
+    layer.set_feature_filters(hiding(&["traffic_roads", "paths"]));
+    assert!(hidden(&layer));
+}

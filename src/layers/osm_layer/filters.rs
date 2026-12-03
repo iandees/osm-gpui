@@ -27,6 +27,11 @@ pub(super) struct FilterState {
     pub(super) counts: Vec<usize>,
     /// How many features are hidden.
     pub(super) hidden_total: usize,
+    /// Bumped whenever the flags are worked out or dropped. Anything cached
+    /// across frames that depends on what is hidden (label placement) keys on
+    /// it, the way it keys on the data revision, so a filter change shows at
+    /// once and not at the next pan or zoom.
+    pub(super) generation: u64,
 }
 
 impl OsmLayer {
@@ -92,9 +97,26 @@ impl OsmLayer {
         self.filter.relations.contains(&id)
     }
 
+    /// Whether a turn restriction's marker is hidden: when every one of its
+    /// ways that is loaded is hidden, like a vertex goes with its ways.
+    pub(super) fn is_restriction_hidden(
+        &self,
+        r: &crate::relation_overlay::RestrictionEntry,
+    ) -> bool {
+        !self.filter.way_hidden.is_empty()
+            && r.ways
+                .iter()
+                .filter_map(|id| self.derived.way_id_to_index.get(id))
+                .fold(None, |all, &i| {
+                    Some(all.unwrap_or(true) && self.way_hidden_at(i))
+                })
+                .unwrap_or(false)
+    }
+
     /// Drop every hidden flag (the tables they align with are being
     /// replaced); `refresh_hidden` works them out again.
     pub(super) fn clear_hidden(&mut self) {
+        self.filter.generation += 1;
         self.filter.way_hidden.clear();
         self.filter.node_hidden.clear();
         self.filter.relations.clear();
