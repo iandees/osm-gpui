@@ -366,6 +366,44 @@ limits:
 panel:
   extensions:
     title: "Extensions"
+  # Map Features: groups of features that can be hidden from the map to make
+  # editing easier. Hidden features stay in the data.
+  features:
+    title: "Map Features"
+    show_all: "Show all"
+    add: "Add filter…"
+    restore_built_in: "Restore built-in filters"
+    # Tag after a built-in filter whose selectors the user changed.
+    edited: "edited"
+    menu:
+      hide: "Hide"
+      show: "Show"
+      # Hides every filter but this one.
+      hide_all_others: "Hide all others"
+      edit: "Edit…"
+      reset: "Reset to default"
+      remove: "Remove from list"
+    hidden_kinds:
+      one: "%{count} kind hidden"
+      other: "%{count} kinds hidden"
+    hidden_count:
+      one: "%{count} feature hidden"
+      other: "%{count} features hidden"
+    filter:
+      points: "Points"
+      traffic_roads: "Traffic roads"
+      service_roads: "Service roads"
+      paths: "Paths"
+      buildings: "Buildings"
+      building_parts: "Building parts"
+      indoor: "Indoor"
+      water: "Water"
+      landuse: "Land use"
+      boundaries: "Boundaries"
+      past_future: "Past / future"
+      rail: "Rail"
+      power: "Power"
+      others: "Others"
   layers:
     title: "Layers"
     empty: "No layers yet"
@@ -1447,6 +1485,24 @@ dialog:
       min_zoom_invalid: "Min zoom must be a whole number from 0 to 24."
       max_zoom_invalid: "Max zoom must be a whole number from 0 to 24."
       min_zoom_above_max: "Min zoom must be ≤ max zoom."
+  # Adds a custom map feature filter. "MapCSS" is a format name; the selector
+  # syntax must not be translated.
+  feature_filter:
+    title: "Add Map Feature Filter"
+    title_edit: "Edit Map Feature Filter"
+    # %{name} is the built-in filter's name, e.g. "Buildings".
+    title_edit_built_in: "Edit “%{name}” Filter"
+    confirm_edit: "Save"
+    name: "Name"
+    name_placeholder: "Parking aisles"
+    selector: "MapCSS selectors"
+    selector_help: "Features matching any selector belong to this filter, ahead of the built-in ones. Use node, way or area, with tag tests: way[highway=service][service=parking_aisle], node[amenity=bench]"
+    selector_help_built_in: "Features matching any selector belong to this filter. An edited filter claims its features ahead of the unedited built-in ones. Use node, way or area, with tag tests: way[highway=footway], area[leisure=park]"
+    confirm: "Add"
+    error:
+      name_empty: "Name is required."
+      name_taken: "There is already a filter with that name."
+      selector: "Selector problem: %{message}"
   # Adds a vector-tile overlay from a PMTiles archive. "PMTiles" and "MVT" are
   # format names.
   pmtiles:

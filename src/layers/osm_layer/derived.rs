@@ -547,6 +547,7 @@ impl OsmLayer {
     pub(super) fn rebuild_caches(&mut self, osm_data: &Arc<OsmData>) {
         let built = build_caches(osm_data, &self.store.stylesheet);
         self.install_caches(built);
+        self.refresh_hidden_with(osm_data);
     }
 
     /// Replace every derived cache with `built`.
@@ -559,6 +560,8 @@ impl OsmLayer {
         self.store.next_new_id = built.next_new_id;
         self.store.next_placeholder_way_id = built.next_placeholder_way_id;
         self.publish_held_ids();
+        // The tables the flags align with are new; callers refresh them.
+        self.clear_hidden();
     }
 
     /// Recompute everything that depends on the stylesheet or on node
@@ -619,6 +622,10 @@ impl OsmLayer {
             let idx = self.derived.node_cache.flat.len();
             self.derived.node_cache.flat.push((id, mx, my));
             self.derived.node_cache.push_style(style);
+            // A new node is never hidden (see `filters`).
+            if !self.filter.node_hidden.is_empty() {
+                self.filter.node_hidden.push(false);
+            }
             self.derived.node_cache.index_by_id.insert(id, idx);
         }
         self.derived.node_cache.set_directions(id, &node.tags);
@@ -638,6 +645,9 @@ impl OsmLayer {
             self.derived.node_index.touch(id);
             self.derived.node_cache.flat.remove(idx);
             self.derived.node_cache.styles.remove(idx);
+            if idx < self.filter.node_hidden.len() {
+                self.filter.node_hidden.remove(idx);
+            }
             self.derived.node_cache.directions.remove(&id);
             // Removing from the middle shifts every later index.
             for v in self.derived.node_cache.index_by_id.values_mut() {
@@ -692,6 +702,10 @@ impl OsmLayer {
         }
         let style = self.way_style_of(way);
         self.derived.way_ids.push(way.id);
+        // A new way is never hidden (see `filters`).
+        if !self.filter.way_hidden.is_empty() {
+            self.filter.way_hidden.push(false);
+        }
         self.render
             .way_fill_tris
             .push(compute_fill_tris(&verts, &style));
@@ -707,6 +721,9 @@ impl OsmLayer {
             self.derived.way_index.remove(&way_rtree_entry(old, way_id));
         }
         self.derived.way_ids.remove(way_idx);
+        if way_idx < self.filter.way_hidden.len() {
+            self.filter.way_hidden.remove(way_idx);
+        }
         self.derived.way_vertices.remove(way_idx);
         self.derived.way_bboxes.remove(way_idx);
         self.render.way_styles.remove(way_idx);
@@ -743,6 +760,7 @@ impl OsmLayer {
         self.store.revision += 1;
         if let Some(data) = self.store.osm_data.clone() {
             self.rebuild_styled_tables(&data, &sorted_ways(&data));
+            self.refresh_hidden();
         }
     }
 }

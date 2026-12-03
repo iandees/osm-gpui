@@ -501,7 +501,10 @@ impl OsmLayer {
             f32::from(origin_y + bounds.size.height),
         );
         let fs_phase = crate::frame_stats::start();
-        for entry in self.derived.mp.entries.values() {
+        for (&rel_id, entry) in &self.derived.mp.entries {
+            if self.is_relation_hidden(rel_id) {
+                continue;
+            }
             let fill_style = at_zoom(entry.style);
             let Some(fill) = fill_style.fill else {
                 continue;
@@ -544,6 +547,9 @@ impl OsmLayer {
         let fs_phase = crate::frame_stats::start();
         for (i, tris) in self.render.way_fill_tris.iter().enumerate() {
             let Some(tris) = tris else { continue };
+            if self.way_hidden_at(i) {
+                continue;
+            }
             let fill_style = at_zoom(self.render.way_styles[i]);
             let Some(fill) = fill_style.fill else {
                 continue;
@@ -645,7 +651,7 @@ impl OsmLayer {
 
         let fs_phase = crate::frame_stats::start();
         for (i, verts) in self.derived.way_vertices.iter().enumerate() {
-            if verts.len() < 2 {
+            if verts.len() < 2 || self.way_hidden_at(i) {
                 continue;
             }
             let bbox = match self.derived.way_bboxes.get(i).and_then(|b| b.as_ref()) {

@@ -37,11 +37,13 @@ pub(crate) enum SidePanelSection {
     Junction,
     Lanes,
     Todo,
+    /// Map Features: the feature filters.
+    Features,
 }
 
 impl SidePanelSection {
     /// How many sections there are.
-    const COUNT: usize = SidePanelSection::Todo as usize + 1;
+    const COUNT: usize = SidePanelSection::Features as usize + 1;
 
     /// Layers, History, Validation and To-do are zones of their own, like
     /// the selection; the rest sit inside the selection zone.
@@ -49,6 +51,7 @@ impl SidePanelSection {
         matches!(
             self,
             SidePanelSection::Layers
+                | SidePanelSection::Features
                 | SidePanelSection::History
                 | SidePanelSection::Validation
                 | SidePanelSection::Todo
@@ -84,6 +87,7 @@ impl Default for OpenSections {
         open.set(SidePanelSection::Validation, false);
         open.set(SidePanelSection::Junction, false);
         open.set(SidePanelSection::Lanes, false);
+        open.set(SidePanelSection::Features, false);
         open
     }
 }
@@ -291,6 +295,34 @@ impl MapViewer {
                 )
                 .flex_shrink_0(),
             )
+            // Map Features: which kinds of feature the map hides.
+            .child({
+                let open = self.side_panel_open.is_open(SidePanelSection::Features);
+                let summary = self.feature_filters_summary().map(|text| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(muted_text_size())
+                        .text_color(cx.theme().warning)
+                        .child(text)
+                        .into_any_element()
+                });
+                let content = if open {
+                    self.render_feature_filters_section(cx)
+                } else {
+                    div().into_any_element()
+                };
+                self.collapsible_section_with(
+                    tr!("panel.features.title"),
+                    SidePanelSection::Features,
+                    open,
+                    summary,
+                    content,
+                    cx,
+                )
+                .flex_shrink_0()
+            })
             // The middle zone, the flexible one: a title strip and (for an
             // open note, or one selected feature when there is room) its
             // header, both pinned, then a lighter surface holding everything

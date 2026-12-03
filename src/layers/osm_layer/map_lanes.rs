@@ -44,6 +44,9 @@ impl OsmLayer {
         let mut crossing_nodes: HashMap<NodeId, Option<paths::Markings>> = HashMap::new();
         let mut screen: Vec<V> = Vec::new();
         for (i, verts) in self.derived.way_vertices.iter().enumerate() {
+            if self.way_hidden_at(i) {
+                continue;
+            }
             let Some(bbox) = self.derived.way_bboxes.get(i).and_then(|b| b.as_ref()) else {
                 continue;
             };

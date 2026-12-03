@@ -1,0 +1,219 @@
+//! Which of the layer's features the feature filters hide (see
+//! [`crate::feature_filters`]).
+//!
+//! The flags are worked out in one pass whenever the filters change or the
+//! caches are rebuilt from scratch. Edits never change them: a feature added
+//! or retagged stays visible (it was, or it could not have been edited) until
+//! the filters next change, so nothing vanishes from under the pointer.
+
+use super::*;
+use crate::feature_filters::FeatureFilterSet;
+use crate::osm::MemberType;
+
+/// The hidden flags, index-aligned with the layer's way and node tables.
+/// Empty vectors mean nothing is hidden, so the render loops pay one bounds
+/// check when no filter is on.
+#[derive(Debug, Default)]
+pub(super) struct FilterState {
+    pub(super) filters: Arc<FeatureFilterSet>,
+    /// Aligned with `derived.way_ids`.
+    pub(super) way_hidden: Vec<bool>,
+    /// Aligned with `derived.node_cache.flat`.
+    pub(super) node_hidden: Vec<bool>,
+    /// Hidden area relations (multipolygons), drawn as fills.
+    pub(super) relations: HashSet<RelationId>,
+    /// Per filter: how many of this layer's features belong to it (ways,
+    /// nodes on no way, multipolygons).
+    pub(super) counts: Vec<usize>,
+    /// How many features are hidden.
+    pub(super) hidden_total: usize,
+}
+
+impl OsmLayer {
+    /// Use `filters` to decide which features to hide, and work the flags
+    /// out again.
+    pub fn set_feature_filters(&mut self, filters: Arc<FeatureFilterSet>) {
+        self.filter.filters = filters;
+        self.refresh_hidden();
+    }
+
+    /// Per filter of the current set, how many features of this layer belong
+    /// to it.
+    pub fn feature_filter_counts(&self) -> &[usize] {
+        &self.filter.counts
+    }
+
+    /// How many of this layer's features the filters hide.
+    pub fn hidden_feature_count(&self) -> usize {
+        self.filter.hidden_total
+    }
+
+    #[inline]
+    pub(super) fn way_hidden_at(&self, way_idx: usize) -> bool {
+        self.filter
+            .way_hidden
+            .get(way_idx)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    #[inline]
+    pub(super) fn node_hidden_at(&self, node_idx: usize) -> bool {
+        self.filter
+            .node_hidden
+            .get(node_idx)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// Whether the way `id` is hidden.
+    pub fn is_way_hidden(&self, id: WayId) -> bool {
+        !self.filter.way_hidden.is_empty()
+            && self
+                .derived
+                .way_id_to_index
+                .get(&id)
+                .is_some_and(|&i| self.way_hidden_at(i))
+    }
+
+    /// Whether the node `id` is hidden.
+    pub fn is_node_hidden(&self, id: NodeId) -> bool {
+        !self.filter.node_hidden.is_empty()
+            && self
+                .derived
+                .node_cache
+                .index_by_id
+                .get(&id)
+                .is_some_and(|&i| self.node_hidden_at(i))
+    }
+
+    /// Whether the area relation `id` is hidden.
+    pub(super) fn is_relation_hidden(&self, id: RelationId) -> bool {
+        self.filter.relations.contains(&id)
+    }
+
+    /// Drop every hidden flag (the tables they align with are being
+    /// replaced); `refresh_hidden` works them out again.
+    pub(super) fn clear_hidden(&mut self) {
+        self.filter.way_hidden.clear();
+        self.filter.node_hidden.clear();
+        self.filter.relations.clear();
+        self.filter.hidden_total = 0;
+    }
+
+    /// Work every hidden flag out from the layer's data and the filters.
+    pub(super) fn refresh_hidden(&mut self) {
+        match self.store.osm_data.clone() {
+            Some(data) => self.refresh_hidden_with(&data),
+            None => {
+                self.clear_hidden();
+                self.filter.counts = vec![0; self.filter.filters.len()];
+            }
+        }
+    }
+
+    /// `refresh_hidden` for `data`, which the derived tables were just built
+    /// from (it may not be in the store yet).
+    pub(super) fn refresh_hidden_with(&mut self, data: &OsmData) {
+        use rayon::prelude::*;
+        let set = self.filter.filters.clone();
+        let mut counts = vec![0usize; set.len()];
+        self.clear_hidden();
+        let others = set.others();
+
+        // Multipolygons first: their untagged member ways go with them.
+        let mut member_class: HashMap<WayId, usize> = HashMap::new();
+        let mut relation_class: Vec<(RelationId, usize)> = Vec::new();
+        for r in &data.relations {
+            if !self.derived.mp.entries.contains_key(&r.id) {
+                continue;
+            }
+            let class = set.classify_area(&r.tags);
+            counts[class] += 1;
+            relation_class.push((r.id, class));
+            for m in r
+                .members
+                .iter()
+                .filter(|m| m.member_type == MemberType::Way)
+            {
+                member_class.entry(WayId(m.reference)).or_insert(class);
+            }
+        }
+
+        let way_class: Vec<usize> = self
+            .derived
+            .way_ids
+            .par_iter()
+            .map(|id| match data.ways.get(id) {
+                Some(w) => {
+                    let c = set.classify_way(&w.tags, w.is_closed());
+                    if c == others {
+                        member_class.get(id).copied().unwrap_or(c)
+                    } else {
+                        c
+                    }
+                }
+                None => others,
+            })
+            .collect();
+        for &c in &way_class {
+            counts[c] += 1;
+        }
+
+        // Nodes: on a way, hidden when all of its ways are; on none, by its
+        // own filter.
+        let node_class: Vec<Option<usize>> = self
+            .derived
+            .node_cache
+            .flat
+            .par_iter()
+            .map(|&(id, _, _)| {
+                if self.derived.node_to_ways.in_any_way(id) {
+                    None
+                } else {
+                    Some(
+                        data.nodes
+                            .get(&id)
+                            .map_or(others, |n| set.classify_node(&n.tags)),
+                    )
+                }
+            })
+            .collect();
+        for c in node_class.iter().flatten() {
+            counts[*c] += 1;
+        }
+        self.filter.counts = counts;
+
+        if !set.any_hidden() {
+            return;
+        }
+        let way_hidden: Vec<bool> = way_class.iter().map(|&c| set.is_hidden(c)).collect();
+        let node_hidden: Vec<bool> = node_class
+            .par_iter()
+            .zip(self.derived.node_cache.flat.par_iter())
+            .map(|(class, &(id, _, _))| match class {
+                Some(c) => set.is_hidden(*c),
+                None => self
+                    .derived
+                    .node_to_ways
+                    .ways(id)
+                    .all(|wi| way_hidden.get(wi).copied().unwrap_or(false)),
+            })
+            .collect();
+        let relations: HashSet<RelationId> = relation_class
+            .into_iter()
+            .filter(|&(_, c)| set.is_hidden(c))
+            .map(|(id, _)| id)
+            .collect();
+        let standalone_hidden = node_class
+            .iter()
+            .zip(&node_hidden)
+            .filter(|(c, h)| c.is_some() && **h)
+            .count();
+        self.filter.hidden_total =
+            way_hidden.iter().filter(|h| **h).count() + standalone_hidden + relations.len();
+        self.filter.way_hidden = way_hidden;
+        self.filter.node_hidden = node_hidden;
+        self.filter.relations = relations;
+    }
+}

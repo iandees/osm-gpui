@@ -260,6 +260,9 @@ impl OsmLayer {
             let Some(&idx) = self.derived.way_id_to_index.get(&id) else {
                 continue;
             };
+            if self.way_hidden_at(idx) {
+                continue;
+            }
             let Some(b) = self.derived.way_bboxes[idx] else {
                 continue;
             };
@@ -273,6 +276,9 @@ impl OsmLayer {
         }
         for (&id, e) in &self.derived.mp.entries {
             let key = (labels::KIND_REL, id.get());
+            if self.is_relation_hidden(id) {
+                continue;
+            }
             let b = &e.bbox;
             if b.max_x < vmin_x || b.min_x > vmax_x || b.max_y < vmin_y || b.min_y > vmax_y {
                 continue;
@@ -395,6 +401,7 @@ impl OsmLayer {
                 || mx > vmax_x + margin
                 || my < vmin_y - margin
                 || my > vmax_y + margin
+                || self.node_hidden_at(idx)
             {
                 continue;
             }
@@ -797,7 +804,12 @@ impl OsmLayer {
         let (vmin_x, vmax_x, vmin_y, vmax_y) = viewport.mercator_view_bounds();
         for (i, bbox) in self.derived.way_bboxes.iter().enumerate() {
             let Some(b) = bbox else { continue };
-            if b.max_x < vmin_x || b.min_x > vmax_x || b.max_y < vmin_y || b.min_y > vmax_y {
+            if b.max_x < vmin_x
+                || b.min_x > vmax_x
+                || b.max_y < vmin_y
+                || b.min_y > vmax_y
+                || self.way_hidden_at(i)
+            {
                 continue;
             }
             let way_id = self.derived.way_ids[i];
