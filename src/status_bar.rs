@@ -66,6 +66,9 @@ pub(crate) fn mode_hint(
         (EditMode::Circle, _) => tr!("status.hint.circle_started", sides = 0),
         (EditMode::Improve, ModeProgress::Idle) => tr!("status.hint.improve_idle"),
         (EditMode::Improve, _) => tr!("status.hint.improve_way_chosen"),
+        (EditMode::Fillet, _) => tr!("status.hint.fillet_idle"),
+        (EditMode::Smooth, ModeProgress::Idle) => tr!("status.hint.smooth_idle"),
+        (EditMode::Smooth, _) => tr!("status.hint.smooth_started"),
     }
 }
 
@@ -111,7 +114,14 @@ impl MapViewer {
                     ModeProgress::Idle
                 }
             }
-            EditMode::Select | EditMode::Extrude => ModeProgress::Idle,
+            EditMode::Smooth => {
+                if self.mode_state.is_drawing() {
+                    ModeProgress::Started
+                } else {
+                    ModeProgress::Idle
+                }
+            }
+            EditMode::Select | EditMode::Extrude | EditMode::Fillet => ModeProgress::Idle,
         }
     }
 
@@ -215,6 +225,11 @@ impl MapViewer {
             div().child(tr!("status.hint.select_member_way"))
         } else if self.mode() == EditMode::Circle && self.circle_progress().is_some() {
             div().child(tr!("status.hint.circle_started", sides = self.circle_sides))
+        } else if let Some(radius) = self.fillet_preview_radius() {
+            div().child(tr!(
+                "status.hint.fillet_dragging",
+                radius = format!("{radius:.1}")
+            ))
         } else {
             div().child(mode_hint(
                 self.mode(),

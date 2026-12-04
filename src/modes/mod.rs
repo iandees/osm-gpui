@@ -20,12 +20,14 @@ pub(crate) mod circle;
 #[cfg(test)]
 mod escape_tests;
 pub(crate) mod extrude;
+pub(crate) mod fillet;
 pub(crate) mod improve;
 pub(crate) mod keys;
 pub(crate) mod midpoint;
 pub(crate) mod pointer;
 mod preview;
 pub(crate) mod select;
+pub(crate) mod smooth;
 #[cfg(test)]
 pub(crate) mod state_tests;
 
@@ -42,9 +44,11 @@ pub(crate) use circle::{CircleProgress, CircleState};
 #[cfg(test)]
 pub(crate) use extrude::ExtrudeStyle;
 pub(crate) use extrude::{ExtrudeDrag, ExtrudeState};
+pub(crate) use fillet::{FilletDrag, FilletState};
 pub(crate) use improve::ImproveState;
 pub(crate) use preview::PreviewFrame;
 pub(crate) use select::SelectState;
+pub(crate) use smooth::{SmoothPress, SmoothProgress, SmoothState};
 
 /// The current edit mode together with the state only that mode has. Each
 /// variant owns exactly the in-progress gesture of its mode, so switching
@@ -58,6 +62,8 @@ pub(crate) enum ModeState {
     Arc(ArcState),
     Circle(CircleState),
     Improve(ImproveState),
+    Fillet(FilletState),
+    Smooth(SmoothState),
 }
 
 impl ModeState {
@@ -71,6 +77,8 @@ impl ModeState {
             EditMode::Arc => ModeState::Arc(ArcState::default()),
             EditMode::Circle => ModeState::Circle(CircleState::default()),
             EditMode::Improve => ModeState::Improve(ImproveState),
+            EditMode::Fillet => ModeState::Fillet(FilletState::default()),
+            EditMode::Smooth => ModeState::Smooth(SmoothState::default()),
         }
     }
 
@@ -83,6 +91,8 @@ impl ModeState {
             ModeState::Arc(_) => EditMode::Arc,
             ModeState::Circle(_) => EditMode::Circle,
             ModeState::Improve(_) => EditMode::Improve,
+            ModeState::Fillet(_) => EditMode::Fillet,
+            ModeState::Smooth(_) => EditMode::Smooth,
         }
     }
 
@@ -91,6 +101,8 @@ impl ModeState {
     pub(crate) fn reset_progress(&mut self) {
         match self {
             ModeState::Select(_) | ModeState::Improve(_) => {}
+            ModeState::Fillet(s) => *s = FilletState::default(),
+            ModeState::Smooth(s) => *s = SmoothState::default(),
             ModeState::Add(s) => *s = AddState::default(),
             ModeState::Building(s) => s.reset_progress(),
             ModeState::Extrude(s) => *s = ExtrudeState::default(),
@@ -104,7 +116,11 @@ impl ModeState {
     /// cannot arrive during it.
     pub(crate) fn is_drawing(&self) -> bool {
         match self {
-            ModeState::Select(_) | ModeState::Improve(_) | ModeState::Extrude(_) => false,
+            ModeState::Select(_)
+            | ModeState::Improve(_)
+            | ModeState::Extrude(_)
+            | ModeState::Fillet(_) => false,
+            ModeState::Smooth(s) => s.is_drawing(),
             ModeState::Add(s) => s.is_drawing(),
             ModeState::Building(s) => s.is_drawing(),
             ModeState::Arc(s) => s.is_drawing(),
@@ -141,35 +157,49 @@ state_accessors!(
     AddState,
     add,
     add_mut,
-    [Select, Building, Extrude, Arc, Circle, Improve]
+    [Select, Building, Extrude, Arc, Circle, Improve, Fillet, Smooth]
 );
 state_accessors!(
     Building,
     BuildingState,
     building,
     building_mut,
-    [Select, Add, Extrude, Arc, Circle, Improve]
+    [Select, Add, Extrude, Arc, Circle, Improve, Fillet, Smooth]
 );
 state_accessors!(
     Arc,
     ArcState,
     arc,
     arc_mut,
-    [Select, Add, Building, Extrude, Circle, Improve]
+    [Select, Add, Building, Extrude, Circle, Improve, Fillet, Smooth]
 );
 state_accessors!(
     Extrude,
     ExtrudeState,
     extrude,
     extrude_mut,
-    [Select, Add, Building, Arc, Circle, Improve]
+    [Select, Add, Building, Arc, Circle, Improve, Fillet, Smooth]
 );
 state_accessors!(
     Circle,
     CircleState,
     circle,
     circle_mut,
-    [Select, Add, Building, Extrude, Arc, Improve]
+    [Select, Add, Building, Extrude, Arc, Improve, Fillet, Smooth]
+);
+state_accessors!(
+    Fillet,
+    FilletState,
+    fillet,
+    fillet_mut,
+    [Select, Add, Building, Extrude, Arc, Circle, Improve, Smooth]
+);
+state_accessors!(
+    Smooth,
+    SmoothState,
+    smooth,
+    smooth_mut,
+    [Select, Add, Building, Extrude, Arc, Circle, Improve, Fillet]
 );
 
 /// Accessors for one mode's slot on `MapViewer`: `get` reads it, `take`
@@ -221,6 +251,15 @@ mode_slot!(circle, circle_mut, progress, CircleProgress, set set_circle_progress
 mode_slot!(extrude, extrude_mut, drag, ExtrudeDrag, get extrude_drag);
 mode_slot!(extrude, extrude_mut, drag, ExtrudeDrag, take take_extrude_drag);
 mode_slot!(extrude, extrude_mut, drag, ExtrudeDrag, set set_extrude_drag);
+mode_slot!(fillet, fillet_mut, drag, FilletDrag, get fillet_drag);
+mode_slot!(fillet, fillet_mut, drag, FilletDrag, take take_fillet_drag);
+mode_slot!(fillet, fillet_mut, drag, FilletDrag, set set_fillet_drag);
+mode_slot!(smooth, smooth_mut, progress, SmoothProgress, get smooth_progress);
+mode_slot!(smooth, smooth_mut, progress, SmoothProgress, take take_smooth_progress);
+mode_slot!(smooth, smooth_mut, progress, SmoothProgress, set set_smooth_progress);
+mode_slot!(smooth, smooth_mut, press, SmoothPress, get smooth_press);
+mode_slot!(smooth, smooth_mut, press, SmoothPress, take take_smooth_press);
+mode_slot!(smooth, smooth_mut, press, SmoothPress, set set_smooth_press);
 
 /// The mouse cursor over the map in `mode`.
 pub(crate) fn cursor(mode: EditMode, hovering: bool) -> CursorStyle {
@@ -232,6 +271,8 @@ pub(crate) fn cursor(mode: EditMode, hovering: bool) -> CursorStyle {
         EditMode::Arc => arc::cursor(),
         EditMode::Circle => circle::cursor(),
         EditMode::Improve => improve::cursor(),
+        EditMode::Fillet => fillet::cursor(),
+        EditMode::Smooth => smooth::cursor(),
     }
 }
 
@@ -261,6 +302,11 @@ impl crate::MapViewer {
                 extrude::press(self, position, modifiers);
                 true
             }
+            ModeState::Smooth(_) => {
+                smooth::press(self, position, modifiers);
+                true
+            }
+            ModeState::Fillet(_) => fillet::press(self, position),
             ModeState::Select(_)
             | ModeState::Add(_)
             | ModeState::Arc(_)
@@ -279,6 +325,8 @@ impl crate::MapViewer {
         match self.mode_state {
             ModeState::Building(_) => building::release(self, up_pos),
             ModeState::Extrude(_) => extrude::release(self, click_count, up_pos),
+            ModeState::Fillet(_) => fillet::release(self, up_pos),
+            ModeState::Smooth(_) => smooth::release(self, click_count, up_pos),
             ModeState::Select(_)
             | ModeState::Add(_)
             | ModeState::Arc(_)
@@ -296,7 +344,9 @@ impl crate::MapViewer {
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
             | ModeState::Circle(_)
-            | ModeState::Improve(_) => false,
+            | ModeState::Improve(_)
+            | ModeState::Fillet(_)
+            | ModeState::Smooth(_) => false,
         }
     }
 
@@ -310,7 +360,9 @@ impl crate::MapViewer {
             | EditMode::Extrude
             | EditMode::Arc
             | EditMode::Circle
-            | EditMode::Improve => self.enter_mode(mode),
+            | EditMode::Improve
+            | EditMode::Fillet
+            | EditMode::Smooth => self.enter_mode(mode),
         }
     }
 
@@ -325,20 +377,23 @@ impl crate::MapViewer {
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
             | ModeState::Circle(_)
-            | ModeState::Improve(_) => false,
+            | ModeState::Improve(_)
+            | ModeState::Fillet(_)
+            | ModeState::Smooth(_) => false,
         }
     }
 
     /// Whether the snap highlight follows a pointer that has no button down.
     pub(crate) fn snaps_on_hover(&self) -> bool {
         match self.mode_state {
-            ModeState::Add(_) => true,
+            ModeState::Add(_) | ModeState::Smooth(_) => true,
             ModeState::Select(_)
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
             | ModeState::Circle(_)
-            | ModeState::Improve(_) => false,
+            | ModeState::Improve(_)
+            | ModeState::Fillet(_) => false,
         }
     }
 
@@ -349,26 +404,30 @@ impl crate::MapViewer {
         modifiers: gpui::Modifiers,
     ) -> Option<crate::SnapTarget> {
         match self.mode_state {
-            ModeState::Add(_) => add::hover_snap_target(self, pos, modifiers),
+            ModeState::Add(_) | ModeState::Smooth(_) => {
+                add::hover_snap_target(self, pos, modifiers)
+            }
             ModeState::Select(_)
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
             | ModeState::Circle(_)
-            | ModeState::Improve(_) => None,
+            | ModeState::Improve(_)
+            | ModeState::Fillet(_) => None,
         }
     }
 
     /// Whether the mode's preview changes with the held modifier keys.
     pub(crate) fn preview_depends_on_modifiers(&self) -> bool {
         match self.mode_state {
-            ModeState::Improve(_) => true,
+            ModeState::Improve(_) | ModeState::Smooth(_) => true,
             ModeState::Select(_)
             | ModeState::Add(_)
             | ModeState::Building(_)
             | ModeState::Extrude(_)
             | ModeState::Arc(_)
-            | ModeState::Circle(_) => false,
+            | ModeState::Circle(_)
+            | ModeState::Fillet(_) => false,
         }
     }
 
@@ -390,6 +449,8 @@ impl crate::MapViewer {
             ModeState::Circle(_) => circle::click(self, at, snapping_off),
             ModeState::Improve(_) => improve::click(self, at, cx),
             ModeState::Extrude(_) => extrude::click(),
+            ModeState::Fillet(_) => fillet::click(self, at, shift_held, click_count),
+            ModeState::Smooth(_) => smooth::click(),
         }
     }
 
@@ -405,6 +466,8 @@ impl crate::MapViewer {
             ModeState::Arc(_) => arc::escape(self),
             ModeState::Circle(_) => circle::escape(self),
             ModeState::Improve(_) => improve::escape(self),
+            ModeState::Fillet(_) => fillet::escape(self),
+            ModeState::Smooth(_) => smooth::escape(self),
         }
     }
 
@@ -445,6 +508,14 @@ impl crate::MapViewer {
             ModeState::Improve(_) => {
                 improve::paint_preview(self, frame, window);
                 paint_snap(window);
+            }
+            ModeState::Fillet(_) => {
+                fillet::paint_preview(self, frame, window);
+                paint_snap(window);
+            }
+            ModeState::Smooth(_) => {
+                paint_snap(window);
+                smooth::paint_preview(self, frame, window);
             }
         }
     }

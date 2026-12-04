@@ -90,18 +90,27 @@ pub(super) fn paint_snap_target(
             *at
         }
     };
-    let c = frame.geo(at);
-    let half = px(7.0);
+    stroke_ring(window, frame.geo(at), px(7.0), px(2.5), amber());
+}
+
+/// A hollow circle `2 * half` across centred on `center`.
+pub(super) fn stroke_ring(
+    window: &mut Window,
+    center: Point<Pixels>,
+    half: Pixels,
+    width: Pixels,
+    color: Rgba,
+) {
     let bounds = Bounds {
-        origin: point(c.x - half, c.y - half),
+        origin: point(center.x - half, center.y - half),
         size: size(half * 2.0, half * 2.0),
     };
     window.paint_quad(gpui::quad(
         bounds,
         half,
         gpui::transparent_black(),
-        px(2.5),
-        amber(),
+        width,
+        color,
         gpui::BorderStyle::default(),
     ));
 }

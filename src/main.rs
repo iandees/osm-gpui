@@ -34,6 +34,8 @@ mod download_object;
 mod edge_case_tests;
 mod feature_filters_ui;
 mod fields_section;
+#[cfg(test)]
+mod fillet_click_tests;
 mod gps_traces_ui;
 mod history_actions;
 #[cfg(test)]
@@ -82,6 +84,8 @@ mod selection_dispatch_tests;
 mod side_panel;
 mod side_panel_layout;
 mod side_panel_state;
+#[cfg(test)]
+mod smooth_click_tests;
 mod status_bar;
 mod tag_suggest_ui;
 #[cfg(test)]
@@ -1641,6 +1645,9 @@ impl MapViewer {
         }
         if self.extrude_drag().is_some_and(|d| d.layer == id) {
             self.set_extrude_drag(None);
+        }
+        if self.fillet_drag().is_some_and(|d| d.layer == id) {
+            self.set_fillet_drag(None);
         }
         if self
             .pointer

@@ -122,6 +122,14 @@ mode:
     name: "Weg verbessern"
     label: "Verb"
     tooltip: "Form des ausgewählten Wegs verbessern"
+  fillet:
+    name: "Ecke abrunden"
+    label: "Rund"
+    tooltip: "Eine Ecke eines Wegs durch Ziehen nach innen abrunden"
+  smooth:
+    name: "Glatte Kurve"
+    label: "Kurve"
+    tooltip: "Eine glatte, gebogene Linie mit Klicks und Ziehen zeichnen"
   # `%{shortcut}` ist die Taste, die den Modus aktiviert, z. B. „A“.
   tooltip: "%{name} (%{shortcut})"
   tooltip_disabled: "%{name} (%{shortcut}) — zuerst OSM-Daten öffnen oder herunterladen"
@@ -220,6 +228,10 @@ status:
     arc_end_placed: "Bogen durch Bewegen formen, dann klicken zum Abschließen · Esc zum Abbrechen"
     improve_idle: "Weg zum Verbessern anklicken · Esc zum Beenden"
     improve_way_chosen: "Klicken, um den nächsten Knoten zu verschieben · Cmd/Strg/Alt-Klick fügt einen Knoten hinzu · Cmd/Strg+Alt-Klick löscht den nächsten Knoten · Umschalt hält den Knoten fest · Esc, um einen anderen Weg zu wählen"
+    fillet_idle: "Auf die Ecke eines Wegs drücken und nach innen ziehen, um sie abzurunden · Esc zum Beenden"
+    fillet_dragging: "Loslassen, um die Ecke abzurunden (Radius %{radius} m) · Esc zum Abbrechen"
+    smooth_idle: "Klicken, um eine Kurve zu beginnen, oder ziehen, um ihre Richtung festzulegen · Esc zum Beenden"
+    smooth_started: "Klicken fügt einen Punkt hinzu · Ziehen biegt · Doppelklick oder Enter beendet · Klick auf den Anfang schließt · Rücktaste entfernt den letzten Punkt · Esc bricht ab"
     adjust_offset: "Ziehen verschiebt das Luftbild · Pfeiltasten schieben (Umschalt: 10 px) · Leertaste-Ziehen verschiebt die Karte · Eingabe übernimmt · Esc bricht ab"
     adjust_photo: "Ecke ziehen streckt das Foto (Umschalt behält die Form) · Ziehen im Foto verschiebt es · Pfeiltasten schieben · Leertaste-Ziehen verschiebt die Karte · Eingabe übernimmt · Esc bricht ab"
   pending_edits:
@@ -541,6 +553,8 @@ history:
   rotated: "Auswahl gedreht"
   scaled: "Auswahl skaliert"
   extruded_segment: "Segment ausgezogen"
+  filleted_corner: "Ecke abgerundet"
+  drew_curve: "Glatte Kurve gezeichnet"
   inserted_node: "Knoten in Weg eingefügt"
   snapped_node: "Knoten an Weg eingerastet"
   changed_way_nodes: "Knoten eines Wegs geändert"
@@ -868,6 +882,8 @@ shortcut:
   mode_arc: "Zum Modus „Bogen“ wechseln"
   mode_circle: "Zum Modus „Kreis“ wechseln"
   mode_improve: "Zum Modus „Weg verbessern“ wechseln"
+  mode_fillet: "Zum Modus „Ecke abrunden“ wechseln"
+  mode_smooth: "Zum Modus „Glatte Kurve“ wechseln"
   action_square: "Rechtwinklig machen"
   action_circularize: "Kreisförmig anordnen"
   action_reverse: "Weg umkehren"

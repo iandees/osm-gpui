@@ -1,9 +1,10 @@
 //! `ModeState`: entering a mode yields that mode's fresh state, and no other
 //! mode's state can be reached from it.
 
+use super::smooth::SmoothAnchor;
 use super::{
     AddProgress, ArcPoint, ArcProgress, BuildingProgress, BuildingReference, CircleProgress,
-    ExtrudeDrag, ExtrudeStyle, ModeState,
+    ExtrudeDrag, ExtrudeStyle, FilletDrag, ModeState, SmoothProgress,
 };
 use crate::test_support::*;
 use crate::{MapViewer, SetMode};
@@ -14,12 +15,14 @@ use osm_gpui::ids::{NodeId, WayId};
 use osm_gpui::layers::LayerId;
 
 /// The modes that have a gesture to abandon.
-pub(crate) const GESTURE_MODES: [EditMode; 5] = [
+pub(crate) const GESTURE_MODES: [EditMode; 7] = [
     EditMode::Add,
     EditMode::Building,
     EditMode::Arc,
     EditMode::Circle,
     EditMode::Extrude,
+    EditMode::Fillet,
+    EditMode::Smooth,
 ];
 
 /// Put `view`'s current mode part-way through its gesture.
@@ -53,6 +56,21 @@ pub(crate) fn start_gesture(view: &mut MapViewer, layer: LayerId) {
             style: ExtrudeStyle::Reshape,
             down: point(px(0.0), px(0.0)),
         })),
+        EditMode::Fillet => view.set_fillet_drag(Some(FilletDrag {
+            layer,
+            corner: NodeId(1),
+            pairs: vec![(NodeId(2), NodeId(3))],
+            down: point(px(0.0), px(0.0)),
+        })),
+        EditMode::Smooth => view.set_smooth_progress(Some(SmoothProgress {
+            anchors: vec![SmoothAnchor {
+                point: ArcPoint {
+                    geo: LatLon::new(LAT, LON),
+                    snap: None,
+                },
+                handle: None,
+            }],
+        })),
         EditMode::Select | EditMode::Improve => {}
     }
 }
@@ -65,6 +83,9 @@ pub(crate) fn has_gesture(view: &MapViewer) -> bool {
         || view.arc_progress().is_some()
         || view.circle_progress().is_some()
         || view.extrude_drag().is_some()
+        || view.fillet_drag().is_some()
+        || view.smooth_progress().is_some()
+        || view.smooth_press().is_some()
 }
 
 #[test]
@@ -127,7 +148,11 @@ fn is_drawing_follows_the_placing_modes_progress(cx: &mut TestAppContext) {
             start_gesture(view, layer);
             let placing = matches!(
                 mode,
-                EditMode::Add | EditMode::Building | EditMode::Arc | EditMode::Circle
+                EditMode::Add
+                    | EditMode::Building
+                    | EditMode::Arc
+                    | EditMode::Circle
+                    | EditMode::Smooth
             );
             assert_eq!(view.mode_state.is_drawing(), placing, "{mode:?} after");
         });

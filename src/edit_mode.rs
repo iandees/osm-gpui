@@ -21,11 +21,13 @@ pub enum EditMode {
     Arc,
     Circle,
     Improve,
+    Fillet,
+    Smooth,
 }
 
 impl EditMode {
     /// Every mode in toolbar and menu order.
-    pub const ALL: [EditMode; 7] = [
+    pub const ALL: [EditMode; 9] = [
         EditMode::Select,
         EditMode::Add,
         EditMode::Building,
@@ -33,6 +35,8 @@ impl EditMode {
         EditMode::Arc,
         EditMode::Circle,
         EditMode::Improve,
+        EditMode::Fillet,
+        EditMode::Smooth,
     ];
 
     /// Stable lowercase name: the script keyword, and the infix of the
@@ -47,6 +51,8 @@ impl EditMode {
             EditMode::Arc => "arc",
             EditMode::Circle => "circle",
             EditMode::Improve => "improve",
+            EditMode::Fillet => "fillet",
+            EditMode::Smooth => "smooth",
         }
     }
 
@@ -64,6 +70,8 @@ impl EditMode {
             EditMode::Arc => "mode_arc",
             EditMode::Circle => "mode_circle",
             EditMode::Improve => "mode_improve",
+            EditMode::Fillet => "mode_fillet",
+            EditMode::Smooth => "mode_smooth",
         }
     }
 
@@ -76,6 +84,8 @@ impl EditMode {
             EditMode::Arc => IconName::Redo2,
             EditMode::Circle => IconName::Globe,
             EditMode::Improve => IconName::Replace,
+            EditMode::Fillet => IconName::ResizeCorner,
+            EditMode::Smooth => IconName::Redo,
         }
     }
 
@@ -89,7 +99,9 @@ impl EditMode {
             | EditMode::Extrude
             | EditMode::Arc
             | EditMode::Circle
-            | EditMode::Improve => true,
+            | EditMode::Improve
+            | EditMode::Fillet
+            | EditMode::Smooth => true,
         }
     }
 

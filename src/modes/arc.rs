@@ -243,16 +243,45 @@ impl MapViewer {
         let Some(points) = self.arc_from_geo(start.geo, end.geo, through) else {
             return;
         };
-        // Endpoints snapped onto a node use that node; ones snapped onto a way
-        // get a new node spliced into it (so the arc joins that way), which
-        // grows the way.
+        let last = points.len() - 1;
+        self.create_way_through(
+            layer_id,
+            points,
+            &[(0, start), (last, end)],
+            false,
+            EditLabel::CreatedArc,
+        );
+    }
+
+    /// Create an open (or, with `closed`, closed) untagged way through
+    /// `points` as one undo action, and select it. `snaps` gives, for some of
+    /// the points (by index), what the user snapped them onto: a point
+    /// snapped onto a node uses that node; one snapped onto a way is a new
+    /// node spliced into that way (so the new way joins it), which grows that
+    /// way. Returns the new way, or `None` if nothing was made.
+    pub(crate) fn create_way_through(
+        &mut self,
+        layer_id: LayerId,
+        points: Vec<LatLon>,
+        snaps: &[(usize, ArcPoint)],
+        closed: bool,
+        label: EditLabel,
+    ) -> Option<WayId> {
+        let total = points.len() + usize::from(closed);
+        if let Some(message) =
+            osm_gpui::limits::way_over_limit(total, osm_gpui::limits::way_full_message)
+        {
+            self.set_status(message);
+            return None;
+        }
         let way_snap = |p: &ArcPoint| match p.snap {
             Some(ArcSnap::Way(way_id, idx)) => Some((way_id, idx)),
             _ => None,
         };
-        let mut splices: Vec<(usize, ArcPoint)> = [(0, start), (points.len() - 1, end)]
-            .into_iter()
-            .filter(|(_, p)| way_snap(p).is_some())
+        let mut splices: Vec<(usize, ArcPoint)> = snaps
+            .iter()
+            .copied()
+            .filter(|(i, p)| *i < points.len() && way_snap(p).is_some())
             .collect();
         for (_, p) in &splices {
             let (way_id, _) = way_snap(p).unwrap();
@@ -261,7 +290,7 @@ impl MapViewer {
                 .filter(|(_, q)| way_snap(q).map(|s| s.0) == Some(way_id))
                 .count();
             if self.refuse_way_growth(layer_id, way_id, by) {
-                return;
+                return None;
             }
         }
         // Splice in descending segment order within a way so earlier indices
@@ -287,23 +316,20 @@ impl MapViewer {
                 .then(bi.cmp(&ai))
                 .then_with(|| along(b).total_cmp(&along(a)))
         });
-        let Some(editable) = self
+        let editable = self
             .layer_manager
             .find_layer_mut(layer_id)
-            .and_then(|layer| layer.as_editable_mut())
-        else {
-            return;
-        };
+            .and_then(|layer| layer.as_editable_mut())?;
         let mut rec = Recording::new(layer_id, editable);
 
-        // Nodes the arc doesn't own: reused ones, and ones spliced into other
-        // ways (undone by their own ops).
+        // Nodes the new way doesn't own: reused ones, and ones spliced into
+        // other ways (undone by their own ops).
         let mut node_ids: Vec<Option<NodeId>> = vec![None; points.len()];
         let feature = |kind, id: i64| osm_gpui::selection::FeatureRef { layer_id, kind, id };
         let mut selects = Vec::new();
-        for (i, p) in [(0, start), (points.len() - 1, end)] {
-            if let Some(ArcSnap::Node(id)) = p.snap {
-                node_ids[i] = Some(id);
+        for &(i, p) in snaps {
+            if let (Some(ArcSnap::Node(id)), Some(slot)) = (p.snap, node_ids.get_mut(i)) {
+                *slot = Some(id);
             }
         }
         for (i, p) in &splices {
@@ -311,25 +337,26 @@ impl MapViewer {
             let Ok(id) = rec.insert_node_into_way(way_id, idx + 1, p.geo) else {
                 // Put back the splices already made, so nothing is half done.
                 roll_back_recording(rec);
-                return;
+                return None;
             };
             selects.push(feature(osm_gpui::selection::FeatureKind::Way, way_id.get()));
             selects.push(feature(osm_gpui::selection::FeatureKind::Node, id.get()));
             node_ids[*i] = Some(id);
         }
-        let all_ids: Vec<NodeId> = node_ids
+        let mut all_ids: Vec<NodeId> = node_ids
             .iter()
             .zip(&points)
             .map(|(id, &at)| id.unwrap_or_else(|| rec.add_node(at)))
             .collect();
+        if closed {
+            all_ids.push(all_ids[0]);
+        }
         let way_id = rec.add_way(all_ids, Tags::new());
         selects.push(feature(osm_gpui::selection::FeatureKind::Way, way_id.get()));
-        // The whole arc, splices included, is one undo step: undoing removes
-        // the arc first, then the splices.
-        self.undo_stack.push(
-            UndoableAction::edit(layer_id, EditLabel::CreatedArc, rec.into_ops())
-                .selecting(selects),
-        );
+        // The whole way, splices included, is one undo step: undoing removes
+        // the way first, then the splices.
+        self.undo_stack
+            .push(UndoableAction::edit(layer_id, label, rec.into_ops()).selecting(selects));
         self.selected = vec![osm_gpui::selection::FeatureRef {
             layer_id,
             kind: osm_gpui::selection::FeatureKind::Way,
@@ -339,5 +366,6 @@ impl MapViewer {
         self.fields_panel.fields_text_subscribed.clear();
         self.fields_panel.fields_open_combo = None;
         self.fields_panel.fields_promoted_more_fields.clear();
+        Some(way_id)
     }
 }
