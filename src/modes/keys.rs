@@ -82,6 +82,9 @@ impl MapViewer {
     ) {
         let key = ev.keystroke.key.as_str();
         let modifiers = ev.keystroke.modifiers;
+        if self.overlay_key(key, modifiers, cx) {
+            return;
+        }
         let meaning = MapKey::classify(
             key,
             modifiers,

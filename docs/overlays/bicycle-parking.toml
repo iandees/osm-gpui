@@ -1,0 +1,25 @@
+# Bicycle parking: is it covered? Named classes and hand-written answers.
+name = "Covered bicycle parking"
+applies = ["node[amenity=bicycle_parking]", "way[amenity=bicycle_parking]"]
+
+[[class]]
+label = "Covered"
+match = "[covered=yes]"
+color = "#30d158"
+
+[[class]]
+label = "Open to the sky"
+match = "[covered=no]"
+color = "#5e7ce2"
+
+[[choice]]
+label = "Covered"
+tags = { covered = "yes" }
+
+[[choice]]
+label = "Not covered"
+tags = { covered = "no" }
+
+[[choice]]
+label = "Unknown"
+tags = { covered = "" }

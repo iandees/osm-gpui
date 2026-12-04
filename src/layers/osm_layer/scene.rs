@@ -670,7 +670,10 @@ impl OsmLayer {
         // Route overlays: a translucent line under each route member way,
         // one path per colour. Looked up per visible way from the cache
         // (`MpCache::route_ways`), never by scanning relations.
-        let has_routes = !self.derived.mp.route_ways.is_empty();
+        // A map overlay draws only its own colours: no route overlays and no
+        // default casing (its stylesheet gives its ways an explicit one).
+        let map_overlay_on = crate::map_overlay::active().is_some();
+        let has_routes = !self.derived.mp.route_ways.is_empty() && !map_overlay_on;
         let mut overlay_index: HashMap<(i32, u32), usize> = HashMap::new();
         let mut overlays: Vec<Batch> = Vec::new();
         let overlay_alpha = (crate::relation_overlay::ROUTE_ALPHA * 255.0).round() as u32;
@@ -679,7 +682,7 @@ impl OsmLayer {
         // arrows), slightly wider than the stroke, so thin light lines stay
         // readable over light imagery. Built in the same pass as the strokes
         // from the same projected points, and painted before any of them.
-        let draw_casing = zoom >= CASING_MIN_ZOOM;
+        let draw_casing = zoom >= CASING_MIN_ZOOM && !map_overlay_on;
         let draw_arrows = zoom >= ARROW_MIN_ZOOM;
         let mut casing = Batch::new(BatchKind::Casing, (CASING_COLOR << 8) | 0xFF, 0, &hints);
         // Casings asked for by the stylesheet (`casing-width`), one per colour.

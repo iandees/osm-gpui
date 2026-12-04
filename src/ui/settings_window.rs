@@ -43,6 +43,9 @@ pub enum SettingsEvent {
     /// The active MapCSS style changed (`style::custom::set_active` has
     /// already run); open layers must be restyled.
     MapStyleChanged,
+    /// An overlay file was saved or removed on the Overlays page: the app
+    /// loads the overlays folder again.
+    OverlaysChanged,
 }
 
 /// The server sign-in, sign-out and client ids act on.
@@ -194,6 +197,8 @@ pub enum SettingsPage {
     Editing,
     /// Custom imagery sources, the street-imagery tokens and the tile cache.
     Imagery,
+    /// The user's map overlays (View > Overlay).
+    Overlays,
     Shortcuts,
     /// Installed and available extensions, and each one's own settings.
     Extensions,
@@ -202,11 +207,12 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 7] = [
+    pub const ALL: [SettingsPage; 8] = [
         Self::Account,
         Self::Appearance,
         Self::Editing,
         Self::Imagery,
+        Self::Overlays,
         Self::Shortcuts,
         Self::Extensions,
         Self::Validation,
@@ -226,6 +232,7 @@ impl SettingsPage {
             Self::Appearance => "settings.appearance.title",
             Self::Editing => "settings.editing.title",
             Self::Imagery => "settings.imagery.title",
+            Self::Overlays => "settings.overlays.title",
             Self::Shortcuts => "settings.shortcuts.title",
             Self::Extensions => "settings.extensions.title",
             Self::Validation => "settings.validation.title",
@@ -273,6 +280,8 @@ pub struct SettingsWindow {
     extensions: Option<Entity<crate::ui::extensions_page::ExtensionsPage>>,
     /// The Validation page's content.
     validation_rules: Entity<crate::ui::validation_rules_page::ValidationRulesPage>,
+    /// The Overlays page's content.
+    overlays: Entity<crate::ui::overlays_page::OverlaysPage>,
     /// Used for sign-in and for fetching a custom map style; the window is
     /// opened from a global action, so it takes the installed default client.
     http: Arc<dyn crate::http::HttpClient>,
@@ -369,9 +378,20 @@ impl SettingsWindow {
 
         let validation_rules =
             cx.new(|cx| crate::ui::validation_rules_page::ValidationRulesPage::new(window, cx));
+        let overlays = cx.new(|cx| crate::ui::overlays_page::OverlaysPage::new(window, cx));
+        cx.subscribe(
+            &overlays,
+            |_this, _page, event: &crate::ui::overlays_page::OverlaysPageEvent, cx| match event {
+                crate::ui::overlays_page::OverlaysPageEvent::Changed => {
+                    cx.emit(SettingsEvent::OverlaysChanged)
+                }
+            },
+        )
+        .detach();
         Self {
             extensions: None,
             validation_rules,
+            overlays,
             http: crate::http::default_client(),
             page: PageSelection::new(start_page),
             focus_handle,
@@ -884,6 +904,14 @@ impl SettingsWindow {
                 SettingsPage::Appearance => self.appearance_page(view.clone()),
                 SettingsPage::Editing => self.editing_page(view.clone()),
                 SettingsPage::Imagery => self.imagery_page(view.clone()),
+                SettingsPage::Overlays => SettingPage::new(SettingsPage::Overlays.title())
+                    .icon(Icon::new(IconName::LayoutDashboard))
+                    .group(SettingGroup::new().item(SettingItem::render({
+                        let page = self.overlays.clone();
+                        move |_options, _window, _cx| {
+                            div().w_full().child(page.clone()).into_any_element()
+                        }
+                    }))),
                 SettingsPage::Shortcuts => self.shortcuts_page(view.clone(), cx),
                 SettingsPage::Extensions => self.extensions_page(),
                 SettingsPage::Validation => SettingPage::new(SettingsPage::Validation.title())

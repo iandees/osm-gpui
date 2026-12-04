@@ -1,0 +1,16 @@
+/* osm-gpui map overlay base.
+
+   Drawn under a map overlay (View > Overlay): everything is faint so the
+   overlay's own colours, which are appended after these rules, stand out.
+   Street names stay, since they say where you are. */
+
+way                  { color: rgba(220,220,220,0.35); width: 1; }
+way[highway]         { color: rgba(255,255,255,0.5); width: 1.5; }
+
+area[building]       { fill-color: #ffffff; fill-opacity: 0.06; }
+
+node                 { color: rgba(255,214,10,0.45); symbol-size: 3; }
+node:tagged          { symbol-size: 5; }
+
+way|z16-[highway]    { text: name; text-position: line; font-size: 12; text-color: #1f2937;
+                       text-halo-color: rgba(255,255,255,0.9); text-halo-radius: 1.5; text-offset: 9; }

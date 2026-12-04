@@ -69,6 +69,7 @@ mod extensions_manage;
 mod extensions_ui;
 mod image_viewer;
 mod notes_ui;
+mod overlay_ui;
 mod panorama;
 mod pmtiles_ui;
 mod pointer_state;
@@ -1029,6 +1030,8 @@ struct MapViewer {
     canvas_retired: Vec<Arc<gpui::RenderImage>>,
     /// The to-do list and its side-panel section (see `todo_ui`).
     todo: todo_ui::TodoState,
+    /// The map overlay's answer popup and value counts (see `overlay_ui`).
+    overlay: overlay_ui::OverlayState,
     /// Installed extensions, their markers and panel (see `extensions_ui`).
     extensions: extensions_ui::ExtensionsState,
     /// Check for Updates: what the last check found and any install running.
@@ -1245,6 +1248,7 @@ impl MapViewer {
             photo_adjust: None,
             notes: Default::default(),
             todo: Default::default(),
+            overlay: Default::default(),
             image_viewer: None,
             shown_images: Vec::new(),
             extension_canvas: None,
@@ -1273,6 +1277,11 @@ impl MapViewer {
             show_downloaded_area: self.shows_downloaded_area(),
             show_notes: self.shows_notes(),
             show_todo: self.shows_todo(),
+            overlay: osm_gpui::map_overlay::active().and_then(|active| {
+                osm_gpui::map_overlay::all()
+                    .iter()
+                    .position(|o| o.id == active.id)
+            }),
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
             can_upload: self.has_uploadable_changes(),
         }
@@ -1785,6 +1794,14 @@ impl MapViewer {
     /// hit-testing and projection assume. The mode toolbar (`Self::MODE_PANEL_WIDTH`) sits left of
     /// the map and the in-window menu bar (`menu::in_window_menu_enabled`) above it. Painting adds
     /// `bounds.origin` back; this is the input-side counterpart.
+    /// Where the map's top-left corner is in the window.
+    fn map_origin_in_window(&self) -> gpui::Point<gpui::Pixels> {
+        gpui::point(
+            px(MapViewer::MODE_PANEL_WIDTH),
+            menu::top_chrome_height() + px(self.viewer_pane_height),
+        )
+    }
+
     fn window_to_map(&self, position: gpui::Point<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
         window_to_map_origin(
             position,
@@ -6087,6 +6104,7 @@ impl MapViewer {
                     cx.defer(crate::menu::apply_keybindings_change);
                 }
                 SettingsEvent::MapStyleChanged => this.apply_map_style(cx),
+                SettingsEvent::OverlaysChanged => this.reload_overlays(cx),
             }
             cx.notify();
         })
@@ -7506,6 +7524,7 @@ impl Render for MapViewer {
         self.check_for_pending_restore(window, cx);
         self.notes_frame(window, cx);
         self.todo_frame();
+        self.overlay_frame();
         self.extensions_frame(window, cx);
         self.sync_image_viewer();
         self.sweep_retired_images(window);
@@ -7884,6 +7903,8 @@ impl Render for MapViewer {
                             .children(self.render_photo_adjust_handles(cx))
                             .children(self.render_photo_adjust_panel(cx))
                             .children(self.render_gps_traces_legend(cx))
+                            .children(self.render_overlay_legend(cx))
+                            .children(self.render_overlay_popup(cx))
                             .children(self.render_lane_end_markers())
                             .child({
                                 // Legally-required attribution for every visible
@@ -8030,6 +8051,8 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_download_gps_traces))
             .on_action(cx.listener(Self::on_toggle_notes))
             .on_action(cx.listener(Self::on_toggle_todo_list))
+            .on_action(cx.listener(Self::on_set_overlay))
+            .on_action(cx.listener(Self::on_manage_overlays))
             .on_action(cx.listener(Self::on_run_extension_command))
             .on_action(cx.listener(Self::on_install_dev_extension))
             .on_action(cx.listener(Self::on_manage_extensions))
@@ -8428,6 +8451,8 @@ fn main() {
                     // Download and parse the Editor Layer Index in the
                     // background; the viewer is told when it is done.
                     view.update(cx, |v, cx| v.load_imagery_index(cx));
+                    // Overlays from the overlays folder, for View > Overlay.
+                    view.update(cx, |v, cx| v.reload_overlays(cx));
 
                     // The `on_window_should_close` closure below only has
                     // `&mut Window`/`&mut App`, so it reaches the view through

@@ -1,0 +1,5 @@
+# Pedestrian crossings, coloured by type; answer from iD's "crossing" field.
+name = "Crossings"
+applies = ["node[highway=crossing]", "way[footway=crossing]"]
+color_key = "crossing"
+field = "crossing"
