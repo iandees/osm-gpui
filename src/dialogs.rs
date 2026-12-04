@@ -21,6 +21,9 @@ pub(crate) struct Dialogs {
     /// "Add Map Feature Filter…", while open.
     pub(crate) feature_filter_dialog:
         Option<gpui::Entity<osm_gpui::ui::feature_filter_dialog::FeatureFilterDialog>>,
+    /// The Map Features date range, while open.
+    pub(crate) date_range_dialog:
+        Option<gpui::Entity<osm_gpui::ui::date_range_dialog::DateRangeDialog>>,
     /// Active Esri (ArcGIS REST) layer browser, if open.
     pub(crate) esri_layer_dialog: Option<gpui::Entity<EsriLayerDialog>>,
     pub(crate) pmtiles_dialog: Option<gpui::Entity<PmtilesDialog>>,

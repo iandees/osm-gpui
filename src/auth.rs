@@ -411,6 +411,32 @@ pub fn fresh_token_if_loaded(client: &dyn HttpClient, oauth_base_url: &str) -> O
     fresh_token_if_loaded_using(client, &SystemKeyring, oauth_base_url)
 }
 
+/// The access token to send with a read (map, object, notes, traces download) from the
+/// API at `api_base_url`, or `None` to go anonymous. Call it off the main thread.
+///
+/// Where reads work anonymously this never waits on the keychain (see
+/// [`fresh_token_if_loaded`]). A server that refuses anonymous reads (see
+/// [`crate::settings_store::reads_need_sign_in`]) gets the signed-in user's token even
+/// when it has not been read from the keychain yet this run, as it would not be right
+/// after a restart: going anonymous there only earns a refusal.
+pub fn read_token(client: &dyn HttpClient, api_base_url: &str) -> Option<String> {
+    read_token_using(client, &SystemKeyring, api_base_url)
+}
+
+fn read_token_using(
+    client: &dyn HttpClient,
+    backend: &dyn SecretBackend,
+    api_base_url: &str,
+) -> Option<String> {
+    let oauth = oauth_base_for(api_base_url);
+    let token = if crate::settings_store::reads_need_sign_in(api_base_url) {
+        ensure_fresh_token_using(client, backend, &oauth, &mut || {}).ok()
+    } else {
+        fresh_token_if_loaded_using(client, backend, &oauth)
+    };
+    token.map(|t| t.access_token)
+}
+
 fn fresh_token_if_loaded_using(
     client: &dyn HttpClient,
     backend: &dyn SecretBackend,
@@ -1705,6 +1731,29 @@ mod tests {
         try_current_token_using(&backend, url, &mut || {}).unwrap();
         let t = fresh_token_if_loaded_using(&client, &backend, url).unwrap();
         assert_eq!(t.access_token, "kc-access");
+    }
+
+    #[test]
+    fn reads_from_openhistoricalmap_wait_for_the_keychain() {
+        // OHM refuses anonymous reads, so right after a restart (login still
+        // pending in the keychain) a download must read the secret rather
+        // than go out anonymously.
+        let ohm = crate::settings_store::OHM_API_URL;
+        seed_pending(&oauth_base_for(ohm), "alice");
+        let backend = FakeBackend::with_secret();
+        let client = crate::http::fake::FakeClient::new(vec![]);
+        assert_eq!(
+            read_token_using(&client, &backend, ohm).as_deref(),
+            Some("kc-access")
+        );
+        assert_eq!(backend.read_count(), 1);
+
+        // Elsewhere reads stay anonymous until the secret is loaded.
+        let other = "https://kc-read-other.example";
+        seed_pending(other, "alice");
+        let backend = FakeBackend::with_secret();
+        assert_eq!(read_token_using(&client, &backend, other), None);
+        assert_eq!(backend.read_count(), 0);
     }
 
     fn tok(name: &str, access: &str) -> StoredToken {

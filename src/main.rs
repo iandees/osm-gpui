@@ -4108,6 +4108,7 @@ impl MapViewer {
         [
             open_modal(&self.dialogs.custom_imagery_dialog, cx),
             open_modal(&self.dialogs.feature_filter_dialog, cx),
+            open_modal(&self.dialogs.date_range_dialog, cx),
             open_modal(&self.dialogs.esri_layer_dialog, cx),
             open_modal(&self.dialogs.pmtiles_dialog, cx),
             open_modal(&self.dialogs.quit_confirm_dialog, cx),
@@ -6911,16 +6912,14 @@ impl MapViewer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // A map download works anonymously, so it never waits on the
-                    // system keychain: `fresh_token_if_loaded` uses the token only
-                    // if it is already in memory (it may refresh over the network
-                    // if expired, hence this background thread) and otherwise, or
-                    // on any error, the request goes out anonymously.
-                    let token = auth::fresh_token_if_loaded(
-                        http.as_ref(),
-                        &auth::oauth_base_for(&base_url),
-                    )
-                    .map(|t| t.access_token);
+                    // A map download works anonymously on most servers, so it
+                    // never waits on the system keychain there: the token is
+                    // used only if it is already in memory (it may refresh over
+                    // the network if expired, hence this background thread) and
+                    // otherwise, or on any error, the request goes out
+                    // anonymously. OpenHistoricalMap refuses anonymous reads, so
+                    // there the keychain is read (see `auth::read_token`).
+                    let token = auth::read_token(http.as_ref(), &base_url);
                     osm_api::fetch_bbox_tracked_with(
                         http.as_ref(),
                         bounds,
@@ -7157,14 +7156,9 @@ impl MapViewer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // Reading a changeset is public: like a download, it never
-                    // waits on the keychain and goes out anonymously without a
-                    // token already in memory.
-                    let token = auth::fresh_token_if_loaded(
-                        http.as_ref(),
-                        &auth::oauth_base_for(&base_url),
-                    )
-                    .map(|t| t.access_token);
+                    // Reading a changeset is public: like a download (see
+                    // `auth::read_token`).
+                    let token = auth::read_token(http.as_ref(), &base_url);
                     osm_gpui::changeset_revert::prepare(
                         http.as_ref(),
                         &base_url,
@@ -7232,7 +7226,7 @@ impl MapViewer {
         }) {
             Some(layer_id) => layer_id,
             None => {
-                let name = self.layer_manager.unique_name(DOWNLOAD_LAYER_NAME);
+                let name = self.layer_manager.unique_name(download_layer_name());
                 let layer_id = self.layer_manager.alloc_id();
                 let layer = OsmLayer::new_with_data_styled(
                     layer_id,
@@ -7303,19 +7297,22 @@ impl MapViewer {
             self.create_download_layer_off_thread(Arc::new(data), Some(name), cx);
             return;
         }
-        // A layer marked "do not download into" never takes a merge: the
-        // data gets a layer of its own.
+        // A layer marked "do not download into", or one downloaded from
+        // another server (OpenStreetMap data while OpenHistoricalMap is in
+        // use), never takes a merge: the data gets a layer of its own.
+        let api_base_url = settings_store::api_base_url();
         let mergeable = self.active_layer.filter(|&id| {
             !self
                 .layer_manager
                 .find_layer(id)
                 .and_then(|l| l.as_osm())
                 .is_some_and(|o| o.protection().no_download)
+                && !self.layer_from_other_server(id, &api_base_url)
         });
         if self.active_layer.is_some() && mergeable.is_none() {
             self.create_download_layer_off_thread(
                 Arc::new(data),
-                Some(crate::DOWNLOAD_LAYER_NAME.to_string()),
+                Some(crate::download_layer_name().to_string()),
                 cx,
             );
             return;
@@ -7389,7 +7386,7 @@ impl MapViewer {
         let forced = forced_name.is_some();
         let name = self
             .layer_manager
-            .unique_name(forced_name.as_deref().unwrap_or(DOWNLOAD_LAYER_NAME));
+            .unique_name(forced_name.as_deref().unwrap_or(download_layer_name()));
         let layer_id = self.layer_manager.alloc_id();
         let sheet = osm_gpui::style::custom::active_stylesheet();
         let built = data.clone();
@@ -7449,7 +7446,7 @@ impl MapViewer {
                 self.set_status(tr!("status.downloaded", summary = stats.summary()));
             }
             None => {
-                let name = self.layer_manager.unique_name(DOWNLOAD_LAYER_NAME);
+                let name = self.layer_manager.unique_name(download_layer_name());
                 let layer_id = self.layer_manager.alloc_id();
                 let layer = OsmLayer::new_with_data_styled(
                     layer_id,
@@ -7474,8 +7471,11 @@ fn swap_in(
     layer.finish_download_merge(merged)
 }
 
-/// Name of the layer created by the first download.
-const DOWNLOAD_LAYER_NAME: &str = "OSM data";
+/// Name of the layer created by the first download: whose data it is ("OSM
+/// data", "OHM data", ...), from the server in use.
+fn download_layer_name() -> &'static str {
+    settings_store::download_layer_name(&settings_store::api_base_url())
+}
 
 impl Render for MapViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

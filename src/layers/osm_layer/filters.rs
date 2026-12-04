@@ -143,42 +143,58 @@ impl OsmLayer {
         self.clear_hidden();
         let others = set.others();
 
-        // Multipolygons first: their untagged member ways go with them.
+        // Multipolygons first: their untagged member ways go with them, and
+        // their undated member ways go with their dates (hidden only when
+        // every area relation they are in is out of the date range).
         let mut member_class: HashMap<WayId, usize> = HashMap::new();
-        let mut relation_class: Vec<(RelationId, usize)> = Vec::new();
+        let mut member_out_of_dates: HashMap<WayId, bool> = HashMap::new();
+        let mut relation_class: Vec<(RelationId, usize, bool)> = Vec::new();
         for r in &data.relations {
             if !self.derived.mp.entries.contains_key(&r.id) {
                 continue;
             }
             let class = set.classify_area(&r.tags);
+            let out = set.outside_dates(&r.tags);
             counts[class] += 1;
-            relation_class.push((r.id, class));
+            relation_class.push((r.id, class, out));
             for m in r
                 .members
                 .iter()
                 .filter(|m| m.member_type == MemberType::Way)
             {
                 member_class.entry(WayId(m.reference)).or_insert(class);
+                let all_out = member_out_of_dates
+                    .entry(WayId(m.reference))
+                    .or_insert(true);
+                *all_out &= out;
             }
         }
 
-        let way_class: Vec<usize> = self
+        let dated = set.date_range().is_some();
+        // Per way: its filter, and whether the date range hides it.
+        let way_class: Vec<(usize, bool)> = self
             .derived
             .way_ids
             .par_iter()
             .map(|id| match data.ways.get(id) {
                 Some(w) => {
                     let c = set.classify_way(&w.tags, w.is_closed());
-                    if c == others {
+                    let c = if c == others {
                         member_class.get(id).copied().unwrap_or(c)
                     } else {
                         c
-                    }
+                    };
+                    let out = dated
+                        && match crate::edtf::lifespan(&w.tags) {
+                            Some(_) => set.outside_dates(&w.tags),
+                            None => member_out_of_dates.get(id).copied().unwrap_or(false),
+                        };
+                    (c, out)
                 }
-                None => others,
+                None => (others, false),
             })
             .collect();
-        for &c in &way_class {
+        for &(c, _) in &way_class {
             counts[c] += 1;
         }
 
@@ -206,26 +222,41 @@ impl OsmLayer {
         }
         self.filter.counts = counts;
 
-        if !set.any_hidden() {
+        if !set.hides_anything() {
             return;
         }
-        let way_hidden: Vec<bool> = way_class.iter().map(|&c| set.is_hidden(c)).collect();
+        let way_hidden: Vec<bool> = way_class
+            .iter()
+            .map(|&(c, out)| out || set.is_hidden(c))
+            .collect();
+        // A node out of the date range by its own tags is hidden even on a
+        // way that is shown (a vertex follows its ways otherwise).
+        let node_out_of_dates = |id: NodeId| {
+            dated
+                && data
+                    .nodes
+                    .get(&id)
+                    .is_some_and(|n| set.outside_dates(&n.tags))
+        };
         let node_hidden: Vec<bool> = node_class
             .par_iter()
             .zip(self.derived.node_cache.flat.par_iter())
             .map(|(class, &(id, _, _))| match class {
-                Some(c) => set.is_hidden(*c),
-                None => self
-                    .derived
-                    .node_to_ways
-                    .ways(id)
-                    .all(|wi| way_hidden.get(wi).copied().unwrap_or(false)),
+                Some(c) => set.is_hidden(*c) || node_out_of_dates(id),
+                None => {
+                    node_out_of_dates(id)
+                        || self
+                            .derived
+                            .node_to_ways
+                            .ways(id)
+                            .all(|wi| way_hidden.get(wi).copied().unwrap_or(false))
+                }
             })
             .collect();
         let relations: HashSet<RelationId> = relation_class
             .into_iter()
-            .filter(|&(_, c)| set.is_hidden(c))
-            .map(|(id, _)| id)
+            .filter(|&(_, c, out)| out || set.is_hidden(c))
+            .map(|(id, _, _)| id)
             .collect();
         let standalone_hidden = node_class
             .iter()

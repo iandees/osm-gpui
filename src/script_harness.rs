@@ -773,6 +773,20 @@ impl MapViewer {
                                     self.restore_built_in_feature_filters(cx);
                                     Ok(())
                                 }
+                                // `dates` opens the date range dialog;
+                                // `dates:1850..1900` (either end may be
+                                // empty) sets the range, `dates:` clears it.
+                                "dates" => {
+                                    self.open_date_range_dialog(window, cx);
+                                    Ok(())
+                                }
+                                _ if arg.starts_with("dates:") => {
+                                    let range = &arg["dates:".len()..];
+                                    let (from, to) =
+                                        range.split_once("..").unwrap_or((range, range));
+                                    self.set_feature_date_range(from, to, cx);
+                                    Ok(())
+                                }
                                 _ if arg.starts_with("edit:") => {
                                     self.edit_feature_filter(&arg["edit:".len()..], window, cx);
                                     Ok(())

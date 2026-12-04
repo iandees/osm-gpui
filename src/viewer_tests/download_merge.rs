@@ -1,11 +1,13 @@
 //! Merging a download into the active layer, exporting a layer, and the downloaded-area overlay.
 
 use super::{empty_tags, setup, setup_network, way_fixture, CENTER_LAT, CENTER_LON};
-use crate::{MapViewer, ToggleDownloadedArea, DOWNLOAD_LAYER_NAME};
+use crate::autosave_driver::LayerOrigin;
+use crate::{download_layer_name, MapViewer, ToggleDownloadedArea};
 use gpui::{point, px, TestAppContext};
 use osm_gpui::coordinates::LatLon;
 use osm_gpui::ids::NodeId;
 use osm_gpui::osm::{OsmData, OsmNode};
+use osm_gpui::settings_store;
 
 /// The way fixture's data plus one extra node (id 50), as a second
 /// download overlapping the first would return.
@@ -77,11 +79,67 @@ fn download_with_no_active_layer_creates_one(cx: &mut TestAppContext) {
 
             let layers = view.layer_manager.layers();
             assert_eq!(layers.len(), 1);
-            assert_eq!(layers[0].name(), DOWNLOAD_LAYER_NAME);
+            assert_eq!(layers[0].name(), download_layer_name());
+            assert_eq!(layers[0].name(), "OSM data");
             assert_eq!(view.active_layer, Some(layers[0].id()));
             assert!(!layers[0].as_osm().unwrap().is_modified());
         })
         .unwrap();
+}
+
+#[gpui::test]
+fn a_download_never_merges_into_a_layer_from_another_server(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!(
+        "osm-gpui-cross-server-{}-{:08x}",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let window = setup(cx);
+    let first = window
+        .update(cx, |view, _window, cx| {
+            view.init_autosave(Some(root.clone()), cx);
+            let id = view.active_layer.unwrap();
+            // The active layer came from this server: a download merges.
+            view.note_layer_origin(
+                id,
+                LayerOrigin {
+                    api_server: Some(settings_store::api_base_url()),
+                    source_path: None,
+                },
+            );
+            view.apply_download_off_thread(overlapping_download(), cx);
+            id
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |view, _window, cx| {
+            assert_eq!(view.layer_manager.layers().len(), 1, "merged");
+            // Now say it came from OpenHistoricalMap: the next download (from
+            // OpenStreetMap) gets a layer of its own.
+            view.note_layer_origin(
+                first,
+                LayerOrigin {
+                    api_server: Some(settings_store::OHM_API_URL.to_string()),
+                    source_path: None,
+                },
+            );
+            view.apply_download_off_thread(overlapping_download(), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |view, _window, _cx| {
+            let layers = view.layer_manager.layers();
+            assert_eq!(layers.len(), 2, "a second layer");
+            let new = view.active_layer.unwrap();
+            assert_ne!(new, first);
+            let name = view.layer_manager.find_layer(new).unwrap().name();
+            assert_eq!(name, "OSM data");
+        })
+        .unwrap();
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[gpui::test]

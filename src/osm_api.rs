@@ -37,6 +37,9 @@ impl std::fmt::Display for OsmApiError {
             OsmApiError::Http { status: 509, .. } => {
                 write!(f, "{}", tr!("error.api.rate_limited"))
             }
+            OsmApiError::Http { status: 403, .. } => {
+                write!(f, "{}", tr!("error.api.forbidden"))
+            }
             OsmApiError::Http { status, body } => {
                 let first_line = body.lines().next().unwrap_or("");
                 write!(

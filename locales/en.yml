@@ -375,6 +375,14 @@ panel:
     title: "Map Features"
     show_all: "Show all"
     add: "Add filter…"
+    # The date range row: features dated with start_date / end_date (as on
+    # OpenHistoricalMap) are shown only if they may have existed during it.
+    dates:
+      title: "Dates"
+      all: "All dates"
+      # `%{date}` is a date as the user typed it, e.g. 1850 or 1850-06.
+      from: "from %{date}"
+      until: "until %{date}"
     restore_built_in: "Restore built-in filters"
     # Tag after a built-in filter whose selectors the user changed.
     edited: "edited"
@@ -1507,6 +1515,17 @@ dialog:
       name_empty: "Name is required."
       name_taken: "There is already a filter with that name."
       selector: "Selector problem: %{message}"
+  # Map Features > Dates: the range of dates to show dated features from.
+  date_range:
+    title: "Show Features by Date"
+    from: "From"
+    to: "To"
+    help: "Features with start_date or end_date (or their :edtf forms) show only if they may have existed at some time in this range; undated features always show. Use a year, year-month or full date (1850, 1850-06, 1850-06-30); leave a field empty for no limit, or both to show every date."
+    confirm: "Apply"
+    error:
+      from: "“From” is not a date. Use a year, year-month or full date, such as 1850 or 1850-06-30."
+      to: "“To” is not a date. Use a year, year-month or full date, such as 1900 or 1900-12."
+      reversed: "“From” must not be after “To”."
   # Adds a vector-tile overlay from a PMTiles archive. "PMTiles" and "MVT" are
   # format names.
   pmtiles:
@@ -1725,6 +1744,9 @@ error:
     area_too_large: "Area too large for OSM API (zoom in and try again)"
     rejected: "OSM API rejected request (400) — try a smaller area"
     rate_limited: "OSM API rate-limited (509) — try again later"
+    # 403 on a read. OpenHistoricalMap refuses every download made without
+    # signing in.
+    forbidden: "The server refused the request (403). Some servers, such as OpenHistoricalMap, only allow downloads while signed in: sign in under Settings > Account and try again."
     http: "OSM API error %{status}: %{detail}"
     parse: "Failed to parse OSM response: %{detail}"
     # The diff upload got no usable answer, so the server may have applied it.

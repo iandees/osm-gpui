@@ -12,6 +12,7 @@
 //! The set is shared by every OSM layer (see `LayerManager`), which works
 //! out its features' hidden flags whenever the set changes.
 
+use crate::edtf::DateRange;
 use crate::style::mapcss::{FeatureMatcher, ParseError};
 use crate::tags::Tags;
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,10 @@ pub struct FilterSettings {
     pub removed: Vec<String>,
     /// Built-in filters whose selectors the user changed: key -> selectors.
     pub overrides: std::collections::BTreeMap<String, String>,
+    /// The date range to show dated features from, as typed (see
+    /// [`crate::edtf::DateRange::parse`]); both empty for no date filter.
+    pub date_from: String,
+    pub date_to: String,
 }
 
 /// The shipped selectors of the built-in filter `key`.
@@ -183,6 +188,13 @@ impl FilterSettings {
         self.removed.clear();
         self.overrides.clear();
     }
+
+    /// Show dated features only from the range `from`..`to` (either may be
+    /// empty); both empty turns the date filter off.
+    pub fn set_date_range(&mut self, from: &str, to: &str) {
+        self.date_from = from.trim().to_string();
+        self.date_to = to.trim().to_string();
+    }
 }
 
 /// Selector text with its whitespace collapsed, for comparing.
@@ -230,6 +242,9 @@ pub struct FeatureFilterSet {
     /// then built-in ones the user edited (an edit is a deliberate choice,
     /// so it wins over the shipped filters), then the rest.
     match_order: Vec<usize>,
+    /// Dated features outside this range are hidden too, whatever their
+    /// filter (see [`crate::edtf`]).
+    date_range: Option<DateRange>,
 }
 
 impl Default for FeatureFilterSet {
@@ -306,10 +321,32 @@ impl FeatureFilterSet {
             (FilterOrigin::BuiltIn, true) => 1,
             (FilterOrigin::BuiltIn, false) => 2,
         });
+        // A range that no longer reads (settings edited by hand) filters
+        // nothing rather than everything.
+        let date_range = DateRange::parse(&settings.date_from, &settings.date_to)
+            .ok()
+            .flatten();
         Self {
             filters,
             match_order,
+            date_range,
         }
+    }
+
+    /// The date range dated features are shown from, if any.
+    pub fn date_range(&self) -> Option<&DateRange> {
+        self.date_range.as_ref()
+    }
+
+    /// Whether the date range hides a feature tagged `tags`.
+    pub fn outside_dates(&self, tags: &Tags) -> bool {
+        self.date_range.as_ref().is_some_and(|r| !r.admits(tags))
+    }
+
+    /// Whether anything at all may be hidden: a hidden filter or a date
+    /// range.
+    pub fn hides_anything(&self) -> bool {
+        self.any_hidden() || self.date_range.is_some()
     }
 
     pub fn filters(&self) -> &[FeatureFilter] {

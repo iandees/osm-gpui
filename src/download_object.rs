@@ -138,14 +138,9 @@ impl MapViewer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // Reading objects is public: like a map download, it
-                    // never waits on the keychain and goes out anonymously
-                    // without a token already in memory.
-                    let token = auth::fresh_token_if_loaded(
-                        http.as_ref(),
-                        &auth::oauth_base_for(&base_url),
-                    )
-                    .map(|t| t.access_token);
+                    // Reading objects is public: like a map download (see
+                    // `auth::read_token`).
+                    let token = auth::read_token(http.as_ref(), &base_url);
                     object_download::fetch_all(
                         http.as_ref(),
                         &base_url,
