@@ -765,12 +765,40 @@ impl MapViewer {
                                         .set(crate::side_panel::SidePanelSection::Features, true);
                                     Ok(())
                                 }
+                                "close" => {
+                                    self.side_panel_open
+                                        .set(crate::side_panel::SidePanelSection::Features, false);
+                                    Ok(())
+                                }
                                 "show_all" => {
                                     self.show_all_features(cx);
                                     Ok(())
                                 }
                                 "restore" => {
                                     self.restore_built_in_feature_filters(cx);
+                                    Ok(())
+                                }
+                                // `dates` opens the date range dialog;
+                                // `dates:1850..1900` (either end may be
+                                // empty) sets the range, `dates:` clears it.
+                                "dates" => {
+                                    self.open_date_range_dialog(window, cx);
+                                    Ok(())
+                                }
+                                // Settings > Editing > "Filter features by date".
+                                "dates_on" | "dates_off" => {
+                                    let on = arg == "dates_on";
+                                    settings_store::update(true, |s| {
+                                        s.feature_filters.dates_enabled = on
+                                    });
+                                    self.sync_date_filter_setting(cx);
+                                    Ok(())
+                                }
+                                _ if arg.starts_with("dates:") => {
+                                    let range = &arg["dates:".len()..];
+                                    let (from, to) =
+                                        range.split_once("..").unwrap_or((range, range));
+                                    self.set_feature_date_range(from, to, cx);
                                     Ok(())
                                 }
                                 _ if arg.starts_with("edit:") => {

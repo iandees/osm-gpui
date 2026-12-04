@@ -586,6 +586,26 @@ pub fn is_ohm_server(url: &str) -> bool {
         || Some(host.as_str()) == url_host(OHM_API_URL).strip_prefix("www.")
 }
 
+/// Whether the API at `url` refuses anonymous reads, so downloads need the
+/// user's sign-in. OpenHistoricalMap's API sits behind a firewall that answers
+/// every request without an `Authorization` header with 403.
+pub fn reads_need_sign_in(url: &str) -> bool {
+    is_ohm_server(url)
+}
+
+/// The name for a layer of data downloaded from the API at `url`: says whose
+/// data it is, so OpenHistoricalMap or OpenGeofiction data is not taken for
+/// OpenStreetMap's.
+pub fn download_layer_name(url: &str) -> &'static str {
+    if is_ohm_server(url) {
+        "OHM data"
+    } else if is_ogf_server(url) {
+        "OGF data"
+    } else {
+        "OSM data"
+    }
+}
+
 /// The host to show in the status bar and window title when the active server is
 /// not the production one; `None` for the production server.
 pub fn non_primary_host_label(url: &str) -> Option<String> {
@@ -890,6 +910,9 @@ mod tests {
                 overrides: [("rail".to_string(), "way[railway=rail]".to_string())]
                     .into_iter()
                     .collect(),
+                dates_enabled: true,
+                date_from: "1850".into(),
+                date_to: "1900-06".into(),
             },
         };
         save_to(&path, &settings).unwrap();

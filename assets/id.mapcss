@@ -23,6 +23,10 @@ way[highway=tertiary], way[highway=tertiary_link]   { color: #fff9b3; width: 3; 
 way[highway=residential], way[highway=unclassified] { color: #ffffff; width: 2.5; }
 way[highway=living_street]   { color: #ededed; width: 2; }
 way[highway=service]         { color: #ffffff; width: 1.5; }
+/* Race tracks: pink, as on OSM Carto, so they don't read as white minor roads. */
+way[highway=raceway]         { color: #ff8fc7; width: 3;   casing-color: #a3456f; }
+way|z16-[highway=raceway]    { width: 5; }
+way|z18-[highway=raceway]    { width: 8; }
 
 way|z16-[highway=motorway], way|z16-[highway=motorway_link],
 way|z16-[highway=trunk], way|z16-[highway=trunk_link]         { width: 6.5; }

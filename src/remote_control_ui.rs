@@ -235,7 +235,7 @@ impl Source {
                 .and_then(|s| s.to_str())
                 .map(|s| s.strip_suffix(".osm").unwrap_or(s).to_string())
                 .unwrap_or_else(|| "OSM".to_string()),
-            Source::Data(_) => crate::DOWNLOAD_LAYER_NAME.to_string(),
+            Source::Data(_) => crate::download_layer_name().to_string(),
         }
     }
 }
@@ -414,7 +414,7 @@ impl MapViewer {
         match &self.remote_pending.as_ref()?.layer {
             LayerTarget::New(name) => Some(
                 name.clone()
-                    .unwrap_or_else(|| crate::DOWNLOAD_LAYER_NAME.to_string()),
+                    .unwrap_or_else(|| crate::download_layer_name().to_string()),
             ),
             LayerTarget::Active => None,
         }
@@ -470,11 +470,7 @@ impl MapViewer {
             let (current_result, historic_results) = cx
                 .background_executor()
                 .spawn(async move {
-                    let token = auth::fresh_token_if_loaded(
-                        http.as_ref(),
-                        &auth::oauth_base_for(&base_url),
-                    )
-                    .map(|t| t.access_token);
+                    let token = auth::read_token(http.as_ref(), &base_url);
                     let current_result = (!current.is_empty()).then(|| {
                         fetch_objects(
                             http.as_ref(),
@@ -745,7 +741,7 @@ impl MapViewer {
         if let Some(layer_id) = usable {
             return layer_id;
         }
-        let name = self.layer_manager.unique_name(crate::DOWNLOAD_LAYER_NAME);
+        let name = self.layer_manager.unique_name(crate::download_layer_name());
         let layer_id = self.layer_manager.alloc_id();
         let layer = OsmLayer::new_with_data_styled(
             layer_id,

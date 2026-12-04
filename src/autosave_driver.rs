@@ -156,11 +156,24 @@ pub(crate) fn now_unix() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn same_server(a: &str, b: &str) -> bool {
+pub(crate) fn same_server(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
 }
 
 impl MapViewer {
+    /// Whether layer `id` is known to hold data downloaded from another API
+    /// server than `api_base_url` (say OpenStreetMap's, while OpenHistoricalMap
+    /// is in use). Their data must not be mixed: ids clash, and one's data
+    /// would be uploaded to the other. Unknown (autosave off, or a file) is
+    /// not "other".
+    pub(crate) fn layer_from_other_server(&self, id: LayerId, api_base_url: &str) -> bool {
+        self.autosave
+            .as_ref()
+            .and_then(|s| s.origins.get(&id))
+            .and_then(|o| o.api_server.as_deref())
+            .is_some_and(|from| !same_server(from, api_base_url))
+    }
+
     /// Turn autosave on for this run, rooted at `root` (`None`: off). Looks
     /// for what a crashed run left behind, in the background, and starts
     /// the timer.

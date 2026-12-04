@@ -238,13 +238,8 @@ impl MapViewer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // Never wait on the system keychain: use a token only if it
-                    // is already in memory.
-                    let token = auth::fresh_token_if_loaded(
-                        http.as_ref(),
-                        &auth::oauth_base_for(&base_url),
-                    )
-                    .map(|t| t.access_token);
+                    // Like a map download (see `auth::read_token`).
+                    let token = auth::read_token(http.as_ref(), &base_url);
                     notes::fetch_notes_with(http.as_ref(), &base_url, &cells, token.as_deref())
                 })
                 .await;

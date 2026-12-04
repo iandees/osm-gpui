@@ -290,3 +290,97 @@ fn a_turn_restriction_marker_is_hidden_only_with_all_its_ways() {
     layer.set_feature_filters(hiding(&["traffic_roads", "paths"]));
     assert!(hidden(&layer));
 }
+
+fn dated(from: &str, to: &str) -> Arc<FeatureFilterSet> {
+    let mut s = crate::feature_filters::FilterSettings {
+        dates_enabled: true,
+        ..Default::default()
+    };
+    s.set_date_range(from, to);
+    Arc::new(FeatureFilterSet::from_settings(&s))
+}
+
+/// `town()` with the road built in 1900 and the cafe open 1850 to about 1870.
+fn dated_town() -> OsmLayer {
+    let mut data = (*town().get_osm_data().unwrap()).clone();
+    data.ways
+        .get_mut(&WayId(20))
+        .unwrap()
+        .tags
+        .insert("start_date", "1900");
+    let cafe = &mut data.nodes.get_mut(&NodeId(6)).unwrap().tags;
+    cafe.insert("start_date", "1850");
+    cafe.insert("end_date:edtf", "1870~");
+    OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data))
+}
+
+#[test]
+fn a_date_range_hides_dated_features_from_other_times() {
+    let mut layer = dated_town();
+    layer.set_feature_filters(dated("1880", "1890"));
+    // The road was not built yet; its own end vertex goes with it, the
+    // corner it shares with the undated building stays.
+    assert!(layer.is_way_hidden(WayId(20)));
+    assert!(layer.is_node_hidden(NodeId(5)));
+    assert!(!layer.is_node_hidden(NodeId(1)));
+    // The cafe had closed; the undated building is always shown.
+    assert!(layer.is_node_hidden(NodeId(6)));
+    assert!(!layer.is_way_hidden(WayId(10)));
+    assert_eq!(layer.hidden_feature_count(), 2);
+
+    layer.set_feature_filters(dated("1860", ""));
+    assert!(!layer.is_way_hidden(WayId(20)));
+    assert!(!layer.is_node_hidden(NodeId(6)));
+    assert_eq!(layer.hidden_feature_count(), 0);
+
+    layer.set_feature_filters(dated("", "1855"));
+    assert!(layer.is_way_hidden(WayId(20)));
+    assert!(!layer.is_node_hidden(NodeId(6)));
+}
+
+#[test]
+fn undated_members_follow_their_boundary_relations_dates() {
+    let nodes = vec![
+        node(1, -D, -D, Tags::new()),
+        node(2, -D, D, Tags::new()),
+        node(3, D, D, Tags::new()),
+        node(4, D, -D, Tags::new()),
+    ];
+    let ring = OsmWay {
+        id: WayId(10),
+        nodes: [1, 2, 3, 4, 1].into_iter().map(NodeId).collect(),
+        version: 1,
+        tags: tags(&[("boundary", "administrative")]),
+    };
+    let mut data = (*data_with(nodes, vec![ring])).clone();
+    let boundary = |id: i64, from: &str, to: &str| OsmRelation {
+        id: RelationId(id),
+        members: vec![OsmMember {
+            member_type: MemberType::Way,
+            reference: 10,
+            role: "outer".into(),
+        }],
+        version: 1,
+        tags: tags(&[
+            ("type", "boundary"),
+            ("boundary", "administrative"),
+            ("start_date", from),
+            ("end_date", to),
+        ]),
+    };
+    data.relations.push(boundary(50, "1800", "1850"));
+    data.relations.push(boundary(51, "1850", "1900"));
+    let mut layer = OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data));
+
+    // Only the first boundary existed: the shared way stays for it.
+    layer.set_feature_filters(dated("1820", "1830"));
+    assert!(!layer.is_relation_hidden(RelationId(50)));
+    assert!(layer.is_relation_hidden(RelationId(51)));
+    assert!(!layer.is_way_hidden(WayId(10)));
+
+    // Neither existed: the way goes too.
+    layer.set_feature_filters(dated("1950", "1960"));
+    assert!(layer.is_relation_hidden(RelationId(50)));
+    assert!(layer.is_relation_hidden(RelationId(51)));
+    assert!(layer.is_way_hidden(WayId(10)));
+}

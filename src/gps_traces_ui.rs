@@ -203,11 +203,7 @@ impl MapViewer {
                 let body = cx
                     .background_executor()
                     .spawn(async move {
-                        let token = auth::fresh_token_if_loaded(
-                            http.as_ref(),
-                            &auth::oauth_base_for(&base),
-                        )
-                        .map(|t| t.access_token);
+                        let token = auth::read_token(http.as_ref(), &base);
                         gps_traces::fetch_page_with(
                             http.as_ref(),
                             &base,

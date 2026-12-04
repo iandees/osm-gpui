@@ -2,7 +2,7 @@
 
 This guide walks through a typical editing session: sign in, download data, edit it, check it, and upload it. For installing the app see the [README](../README.md).
 
-osm-gpui can upload to the live OpenStreetMap database. Read the [OSM editing guidelines](https://wiki.openstreetmap.org/wiki/Editing) first if you are new, and consider practising on the OSM dev server (see [Sign in](#1-sign-in)).
+osm-gpui can upload to the live OpenStreetMap database. Read the [OSM editing guidelines](https://wiki.openstreetmap.org/wiki/Editing) first if you are new, and consider practising on the OSM dev server (see [Other servers](#10-other-servers)).
 
 ## Contents
 
@@ -15,13 +15,14 @@ osm-gpui can upload to the live OpenStreetMap database. Read the [OSM editing gu
 7. [Upload](#7-upload)
 8. [GPS traces, GPX and GeoJSON](#8-gps-traces-gpx-and-geojson)
 9. [Shortcuts, undo and saving](#9-shortcuts-undo-and-saving)
+10. [Other servers](#10-other-servers)
 
 ## 1. Sign in
 
 You only need to sign in to upload (and to work with notes). Everything else, including downloading and editing, works without an account.
 
 1. Open **Settings** (`⌘,` on macOS, or the Settings item in the app or Edit menu) and go to **Account**.
-2. Pick the **Server**: Primary (`api.openstreetmap.org`), Dev / testing (`master.apis.dev.openstreetmap.org`), OpenGeofiction (`opengeofiction.net`), OpenHistoricalMap (`www.openhistoricalmap.org`), or Custom. The dev server is a safe place to practise; it needs its own account. [OpenGeofiction](https://opengeofiction.net) is a shared fictional world mapped with the OSM software, with its own accounts and data: never copy OpenStreetMap data into it, or the reverse. On OpenGeofiction the map starts with its own OpenGeofiction Carto, and the **Imagery** menu lists its Carto, Topo and CyclOGF maps. [OpenHistoricalMap](https://www.openhistoricalmap.org) maps the world's history with the OSM software, with its own accounts and data; don't copy OpenStreetMap data into it. It publishes no raster map tiles, so OpenStreetMap Carto stays the default background there.
+2. Pick the **Server**: Primary (`api.openstreetmap.org`, the live OpenStreetMap), Dev / testing, OpenGeofiction, OpenHistoricalMap, or Custom. See [Other servers](#10-other-servers) for what each one is and how the app behaves on it.
 3. Click **Sign in with OpenStreetMap**. Your browser opens; approve the request there. The app shows "Logged in as *name*" when it is done.
 
 Your login is kept in the system keychain, so you stay signed in between runs. The first time, the OS may ask whether the app may use the keychain. **Sign out** is in the same place.
@@ -282,3 +283,35 @@ If a file can't be read, a message appears in the status bar and any other files
 - The app warns on quit if you have unsaved changes. If it was closed abnormally, it offers to restore your work when next started.
 - **Settings > Language** switches between English and German. For one run only, start with `--language de`.
 - **Updates:** the app looks for a newer release once at startup and says so in the status bar (turn that off in **Settings > Appearance > Updates**). **Check for Updates…** (the app menu on macOS, **Help** elsewhere) shows the answer and offers **Install and Restart**: it downloads the release, checks its SHA-256 against the release's `SHA256SUMS`, replaces the installed app and restarts. Installing is refused while any layer has unsaved edits, and when the install location is not writable (a system package, an app owned by root); download the release by hand then.
+
+## 10. Other servers
+
+osm-gpui edits OpenStreetMap by default, but it works with any server that runs the OSM software. Choose one under **Settings > Account > Server**. To use another server for one run only, start the app with `--api-server`, followed by `primary`, `dev`, `ogf`, `ohm` or a server address. The setting applies to downloads, uploads, notes, traces and sign-in.
+
+Each server has its own accounts and its own data. You sign in to each one separately, and the app remembers each login. Never copy data from one server into another: object ids clash, and the licences and purposes differ. Off the primary server, the status bar and window title show the server's address, so you can always see where your edits will go. The app also helps keep data apart:
+
+- A download never merges into a layer that was downloaded from a different server; it gets a layer of its own instead.
+- Downloaded layers are named after their server: "OSM data", "OGF data" or "OHM data".
+- When the app offers to restore autosaved work that came from a different server than the one now in use, it says so.
+
+### Dev / testing
+
+`master.apis.dev.openstreetmap.org` is OpenStreetMap's test server. It's a safe place to practise editing and uploading: nothing you do there reaches the real map. It needs its own account, created on that site.
+
+### OpenGeofiction
+
+[OpenGeofiction](https://opengeofiction.net) (`opengeofiction.net`) is a shared fictional world, mapped with the OSM software. On OpenGeofiction the map starts with its own OpenGeofiction Carto, and the **Imagery** menu lists its Carto, Topo and CyclOGF maps.
+
+### OpenHistoricalMap
+
+[OpenHistoricalMap](https://www.openhistoricalmap.org) (`www.openhistoricalmap.org`) maps the world's history with the OSM software. Its data is released under CC0, so OpenStreetMap data must not be copied into it.
+
+- **Sign in before downloading.** OpenHistoricalMap only answers downloads from signed-in users. A download made while signed out fails with a message saying so.
+- **Background:** it publishes no raster map tiles, so OpenStreetMap Carto stays the default background.
+- **Dates:** OpenHistoricalMap features carry the dates they existed. `start_date` and `end_date` hold plain dates (`1850`, `1850-06`, `1850-06-30`). `start_date:edtf` and `end_date:edtf` hold [EDTF](https://www.loc.gov/standards/datetime/) dates, which can say that a date is uncertain (`1850?`), approximate (`~1850`), partly unknown (`18XX`) or a range (`1850/1860`).
+- **Seeing one period:** turn on **Settings > Editing > Filter features by date**. A **Dates** row then appears at the top of the **Map Features** panel. Click it and enter a range, such as 1880 to 1890, or leave one end empty for no limit. Dated features are shown only if they might have existed during that range. An uncertain date counts as its widest span, so a feature is hidden only when it certainly didn't exist then. Features with no dates are always shown. Click **×** on the row to show every date again.
+- **Editing dates:** the fields pane has date fields for **Start Date** and **End Date**, and for their EDTF forms, **Start Date (EDTF)** and **End Date (EDTF)**. Each has a calendar button, which opens at the first day the current value could mean (`181X` opens at January 1810). You can also type an EDTF value directly.
+
+### Custom
+
+Enter the address of any other server that runs the OSM software, such as one you host yourself. To sign in there, register an OAuth 2 application on that server, and leave **Confidential application?** unchecked. The app signs in through your browser, and the answer comes back to `http://127.0.0.1:<port>/callback` on a random port, so the application's redirect URI must allow that. Then enter the application's client ID under **Settings > Account > OAuth Client ID**.

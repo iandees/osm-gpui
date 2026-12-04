@@ -14,6 +14,7 @@ use osm_gpui::feature_filters::{
 };
 use osm_gpui::layers::MapLayer as _;
 use osm_gpui::settings_store;
+use osm_gpui::ui::date_range_dialog::{DateRangeDialog, DialogEvent as DateRangeEvent};
 use osm_gpui::ui::feature_filter_dialog::{DialogEvent, DialogMode, FeatureFilterDialog};
 use osm_gpui::ui::style::{muted_text_size, panel_row};
 use osm_gpui::{i18n, tr, tr_count};
@@ -106,6 +107,20 @@ fn row_menu(
     )
 }
 
+/// The saved date range as the panel shows it ("1850 – 1900", "from 1850",
+/// "until 1900"); `None` when there is none.
+fn date_range_label() -> Option<String> {
+    let s = settings_store::snapshot().feature_filters;
+    let (from, to) = (s.date_from.trim(), s.date_to.trim());
+    match (from.is_empty(), to.is_empty()) {
+        (true, true) => None,
+        (false, false) if from == to => Some(from.to_string()),
+        (false, false) => Some(format!("{from} – {to}")),
+        (false, true) => Some(tr!("panel.features.dates.from", date = from).to_string()),
+        (true, false) => Some(tr!("panel.features.dates.until", date = to).to_string()),
+    }
+}
+
 /// A filter's name as the panel shows it.
 fn display_name(filter: &osm_gpui::feature_filters::FeatureFilter) -> String {
     match filter.origin {
@@ -125,6 +140,24 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         settings_store::update(true, |s| f(&mut s.feature_filters));
+        self.apply_feature_filters(cx);
+    }
+
+    /// The date filter was turned on or off in Settings (which writes the
+    /// store directly): use the filters it now implies. Cheap when nothing
+    /// changed; called every frame.
+    pub(crate) fn sync_date_filter_setting(&mut self, cx: &mut Context<Self>) {
+        let wanted = settings_store::snapshot()
+            .feature_filters
+            .active_date_range();
+        if self.layer_manager.feature_filters().date_range().copied() != wanted {
+            self.apply_feature_filters(cx);
+        }
+    }
+
+    /// Use the filters the settings ask for everywhere. A selected feature
+    /// they now hide is deselected.
+    fn apply_feature_filters(&mut self, cx: &mut Context<Self>) {
         self.layer_manager
             .set_feature_filters(filters_from_settings());
         let layers = &self.layer_manager;
@@ -330,6 +363,34 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// Show dated features only from `from` to `to` (both empty: all dates).
+    pub(crate) fn set_feature_date_range(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        self.update_feature_filters(|s| s.set_date_range(from, to), cx);
+    }
+
+    /// Open the dialog that sets the date range.
+    pub(crate) fn open_date_range_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialogs.date_range_dialog.is_some() {
+            return;
+        }
+        let saved = settings_store::snapshot().feature_filters;
+        let dialog =
+            cx.new(|cx| DateRangeDialog::new(&saved.date_from, &saved.date_to, window, cx));
+        cx.subscribe(&dialog, |this, _entity, event: &DateRangeEvent, cx| {
+            this.dialogs.date_range_dialog = None;
+            match event {
+                DateRangeEvent::Cancelled => cx.notify(),
+                DateRangeEvent::Submitted { from, to } => {
+                    let (from, to) = (from.clone(), to.clone());
+                    this.set_feature_date_range(&from, &to, cx);
+                }
+            }
+        })
+        .detach();
+        self.dialogs.date_range_dialog = Some(dialog);
+        cx.notify();
+    }
+
     /// How many features the filters hide, across the data layers.
     pub(crate) fn hidden_feature_total(&self) -> usize {
         self.layer_manager
@@ -344,14 +405,14 @@ impl MapViewer {
     /// The collapsed Map Features header's note: how many kinds of feature
     /// are hidden.
     pub(crate) fn feature_filters_summary(&self) -> Option<String> {
-        let n = self
-            .layer_manager
-            .feature_filters()
-            .filters()
-            .iter()
-            .filter(|f| f.hidden)
-            .count();
-        (n > 0).then(|| tr_count!("panel.features.hidden_kinds", n).to_string())
+        let set = self.layer_manager.feature_filters();
+        let n = set.filters().iter().filter(|f| f.hidden).count();
+        let kinds = (n > 0).then(|| tr_count!("panel.features.hidden_kinds", n).to_string());
+        let dates = set.date_range().and_then(|_| date_range_label());
+        match (kinds, dates) {
+            (Some(k), Some(d)) => Some(format!("{d} · {k}")),
+            (k, d) => d.or(k),
+        }
     }
 
     /// The Map Features section: one row per filter (eye toggle, name, how
@@ -448,6 +509,66 @@ impl MapViewer {
                 )
                 .context_menu(move |menu, _, _| row_menu(menu, &menu_filter))
         });
+        // The date range (when turned on in Settings): click to choose, × to
+        // show every date again.
+        let dates_enabled = settings_store::snapshot().feature_filters.dates_enabled;
+        let date_label = set.date_range().and_then(|_| date_range_label());
+        let date_active = date_label.is_some();
+        let date_row = panel_row("feature-filter-dates")
+            .gap_2()
+            .cursor_pointer()
+            .hover(|d| d.bg(cx.theme().accent))
+            .child(
+                div().flex_shrink_0().child(
+                    Icon::new(IconName::Calendar)
+                        .small()
+                        .text_color(if date_active { foreground } else { muted }),
+                ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(foreground)
+                    .child(tr!("panel.features.dates.title")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_right()
+                    .text_size(muted_text_size())
+                    .text_color(if date_active { foreground } else { muted })
+                    .child(
+                        date_label
+                            .clone()
+                            .unwrap_or_else(|| tr!("panel.features.dates.all").to_string()),
+                    ),
+            )
+            .children(date_active.then(|| {
+                div()
+                    .id("feature-filter-dates-clear")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .child(Icon::new(IconName::Close).xsmall().text_color(muted))
+                    .hover(move |d| d.text_color(danger))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.set_feature_date_range("", "", cx);
+                        }),
+                    )
+            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev: &MouseDownEvent, window, cx| {
+                    this.open_date_range_dialog(window, cx)
+                }),
+            );
+
         let built_ins_changed = settings_store::snapshot()
             .feature_filters
             .built_ins_changed();
@@ -497,6 +618,7 @@ impl MapViewer {
             .flex()
             .flex_col()
             .gap_0p5()
+            .when(dates_enabled, |d| d.child(date_row))
             .children(rows)
             .child(footer)
             .children(built_ins_changed.then(|| {

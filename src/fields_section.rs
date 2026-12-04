@@ -278,8 +278,16 @@ impl MapViewer {
                 state
             }
         };
-        // Show the field's current value as the selected day.
-        if let Ok(date) = chrono::NaiveDate::parse_from_str(current.trim(), "%Y-%m-%d") {
+        // Show the field's current value as the selected day: a full date as
+        // is, a partial or EDTF one (`1850`, `1850-06`, `1850~`, `1850/1860`)
+        // at the first day it may mean.
+        let date = chrono::NaiveDate::parse_from_str(current.trim(), "%Y-%m-%d")
+            .ok()
+            .or_else(|| {
+                let (y, m, d) = osm_gpui::edtf::earliest_civil_date(current)?;
+                chrono::NaiveDate::from_ymd_opt(i32::try_from(y).ok()?, m, d)
+            });
+        if let Some(date) = date {
             if calendar.read(cx).date() != Date::Single(Some(date)) {
                 calendar.update(cx, |state, cx| state.set_date(date, window, cx));
             }

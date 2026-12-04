@@ -24,12 +24,36 @@ const FIELDS_JSON: &str = include_str!("../assets/presets/fields.json");
 
 static FIELD_INDEX: OnceLock<FieldIndex> = OnceLock::new();
 
-/// The vendored field index, parsed once on first access.
+/// The vendored field index, with the app's own fields added (see
+/// [`FieldIndex::with_app_fields`]), parsed once on first access.
 pub fn field_index() -> &'static FieldIndex {
     FIELD_INDEX.get_or_init(|| {
-        FieldIndex::from_json(FIELDS_JSON).expect("vendored assets/presets/fields.json must parse")
+        FieldIndex::from_json(FIELDS_JSON)
+            .expect("vendored assets/presets/fields.json must parse")
+            .with_app_fields()
     })
 }
+
+/// Fields the iD schema lacks, added after `start_date`: the end date and
+/// the EDTF forms of both dates, which OpenHistoricalMap uses for uncertain,
+/// partial or ranged dates (see `crate::edtf`). They are date fields, so they
+/// get the calendar picker; a typed EDTF value (`1850~`, `18XX`,
+/// `1850/1860`) is kept as text. `(id, key, label, placeholder)`.
+const APP_DATE_FIELDS: &[(&str, &str, &str, &str)] = &[
+    ("end_date", "end_date", "End Date", "YYYY-MM-DD"),
+    (
+        "start_date/edtf",
+        "start_date:edtf",
+        "Start Date (EDTF)",
+        "1850~, 18XX, 1850/1860",
+    ),
+    (
+        "end_date/edtf",
+        "end_date:edtf",
+        "End Date (EDTF)",
+        "1900?, 19XX, 1899/1901",
+    ),
+];
 
 /// A field's type as the schema names it. `Other` is any type this version of
 /// the app does not know; it is edited as plain text.
@@ -430,6 +454,41 @@ impl FieldIndex {
             order,
             universal,
         })
+    }
+
+    /// Add [`APP_DATE_FIELDS`] as universal date fields right after
+    /// `start_date` (at the end if there is none), skipping any the schema
+    /// already has.
+    pub fn with_app_fields(mut self) -> Self {
+        let after = |list: &[String]| {
+            list.iter()
+                .position(|id| id == "start_date")
+                .map_or(list.len(), |i| i + 1)
+        };
+        let (mut at_order, mut at_universal) = (after(&self.order), after(&self.universal));
+        for &(id, key, label, placeholder) in APP_DATE_FIELDS {
+            if self.fields.contains_key(id) {
+                continue;
+            }
+            self.fields.insert(
+                id.to_string(),
+                Field {
+                    id: id.to_string(),
+                    key: key.to_string(),
+                    field_type: FieldType::Date,
+                    label: label.to_string(),
+                    placeholder: Some(placeholder.to_string()),
+                    universal: true,
+                    strings_id: id.to_string(),
+                    ..Default::default()
+                },
+            );
+            self.order.insert(at_order, id.to_string());
+            self.universal.insert(at_universal, id.to_string());
+            at_order += 1;
+            at_universal += 1;
+        }
+        self
     }
 
     pub fn get(&self, id: &str) -> Option<&Field> {
@@ -1384,6 +1443,51 @@ mod tests {
             ],
             "presets with no fields (out of {total}): the schema's own, expected"
         );
+    }
+
+    #[test]
+    fn edtf_and_end_dates_are_date_fields_after_start_date() {
+        let index = field_index();
+        for (id, key) in [
+            ("end_date", "end_date"),
+            ("start_date/edtf", "start_date:edtf"),
+            ("end_date/edtf", "end_date:edtf"),
+        ] {
+            let f = index.get(id).unwrap_or_else(|| panic!("{id}"));
+            assert_eq!(f.key, key);
+            assert_eq!(f.field_type, FieldType::Date, "{id} gets the calendar");
+            assert!(f.universal);
+        }
+        let universal: Vec<&str> = index.universal().map(|f| f.id.as_str()).collect();
+        let at = universal.iter().position(|id| *id == "start_date").unwrap();
+        assert_eq!(
+            &universal[at..at + 4],
+            ["start_date", "end_date", "start_date/edtf", "end_date/edtf"]
+        );
+
+        // Shown when the feature has them, offered otherwise.
+        let r = resolve(
+            &[
+                ("highway", "residential"),
+                ("start_date:edtf", "1850~"),
+                ("end_date:edtf", "19XX"),
+            ],
+            Geometry::Line,
+        );
+        assert!(
+            r.shown.contains(&"start_date/edtf".to_string()),
+            "{:?}",
+            r.shown
+        );
+        assert!(r.shown.contains(&"end_date/edtf".to_string()));
+        assert!(r.addable.contains(&"end_date".to_string()));
+
+        // Adding them twice is harmless.
+        let again = FieldIndex::from_json(FIELDS_JSON)
+            .unwrap()
+            .with_app_fields()
+            .with_app_fields();
+        assert_eq!(again.len(), index.len());
     }
 
     #[test]

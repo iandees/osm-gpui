@@ -357,6 +357,11 @@ panel:
     title: "Kartenobjekte"
     show_all: "Alle zeigen"
     add: "Filter hinzufügen…"
+    dates:
+      title: "Zeitraum"
+      all: "Alle Daten"
+      from: "ab %{date}"
+      until: "bis %{date}"
     restore_built_in: "Eingebaute Filter wiederherstellen"
     edited: "geändert"
     menu:
@@ -620,6 +625,9 @@ settings:
     auto_fetch_group: "Herunterladen"
     auto_fetch: "Daten automatisch herunterladen"
     auto_fetch_description: "Den sichtbaren Bereich in die aktuelle Ebene laden, wenn die Karte ab Zoomstufe 16 stillsteht. Ihre Änderungen bleiben erhalten."
+    date_filter_group: "Zeitraum"
+    date_filter: "Objekte nach Datum filtern"
+    date_filter_description: "Fügt den Kartenobjekten eine Zeile „Zeitraum“ hinzu, die Objekte mit start_date oder end_date nur zeigt, wenn sie in einem gewählten Zeitraum existiert haben können. Für historisches Kartieren, etwa auf OpenHistoricalMap."
     remote_control_group: "Fernsteuerung"
     remote_control: "JOSM-Fernsteuerungsanfragen annehmen"
     remote_control_description: "Links „In JOSM bearbeiten“ von openstreetmap.org, MapRoulette, Osmose und ähnlichen Seiten hier öffnen. Lauscht auf dem lokalen Port 8111; läuft JOSM, behält es den Port."
@@ -1448,6 +1456,16 @@ dialog:
       name_empty: "Ein Name ist erforderlich."
       name_taken: "Es gibt schon einen Filter mit diesem Namen."
       selector: "Problem im Selektor: %{message}"
+  date_range:
+    title: "Objekte nach Datum zeigen"
+    from: "Von"
+    to: "Bis"
+    help: "Objekte mit start_date oder end_date (oder deren :edtf-Formen) werden nur gezeigt, wenn sie irgendwann in diesem Zeitraum existiert haben können; Objekte ohne Datum immer. Jahr, Jahr-Monat oder volles Datum (1850, 1850-06, 1850-06-30); ein leeres Feld heißt ohne Grenze, beide leer zeigt alle Daten."
+    confirm: "Anwenden"
+    error:
+      from: "„Von“ ist kein Datum. Jahr, Jahr-Monat oder volles Datum, etwa 1850 oder 1850-06-30."
+      to: "„Bis“ ist kein Datum. Jahr, Jahr-Monat oder volles Datum, etwa 1900 oder 1900-12."
+      reversed: "„Von“ darf nicht nach „Bis“ liegen."
   pmtiles:
     title: "PMTiles-Vektorebene hinzufügen"
     source: "Adresse oder Datei des Archivs"
@@ -1653,6 +1671,7 @@ error:
     area_too_large: "Gebiet für die OSM-API zu groß (näher heranzoomen und erneut versuchen)"
     rejected: "OSM-API hat die Anfrage abgelehnt (400) — kleineres Gebiet versuchen"
     rate_limited: "OSM-API begrenzt die Anfragen (509) — später erneut versuchen"
+    forbidden: "Der Server hat die Anfrage abgelehnt (403). Manche Server, etwa OpenHistoricalMap, erlauben Downloads nur nach der Anmeldung: unter Einstellungen > Konto anmelden und erneut versuchen."
     http: "OSM-API-Fehler %{status}: %{detail}"
     parse: "OSM-Antwort konnte nicht gelesen werden: %{detail}"
     # Der Diff-Upload hat keine brauchbare Antwort erhalten; der Server hat ihn eventuell angewendet.

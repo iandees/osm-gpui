@@ -12,6 +12,7 @@
 //! The set is shared by every OSM layer (see `LayerManager`), which works
 //! out its features' hidden flags whenever the set changes.
 
+use crate::edtf::DateRange;
 use crate::style::mapcss::{FeatureMatcher, ParseError};
 use crate::tags::Tags;
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,16 @@ pub struct FilterSettings {
     pub removed: Vec<String>,
     /// Built-in filters whose selectors the user changed: key -> selectors.
     pub overrides: std::collections::BTreeMap<String, String>,
+    /// Whether the date filter is on offer (Settings > Editing): the Map
+    /// Features panel shows its row and the range below applies only then.
+    /// Off by default; it is for dated data such as OpenHistoricalMap's.
+    pub dates_enabled: bool,
+    /// The date range to show dated features from, as typed (see
+    /// [`crate::edtf::DateRange::parse`]); both empty for no date filter.
+    /// Kept while the date filter is turned off, so turning it back on
+    /// restores it.
+    pub date_from: String,
+    pub date_to: String,
 }
 
 /// The shipped selectors of the built-in filter `key`.
@@ -183,6 +194,25 @@ impl FilterSettings {
         self.removed.clear();
         self.overrides.clear();
     }
+
+    /// Show dated features only from the range `from`..`to` (either may be
+    /// empty); both empty turns the date filter off.
+    pub fn set_date_range(&mut self, from: &str, to: &str) {
+        self.date_from = from.trim().to_string();
+        self.date_to = to.trim().to_string();
+    }
+
+    /// The date range that applies: none while the date filter is turned
+    /// off, or when the saved range is empty or no longer reads (settings
+    /// edited by hand), which filters nothing rather than everything.
+    pub fn active_date_range(&self) -> Option<DateRange> {
+        if !self.dates_enabled {
+            return None;
+        }
+        DateRange::parse(&self.date_from, &self.date_to)
+            .ok()
+            .flatten()
+    }
 }
 
 /// Selector text with its whitespace collapsed, for comparing.
@@ -230,6 +260,9 @@ pub struct FeatureFilterSet {
     /// then built-in ones the user edited (an edit is a deliberate choice,
     /// so it wins over the shipped filters), then the rest.
     match_order: Vec<usize>,
+    /// Dated features outside this range are hidden too, whatever their
+    /// filter (see [`crate::edtf`]).
+    date_range: Option<DateRange>,
 }
 
 impl Default for FeatureFilterSet {
@@ -306,10 +339,28 @@ impl FeatureFilterSet {
             (FilterOrigin::BuiltIn, true) => 1,
             (FilterOrigin::BuiltIn, false) => 2,
         });
+        let date_range = settings.active_date_range();
         Self {
             filters,
             match_order,
+            date_range,
         }
+    }
+
+    /// The date range dated features are shown from, if any.
+    pub fn date_range(&self) -> Option<&DateRange> {
+        self.date_range.as_ref()
+    }
+
+    /// Whether the date range hides a feature tagged `tags`.
+    pub fn outside_dates(&self, tags: &Tags) -> bool {
+        self.date_range.as_ref().is_some_and(|r| !r.admits(tags))
+    }
+
+    /// Whether anything at all may be hidden: a hidden filter or a date
+    /// range.
+    pub fn hides_anything(&self) -> bool {
+        self.any_hidden() || self.date_range.is_some()
     }
 
     pub fn filters(&self) -> &[FeatureFilter] {
@@ -414,6 +465,26 @@ mod tests {
 
     fn key_of(set: &FeatureFilterSet, idx: usize) -> &str {
         &set.filters()[idx].key
+    }
+
+    #[test]
+    fn the_date_range_applies_only_while_the_date_filter_is_on() {
+        let mut s = FilterSettings::default();
+        s.set_date_range("1880", "1890");
+        let old = tags(&[("end_date", "1700")]);
+        assert!(FeatureFilterSet::from_settings(&s).date_range().is_none());
+        assert!(!FeatureFilterSet::from_settings(&s).outside_dates(&old));
+
+        s.dates_enabled = true;
+        let set = FeatureFilterSet::from_settings(&s);
+        assert!(set.date_range().is_some());
+        assert!(set.outside_dates(&old));
+        assert!(set.hides_anything());
+
+        // Turned off again, the range is kept for next time.
+        s.dates_enabled = false;
+        assert!(s.active_date_range().is_none());
+        assert_eq!((s.date_from.as_str(), s.date_to.as_str()), ("1880", "1890"));
     }
 
     #[test]
