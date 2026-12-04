@@ -61,12 +61,19 @@ fn dragging_a_corner_in_rounds_it_with_an_arc(cx: &mut TestAppContext) {
         let ids = way_node_ids(view, layer, 10).unwrap();
         assert!(ids.len() >= 5, "the arc adds nodes: {ids:?}");
         assert_eq!((ids[0], *ids.last().unwrap()), (1, 3));
-        // The corner node stays, in the middle of the arc, where it was
-        // dragged to.
+        // The corner node stays, in the middle of the arc, pulled in along
+        // the drag but lagging behind the cursor.
         let mid = ids.iter().position(|&n| n == 2).unwrap();
         assert_eq!(mid, ids.len() / 2);
         let p2 = screen(view, layer, 2);
-        assert!((p2.0 - to.x.to_f64()).abs() < 1.0 && (p2.1 - to.y.to_f64()).abs() < 1.0);
+        let (dx, dy) = (p2.0 - c.x.to_f64(), p2.1 - c.y.to_f64());
+        assert!((dx - dy).abs() < 1.0, "on the bisector: {dx}, {dy}");
+        let pulled = dx.hypot(dy);
+        let dragged = 15.0_f64.hypot(15.0);
+        assert!(
+            pulled > 1.0 && pulled <= dragged * osm_gpui::fillet::PULL_GAIN + 0.5,
+            "the apex lags the cursor: {pulled} of {dragged}"
+        );
         // Every arc node is on one circle.
         let arc: Vec<(f64, f64)> = ids[1..ids.len() - 1]
             .iter()

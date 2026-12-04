@@ -1,7 +1,8 @@
 //! Fillet mode: press on a sharp corner of a way and drag the corner's node
 //! inward; the corner is rounded off with a circular arc whose midpoint
-//! follows the drag, shown live, and applied on release with nodes along the
-//! arc.
+//! follows the drag at a damped pace (the cursor runs ahead of the curve, and
+//! a longer drag fine-tunes a larger arc), shown live, and applied on release
+//! with nodes along the arc.
 //!
 //! A "corner" is a node and two of its neighbours: the nodes before and after
 //! it in a way, or the far nodes of two ways that end there. A node where
@@ -284,7 +285,10 @@ impl MapViewer {
         let cursor_m = proj.project(self.viewport.screen_to_geo(cursor));
         let only: Vec<Corner> = corners.iter().map(|c| c.2).collect();
         let (a, b, corner) = corners[fillet::pick_corner(&only, cursor_m)?];
-        let f = fillet::fillet(&corner, corner.depth(cursor_m)?)?;
+        // The apex lags the cursor (see `fillet::pulled_depth`), so the curve
+        // stays visible and a long drag fine-tunes it.
+        let depth = fillet::pulled_depth(&corner, corner.depth(cursor_m)?)?;
+        let f = fillet::fillet(&corner, depth)?;
         let last = f.arc.len() - 1;
         let arc = f
             .arc

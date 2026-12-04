@@ -1,9 +1,10 @@
 //! Fillet mode's geometry: round off a sharp corner of a way with a circular
 //! arc tangent to both of the corner's segments.
 //!
-//! The user drags the corner's node inward. How far the node has moved along
-//! the corner's bisector (the "depth") fixes the arc: the arc's midpoint (its
-//! apex) lands where the node was dragged to, and the arc meets each segment
+//! The user drags the corner's node inward. How far the cursor has moved along
+//! the corner's bisector, damped by [`pulled_depth`] so the curve lags behind
+//! the cursor, gives the "depth" that fixes the arc: the arc's midpoint (its
+//! apex) lands that far in along the bisector, and the arc meets each segment
 //! tangentially. Everything is planar and in metres (see
 //! `geometry::LocalProjection`), so node spacing means the same at any zoom.
 
@@ -27,6 +28,11 @@ pub const REUSE_NEIGHBOUR_M: f64 = 0.05;
 /// Corners straighter than this, or sharper than its supplement, have no
 /// sensible fillet.
 const MIN_TURN_DEGREES: f64 = 1.0;
+
+/// How fast the arc's apex follows the drag near the corner: at first it moves
+/// this fraction of the cursor's distance, so the cursor runs ahead of the
+/// curve and stays out of its way. See [`pulled_depth`].
+pub const PULL_GAIN: f64 = 0.5;
 
 /// A corner: the node being rounded and its neighbours along the two
 /// segments that meet there.
@@ -94,6 +100,17 @@ impl Corner {
         Some(dot(sub(cursor, self.corner), bis))
     }
 
+    /// The deepest the apex can go: where the arc reaches the end of the
+    /// shorter segment.
+    pub fn max_depth(&self) -> Option<f64> {
+        let (_, half) = self.bisector()?;
+        let la = len(sub(self.a, self.corner));
+        let lb = len(sub(self.b, self.corner));
+        let radius = la.min(lb) * half.tan();
+        let sin = half.sin();
+        Some(radius * (1.0 - sin) / sin)
+    }
+
     /// How well a drag in direction `drag` (from the corner) aims into this
     /// corner: the cosine between the drag and the bisector. Used to pick
     /// which of several corners at one node the user means.
@@ -113,6 +130,21 @@ pub fn pick_corner(corners: &[Corner], drag: Pt) -> Option<usize> {
         .filter(|&(_, cos)| cos > 0.0)
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
+}
+
+/// The apex depth for a cursor dragged `cursor_depth` into `corner`: a damped
+/// pull that eases toward the deepest fillet the corner allows,
+/// `max * (1 - exp(-PULL_GAIN * cursor_depth / max))`. Near the corner the
+/// apex moves `PULL_GAIN` as far as the cursor; further in, each pixel of drag
+/// changes the curve less and less, for fine control of a large fillet. The
+/// apex never overtakes the cursor or the limit. `None` for a degenerate
+/// corner; non-positive depths pass through (and make no fillet).
+pub fn pulled_depth(corner: &Corner, cursor_depth: f64) -> Option<f64> {
+    let max = corner.max_depth()?;
+    if cursor_depth <= 0.0 || max <= 0.0 {
+        return Some(cursor_depth);
+    }
+    Some(max * (1.0 - (-PULL_GAIN * cursor_depth / max).exp()))
 }
 
 /// How many segments an arc of `radius` turning through `sweep` radians is
@@ -306,6 +338,29 @@ mod tests {
         assert!(f.reuses_a, "the tangent point is the a neighbour");
         assert!(!f.reuses_b);
         assert!(dist(f.arc[0], short.a) < 1e-9);
+    }
+
+    #[test]
+    fn the_pull_lags_the_cursor_and_eases_toward_the_limit() {
+        let max = RIGHT.max_depth().unwrap();
+        // 100 m arms at a right angle: r = 100, depth = r(sqrt2 - 1).
+        assert!((max - 100.0 * (std::f64::consts::SQRT_2 - 1.0)).abs() < 1e-9);
+        // A small drag moves the apex about PULL_GAIN as far.
+        let near = pulled_depth(&RIGHT, 1.0).unwrap();
+        assert!((near - PULL_GAIN).abs() < 0.01, "{near}");
+        let mut last = 0.0;
+        for step in 1..=200 {
+            let d = step as f64;
+            let p = pulled_depth(&RIGHT, d).unwrap();
+            assert!(p < d, "the apex stays behind the cursor");
+            assert!(p < max, "and short of the limit");
+            assert!(p > last, "and still grows");
+            last = p;
+        }
+        // Equal drags change the curve less the deeper it is.
+        let early = pulled_depth(&RIGHT, 20.0).unwrap() - pulled_depth(&RIGHT, 10.0).unwrap();
+        let late = pulled_depth(&RIGHT, 110.0).unwrap() - pulled_depth(&RIGHT, 100.0).unwrap();
+        assert!(late < early / 2.0, "{early} then {late}");
     }
 
     #[test]
