@@ -17,23 +17,133 @@ impl OsmLayer {
         let mut path: Option<Path<Pixels>> = None;
         let mut min_max = (0.0, 0.0, 0.0, 0.0);
         let mut pts = Vec::new();
+        let band = partial_fill::band_px(viewport.zoom_level());
+        // A fresh cache: this measures building every band, the worst case.
+        let mut cache = partial_fill::BandCache::default();
         for entry in self.derived.mp.entries.values() {
             if entry.style.fill.is_none() || !entry.bbox.intersects(view) {
                 continue;
             }
             for polygon in &entry.polygons {
-                self.push_polygon_fill(
-                    polygon,
-                    viewport,
-                    (bounds.origin.x, bounds.origin.y),
-                    screen_rect,
-                    &mut pts,
-                    &mut path,
-                    &mut min_max,
-                );
+                if let Some(extent) = self.partial_extent(&polygon.bbox, viewport, band) {
+                    self.push_area_band(
+                        (0..polygon.ring_count()).map(|k| polygon.ring(k)),
+                        viewport,
+                        (bounds.origin.x, bounds.origin.y),
+                        screen_rect,
+                        band,
+                        extent,
+                        &mut cache,
+                        &mut path,
+                        &mut min_max,
+                    );
+                } else {
+                    self.push_polygon_fill(
+                        polygon,
+                        viewport,
+                        (bounds.origin.x, bounds.origin.y),
+                        screen_rect,
+                        &mut pts,
+                        &mut path,
+                        &mut min_max,
+                    );
+                }
             }
         }
         path.map_or(0, |p| p.vertices.len())
+    }
+
+    /// The on-screen `(width, height)` of an area with bounding box `b` if
+    /// the map fills it with only a `band`-pixel strip inside its edges, or
+    /// `None` if it is small enough to be filled in full (see
+    /// `partial_fill`).
+    pub(super) fn partial_extent(
+        &self,
+        b: &WayBbox,
+        viewport: &Viewport,
+        band: f64,
+    ) -> Option<(f64, f64)> {
+        let (ppm_x, ppm_y) = viewport.projector().pixels_per_meter();
+        let (w, h) = ((b.max_x - b.min_x) * ppm_x, (b.max_y - b.min_y) * ppm_y);
+        partial_fill::is_partial(w, h, band).then_some((w, h))
+    }
+
+    /// Append the `band`-pixel strip inside the edges of the area `rings`
+    /// (outer and inner rings of `(node, x, y)` in mercator meters, not
+    /// closed) to `path`, culled to `screen_rect`. `extent` is the area's
+    /// size on screen, from `partial_extent`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn push_area_band<'a>(
+        &self,
+        rings: impl Iterator<Item = &'a [(NodeId, f64, f64)]>,
+        viewport: &Viewport,
+        origin: (Pixels, Pixels),
+        screen_rect: (f32, f32, f32, f32),
+        band: f64,
+        extent: (f64, f64),
+        cache: &mut partial_fill::BandCache,
+        path: &mut Option<Path<Pixels>>,
+        bounds_min_max: &mut (f32, f32, f32, f32),
+    ) {
+        use std::hash::{Hash, Hasher};
+        let proj = viewport.projector();
+        let mut key = partial_fill::band_key(band, proj.pixels_per_meter());
+        let mut screen: Vec<Vec<[f64; 2]>> = Vec::new();
+        for ring in rings {
+            ring.len().hash(&mut key);
+            let mut out = Vec::with_capacity(ring.len());
+            for &(node_id, mx, my) in ring {
+                let (x, y) = proj.to_screen(mx, my);
+                if !(x.is_finite() && y.is_finite()) {
+                    // As for a full fill: the outline still draws.
+                    return;
+                }
+                let d = self.drag_preview_offset(node_id);
+                let (dx, dy) = (f32::from(d.x), f32::from(d.y));
+                (mx.to_bits(), my.to_bits(), dx.to_bits(), dy.to_bits()).hash(&mut key);
+                out.push([
+                    f64::from(x + dx + f32::from(origin.0)),
+                    f64::from(y + dy + f32::from(origin.1)),
+                ]);
+            }
+            screen.push(out);
+        }
+        let Some(&anchor) = screen.first().and_then(|r| r.first()) else {
+            return;
+        };
+        let (left, top, right, bottom) = screen_rect;
+        let mut emit = |t: [[f64; 2]; 3]| {
+            let xs = t.map(|p| p[0] as f32);
+            let ys = t.map(|p| p[1] as f32);
+            if xs.iter().all(|&x| x < left)
+                || xs.iter().all(|&x| x > right)
+                || ys.iter().all(|&y| y < top)
+                || ys.iter().all(|&y| y > bottom)
+            {
+                return;
+            }
+            let p = |i: usize| point(px(xs[i]), px(ys[i]));
+            push_triangle(path, bounds_min_max, p(0), p(1), p(2));
+        };
+        if extent.0.max(extent.1) > partial_fill::MAX_CACHED_PX {
+            let view = (
+                f64::from(left),
+                f64::from(top),
+                f64::from(right),
+                f64::from(bottom),
+            );
+            let tris = partial_fill::band_triangles(&screen, band, Some(view));
+            for t in tris.as_chunks::<3>().0 {
+                emit(*t);
+            }
+        } else {
+            let mut tris = cache.band(key.finish(), anchor, || {
+                partial_fill::band_triangles(&screen, band, None)
+            });
+            while let (Some(a), Some(b), Some(c)) = (tris.next(), tris.next(), tris.next()) {
+                emit([a, b, c]);
+            }
+        }
     }
 
     /// Paint a multipolygon's fill (holes left out) as a translucent wash in

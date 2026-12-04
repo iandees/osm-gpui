@@ -45,6 +45,9 @@ ureq = { version = "3", features = ["json"] }
 urlencoding = "2"
 futures = "0.3"
 earcutr = "0.5"
+# Polygon stroke + intersection for the inner band of large area fills
+# (`src/layers/osm_layer/partial_fill.rs`).
+i_overlay = "9.1"
 rust-i18n = "4.2"
 sys-locale = "0.3.2"
 mvt-reader = "2.5.0"

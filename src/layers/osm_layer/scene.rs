@@ -500,6 +500,15 @@ impl OsmLayer {
             f32::from(origin_x + bounds.size.width),
             f32::from(origin_y + bounds.size.height),
         );
+        // Large areas get only a band of fill inside their edges (iD's
+        // partial fill), not a wash over the whole view.
+        let band = partial_fill::band_px(zoom);
+        let mut band_cache = self
+            .render
+            .band_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        band_cache.begin_frame();
         let fs_phase = crate::frame_stats::start();
         for (&rel_id, entry) in &self.derived.mp.entries {
             if self.is_relation_hidden(rel_id) {
@@ -531,15 +540,29 @@ impl OsmLayer {
                 if !lod.fills(bbox_extent_px(pb, ppm_x, ppm_y)) {
                     continue;
                 }
-                self.push_polygon_fill(
-                    polygon,
-                    viewport,
-                    (origin_x, origin_y),
-                    screen_rect,
-                    &mut fill_pts,
-                    &mut group.path,
-                    &mut group.bounds,
-                );
+                if let Some(extent) = self.partial_extent(pb, viewport, band) {
+                    self.push_area_band(
+                        (0..polygon.ring_count()).map(|k| polygon.ring(k)),
+                        viewport,
+                        (origin_x, origin_y),
+                        screen_rect,
+                        band,
+                        extent,
+                        &mut band_cache,
+                        &mut group.path,
+                        &mut group.bounds,
+                    );
+                } else {
+                    self.push_polygon_fill(
+                        polygon,
+                        viewport,
+                        (origin_x, origin_y),
+                        screen_rect,
+                        &mut fill_pts,
+                        &mut group.path,
+                        &mut group.bounds,
+                    );
+                }
             }
         }
         crate::frame_stats::lap("osm.mp_fill_build", fs_phase);
@@ -567,6 +590,30 @@ impl OsmLayer {
 
             let verts = &self.derived.way_vertices[i];
             let ring_len = verts.len() - 1; // closing duplicate excluded
+            let alpha = (fill.opacity * 255.0).round() as u32;
+            if let Some(extent) = self.partial_extent(bbox, viewport, band) {
+                let group_idx = batch_index(
+                    &mut fill_index,
+                    &mut fills,
+                    BatchKind::Fill,
+                    z_key(fill_style.z_index),
+                    (fill.color << 8) | alpha,
+                    &hints,
+                );
+                let group = &mut fills[group_idx];
+                self.push_area_band(
+                    std::iter::once(&verts[..ring_len]),
+                    viewport,
+                    (origin_x, origin_y),
+                    screen_rect,
+                    band,
+                    extent,
+                    &mut band_cache,
+                    &mut group.path,
+                    &mut group.bounds,
+                );
+                continue;
+            }
             fill_pts.clear();
             for &(node_id, mx, my) in &verts[..ring_len] {
                 let (x, y) = proj.to_screen(mx, my);
@@ -582,7 +629,6 @@ impl OsmLayer {
                 continue;
             }
 
-            let alpha = (fill.opacity * 255.0).round() as u32;
             let group_idx = batch_index(
                 &mut fill_index,
                 &mut fills,
@@ -602,6 +648,8 @@ impl OsmLayer {
                 );
             }
         }
+        band_cache.end_frame();
+        drop(band_cache);
         crate::frame_stats::lap("osm.way_fill_build", fs_phase);
 
         // Ways: bbox-cull in Mercator space, then batch visible ways by stroke colour.
