@@ -765,6 +765,11 @@ impl MapViewer {
                                         .set(crate::side_panel::SidePanelSection::Features, true);
                                     Ok(())
                                 }
+                                "close" => {
+                                    self.side_panel_open
+                                        .set(crate::side_panel::SidePanelSection::Features, false);
+                                    Ok(())
+                                }
                                 "show_all" => {
                                     self.show_all_features(cx);
                                     Ok(())
@@ -778,6 +783,15 @@ impl MapViewer {
                                 // empty) sets the range, `dates:` clears it.
                                 "dates" => {
                                     self.open_date_range_dialog(window, cx);
+                                    Ok(())
+                                }
+                                // Settings > Editing > "Filter features by date".
+                                "dates_on" | "dates_off" => {
+                                    let on = arg == "dates_on";
+                                    settings_store::update(true, |s| {
+                                        s.feature_filters.dates_enabled = on
+                                    });
+                                    self.sync_date_filter_setting(cx);
                                     Ok(())
                                 }
                                 _ if arg.starts_with("dates:") => {

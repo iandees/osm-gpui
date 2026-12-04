@@ -63,6 +63,14 @@ pub fn parse(s: &str) -> Option<Bounds> {
     parse_single(s)
 }
 
+/// The first day a date value may mean, as `(year, month, day)`: what a
+/// calendar picker opens at for `1850~` or `1850-06`. `None` when the value
+/// is not a date or has no earliest day (`../1850`).
+pub fn earliest_civil_date(s: &str) -> Option<(i64, u32, u32)> {
+    let (y, m, d) = crate::civil_date::civil_from_days(parse(s)?.earliest?);
+    Some((y, u32::try_from(m).ok()?, u32::try_from(d).ok()?))
+}
+
 /// One end of an interval: empty (unknown) or `..` (open) is `Some(None)`.
 fn endpoint(s: &str) -> Option<Option<Bounds>> {
     let s = s.trim();
@@ -570,6 +578,16 @@ mod tests {
         assert_eq!(b("before 1850"), (None, d(1849, 12, 31)));
         assert_eq!(b("after 1850"), (d(1851, 1, 1), None));
         assert_eq!(b("late 1850s"), b("1850s"));
+    }
+
+    #[test]
+    fn earliest_civil_date_is_the_first_day_meant() {
+        assert_eq!(earliest_civil_date("1850~"), Some((1850, 1, 1)));
+        assert_eq!(earliest_civil_date("1850-06"), Some((1850, 6, 1)));
+        assert_eq!(earliest_civil_date("1850-06-12"), Some((1850, 6, 12)));
+        assert_eq!(earliest_civil_date("1850-24/1851"), Some((1850, 12, 1)));
+        assert_eq!(earliest_civil_date("../1850"), None);
+        assert_eq!(earliest_civil_date("soon"), None);
     }
 
     #[test]

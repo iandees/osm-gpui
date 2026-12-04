@@ -503,6 +503,13 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Offer the Map Features date filter, or not. Written straight to the
+    /// store; the main window picks the change up on its next frame.
+    fn set_date_filter(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.commit(|s| s.feature_filters.dates_enabled = on);
+        cx.notify();
+    }
+
     /// Turn automatic downloading on or off. Written straight to the store,
     /// which the main window reads every frame.
     fn set_auto_fetch_data(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -1214,6 +1221,17 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.editing.auto_fetch_description"));
+        let date_filter_view = view.clone();
+        let date_filter_item = SettingItem::new(
+            tr!("settings.editing.date_filter"),
+            SettingField::switch(
+                |_cx: &App| settings_store::snapshot().feature_filters.dates_enabled,
+                move |on: bool, cx: &mut App| {
+                    date_filter_view.update(cx, |this, cx| this.set_date_filter(on, cx));
+                },
+            ),
+        )
+        .description(tr!("settings.editing.date_filter_description"));
         let remote_view = view.clone();
         let remote_note = match crate::remote_control::status() {
             crate::remote_control::ServerStatus::PortInUse if self.app_settings.remote_control => {
@@ -1289,6 +1307,9 @@ impl SettingsWindow {
                 SettingGroup::new()
                     .title(tr!("settings.editing.auto_fetch_group"))
                     .item(auto_fetch_item),
+                SettingGroup::new()
+                    .title(tr!("settings.editing.date_filter_group"))
+                    .item(date_filter_item),
                 SettingGroup::new()
                     .title(tr!("settings.editing.remote_control_group"))
                     .item(remote_item),

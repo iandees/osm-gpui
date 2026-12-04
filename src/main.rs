@@ -7540,6 +7540,7 @@ impl Render for MapViewer {
         );
         self.viewport.update_size(map_size);
         self.auto_fetch_frame(cx);
+        self.sync_date_filter_setting(cx);
 
         self.show_save_failures();
         self.expire_status();

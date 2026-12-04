@@ -910,6 +910,7 @@ mod tests {
                 overrides: [("rail".to_string(), "way[railway=rail]".to_string())]
                     .into_iter()
                     .collect(),
+                dates_enabled: true,
                 date_from: "1850".into(),
                 date_to: "1900-06".into(),
             },

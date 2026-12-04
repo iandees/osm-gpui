@@ -140,6 +140,24 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         settings_store::update(true, |s| f(&mut s.feature_filters));
+        self.apply_feature_filters(cx);
+    }
+
+    /// The date filter was turned on or off in Settings (which writes the
+    /// store directly): use the filters it now implies. Cheap when nothing
+    /// changed; called every frame.
+    pub(crate) fn sync_date_filter_setting(&mut self, cx: &mut Context<Self>) {
+        let wanted = settings_store::snapshot()
+            .feature_filters
+            .active_date_range();
+        if self.layer_manager.feature_filters().date_range().copied() != wanted {
+            self.apply_feature_filters(cx);
+        }
+    }
+
+    /// Use the filters the settings ask for everywhere. A selected feature
+    /// they now hide is deselected.
+    fn apply_feature_filters(&mut self, cx: &mut Context<Self>) {
         self.layer_manager
             .set_feature_filters(filters_from_settings());
         let layers = &self.layer_manager;
@@ -491,7 +509,9 @@ impl MapViewer {
                 )
                 .context_menu(move |menu, _, _| row_menu(menu, &menu_filter))
         });
-        // The date range: click to choose, × to show every date again.
+        // The date range (when turned on in Settings): click to choose, × to
+        // show every date again.
+        let dates_enabled = settings_store::snapshot().feature_filters.dates_enabled;
         let date_label = set.date_range().and_then(|_| date_range_label());
         let date_active = date_label.is_some();
         let date_row = panel_row("feature-filter-dates")
@@ -598,7 +618,7 @@ impl MapViewer {
             .flex()
             .flex_col()
             .gap_0p5()
-            .child(date_row)
+            .when(dates_enabled, |d| d.child(date_row))
             .children(rows)
             .child(footer)
             .children(built_ins_changed.then(|| {

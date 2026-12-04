@@ -292,7 +292,10 @@ fn a_turn_restriction_marker_is_hidden_only_with_all_its_ways() {
 }
 
 fn dated(from: &str, to: &str) -> Arc<FeatureFilterSet> {
-    let mut s = crate::feature_filters::FilterSettings::default();
+    let mut s = crate::feature_filters::FilterSettings {
+        dates_enabled: true,
+        ..Default::default()
+    };
     s.set_date_range(from, to);
     Arc::new(FeatureFilterSet::from_settings(&s))
 }
