@@ -239,6 +239,16 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         category: ShortcutCategory::Modes,
     },
     ShortcutDef {
+        id: "mode_fillet",
+        default_spec: "f",
+        category: ShortcutCategory::Modes,
+    },
+    ShortcutDef {
+        id: "mode_smooth",
+        default_spec: "u",
+        category: ShortcutCategory::Modes,
+    },
+    ShortcutDef {
         id: "action_square",
         default_spec: "q",
         category: ShortcutCategory::Actions,

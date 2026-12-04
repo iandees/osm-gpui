@@ -18,8 +18,11 @@ pub(crate) enum MapKey {
     Escape,
     /// Enter while a Rotate or Scale is in progress: keep the rotation.
     FinishTransform,
-    /// Enter in Add mode: finish the way being drawn.
+    /// Enter in Add or Smooth mode: finish the way being drawn.
     FinishDrawing,
+    /// Backspace in Smooth mode: take back the curve's last point (or, with
+    /// no curve, delete the selection).
+    RemoveLastPoint,
     DeleteSelection,
     /// `[` or `]` in Circle mode: fewer or more vertices (the step).
     CircleSides(i32),
@@ -48,7 +51,8 @@ impl MapKey {
             "space" => MapKey::Space,
             "escape" => MapKey::Escape,
             "enter" if rotating => MapKey::FinishTransform,
-            "enter" if mode == EditMode::Add => MapKey::FinishDrawing,
+            "enter" if matches!(mode, EditMode::Add | EditMode::Smooth) => MapKey::FinishDrawing,
+            "backspace" if mode == EditMode::Smooth => MapKey::RemoveLastPoint,
             "delete" | "backspace" => MapKey::DeleteSelection,
             "[" if mode == EditMode::Circle => MapKey::CircleSides(-1),
             "]" if mode == EditMode::Circle => MapKey::CircleSides(1),
@@ -129,8 +133,18 @@ impl MapViewer {
                 cx.notify();
             }
             MapKey::FinishDrawing => {
-                if self.take_add_progress().is_some() {
+                if self.mode() == EditMode::Smooth {
+                    self.finish_smooth(false);
                     cx.notify();
+                } else if self.take_add_progress().is_some() {
+                    cx.notify();
+                }
+            }
+            MapKey::RemoveLastPoint => {
+                if self.remove_last_smooth_anchor() {
+                    cx.notify();
+                } else {
+                    self.delete_selected_features(cx);
                 }
             }
             MapKey::DeleteSelection => self.delete_selected_features(cx),
@@ -237,10 +251,15 @@ mod tests {
     }
 
     #[test]
-    fn enter_finishes_a_drawing_only_in_add_mode() {
-        let add = classify("enter", Modifiers::default(), false, false, EditMode::Add);
-        assert_eq!(add, MapKey::FinishDrawing);
-        for mode in EditMode::ALL.into_iter().filter(|m| *m != EditMode::Add) {
+    fn enter_finishes_a_drawing_only_in_the_line_drawing_modes() {
+        for mode in [EditMode::Add, EditMode::Smooth] {
+            let got = classify("enter", Modifiers::default(), false, false, mode);
+            assert_eq!(got, MapKey::FinishDrawing, "{mode:?}");
+        }
+        for mode in EditMode::ALL
+            .into_iter()
+            .filter(|m| !matches!(m, EditMode::Add | EditMode::Smooth))
+        {
             let got = classify("enter", Modifiers::default(), false, false, mode);
             assert_eq!(got, MapKey::Other, "{mode:?}");
         }

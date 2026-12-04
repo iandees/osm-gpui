@@ -175,6 +175,8 @@ mod tests {
             EditMode::Arc,
             EditMode::Circle,
             EditMode::Improve,
+            EditMode::Fillet,
+            EditMode::Smooth,
         ] {
             assert_eq!(at_rest(mode), CursorStyle::Crosshair, "{mode:?}");
         }
