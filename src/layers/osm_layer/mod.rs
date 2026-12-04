@@ -44,6 +44,7 @@ mod markers;
 mod multipolygon;
 mod node_grid;
 mod node_ways;
+mod partial_fill;
 mod scene;
 mod upload;
 mod viewfields;
@@ -178,6 +179,10 @@ struct RenderCaches {
     download_rects: Vec<crate::download_bounds::MercRect>,
     /// Sizes of last frame's way-pass batches (see `VertexHints`).
     vertex_hints: VertexHints,
+    /// The fill bands of large areas, from earlier frames (see
+    /// `partial_fill`). Keyed by geometry, so it needs no invalidation. A
+    /// mutex for the same reason as `label_cache`.
+    band_cache: std::sync::Mutex<partial_fill::BandCache>,
     /// Label candidates, shaped text and the last placement; see
     /// [`labels`]. A mutex because painting takes `&self` and layers are
     /// `Sync`; it is only ever locked on the UI thread.
@@ -327,6 +332,7 @@ impl OsmLayer {
                 member_ways: HashSet::new(),
                 download_rects: Vec::new(),
                 vertex_hints: VertexHints::default(),
+                band_cache: Default::default(),
                 label_cache: Default::default(),
                 line_labels: Default::default(),
                 line_placed: Default::default(),
@@ -410,6 +416,7 @@ impl OsmLayer {
                 member_ways,
                 download_rects: crate::download_bounds::merc_rects(&osm_data_bounds),
                 vertex_hints: VertexHints::default(),
+                band_cache: Default::default(),
                 label_cache: Default::default(),
                 line_labels: Default::default(),
                 line_placed: Default::default(),
