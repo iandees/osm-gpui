@@ -888,9 +888,23 @@ fn field_choices(id: &str, color: &dyn Fn(&str, &str) -> u32) -> Result<Vec<Choi
 /// Parse the overlay file `text` (the TOML format in `docs/overlays.md`),
 /// whose id is `id`.
 pub fn parse_custom(id: &str, text: &str, source: Option<&Path>) -> Result<Overlay, String> {
-    let def: OverlayDef = toml::from_str(text).map_err(|e| e.message().to_string())?;
-    let applies = def.applies.into_vec();
-    if applies.iter().all(|s| s.trim().is_empty()) {
+    let def: OverlayDef = toml::from_str(text).map_err(|e| {
+        let line = e
+            .span()
+            .map(|s| text[..s.start.min(text.len())].matches('\n').count() + 1);
+        match line {
+            Some(line) => format!("line {line}: {}", e.message()),
+            None => e.message().to_string(),
+        }
+    })?;
+    // One selector per entry: class and value tests are appended to each.
+    let applies: Vec<String> = def
+        .applies
+        .into_vec()
+        .iter()
+        .flat_map(|s| split_selectors(s))
+        .collect();
+    if applies.is_empty() {
         return Err("applies is empty".into());
     }
     let coloring = match (def.color_key, def.classes.is_empty()) {
@@ -993,9 +1007,70 @@ pub fn parse_custom(id: &str, text: &str, source: Option<&Path>) -> Result<Overl
     Ok(overlay)
 }
 
-/// Every `*.toml` file in `dir`, in file-name order: the overlays that
-/// loaded, and a message for each that did not.
-pub fn load_dir(dir: &Path) -> (Vec<Overlay>, Vec<String>) {
+/// Split MapCSS selectors at their top-level commas and line breaks (not
+/// inside `[...]` or quotes, where a regex's commas are), dropping empty ones.
+pub fn split_selectors(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            current.push(c);
+            if c == '\\' {
+                if let Some(n) = chars.next() {
+                    current.push(n);
+                }
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            '"' | '\'' => quote = Some(c),
+            ',' | '\n' if depth == 0 => {
+                let t = current.trim();
+                if !t.is_empty() {
+                    out.push(t.to_string());
+                }
+                current.clear();
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    let t = current.trim();
+    if !t.is_empty() {
+        out.push(t.to_string());
+    }
+    out
+}
+
+/// An overlay file in the overlays folder, read for Settings > Overlays:
+/// its text, and the overlay or what is wrong with it.
+#[derive(Debug)]
+pub struct OverlayFile {
+    pub path: PathBuf,
+    pub text: String,
+    pub result: Result<Overlay, String>,
+}
+
+impl OverlayFile {
+    /// The file's name, e.g. `crossings.toml`.
+    pub fn file_name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default()
+    }
+}
+
+/// Every `*.toml` file in `dir`, in file-name order, read and parsed.
+pub fn list_dir(dir: &Path) -> Vec<OverlayFile> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|entries| {
             entries
@@ -1005,27 +1080,155 @@ pub fn load_dir(dir: &Path) -> (Vec<Overlay>, Vec<String>) {
         })
         .unwrap_or_default();
     paths.sort();
+    paths
+        .into_iter()
+        .map(|path| {
+            let stem = path
+                .file_stem()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let (text, result) = match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    let result = parse_custom(&format!("file:{stem}"), &text, Some(&path));
+                    (text, result)
+                }
+                Err(e) => (String::new(), Err(e.to_string())),
+            };
+            OverlayFile { path, text, result }
+        })
+        .collect()
+}
+
+/// Every `*.toml` file in `dir`, in file-name order: the overlays that
+/// loaded, and a message for each that did not.
+pub fn load_dir(dir: &Path) -> (Vec<Overlay>, Vec<String>) {
     let mut overlays = Vec::new();
     let mut errors = Vec::new();
-    for path in paths {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let stem = path
-            .file_stem()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let result = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| parse_custom(&format!("file:{stem}"), &text, Some(&path)));
-        match result {
+    for file in list_dir(dir) {
+        let name = file.file_name();
+        match file.result {
             Ok(o) => overlays.push(o),
             Err(e) => errors.push(format!("{name}: {e}")),
         }
     }
     (overlays, errors)
 }
+
+/// The settings an overlay made in Settings > Overlays' form has: what it
+/// applies to, the key it is coloured by, and the iD field its answers come
+/// from. Anything more (classes, written-out choices, sides) is edited as
+/// TOML.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SimpleOverlay {
+    pub name: String,
+    #[serde(with = "applies_list")]
+    pub applies: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(
+        default = "yes",
+        skip_serializing_if = "is_true",
+        rename = "highlight_missing"
+    )]
+    pub highlight_missing: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+/// `applies` read as one string or a list, written as a list.
+mod applies_list {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[String], s: S) -> Result<S::Ok, S::Error> {
+        v.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+        let raw = super::OneOrMany::deserialize(d)?;
+        Ok(raw
+            .into_vec()
+            .iter()
+            .flat_map(|s| super::split_selectors(s))
+            .collect())
+    }
+}
+
+impl SimpleOverlay {
+    /// The form's settings in `text`, if the file uses nothing else.
+    pub fn from_toml(text: &str) -> Option<Self> {
+        toml::from_str(text).ok()
+    }
+
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).unwrap_or_default()
+    }
+}
+
+/// A file name for a new overlay called `name` in `dir`: its name in
+/// lower case with dashes, numbered if that file exists.
+pub fn new_file_path(dir: &Path, name: &str) -> PathBuf {
+    let mut slug: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    while slug.contains("--") {
+        slug = slug.replace("--", "-");
+    }
+    let slug = slug.trim_matches('-');
+    let slug = if slug.is_empty() { "overlay" } else { slug };
+    let mut path = dir.join(format!("{slug}.toml"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{slug}-{n}.toml"));
+        n += 1;
+    }
+    path
+}
+
+/// Check `text` and write it to `path` (making the folder if needed).
+/// Nothing is written when it does not parse.
+pub fn save_file(path: &Path, text: &str) -> Result<(), String> {
+    let stem = path
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    parse_custom(&format!("file:{stem}"), text, Some(path))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+/// A new overlay's starting point in the TOML editor.
+pub const TEMPLATE: &str = r##"name = "New overlay"
+applies = ["node[amenity=bench]", "way[amenity=bench]"]
+
+# Colour each value of a key automatically:
+color_key = "backrest"
+# ...or name the colours yourself (instead of color_key):
+# [[class]]
+# label = "Has a backrest"
+# match = "[backrest=yes]"
+# color = "#30d158"
+
+# Answer buttons from an iD field:
+field = "backrest"
+# ...or written out (instead of field):
+# [[choice]]
+# label = "Backrest"
+# tags = { backrest = "yes" }
+"##;
 
 /// One side's answer in a [`Editor::Sides`] overlay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1364,6 +1567,69 @@ mod tests {
         assert_eq!(overlays[0].id, "file:b");
         assert_eq!(errors.len(), 1);
         assert!(errors[0].starts_with("a.toml: "), "{}", errors[0]);
+    }
+
+    #[test]
+    fn selectors_split_at_top_level_commas_only() {
+        assert_eq!(
+            split_selectors("node[a], way[b=\"x,y\"]\n way[name=~/a,b/] ,"),
+            vec!["node[a]", "way[b=\"x,y\"]", "way[name=~/a,b/]"]
+        );
+    }
+
+    #[test]
+    fn every_selector_in_one_applies_string_gets_the_value_tests() {
+        let o = parse_custom(
+            "file:x",
+            "name = \"x\"\napplies = \"node[amenity=bench], way[amenity=bench]\"\ncolor_key = \"backrest\"",
+            None,
+        )
+        .unwrap();
+        let sheet = Stylesheet::parse(&stylesheet_source(&o, &["yes".to_string()])).unwrap();
+        let t = tags(&[("amenity", "bench"), ("backrest", "yes")]);
+        assert_eq!(sheet.node_style(&t, 18.0).color, value_color("yes"));
+        assert_eq!(sheet.way_style(&t, false, 18.0).color, value_color("yes"));
+    }
+
+    #[test]
+    fn the_form_round_trips_through_toml() {
+        let simple = SimpleOverlay {
+            name: "Benches".into(),
+            applies: vec!["node[amenity=bench]".into(), "way[amenity=bench]".into()],
+            color_key: Some("backrest".into()),
+            field: None,
+            highlight_missing: false,
+        };
+        let text = simple.to_toml();
+        assert_eq!(SimpleOverlay::from_toml(&text), Some(simple));
+        assert!(parse_custom("file:b", &text, None).is_ok());
+        // Files with more than the form has are edited as TOML.
+        assert_eq!(
+            SimpleOverlay::from_toml("name = \"x\"\napplies = \"way\"\nsides = \"sidewalk\""),
+            None
+        );
+        let old = SimpleOverlay::from_toml("name = \"x\"\napplies = \"node[a], way[b]\"").unwrap();
+        assert_eq!(old.applies, vec!["node[a]", "way[b]"]);
+        assert!(old.highlight_missing);
+    }
+
+    #[test]
+    fn new_files_get_free_names_and_bad_text_is_not_saved() {
+        let dir =
+            std::env::temp_dir().join(format!("osm-gpui-overlay-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = new_file_path(&dir, "Bench backrests!");
+        assert_eq!(first.file_name().unwrap(), "bench-backrests.toml");
+        save_file(&first, "name = \"B\"\napplies = \"node[amenity=bench]\"").unwrap();
+        assert_eq!(
+            new_file_path(&dir, "Bench backrests").file_name().unwrap(),
+            "bench-backrests-2.toml"
+        );
+        let bad = dir.join("bad.toml");
+        assert!(save_file(&bad, "name = \"B\"\napplies = \"node[\"").is_err());
+        assert!(!bad.exists());
+        assert!(parse_custom("file:t", TEMPLATE, None).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

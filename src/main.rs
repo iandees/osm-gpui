@@ -6103,6 +6103,7 @@ impl MapViewer {
                     cx.defer(crate::menu::apply_keybindings_change);
                 }
                 SettingsEvent::MapStyleChanged => this.apply_map_style(cx),
+                SettingsEvent::OverlaysChanged => this.reload_overlays(cx),
             }
             cx.notify();
         })
@@ -8050,8 +8051,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_toggle_notes))
             .on_action(cx.listener(Self::on_toggle_todo_list))
             .on_action(cx.listener(Self::on_set_overlay))
-            .on_action(cx.listener(Self::on_reload_overlays))
-            .on_action(cx.listener(Self::on_open_overlays_folder))
+            .on_action(cx.listener(Self::on_manage_overlays))
             .on_action(cx.listener(Self::on_run_extension_command))
             .on_action(cx.listener(Self::on_install_dev_extension))
             .on_action(cx.listener(Self::on_manage_extensions))

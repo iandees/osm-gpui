@@ -1205,7 +1205,7 @@ pub(crate) struct SetInvertScrollZoom {
 /// View > Overlay: None, every built-in overlay, then those from the
 /// overlays folder, the one on checked; then the folder's commands.
 fn overlay_submenu(active: Option<usize>) -> MenuItem {
-    use crate::overlay_ui::{OpenOverlaysFolder, ReloadOverlays, SetOverlay};
+    use crate::overlay_ui::{ManageOverlays, SetOverlay};
     let all = osm_gpui::map_overlay::all();
     let mut items = vec![
         MenuItem::action(tr!("overlay.menu.none"), SetOverlay { overlay: None })
@@ -1229,8 +1229,7 @@ fn overlay_submenu(active: Option<usize>) -> MenuItem {
     }
     items.extend([
         MenuItem::separator(),
-        MenuItem::action(tr!("overlay.menu.open_folder"), OpenOverlaysFolder),
-        MenuItem::action(tr!("overlay.menu.reload"), ReloadOverlays),
+        MenuItem::action(tr!("overlay.menu.manage"), ManageOverlays),
     ]);
     MenuItem::submenu(Menu {
         name: tr!("overlay.menu.title"),

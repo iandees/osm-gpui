@@ -1,18 +1,26 @@
-# Map overlays from files
+# Your own map overlays
 
 An overlay redraws the map around one question: the features it asks about
 are coloured by their answer (unanswered ones in red), everything else is
 faint and can't be selected, and clicking a feature opens a small popup to
 answer it. Street lighting, Sidewalks and Surface are built in; you can add
-your own as TOML files.
+your own.
 
-Put one `.toml` file per overlay in the overlays folder
-(**View ▸ Overlay ▸ Open Overlays Folder**; on macOS that is
-`~/Library/Application Support/osm-gpui/overlays`), then choose
-**View ▸ Overlay ▸ Reload Overlays**. Files load at startup too. A file that
-doesn't load is named in the status bar with what is wrong with it. The
-folder can be overridden with the `OSM_GPUI_OVERLAYS_DIR` environment
-variable.
+Make them in **Settings ▸ Overlays** (also **View ▸ Overlay ▸ Manage
+Overlays…**). **New Overlay** opens a form: a name, the features it applies
+to, the key to colour by and the iD field to answer from. That covers most
+overlays; for named colour classes, written-out answers or left/right sides,
+switch on **Edit as TOML**. An overlay is checked when you save it and is in
+View ▸ Overlay straight away.
+
+Each overlay is a `.toml` file in the overlays folder (on macOS
+`~/Library/Application Support/osm-gpui/overlays`; **Show Folder** opens
+it), so you can share them or edit them by hand; **Reload Files** picks up
+hand edits. A file that doesn't load shows what is wrong with it in the list
+and in the status bar. The folder can be overridden with the
+`OSM_GPUI_OVERLAYS_DIR` environment variable.
+
+The rest of this page is the TOML format.
 
 Examples are in [`docs/overlays/`](overlays/).
 

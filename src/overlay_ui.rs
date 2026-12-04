@@ -38,7 +38,7 @@ pub(crate) struct SetOverlay {
     pub overlay: Option<String>,
 }
 
-actions!(osm_gpui, [OpenOverlaysFolder, ReloadOverlays]);
+actions!(osm_gpui, [ManageOverlays]);
 
 /// The open answer popup: the feature it edits and where it was clicked.
 #[derive(Clone, Copy, Debug)]
@@ -127,34 +127,18 @@ impl MapViewer {
         self.rebuild_menus_now(cx);
     }
 
-    pub(crate) fn on_reload_overlays(
+    /// View > Overlay > Manage Overlays…: Settings, on the Overlays page.
+    pub(crate) fn on_manage_overlays(
         &mut self,
-        _: &ReloadOverlays,
-        _: &mut Window,
+        _: &ManageOverlays,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.reload_overlays(cx);
-        if map_overlay::all().iter().all(|o| o.source.is_none()) {
-            self.set_status(tr!("overlay.status.none_found"));
-        }
-    }
-
-    pub(crate) fn on_open_overlays_folder(
-        &mut self,
-        _: &OpenOverlaysFolder,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) {
-        let Some(dir) = map_overlay::custom_dir() else {
-            return;
-        };
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            self.set_status(tr!("overlay.status.folder_error", error = e));
-            return;
-        }
-        if let Err(e) = open::that(&dir) {
-            self.set_status(tr!("overlay.status.folder_error", error = e));
-        }
+        self.open_settings(
+            Some(osm_gpui::ui::settings_window::SettingsPage::Overlays),
+            window,
+            cx,
+        );
     }
 
     /// Per-frame upkeep for a key-coloured overlay: when a layer's data
