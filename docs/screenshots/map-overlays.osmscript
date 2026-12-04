@@ -1,0 +1,58 @@
+# Map overlays (View > Overlay) on the Mill District extract over Esri World
+# Imagery. Needs the network for the imagery.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/map-overlays.osmscript --window-size 1400x900
+# Captures PNGs to out/; convert to JPEG as in readme.osmscript.
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 17.5
+wait 8s
+action AddImageryLayer {"id":"EsriWorldImagery"}
+wait 3s
+action layers::DeleteLayer {"index":0}
+wait_idle 15s
+wait 2s
+capture out/overlay-00-off.png
+
+# Street lighting: unanswered ways red, lit yellow, unlit blue.
+action SetOverlay {"overlay":"lit"}
+wait_idle 3s
+capture out/overlay-01-lit.png
+
+# Click Chicago Avenue: the popup opens beside it.
+click geo:44.977751,-93.256747
+wait 500ms
+assert_selected way 6013622
+capture out/overlay-02-lit-popup.png
+
+# Press 1: lit=yes, and it turns yellow.
+key 1
+wait 500ms
+assert_status_contains lit=yes
+assert_pending 1
+capture out/overlay-03-lit-answered.png
+
+# A building is not asked about: the click selects nothing.
+click geo:44.980565,-93.25989
+wait 300ms
+assert_selected none
+
+# Sidewalks.
+action SetOverlay {"overlay":"sidewalks"}
+wait_idle 3s
+capture out/overlay-04-sidewalks.png
+
+click geo:44.980279,-93.258318
+wait 500ms
+assert_selected way 5996377
+capture out/overlay-05-sidewalk-popup.png
+
+# Press 5: a sidewalk on the right; left stays none, so sidewalk=right.
+key 5
+wait 500ms
+assert_status_contains sidewalk=right
+capture out/overlay-06-sidewalk-answered.png
+
+# Surface.
+action SetOverlay {"overlay":"surface"}
+wait_idle 3s
+capture out/overlay-07-surface.png

@@ -82,7 +82,12 @@ pub(crate) fn click(
             view.set_status(text);
         }
     }
+    // A map overlay only lets the features it asks about be picked.
+    if hit.is_some_and(|h| !view.overlay_allows(&h)) {
+        hit = None;
+    }
     view.selected = osm_gpui::selection::apply_click_selection(&view.selected, hit, shift_held);
+    view.overlay_after_click(screen_pt);
     view.fields_panel.fields_text_inputs.clear();
     view.fields_panel.fields_text_subscribed.clear();
     view.fields_panel.fields_open_combo = None;

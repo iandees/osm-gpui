@@ -32,7 +32,10 @@ impl OsmLayer {
         if !paths::visible(px_per_m) {
             return;
         }
-        if !crate::settings_store::snapshot().show_lanes_on_map {
+        // A map overlay's colours would be painted over.
+        if !crate::settings_store::snapshot().show_lanes_on_map
+            || crate::map_overlay::active().is_some()
+        {
             return;
         }
         let o = bounds.origin;

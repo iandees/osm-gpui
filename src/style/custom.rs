@@ -24,9 +24,13 @@ pub fn built_in() -> Arc<Stylesheet> {
         .clone()
 }
 
-/// The stylesheet new layers should use: the active custom style if one is
-/// set, else the built-in one.
+/// The stylesheet new layers should use: a map overlay's while one is on
+/// (see `crate::map_overlay`), else the active custom style if one is set,
+/// else the built-in one.
 pub fn active_stylesheet() -> Arc<Stylesheet> {
+    if let Some(sheet) = crate::map_overlay::active_stylesheet() {
+        return sheet;
+    }
     ACTIVE
         .read()
         .unwrap_or_else(|e| e.into_inner())

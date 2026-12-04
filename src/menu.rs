@@ -389,6 +389,8 @@ pub(crate) struct MenuToggles {
     pub(crate) show_notes: bool,
     /// View > To-do List.
     pub(crate) show_todo: bool,
+    /// The View > Overlay entry that is checked (`None`: None).
+    pub(crate) overlay: Option<&'static str>,
     /// The View > Show Labels / POI Icons / Street Names / Area Labels checks.
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
     pub(crate) can_upload: bool,
@@ -401,6 +403,7 @@ impl Default for MenuToggles {
             show_downloaded_area: true,
             show_notes: false,
             show_todo: false,
+            overlay: None,
             labels: Default::default(),
             can_upload: false,
         }
@@ -1061,6 +1064,8 @@ fn build_menus(
             .chain(extension_commands("overlays"))
             .chain([
                 MenuItem::separator(),
+                overlay_submenu(toggles.overlay),
+                MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.show_labels"), ToggleLabels)
                     .checked(toggles.labels.labels),
                 MenuItem::action(tr!("menu.view.show_poi_icons"), TogglePoiIcons)
@@ -1194,6 +1199,29 @@ pub(crate) struct SetAppearance {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetInvertScrollZoom {
     pub on: bool,
+}
+
+/// View > Overlay: None, then every map overlay, the one on checked.
+fn overlay_submenu(active: Option<&'static str>) -> MenuItem {
+    use crate::overlay_ui::SetOverlay;
+    let none = MenuItem::action(tr!("overlay.menu.none"), SetOverlay { overlay: None })
+        .checked(active.is_none());
+    let items = std::iter::once(none)
+        .chain(osm_gpui::map_overlay::all().iter().map(|o| {
+            MenuItem::action(
+                tr!(o.name),
+                SetOverlay {
+                    overlay: Some(o.id.to_string()),
+                },
+            )
+            .checked(active == Some(o.id))
+        }))
+        .collect();
+    MenuItem::submenu(Menu {
+        name: tr!("overlay.menu.title"),
+        items,
+        disabled: false,
+    })
 }
 
 /// Script/harness action (`action SetLanesOnMap {"on":true}`), shown in no

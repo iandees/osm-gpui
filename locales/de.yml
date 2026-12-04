@@ -1936,3 +1936,57 @@ image_viewer:
   back: "Zum Foto dahinter"
   left: "Zum Foto links"
   panel_hint: "Scrollen zum Zoomen, Ziehen zum Verschieben, Doppelklick für volle Größe"
+
+overlay:
+  menu:
+    title: "Overlay"
+    none: "Keins"
+  legend:
+    title: "%{name}"
+  status:
+    on: "Overlay: %{name}. Klicke ein farbiges Objekt an, um zu antworten, oder drücke seine Zifferntaste"
+    off: "Overlay aus"
+    set: "%{tags} gesetzt"
+    cleared: "Antwort entfernt"
+  class:
+    missing: "Noch nicht beantwortet"
+    other_value: "Anderer Wert"
+  choice:
+    unknown: "Unbekannt"
+  side:
+    left: "Linke Seite"
+    right: "Rechte Seite"
+    yes: "Gehweg"
+    no: "Keiner"
+    separate: "Separat erfasst"
+    unknown: "Unbekannt"
+    hint: "Links und rechts in Richtung des Wegs gesehen"
+  lit:
+    name: "Straßenbeleuchtung"
+    class:
+      lit: "Beleuchtet"
+      unlit: "Unbeleuchtet"
+    choice:
+      "yes": "Beleuchtet"
+      "no": "Unbeleuchtet"
+      automatic: "Beleuchtet bei Bedarf"
+  sidewalk:
+    name: "Gehwege"
+    class:
+      both: "Beide Seiten"
+      none: "Kein Gehweg"
+      separate: "Separat erfasst"
+      mixed: "Je Seite verschieden"
+  surface:
+    name: "Oberfläche"
+    class:
+      paved: "Befestigt"
+      unpaved: "Unbefestigt"
+    choice:
+      asphalt: "Asphalt"
+      concrete: "Beton"
+      paving_stones: "Pflastersteine"
+      compacted: "Verdichtet"
+      gravel: "Schotter"
+      ground: "Erde"
+      grass: "Gras"

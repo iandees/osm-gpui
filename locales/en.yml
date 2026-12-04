@@ -2015,3 +2015,57 @@ image_viewer:
   back: "Go to the photo behind"
   left: "Go to the photo on the left"
   panel_hint: "Scroll to zoom, drag to pan, double-click to see it full size"
+
+overlay:
+  menu:
+    title: "Overlay"
+    none: "None"
+  legend:
+    title: "%{name}"
+  status:
+    on: "Overlay: %{name}. Click a coloured feature to answer, or press its number key"
+    off: "Overlay off"
+    set: "Set %{tags}"
+    cleared: "Cleared the answer"
+  class:
+    missing: "Not answered yet"
+    other_value: "Other value"
+  choice:
+    unknown: "Unknown"
+  side:
+    left: "Left side"
+    right: "Right side"
+    yes: "Sidewalk"
+    no: "None"
+    separate: "Mapped separately"
+    unknown: "Unknown"
+    hint: "Left and right as you travel in the way's direction"
+  lit:
+    name: "Street lighting"
+    class:
+      lit: "Lit"
+      unlit: "Not lit"
+    choice:
+      "yes": "Lit"
+      "no": "Not lit"
+      automatic: "Lit when someone is there"
+  sidewalk:
+    name: "Sidewalks"
+    class:
+      both: "Both sides"
+      none: "No sidewalk"
+      separate: "Mapped separately"
+      mixed: "Differs by side"
+  surface:
+    name: "Surface"
+    class:
+      paved: "Paved"
+      unpaved: "Unpaved"
+    choice:
+      asphalt: "Asphalt"
+      concrete: "Concrete"
+      paving_stones: "Paving stones"
+      compacted: "Compacted"
+      gravel: "Gravel"
+      ground: "Ground"
+      grass: "Grass"
