@@ -2020,18 +2020,31 @@ overlay:
   menu:
     title: "Overlay"
     none: "None"
-  legend:
-    title: "%{name}"
+    open_folder: "Open Overlays Folder"
+    reload: "Reload Overlays"
   status:
     on: "Overlay: %{name}. Click a coloured feature to answer, or press its number key"
     off: "Overlay off"
     set: "Set %{tags}"
     cleared: "Cleared the answer"
+    loaded: "Loaded %{count} overlay file(s)"
+    load_errors: "%{count} overlay file(s) did not load: %{first}"
+    none_found: "No overlay files in the overlays folder"
+    folder_error: "Could not open the overlays folder: %{error}"
   class:
     missing: "Not answered yet"
     other_value: "Other value"
+    no_key: "No %{key}"
+    matches: "Matches"
   choice:
     unknown: "Unknown"
+    "yes": "Yes"
+    "no": "No"
+  tags:
+    edit: "Edit tags"
+    edit_key: "Edit %{key}"
+    add_key: "Add %{key}"
+    not_set: "No %{key} yet"
   side:
     left: "Left side"
     right: "Right side"

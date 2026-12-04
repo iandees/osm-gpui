@@ -1030,8 +1030,8 @@ struct MapViewer {
     canvas_retired: Vec<Arc<gpui::RenderImage>>,
     /// The to-do list and its side-panel section (see `todo_ui`).
     todo: todo_ui::TodoState,
-    /// The map overlay's answer popup, while open (see `overlay_ui`).
-    overlay_popup: Option<overlay_ui::OverlayPopup>,
+    /// The map overlay's answer popup and value counts (see `overlay_ui`).
+    overlay: overlay_ui::OverlayState,
     /// Installed extensions, their markers and panel (see `extensions_ui`).
     extensions: extensions_ui::ExtensionsState,
     /// Check for Updates: what the last check found and any install running.
@@ -1248,7 +1248,7 @@ impl MapViewer {
             photo_adjust: None,
             notes: Default::default(),
             todo: Default::default(),
-            overlay_popup: None,
+            overlay: Default::default(),
             image_viewer: None,
             shown_images: Vec::new(),
             extension_canvas: None,
@@ -1277,7 +1277,11 @@ impl MapViewer {
             show_downloaded_area: self.shows_downloaded_area(),
             show_notes: self.shows_notes(),
             show_todo: self.shows_todo(),
-            overlay: osm_gpui::map_overlay::active().map(|o| o.id),
+            overlay: osm_gpui::map_overlay::active().and_then(|active| {
+                osm_gpui::map_overlay::all()
+                    .iter()
+                    .position(|o| o.id == active.id)
+            }),
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
             can_upload: self.has_uploadable_changes(),
         }
@@ -7519,6 +7523,7 @@ impl Render for MapViewer {
         self.check_for_pending_restore(window, cx);
         self.notes_frame(window, cx);
         self.todo_frame();
+        self.overlay_frame();
         self.extensions_frame(window, cx);
         self.sync_image_viewer();
         self.sweep_retired_images(window);
@@ -8045,6 +8050,8 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_toggle_notes))
             .on_action(cx.listener(Self::on_toggle_todo_list))
             .on_action(cx.listener(Self::on_set_overlay))
+            .on_action(cx.listener(Self::on_reload_overlays))
+            .on_action(cx.listener(Self::on_open_overlays_folder))
             .on_action(cx.listener(Self::on_run_extension_command))
             .on_action(cx.listener(Self::on_install_dev_extension))
             .on_action(cx.listener(Self::on_manage_extensions))
@@ -8443,6 +8450,8 @@ fn main() {
                     // Download and parse the Editor Layer Index in the
                     // background; the viewer is told when it is done.
                     view.update(cx, |v, cx| v.load_imagery_index(cx));
+                    // Overlays from the overlays folder, for View > Overlay.
+                    view.update(cx, |v, cx| v.reload_overlays(cx));
 
                     // The `on_window_should_close` closure below only has
                     // `&mut Window`/`&mut App`, so it reaches the view through

@@ -1,0 +1,5 @@
+# Buildings coloured by their number of levels. There is no list of answers,
+# so a click shows the value and opens the tag editor on building:levels.
+name = "Building levels"
+applies = "way[building]"
+color_key = "building:levels"

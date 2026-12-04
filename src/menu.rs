@@ -389,8 +389,9 @@ pub(crate) struct MenuToggles {
     pub(crate) show_notes: bool,
     /// View > To-do List.
     pub(crate) show_todo: bool,
-    /// The View > Overlay entry that is checked (`None`: None).
-    pub(crate) overlay: Option<&'static str>,
+    /// The View > Overlay entry that is checked, as an index into
+    /// `map_overlay::all()` (`None`: None).
+    pub(crate) overlay: Option<usize>,
     /// The View > Show Labels / POI Icons / Street Names / Area Labels checks.
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
     pub(crate) can_upload: bool,
@@ -1201,22 +1202,36 @@ pub(crate) struct SetInvertScrollZoom {
     pub on: bool,
 }
 
-/// View > Overlay: None, then every map overlay, the one on checked.
-fn overlay_submenu(active: Option<&'static str>) -> MenuItem {
-    use crate::overlay_ui::SetOverlay;
-    let none = MenuItem::action(tr!("overlay.menu.none"), SetOverlay { overlay: None })
-        .checked(active.is_none());
-    let items = std::iter::once(none)
-        .chain(osm_gpui::map_overlay::all().iter().map(|o| {
+/// View > Overlay: None, every built-in overlay, then those from the
+/// overlays folder, the one on checked; then the folder's commands.
+fn overlay_submenu(active: Option<usize>) -> MenuItem {
+    use crate::overlay_ui::{OpenOverlaysFolder, ReloadOverlays, SetOverlay};
+    let all = osm_gpui::map_overlay::all();
+    let mut items = vec![
+        MenuItem::action(tr!("overlay.menu.none"), SetOverlay { overlay: None })
+            .checked(active.is_none()),
+    ];
+    let mut in_files = false;
+    for (i, o) in all.iter().enumerate() {
+        if o.source.is_some() && !in_files {
+            in_files = true;
+            items.push(MenuItem::separator());
+        }
+        items.push(
             MenuItem::action(
-                tr!(o.name),
+                o.name.get(),
                 SetOverlay {
-                    overlay: Some(o.id.to_string()),
+                    overlay: Some(o.id.clone()),
                 },
             )
-            .checked(active == Some(o.id))
-        }))
-        .collect();
+            .checked(active == Some(i)),
+        );
+    }
+    items.extend([
+        MenuItem::separator(),
+        MenuItem::action(tr!("overlay.menu.open_folder"), OpenOverlaysFolder),
+        MenuItem::action(tr!("overlay.menu.reload"), ReloadOverlays),
+    ]);
     MenuItem::submenu(Menu {
         name: tr!("overlay.menu.title"),
         items,

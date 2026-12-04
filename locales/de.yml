@@ -1941,18 +1941,31 @@ overlay:
   menu:
     title: "Overlay"
     none: "Keins"
-  legend:
-    title: "%{name}"
+    open_folder: "Overlay-Ordner öffnen"
+    reload: "Overlays neu laden"
   status:
     on: "Overlay: %{name}. Klicke ein farbiges Objekt an, um zu antworten, oder drücke seine Zifferntaste"
     off: "Overlay aus"
     set: "%{tags} gesetzt"
     cleared: "Antwort entfernt"
+    loaded: "%{count} Overlay-Datei(en) geladen"
+    load_errors: "%{count} Overlay-Datei(en) nicht geladen: %{first}"
+    none_found: "Keine Overlay-Dateien im Overlay-Ordner"
+    folder_error: "Overlay-Ordner konnte nicht geöffnet werden: %{error}"
   class:
     missing: "Noch nicht beantwortet"
     other_value: "Anderer Wert"
+    no_key: "Kein %{key}"
+    matches: "Treffer"
   choice:
     unknown: "Unbekannt"
+    "yes": "Ja"
+    "no": "Nein"
+  tags:
+    edit: "Tags bearbeiten"
+    edit_key: "%{key} bearbeiten"
+    add_key: "%{key} hinzufügen"
+    not_set: "Noch kein %{key}"
   side:
     left: "Linke Seite"
     right: "Rechte Seite"

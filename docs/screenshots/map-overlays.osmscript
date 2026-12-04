@@ -1,6 +1,7 @@
 # Map overlays (View > Overlay) on the Mill District extract over Esri World
 # Imagery. Needs the network for the imagery.
-#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/map-overlays.osmscript --window-size 1400x900
+#   OSM_GPUI_OVERLAYS_DIR=docs/overlays cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/map-overlays.osmscript --window-size 1400x900
+# (the overlays folder is the examples, for the overlays from files at the end)
 # Captures PNGs to out/; convert to JPEG as in readme.osmscript.
 window 1400 900
 load_osm docs/screenshots/fixtures/readme-real.osm
@@ -56,3 +57,32 @@ capture out/overlay-06-sidewalk-answered.png
 action SetOverlay {"overlay":"surface"}
 wait_idle 3s
 capture out/overlay-07-surface.png
+
+# Overlays from files (docs/overlays). Crossings: coloured by the value of
+# crossing=*, answered from iD's crossing field.
+action SetOverlay {"overlay":"file:crossings"}
+wait_idle 3s
+capture out/overlay-08-crossings.png
+click geo:44.9784394,-93.2598558
+wait 500ms
+assert_selected node 33361724
+capture out/overlay-09-crossing-popup.png
+
+# Building levels: every value its own colour; the popup opens the tag editor.
+action SetOverlay {"overlay":"file:building-levels"}
+wait_idle 3s
+capture out/overlay-10-building-levels.png
+click geo:44.980565,-93.25989
+wait 500ms
+capture out/overlay-11-building-levels-popup.png
+
+# Covered bicycle parking: classes and hand-written choices.
+action SetOverlay {"overlay":"file:bicycle-parking"}
+wait_idle 3s
+click geo:44.9785836,-93.2610827
+wait 500ms
+assert_selected node 4673823191
+key 1
+wait 500ms
+assert_status_contains covered=yes
+capture out/overlay-12-bicycle-parking.png
