@@ -127,7 +127,7 @@ mode:
     tooltip: "Improve the shape of the selected way"
   fillet:
     name: "Fillet Corner"
-    label: "Fill"
+    label: "Flt"
     tooltip: "Round off a way's corner by dragging it inward"
   smooth:
     name: "Smooth Curve"
