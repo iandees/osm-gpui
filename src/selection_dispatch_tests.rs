@@ -42,6 +42,11 @@ fn every_action_has_the_run_kind_its_id_implies() {
             (Run::Dialog(a), Some(Run::Dialog(b))) => assert_eq!(a, b, "{}", action.id),
             (Run::Interactive(a), Some(Run::Interactive(b))) => assert_eq!(a, b, "{}", action.id),
             (Run::Todo(a), Some(Run::Todo(b))) => assert_eq!(a, b, "{}", action.id),
+            (Run::Select(_), None) => assert!(
+                matches!(action.id, "select_connected" | "select_similar"),
+                "{}",
+                action.id
+            ),
             _ => panic!("{} has the wrong kind of Run", action.id),
         }
     }
@@ -59,13 +64,22 @@ fn action_ids_are_unique() {
 }
 
 #[test]
-fn only_copy_and_the_to_do_actions_are_allowed_during_an_upload() {
+fn only_copy_select_and_the_to_do_actions_are_allowed_during_an_upload() {
     let readers: Vec<_> = ACTIONS
         .iter()
         .filter(|a| !a.run.edits())
         .map(|a| a.id)
         .collect();
-    assert_eq!(readers, ["copy_features", "todo_add", "todo_done"]);
+    assert_eq!(
+        readers,
+        [
+            "copy_features",
+            "select_connected",
+            "select_similar",
+            "todo_add",
+            "todo_done"
+        ]
+    );
 }
 
 #[test]
@@ -109,11 +123,13 @@ fn the_tools_menu_lists_every_other_action_but_delete_and_the_edit_ones() {
         "duplicate_features",
         "copy_tags",
         "paste_tags",
+        "select_connected",
+        "select_similar",
         "delete",
     ] {
         assert!(!tools.contains(&hidden), "{hidden} is not a Tools item");
     }
-    assert_eq!(tools.len() + 7, ACTIONS.len());
+    assert_eq!(tools.len() + 9, ACTIONS.len());
 }
 
 #[gpui::test]

@@ -1184,6 +1184,18 @@ action:
       relation_in_relation: "Can't delete relation %{relation}: it is a member of relation %{parent}"
       relation_empty: "Can't delete %{what} %{id}: it is the only member of relation %{relation}"
       restriction_role: "Can't delete %{what} %{id}: turn restriction %{relation} would be left without a '%{role}' member"
+  select_connected:
+    label: "Select Connected"
+    hint: "Select a tagged way to add the connected ways that are the same feature (same type and name)"
+    done:
+      one: "Selected %{count} connected way"
+      other: "Selected %{count} connected ways"
+  select_similar:
+    label: "Select Similar"
+    hint: "Select a tagged feature to add every feature in the layer with the same type and name"
+    done:
+      one: "Selected %{count} similar feature"
+      other: "Selected %{count} similar features"
   todo_add:
     label: "Add to To-do List"
     hint: "Select features that aren't on the to-do list yet"
