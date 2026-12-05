@@ -306,7 +306,7 @@ impl crate::MapViewer {
                 smooth::press(self, position, modifiers);
                 true
             }
-            ModeState::Fillet(_) => fillet::press(self, position),
+            ModeState::Fillet(_) => fillet::press(self, position, modifiers),
             ModeState::Select(_)
             | ModeState::Add(_)
             | ModeState::Arc(_)
