@@ -103,12 +103,37 @@ impl Corner {
     /// The deepest the apex can go: where the arc reaches the end of the
     /// shorter segment.
     pub fn max_depth(&self) -> Option<f64> {
+        self.depth_for_radius(self.max_radius()?)
+    }
+
+    /// The largest fillet radius: the arc reaching the end of the shorter
+    /// segment.
+    pub fn max_radius(&self) -> Option<f64> {
         let (_, half) = self.bisector()?;
         let la = len(sub(self.a, self.corner));
         let lb = len(sub(self.b, self.corner));
-        let radius = la.min(lb) * half.tan();
+        Some(la.min(lb) * half.tan())
+    }
+
+    /// How far into the angle the apex of a fillet of `radius` sits.
+    pub fn depth_for_radius(&self, radius: f64) -> Option<f64> {
+        let (_, half) = self.bisector()?;
         let sin = half.sin();
         Some(radius * (1.0 - sin) / sin)
+    }
+
+    /// The radius of the fillet whose apex sits `depth` into the angle.
+    pub fn radius_for_depth(&self, depth: f64) -> Option<f64> {
+        let (_, half) = self.bisector()?;
+        let sin = half.sin();
+        Some(depth * sin / (1.0 - sin))
+    }
+
+    /// How far from the corner a fillet of radius 1 meets each segment
+    /// (`1 / tan(half angle)`); the tangent length scales with the radius.
+    fn tangent_per_radius(&self) -> Option<f64> {
+        let (_, half) = self.bisector()?;
+        Some(1.0 / half.tan())
     }
 
     /// How well a drag in direction `drag` (from the corner) aims into this
@@ -140,11 +165,53 @@ pub fn pick_corner(corners: &[Corner], drag: Pt) -> Option<usize> {
 /// apex never overtakes the cursor or the limit. `None` for a degenerate
 /// corner; non-positive depths pass through (and make no fillet).
 pub fn pulled_depth(corner: &Corner, cursor_depth: f64) -> Option<f64> {
-    let max = corner.max_depth()?;
+    Some(pulled_depth_toward(corner.max_depth()?, cursor_depth))
+}
+
+/// [`pulled_depth`] easing toward the limit `max` instead of the corner's
+/// own, for a corner rounded along with others that cap its fillet sooner.
+pub fn pulled_depth_toward(max: f64, cursor_depth: f64) -> f64 {
     if cursor_depth <= 0.0 || max <= 0.0 {
-        return Some(cursor_depth);
+        return cursor_depth;
     }
-    Some(max * (1.0 - (-PULL_GAIN * cursor_depth / max).exp()))
+    max * (1.0 - (-PULL_GAIN * cursor_depth / max).exp())
+}
+
+/// One of several corners rounded together: the corner node and its two
+/// neighbours (as ids), and its geometry, all in one plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroupCorner<T> {
+    pub node: T,
+    pub a: T,
+    pub b: T,
+    pub corner: Corner,
+}
+
+/// The largest radius every corner of `group` can be rounded with at once.
+/// A segment with a rounded corner at one end only may be used up to its far
+/// end; one with rounded corners at both ends is shared between their arcs,
+/// leaving at least `MIN_SEGMENT_M` (or half the segment, if shorter) of
+/// straight line between them. `None` if any corner is degenerate.
+pub fn group_max_radius<T: Copy + PartialEq>(group: &[GroupCorner<T>]) -> Option<f64> {
+    let mut max = f64::INFINITY;
+    for c in group {
+        let own = c.corner.tangent_per_radius()?;
+        for (far, far_pt) in [(c.a, c.corner.a), (c.b, c.corner.b)] {
+            let length = len(sub(far_pt, c.corner.corner));
+            let other = group
+                .iter()
+                .find(|o| o.node == far && (o.a == c.node || o.b == c.node));
+            let limit = match other {
+                Some(o) => {
+                    let budget = (length - MIN_SEGMENT_M).max(length / 2.0);
+                    budget / (own + o.corner.tangent_per_radius()?)
+                }
+                None => length / own,
+            };
+            max = max.min(limit);
+        }
+    }
+    max.is_finite().then_some(max)
 }
 
 /// How many segments an arc of `radius` turning through `sweep` radians is
@@ -169,19 +236,25 @@ pub fn segment_count(radius: f64, sweep: f64) -> usize {
 /// shorter segment, and stops there however far the drag goes. `None` for a
 /// degenerate corner or a non-positive depth.
 pub fn fillet(corner: &Corner, depth: f64) -> Option<Fillet> {
-    let (bis, half) = corner.bisector()?;
     if depth <= 1e-6 {
         return None;
     }
-    let (sin, tan) = (half.sin(), half.tan());
     // The apex sits r/sin(half) - r from the corner.
-    let mut radius = depth * sin / (1.0 - sin);
+    fillet_with_radius(corner, corner.radius_for_depth(depth)?)
+}
+
+/// The fillet of `corner` with the given radius, capped where the arc
+/// reaches the end of the shorter segment. `None` for a degenerate corner or
+/// a non-positive radius.
+pub fn fillet_with_radius(corner: &Corner, radius: f64) -> Option<Fillet> {
+    let (bis, half) = corner.bisector()?;
+    if radius <= 1e-9 {
+        return None;
+    }
+    let (sin, tan) = (half.sin(), half.tan());
     // The arc meets each segment r/tan(half) from the corner; it cannot run
     // past the shorter segment's far end.
-    let la = len(sub(corner.a, corner.corner));
-    let lb = len(sub(corner.b, corner.corner));
-    let max_tangent = la.min(lb);
-    radius = radius.min(max_tangent * tan);
+    let radius = radius.min(corner.max_radius()?);
     let tangent = radius / tan;
     let u1 = unit(sub(corner.a, corner.corner))?;
     let u2 = unit(sub(corner.b, corner.corner))?;
@@ -233,30 +306,58 @@ pub fn splice<T: Copy + PartialEq>(
     a_side: &[T],
     b_side: &[T],
 ) -> Option<Vec<T>> {
-    let mut out = Vec::with_capacity(way.len() + a_side.len() + b_side.len());
+    splice_many(
+        way,
+        &[Splice {
+            corner,
+            a,
+            b,
+            a_side,
+            b_side,
+        }],
+    )
+}
+
+/// One corner's fillet for [`splice_many`]: as the arguments of [`splice`].
+#[derive(Clone, Copy, Debug)]
+pub struct Splice<'s, T> {
+    pub corner: T,
+    pub a: T,
+    pub b: T,
+    pub a_side: &'s [T],
+    pub b_side: &'s [T],
+}
+
+/// [`splice`] for several corners at once, each a different node. A segment
+/// between two of the corners gets the first corner's new nodes, then the
+/// second's. `None` if the way runs along none of the corners' segments.
+pub fn splice_many<T: Copy + PartialEq>(way: &[T], corners: &[Splice<'_, T>]) -> Option<Vec<T>> {
+    let mut out = Vec::with_capacity(way.len());
     let mut changed = false;
     for (i, &n) in way.iter().enumerate() {
-        if n != corner {
-            out.push(n);
-            continue;
-        }
-        let prev = i.checked_sub(1).map(|j| way[j]);
-        let next = way.get(i + 1).copied();
-        if prev == Some(a) {
-            out.extend_from_slice(a_side);
-            changed |= !a_side.is_empty();
-        } else if prev == Some(b) {
-            out.extend(b_side.iter().rev());
-            changed |= !b_side.is_empty();
+        if let Some(&p) = i.checked_sub(1).and_then(|j| way.get(j)) {
+            // Leaving corner `p` along the segment to `n`.
+            if let Some(s) = corners.iter().find(|s| s.corner == p) {
+                if n == s.b {
+                    out.extend_from_slice(s.b_side);
+                    changed |= !s.b_side.is_empty();
+                } else if n == s.a {
+                    out.extend(s.a_side.iter().rev());
+                    changed |= !s.a_side.is_empty();
+                }
+            }
+            // Arriving at corner `n` from `p`.
+            if let Some(s) = corners.iter().find(|s| s.corner == n) {
+                if p == s.a {
+                    out.extend_from_slice(s.a_side);
+                    changed |= !s.a_side.is_empty();
+                } else if p == s.b {
+                    out.extend(s.b_side.iter().rev());
+                    changed |= !s.b_side.is_empty();
+                }
+            }
         }
         out.push(n);
-        if next == Some(b) {
-            out.extend_from_slice(b_side);
-            changed |= !b_side.is_empty();
-        } else if next == Some(a) {
-            out.extend(a_side.iter().rev());
-            changed |= !a_side.is_empty();
-        }
     }
     changed.then_some(out)
 }
@@ -457,6 +558,69 @@ mod tests {
         let ring = [1, 2, 3, 4, 1];
         let out = splice(&ring, 1, 4, 2, &[10], &[12]).unwrap();
         assert_eq!(out, vec![1, 12, 2, 3, 4, 10, 1]);
+    }
+
+    #[test]
+    fn splice_many_fills_a_segment_between_two_corners_from_both_ends() {
+        // A square ring 1-2-3-4; corners 2 (neighbours 1, 3) and 3 (2, 4).
+        let ring = [1, 2, 3, 4, 1];
+        let corners = [
+            Splice {
+                corner: 2,
+                a: 1,
+                b: 3,
+                a_side: &[20][..],
+                b_side: &[21][..],
+            },
+            Splice {
+                corner: 3,
+                a: 2,
+                b: 4,
+                a_side: &[30][..],
+                b_side: &[31][..],
+            },
+        ];
+        let out = splice_many(&ring, &corners).unwrap();
+        assert_eq!(out, vec![1, 20, 2, 21, 30, 3, 31, 4, 1]);
+        // Reversed, each corner's nodes still sit next to it.
+        let rev = [1, 4, 3, 2, 1];
+        let out = splice_many(&rev, &corners).unwrap();
+        assert_eq!(out, vec![1, 4, 31, 3, 30, 21, 2, 20, 1]);
+    }
+
+    /// A 10 m square, corners at (0,0), (10,0), (10,10), (0,10).
+    fn square_corner(i: usize) -> GroupCorner<usize> {
+        let pts = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+        let (a, b) = ((i + 3) % 4, (i + 1) % 4);
+        GroupCorner {
+            node: i,
+            a,
+            b,
+            corner: Corner {
+                corner: pts[i],
+                a: pts[a],
+                b: pts[b],
+            },
+        }
+    }
+
+    #[test]
+    fn a_group_shares_the_segments_between_its_corners() {
+        // One corner alone can use a whole side.
+        let one = group_max_radius(&[square_corner(0)]).unwrap();
+        assert!((one - 10.0).abs() < 1e-9, "{one}");
+        // Two adjacent corners split their shared side, keeping 1 m straight.
+        let two = group_max_radius(&[square_corner(0), square_corner(1)]).unwrap();
+        assert!((two - 4.5).abs() < 1e-9, "{two}");
+        // Opposite corners share nothing.
+        let opposite = group_max_radius(&[square_corner(0), square_corner(2)]).unwrap();
+        assert!((opposite - 10.0).abs() < 1e-9, "{opposite}");
+        // The arcs of adjacent corners at that radius don't overlap.
+        let f0 = fillet_with_radius(&square_corner(0).corner, two).unwrap();
+        let f1 = fillet_with_radius(&square_corner(1).corner, two).unwrap();
+        // Corner 0's `b` side and corner 1's `a` side are the shared edge.
+        let gap = dist(*f0.arc.last().unwrap(), f1.arc[0]);
+        assert!((gap - MIN_SEGMENT_M).abs() < 1e-9, "{gap}");
     }
 
     #[test]

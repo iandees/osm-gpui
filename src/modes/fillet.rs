@@ -10,11 +10,17 @@
 //! into. The corner node itself is kept (with its tags and its other ways)
 //! and moves to the arc's midpoint; new nodes are spliced into every way that
 //! runs along either of the corner's two segments.
+//!
+//! Several corners can be rounded at once: select their nodes (shift-click
+//! them here, or select them before switching to the mode) and drag one of
+//! them. Every selected node with exactly one corner gets a fillet of the same
+//! radius, sized by the dragged corner; two rounded corners on one segment
+//! share it, so their arcs never overlap.
 
 use gpui::{px, CursorStyle, Pixels, Point, Window};
 use osm_gpui::coordinates::LatLon;
 use osm_gpui::edit_mode::EditMode;
-use osm_gpui::fillet::{self, Corner};
+use osm_gpui::fillet::{self, Corner, GroupCorner, Splice};
 use osm_gpui::geometry::LocalProjection;
 use osm_gpui::ids::{NodeId, WayId};
 use osm_gpui::interaction;
@@ -27,13 +33,19 @@ use crate::MapViewer;
 use osm_gpui::edit_ops::Recording;
 
 /// A fillet drag in progress: the corner node grabbed and the corners it
-/// could round, as (neighbour a, neighbour b) pairs.
+/// could round, as (neighbour a, neighbour b) pairs, plus the other selected
+/// corners rounded along with it.
 pub(crate) struct FilletDrag {
     pub(crate) layer: LayerId,
     pub(crate) corner: NodeId,
     pub(crate) pairs: Vec<(NodeId, NodeId)>,
+    /// The other corners rounded with this one, as (node, a, b).
+    pub(crate) others: Vec<(NodeId, NodeId, NodeId)>,
     /// Where the press was, for the click/drag threshold.
     pub(crate) down: Point<Pixels>,
+    /// Shift was held at the press: a click toggles the node in the
+    /// selection instead of replacing it.
+    pub(crate) shift: bool,
 }
 
 #[derive(Default)]
@@ -41,8 +53,9 @@ pub(crate) struct FilletState {
     pub(crate) drag: Option<FilletDrag>,
 }
 
-/// A fillet resolved against the cursor: which corner, and the arc.
-pub(crate) struct FilletPlan {
+/// One corner's fillet, resolved against the cursor.
+pub(crate) struct CornerPlan {
+    pub(crate) node: NodeId,
     pub(crate) a: NodeId,
     pub(crate) b: NodeId,
     /// From the tangent point on segment `a` to the one on segment `b`;
@@ -51,6 +64,12 @@ pub(crate) struct FilletPlan {
     pub(crate) apex: usize,
     pub(crate) reuses_a: bool,
     pub(crate) reuses_b: bool,
+}
+
+/// A drag's fillets resolved against the cursor: the grabbed corner's first,
+/// then the others', all with one radius.
+pub(crate) struct FilletPlan {
+    pub(crate) corners: Vec<CornerPlan>,
     pub(crate) radius_m: f64,
 }
 
@@ -113,33 +132,52 @@ pub(crate) fn corner_pairs(editable: &dyn EditableLayer, node: NodeId) -> Vec<(N
 
 /// Press on a corner: start a fillet drag. Returns whether the press was
 /// taken (anything else falls through to the shared select gesture).
-pub(super) fn press(view: &mut MapViewer, position: Point<Pixels>) -> bool {
+pub(super) fn press(
+    view: &mut MapViewer,
+    position: Point<Pixels>,
+    modifiers: gpui::Modifiers,
+) -> bool {
     let Some((layer, corner, pairs)) = view.fillet_corner_at(position) else {
         return false;
     };
+    let others = view.fillet_group_with(layer, corner);
     view.set_fillet_drag(Some(FilletDrag {
         layer,
         corner,
         pairs,
+        others,
         down: position,
+        shift: modifiers.shift,
     }));
     true
 }
 
 /// Release: past the drag threshold the fillet is applied; a plain click on
-/// the corner selects its node.
+/// the corner selects its node, and a shift-click adds it to (or takes it out
+/// of) the selection.
 pub(super) fn release(view: &mut MapViewer, up_pos: Point<Pixels>) -> bool {
     let Some(drag) = view.take_fillet_drag() else {
         return false;
     };
     if dragged(&drag, up_pos) {
         view.commit_fillet(&drag, up_pos);
+        return true;
+    }
+    let node = FeatureRef {
+        layer_id: drag.layer,
+        kind: FeatureKind::Node,
+        id: drag.corner.get(),
+    };
+    if drag.shift {
+        let mut selection = view.selected.clone();
+        if let Some(i) = selection.iter().position(|f| *f == node) {
+            selection.remove(i);
+        } else {
+            selection.push(node);
+        }
+        view.set_selection(selection);
     } else {
-        view.set_selection(vec![FeatureRef {
-            layer_id: drag.layer,
-            kind: FeatureKind::Node,
-            id: drag.corner.get(),
-        }]);
+        view.set_selection(vec![node]);
     }
     true
 }
@@ -169,22 +207,26 @@ pub(super) fn cursor() -> CursorStyle {
     CursorStyle::Crosshair
 }
 
-/// While dragging: the rounded corner (the arc between its neighbours, with
-/// a mark at each node it will get). Otherwise: a ring on the corner under
-/// the pointer, if there is one to grab.
+/// While dragging: the rounded corners (each arc between its neighbours,
+/// with a mark at each node it will get). Otherwise: a ring on the corner
+/// under the pointer, and on the selected corners a drag there would round
+/// with it.
 pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: &mut Window) {
     let Some(mouse) = view.pointer.last_mouse_pos else {
         return;
     };
     let Some(drag) = view.fillet_drag() else {
         if let Some((layer, corner, _)) = view.fillet_corner_at(mouse) {
-            if let Some(at) = view
+            if let Some(editable) = view
                 .layer_manager
                 .find_layer(layer)
                 .and_then(|l| l.as_editable())
-                .and_then(|e| e.node_lat_lon(corner))
             {
-                stroke_ring(window, frame.geo(at), px(7.0), px(2.0), blue());
+                let group = view.fillet_group_with(layer, corner);
+                let nodes = std::iter::once(corner).chain(group.iter().map(|g| g.0));
+                for at in nodes.filter_map(|n| editable.node_lat_lon(n)) {
+                    stroke_ring(window, frame.geo(at), px(7.0), px(2.0), blue());
+                }
             }
         }
         return;
@@ -196,7 +238,8 @@ pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: 
     else {
         return;
     };
-    if let Some(at) = editable.node_lat_lon(drag.corner) {
+    let nodes = std::iter::once(drag.corner).chain(drag.others.iter().map(|o| o.0));
+    for at in nodes.filter_map(|n| editable.node_lat_lon(n)) {
         stroke_ring(window, frame.geo(at), px(5.0), px(1.5), blue());
     }
     if !dragged(drag, mouse) {
@@ -205,16 +248,18 @@ pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: 
     let Some(plan) = view.fillet_plan(drag, mouse) else {
         return;
     };
-    let (Some(a), Some(b)) = (editable.node_lat_lon(plan.a), editable.node_lat_lon(plan.b)) else {
-        return;
-    };
-    let path = std::iter::once(a)
-        .chain(plan.arc.iter().copied())
-        .chain(std::iter::once(b));
-    stroke_polyline(window, path.map(|g| frame.geo(g)), line_width(), blue());
-    for (i, &g) in plan.arc.iter().enumerate() {
-        let half = if i == plan.apex { px(4.0) } else { px(2.5) };
-        fill_square(window, frame.geo(g), half, blue());
+    for c in &plan.corners {
+        let (Some(a), Some(b)) = (editable.node_lat_lon(c.a), editable.node_lat_lon(c.b)) else {
+            continue;
+        };
+        let path = std::iter::once(a)
+            .chain(c.arc.iter().copied())
+            .chain(std::iter::once(b));
+        stroke_polyline(window, path.map(|g| frame.geo(g)), line_width(), blue());
+        for (i, &g) in c.arc.iter().enumerate() {
+            let half = if i == c.apex { px(4.0) } else { px(2.5) };
+            fill_square(window, frame.geo(g), half, blue());
+        }
     }
 }
 
@@ -246,77 +291,145 @@ impl MapViewer {
         Some((layer_id, node, corner_pairs(editable, node)))
     }
 
-    /// The radius of the fillet the current drag would make, in metres, for
-    /// the status bar.
-    pub(crate) fn fillet_preview_radius(&self) -> Option<f64> {
+    /// The other corners a drag on `corner` rounds along with it, as
+    /// (node, a, b): when `corner` is selected, every other selected node in
+    /// `layer` with exactly one corner. A node where several corners meet is
+    /// left out, as there is no telling which of them is meant.
+    pub(crate) fn fillet_group_with(
+        &self,
+        layer: LayerId,
+        corner: NodeId,
+    ) -> Vec<(NodeId, NodeId, NodeId)> {
+        let is_node = |f: &&FeatureRef| f.layer_id == layer && f.kind == FeatureKind::Node;
+        if !self
+            .selected
+            .iter()
+            .filter(is_node)
+            .any(|f| f.id == corner.get())
+        {
+            return Vec::new();
+        }
+        let Some(editable) = self
+            .layer_manager
+            .find_layer(layer)
+            .and_then(|l| l.as_editable())
+        else {
+            return Vec::new();
+        };
+        let mut out: Vec<(NodeId, NodeId, NodeId)> = Vec::new();
+        for f in self.selected.iter().filter(is_node) {
+            let node = NodeId(f.id);
+            if node == corner || out.iter().any(|o| o.0 == node) {
+                continue;
+            }
+            if let [(a, b)] = corner_pairs(editable, node)[..] {
+                out.push((node, a, b));
+            }
+        }
+        out
+    }
+
+    /// The radius of the fillet the current drag would make, in metres, and
+    /// how many corners it rounds, for the status bar.
+    pub(crate) fn fillet_preview_radius(&self) -> Option<(f64, usize)> {
         let drag = self.fillet_drag()?;
         let mouse = self.pointer.last_mouse_pos?;
         if !dragged(drag, mouse) {
             return None;
         }
-        Some(self.fillet_plan(drag, mouse)?.radius_m)
+        let plan = self.fillet_plan(drag, mouse)?;
+        Some((plan.radius_m, plan.corners.len()))
     }
 
     /// Resolve `drag` against the cursor at `cursor`: the corner the drag
-    /// heads into, and its arc. Worked out in metres around the corner node.
+    /// heads into, its arc, and the other corners' arcs of the same radius.
+    /// Worked out in metres around the grabbed corner node.
     pub(crate) fn fillet_plan(
         &self,
         drag: &FilletDrag,
         cursor: Point<Pixels>,
     ) -> Option<FilletPlan> {
         let editable = self.layer_manager.find_layer(drag.layer)?.as_editable()?;
-        let origin = editable.node_lat_lon(drag.corner)?;
-        let proj = LocalProjection::new(origin);
-        let corners: Vec<(NodeId, NodeId, Corner)> = drag
+        let proj = LocalProjection::new(editable.node_lat_lon(drag.corner)?);
+        let at = |n: NodeId| Some(proj.project(editable.node_lat_lon(n)?));
+        let group_corner = |node: NodeId, a: NodeId, b: NodeId| {
+            Some(GroupCorner {
+                node,
+                a,
+                b,
+                corner: Corner {
+                    corner: at(node)?,
+                    a: at(a)?,
+                    b: at(b)?,
+                },
+            })
+        };
+        let candidates: Vec<GroupCorner<NodeId>> = drag
             .pairs
             .iter()
-            .filter_map(|&(a, b)| {
-                Some((
-                    a,
-                    b,
-                    Corner {
-                        corner: (0.0, 0.0),
-                        a: proj.project(editable.node_lat_lon(a)?),
-                        b: proj.project(editable.node_lat_lon(b)?),
-                    },
-                ))
-            })
+            .filter_map(|&(a, b)| group_corner(drag.corner, a, b))
             .collect();
         let cursor_m = proj.project(self.viewport.screen_to_geo(cursor));
-        let only: Vec<Corner> = corners.iter().map(|c| c.2).collect();
-        let (a, b, corner) = corners[fillet::pick_corner(&only, cursor_m)?];
-        // The apex lags the cursor (see `fillet::pulled_depth`), so the curve
+        let only: Vec<Corner> = candidates.iter().map(|c| c.corner).collect();
+        // The grabbed corner sits at the origin, so the cursor is the drag's
+        // direction from it.
+        let grabbed = candidates[fillet::pick_corner(&only, cursor_m)?];
+        let mut group = vec![grabbed];
+        group.extend(
+            drag.others
+                .iter()
+                .filter_map(|&(n, a, b)| group_corner(n, a, b))
+                .filter(|g| g.corner.bisector().is_some()),
+        );
+        // The apex lags the cursor (see `fillet::pulled_depth`), easing
+        // toward the largest radius the whole group allows, so the curve
         // stays visible and a long drag fine-tunes it.
-        let depth = fillet::pulled_depth(&corner, corner.depth(cursor_m)?)?;
-        let f = fillet::fillet(&corner, depth)?;
-        let last = f.arc.len() - 1;
-        let arc = f
-            .arc
+        let max_radius = fillet::group_max_radius(&group)?;
+        let corner = grabbed.corner;
+        let max_depth = corner.depth_for_radius(max_radius)?;
+        let depth = fillet::pulled_depth_toward(max_depth, corner.depth(cursor_m)?);
+        if depth <= 1e-6 {
+            return None;
+        }
+        let radius = corner.radius_for_depth(depth)?.min(max_radius);
+        let corners = group
             .iter()
-            .enumerate()
-            .map(|(i, &p)| match i {
-                // Reused neighbours keep their exact positions.
-                0 if f.reuses_a => editable.node_lat_lon(a).unwrap_or(proj.unproject(p)),
-                i if i == last && f.reuses_b => {
-                    editable.node_lat_lon(b).unwrap_or(proj.unproject(p))
-                }
-                _ => proj.unproject(p),
+            .filter_map(|g| {
+                let f = fillet::fillet_with_radius(&g.corner, radius)?;
+                let last = f.arc.len() - 1;
+                let arc = f
+                    .arc
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &p)| match i {
+                        // Reused neighbours keep their exact positions.
+                        0 if f.reuses_a => editable.node_lat_lon(g.a).unwrap_or(proj.unproject(p)),
+                        i if i == last && f.reuses_b => {
+                            editable.node_lat_lon(g.b).unwrap_or(proj.unproject(p))
+                        }
+                        _ => proj.unproject(p),
+                    })
+                    .collect();
+                Some(CornerPlan {
+                    node: g.node,
+                    a: g.a,
+                    b: g.b,
+                    arc,
+                    apex: f.apex,
+                    reuses_a: f.reuses_a,
+                    reuses_b: f.reuses_b,
+                })
             })
             .collect();
         Some(FilletPlan {
-            a,
-            b,
-            arc,
-            apex: f.apex,
-            reuses_a: f.reuses_a,
-            reuses_b: f.reuses_b,
-            radius_m: f.radius,
+            corners,
+            radius_m: radius,
         })
     }
 
-    /// Apply the fillet `drag` makes when released at `up_pos`, as one undo
-    /// step: the arc's new nodes, every way along the corner's two segments
-    /// rewritten to run through them, and the corner node moved to the arc's
+    /// Apply the fillets `drag` makes when released at `up_pos`, as one undo
+    /// step: the arcs' new nodes, every way along the corners' segments
+    /// rewritten to run through them, and each corner node moved to its arc's
     /// midpoint.
     pub(crate) fn commit_fillet(&mut self, drag: &FilletDrag, up_pos: Point<Pixels>) {
         if self.refuse_edit_during_upload() {
@@ -325,13 +438,37 @@ impl MapViewer {
         let Some(plan) = self.fillet_plan(drag, up_pos) else {
             return;
         };
-        let first = usize::from(plan.reuses_a);
-        let end = plan.arc.len() - usize::from(plan.reuses_b);
-        let a_side: Vec<LatLon> = plan.arc[first..plan.apex].to_vec();
-        let b_side: Vec<LatLon> = plan.arc[plan.apex + 1..end].to_vec();
-        let a_slots: Vec<Slot> = (0..a_side.len()).map(Slot::New).collect();
-        let b_slots: Vec<Slot> = (a_side.len()..a_side.len() + b_side.len())
-            .map(Slot::New)
+        // Every corner's new nodes, numbered in one list; each corner's sides
+        // as slots into it.
+        let mut new_at: Vec<LatLon> = Vec::new();
+        let mut sides: Vec<(Vec<Slot>, Vec<Slot>)> = Vec::new();
+        for c in &plan.corners {
+            let first = usize::from(c.reuses_a);
+            let end = c.arc.len() - usize::from(c.reuses_b);
+            let mut slots = |points: &[LatLon]| -> Vec<Slot> {
+                points
+                    .iter()
+                    .map(|&g| {
+                        new_at.push(g);
+                        Slot::New(new_at.len() - 1)
+                    })
+                    .collect()
+            };
+            let a_side = slots(&c.arc[first..c.apex]);
+            let b_side = slots(&c.arc[c.apex + 1..end]);
+            sides.push((a_side, b_side));
+        }
+        let splices: Vec<Splice<'_, Slot>> = plan
+            .corners
+            .iter()
+            .zip(&sides)
+            .map(|(c, (a_side, b_side))| Splice {
+                corner: Slot::Old(c.node),
+                a: Slot::Old(c.a),
+                b: Slot::Old(c.b),
+                a_side,
+                b_side,
+            })
             .collect();
 
         let Some(editable) = self
@@ -341,21 +478,21 @@ impl MapViewer {
         else {
             return;
         };
+        let mut ways: Vec<WayId> = Vec::new();
+        for c in &plan.corners {
+            for way in editable.ways_using_node(c.node) {
+                if !ways.contains(&way) {
+                    ways.push(way);
+                }
+            }
+        }
         let mut rewrites: Vec<(WayId, usize, Vec<Slot>)> = Vec::new();
-        let ways = editable.ways_using_node(drag.corner);
         for &way in &ways {
             let Some(ids) = editable.way_node_ids(way) else {
                 continue;
             };
             let slots: Vec<Slot> = ids.iter().map(|&n| Slot::Old(n)).collect();
-            if let Some(out) = fillet::splice(
-                &slots,
-                Slot::Old(drag.corner),
-                Slot::Old(plan.a),
-                Slot::Old(plan.b),
-                &a_slots,
-                &b_slots,
-            ) {
+            if let Some(out) = fillet::splice_many(&slots, &splices) {
                 rewrites.push((way, ids.len(), out));
             }
         }
@@ -373,11 +510,7 @@ impl MapViewer {
             return;
         };
         let mut rec = Recording::new(drag.layer, editable);
-        let new_ids: Vec<NodeId> = a_side
-            .iter()
-            .chain(&b_side)
-            .map(|&at| rec.add_node(at))
-            .collect();
+        let new_ids: Vec<NodeId> = new_at.iter().map(|&at| rec.add_node(at)).collect();
         for (way, _, slots) in &rewrites {
             let nodes = slots
                 .iter()
@@ -391,10 +524,12 @@ impl MapViewer {
                 return;
             }
         }
-        if rec
-            .commit_node_moves(&[(drag.corner, plan.arc[plan.apex])])
-            .is_err()
-        {
+        let moves: Vec<(NodeId, LatLon)> = plan
+            .corners
+            .iter()
+            .map(|c| (c.node, c.arc[c.apex]))
+            .collect();
+        if rec.commit_node_moves(&moves).is_err() {
             roll_back_recording(rec);
             return;
         }
@@ -411,7 +546,9 @@ impl MapViewer {
         self.undo_stack.push(
             UndoableAction::edit(
                 drag.layer,
-                EditLabel::Text(osm_gpui::tr!("history.filleted_corner").to_string()),
+                EditLabel::Text(
+                    osm_gpui::tr_count!("history.filleted_corners", plan.corners.len()).to_string(),
+                ),
                 rec.into_ops(),
             )
             .selecting(touched.clone()),

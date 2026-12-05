@@ -60,7 +60,9 @@ pub(crate) fn start_gesture(view: &mut MapViewer, layer: LayerId) {
             layer,
             corner: NodeId(1),
             pairs: vec![(NodeId(2), NodeId(3))],
+            others: Vec::new(),
             down: point(px(0.0), px(0.0)),
+            shift: false,
         })),
         EditMode::Smooth => view.set_smooth_progress(Some(SmoothProgress {
             anchors: vec![SmoothAnchor {

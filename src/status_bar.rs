@@ -225,9 +225,10 @@ impl MapViewer {
             div().child(tr!("status.hint.select_member_way"))
         } else if self.mode() == EditMode::Circle && self.circle_progress().is_some() {
             div().child(tr!("status.hint.circle_started", sides = self.circle_sides))
-        } else if let Some(radius) = self.fillet_preview_radius() {
-            div().child(tr!(
+        } else if let Some((radius, corners)) = self.fillet_preview_radius() {
+            div().child(tr_count!(
                 "status.hint.fillet_dragging",
+                corners,
                 radius = format!("{radius:.1}")
             ))
         } else {

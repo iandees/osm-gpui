@@ -228,8 +228,10 @@ status:
     arc_end_placed: "Bogen durch Bewegen formen, dann klicken zum Abschließen · Esc zum Abbrechen"
     improve_idle: "Weg zum Verbessern anklicken · Esc zum Beenden"
     improve_way_chosen: "Klicken, um den nächsten Knoten zu verschieben · Cmd/Strg/Alt-Klick fügt einen Knoten hinzu · Cmd/Strg+Alt-Klick löscht den nächsten Knoten · Umschalt hält den Knoten fest · Esc, um einen anderen Weg zu wählen"
-    fillet_idle: "Auf die Ecke eines Wegs drücken und nach innen ziehen, um sie abzurunden · Esc zum Beenden"
-    fillet_dragging: "Loslassen, um die Ecke abzurunden (Radius %{radius} m) · Esc zum Abbrechen"
+    fillet_idle: "Auf die Ecke eines Wegs drücken und nach innen ziehen, um sie abzurunden · Ecken mit Umschalt-Klick wählen, dann eine ziehen, um alle abzurunden · Esc zum Beenden"
+    fillet_dragging:
+      one: "Loslassen, um die Ecke abzurunden (Radius %{radius} m) · Esc zum Abbrechen"
+      other: "Loslassen, um %{count} Ecken abzurunden (Radius %{radius} m) · Esc zum Abbrechen"
     smooth_idle: "Klicken, um eine Kurve zu beginnen, oder ziehen, um ihre Richtung festzulegen · Esc zum Beenden"
     smooth_started: "Klicken fügt einen Punkt hinzu · Ziehen biegt · Doppelklick oder Enter beendet · Klick auf den Anfang schließt · Rücktaste entfernt den letzten Punkt · Esc bricht ab"
     adjust_offset: "Ziehen verschiebt das Luftbild · Pfeiltasten schieben (Umschalt: 10 px) · Leertaste-Ziehen verschiebt die Karte · Eingabe übernimmt · Esc bricht ab"
@@ -553,7 +555,9 @@ history:
   rotated: "Auswahl gedreht"
   scaled: "Auswahl skaliert"
   extruded_segment: "Segment ausgezogen"
-  filleted_corner: "Ecke abgerundet"
+  filleted_corners:
+    one: "Ecke abgerundet"
+    other: "%{count} Ecken abgerundet"
   drew_curve: "Glatte Kurve gezeichnet"
   inserted_node: "Knoten in Weg eingefügt"
   snapped_node: "Knoten an Weg eingerastet"
