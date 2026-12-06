@@ -560,11 +560,22 @@ impl MapViewer {
         let relation = editable.relation(osm_gpui::ids::RelationId(feature.id))?;
         let total = relation.members.len();
         let muted = cx.theme().muted_foreground;
+        // How members get in: from the feature's side, not from here.
+        let add_hint = || {
+            div()
+                .pt_1()
+                .text_size(muted_text_size())
+                .text_color(muted)
+                .child(tr!("panel.members.add_hint"))
+        };
         if total == 0 {
             return Some((
                 0,
-                Label::new(tr!("panel.members.empty"))
-                    .text_color(muted)
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(Label::new(tr!("panel.members.empty")).text_color(muted))
+                    .child(add_hint())
                     .into_any_element(),
             ));
         }
@@ -852,6 +863,7 @@ impl MapViewer {
                 ),
             );
         }
+        column = column.child(add_hint());
         Some((total, column.into_any_element()))
     }
 
@@ -859,12 +871,41 @@ impl MapViewer {
     /// selected feature is a member of, with its role. `None` (no section at
     /// all) when there is nothing to list.
     fn render_relations_section(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use gpui_component::Disableable as _;
+
         let memberships = self.selected_memberships();
-        if memberships.is_empty() {
+        let actions = self.relation_membership_actions();
+        if memberships.is_empty() && actions.is_empty() {
             return None;
         }
         let muted = cx.theme().muted_foreground;
         let layer_id = self.selected[0].layer_id;
+        // Add to Relation… and New Relation, run exactly as from the Tools
+        // menu; greyed out while an upload freezes the layers (a locked
+        // layer asks for confirmation when clicked, as any edit does).
+        let edits_blocked = osm_gpui::transfer::blocks_edits(self.transfer.as_ref());
+        let action_row = (!actions.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_1()
+                .pt_0p5()
+                .children(actions.into_iter().map(|action| {
+                    let id = action.id;
+                    let selector = format!("relation-action-{id}");
+                    Button::new(SharedString::from(selector.clone()))
+                        .debug_selector(move || selector.clone())
+                        .icon(IconName::Plus)
+                        .label(action.label())
+                        .ghost()
+                        .small()
+                        .disabled(edits_blocked)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_selection_action(id, cx);
+                        }))
+                }))
+        });
         Some(
             div()
                 .flex()
@@ -934,8 +975,38 @@ impl MapViewer {
                             })
                     },
                 ))
+                .children(action_row)
                 .into_any_element(),
         )
+    }
+
+    /// The membership actions the Relations section offers for the
+    /// selection (Add to Relation… and New Relation, whichever apply), the
+    /// way the Tools menu would. Only for a single selected node or way,
+    /// the features the section describes.
+    pub(crate) fn relation_membership_actions(
+        &self,
+    ) -> Vec<&'static crate::selection_actions::SelectionAction> {
+        use osm_gpui::selection::FeatureKind;
+
+        let [feature] = self.selected.as_slice() else {
+            return Vec::new();
+        };
+        if feature.kind == FeatureKind::Relation {
+            return Vec::new();
+        }
+        let env = crate::selection_actions::ActionEnv {
+            selection: &self.selected,
+            active_layer: self.active_layer,
+            layers: &self.layer_manager,
+            clipboards: &self.clipboards,
+            todo: &self.todo.list,
+        };
+        ["add_to_relation", "new_relation"]
+            .into_iter()
+            .filter_map(crate::selection_actions::find)
+            .filter(|action| (action.is_applicable)(&env))
+            .collect()
     }
 
     /// The History accordion section: a passive list of every undoable

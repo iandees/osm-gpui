@@ -525,6 +525,7 @@ panel:
     move_down: "Nach unten"
     remove: "Aus Relation entfernen"
     show_all: "Alle %{count} anzeigen"
+    add_hint: "Um ein Mitglied hinzuzufügen, das Objekt auswählen und in seinem Abschnitt „Relationen“ auf „Zu Relation hinzufügen …“ klicken."
   history:
     title: "Bearbeitungsverlauf"
     empty: "Noch keine Aktionen."
