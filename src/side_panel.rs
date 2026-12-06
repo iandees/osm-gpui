@@ -560,11 +560,22 @@ impl MapViewer {
         let relation = editable.relation(osm_gpui::ids::RelationId(feature.id))?;
         let total = relation.members.len();
         let muted = cx.theme().muted_foreground;
+        // How members get in: from the feature's side, not from here.
+        let add_hint = || {
+            div()
+                .pt_1()
+                .text_size(muted_text_size())
+                .text_color(muted)
+                .child(tr!("panel.members.add_hint"))
+        };
         if total == 0 {
             return Some((
                 0,
-                Label::new(tr!("panel.members.empty"))
-                    .text_color(muted)
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(Label::new(tr!("panel.members.empty")).text_color(muted))
+                    .child(add_hint())
                     .into_any_element(),
             ));
         }
@@ -852,6 +863,7 @@ impl MapViewer {
                 ),
             );
         }
+        column = column.child(add_hint());
         Some((total, column.into_any_element()))
     }
 
@@ -859,12 +871,41 @@ impl MapViewer {
     /// selected feature is a member of, with its role. `None` (no section at
     /// all) when there is nothing to list.
     fn render_relations_section(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use gpui_component::Disableable as _;
+
         let memberships = self.selected_memberships();
-        if memberships.is_empty() {
+        let actions = self.relation_membership_actions();
+        if memberships.is_empty() && actions.is_empty() {
             return None;
         }
         let muted = cx.theme().muted_foreground;
         let layer_id = self.selected[0].layer_id;
+        // Add to Relation… and New Relation, run exactly as from the Tools
+        // menu; greyed out while an upload freezes the layers (a locked
+        // layer asks for confirmation when clicked, as any edit does).
+        let edits_blocked = osm_gpui::transfer::blocks_edits(self.transfer.as_ref());
+        let action_row = (!actions.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_1()
+                .pt_0p5()
+                .children(actions.into_iter().map(|action| {
+                    let id = action.id;
+                    let selector = format!("relation-action-{id}");
+                    Button::new(SharedString::from(selector.clone()))
+                        .debug_selector(move || selector.clone())
+                        .icon(IconName::Plus)
+                        .label(action.label())
+                        .ghost()
+                        .small()
+                        .disabled(edits_blocked)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_selection_action(id, cx);
+                        }))
+                }))
+        });
         Some(
             div()
                 .flex()
@@ -934,8 +975,38 @@ impl MapViewer {
                             })
                     },
                 ))
+                .children(action_row)
                 .into_any_element(),
         )
+    }
+
+    /// The membership actions the Relations section offers for the
+    /// selection (Add to Relation… and New Relation, whichever apply), the
+    /// way the Tools menu would. Only for a single selected node or way,
+    /// the features the section describes.
+    pub(crate) fn relation_membership_actions(
+        &self,
+    ) -> Vec<&'static crate::selection_actions::SelectionAction> {
+        use osm_gpui::selection::FeatureKind;
+
+        let [feature] = self.selected.as_slice() else {
+            return Vec::new();
+        };
+        if feature.kind == FeatureKind::Relation {
+            return Vec::new();
+        }
+        let env = crate::selection_actions::ActionEnv {
+            selection: &self.selected,
+            active_layer: self.active_layer,
+            layers: &self.layer_manager,
+            clipboards: &self.clipboards,
+            todo: &self.todo.list,
+        };
+        ["add_to_relation", "new_relation"]
+            .into_iter()
+            .filter_map(crate::selection_actions::find)
+            .filter(|action| (action.is_applicable)(&env))
+            .collect()
     }
 
     /// The History accordion section: a passive list of every undoable
@@ -1142,7 +1213,6 @@ impl MapViewer {
     /// preset icon and name in large type, with its kind and id as secondary
     /// text. An empty element otherwise.
     fn render_selection_header(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        use gpui_component::Disableable as _;
         use osm_gpui::selection::FeatureKind;
 
         let [feat] = self.selected.as_slice() else {
@@ -1194,29 +1264,26 @@ impl MapViewer {
         });
         // Object History is in Edit > Show Object History and the feature's
         // context menu; the header only offers changing the feature type.
-        let change_type_button = header_change_type_control(
+        // The whole icon-and-name row is that control (a pencil button alone
+        // was easy to miss), marked as a chooser by up/down chevrons.
+        let change_type = header_change_type_control(
             self.selected.len(),
             osm_gpui::transfer::blocks_edits(self.transfer.as_ref()),
-        )
-        .map(|enabled| {
-            Button::new("change-feature-type")
-                .ghost()
-                .xsmall()
-                .icon(Icon::empty().path(osm_gpui::assets::PENCIL_ICON_PATH))
-                .disabled(!enabled)
-                .tooltip(tr!("panel.fields.change_type"))
-                .on_click(cx.listener(|_this, _, window, cx| {
-                    window.dispatch_action(Box::new(crate::ChangeFeatureType), cx);
-                }))
-        });
+        );
+        let enabled = change_type == Some(true);
+        let hover_bg = cx.theme().list_hover;
+        let tooltip_text = tr!("panel.fields.change_type");
 
-        div()
+        let preset_row = div()
+            .id("selection-header-preset")
+            .debug_selector(|| "selection-header-preset".into())
             .flex()
             .flex_row()
             .items_center()
             .gap_2()
-            .px_3()
-            .py_2p5()
+            .px_2()
+            .py_1p5()
+            .rounded_md()
             // The icon slot is always reserved (empty when even the geometry
             // fallback is missing) so the title never shifts between features.
             .child(
@@ -1252,10 +1319,38 @@ impl MapViewer {
                             .text_size(muted_text_size())
                             .text_color(muted)
                             .child(detail),
-                    )
-                    .children(last_edit),
+                    ),
             )
-            .children(change_type_button)
+            .when_some(change_type, |row, enabled| {
+                row.child(
+                    Icon::new(IconName::ChevronsUpDown)
+                        .small()
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .when(!enabled, |icon| icon.opacity(0.5)),
+                )
+            })
+            .when(enabled, |row| {
+                row.cursor_pointer()
+                    .hover(move |this| this.bg(hover_bg))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tooltip_text.clone())
+                            .build(window, cx)
+                    })
+                    .on_click(cx.listener(|_this, _, window, cx| {
+                        window.dispatch_action(Box::new(crate::ChangeFeatureType), cx);
+                    }))
+            });
+
+        div()
+            .flex()
+            .flex_col()
+            .px_1()
+            .py_1()
+            .child(preset_row)
+            // The last-edit line holds links of its own, so it sits below the
+            // clickable row, lined up with the title (row padding, icon, gap).
+            .children(last_edit.map(|line| div().pl(px(40.0)).pr_2().pb_1().child(line)))
             .into_any_element()
     }
 

@@ -388,19 +388,8 @@ impl ImagerySpec {
             .ok_or("This imagery has no url to show")?;
         match self.kind {
             ImageryKind::Wms => {
-                if !url.contains("{bbox}") {
-                    return Err("Only WMS addresses with a {bbox} placeholder are supported".into());
-                }
-                let t = url
-                    .replace("{bbox}", crate::tiles::BBOX_3857_PLACEHOLDER)
-                    .replace("{proj}", "EPSG:3857")
-                    .replace("{wkid}", "3857")
-                    .replace("{width}", "256")
-                    .replace("{height}", "256");
-                if let Some(left) = unsupported_placeholder(&t) {
-                    return Err(format!("Unsupported placeholder {left} in the WMS address"));
-                }
-                Ok(t)
+                crate::imagery::wms::tile_template(url, crate::imagery::wms::WEB_MERCATOR)
+                    .map_err(|e| e.to_string())
             }
             ImageryKind::Tms | ImageryKind::Bing => {
                 let t = url.replace("{zoom}", "{z}");
@@ -416,24 +405,6 @@ impl ImagerySpec {
             }
         }
     }
-}
-
-/// The first `{...}` placeholder in `template` that the tile fetcher does not
-/// fill in.
-fn unsupported_placeholder(template: &str) -> Option<String> {
-    let mut rest = template;
-    while let Some(start) = rest.find('{') {
-        let end = rest[start..].find('}')? + start;
-        let name = &rest[start..=end];
-        let known = name == crate::tiles::BBOX_3857_PLACEHOLDER
-            || matches!(name, "{z}" | "{x}" | "{y}" | "{-y}" | "{s}")
-            || name.starts_with("{switch:");
-        if !known {
-            return Some(name.to_string());
-        }
-        rest = &rest[end + 1..];
-    }
-    None
 }
 
 #[cfg(test)]

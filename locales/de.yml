@@ -67,6 +67,7 @@ menu:
     zoom_out: "Verkleinern"
     zoom_to_data: "Auf Daten zoomen"
     zoom_to_selection: "Auf Auswahl zoomen"
+    go_to_place: "Gehe zu Ort …"
     show_downloaded_area: "Heruntergeladenes Gebiet anzeigen"
     show_labels: "Beschriftungen anzeigen"
     show_poi_icons: "POI-Symbole anzeigen"
@@ -228,8 +229,9 @@ status:
     arc_end_placed: "Bogen durch Bewegen formen, dann klicken zum Abschließen · Esc zum Abbrechen"
     improve_idle: "Weg zum Verbessern anklicken · Esc zum Beenden"
     improve_way_chosen: "Klicken, um den nächsten Knoten zu verschieben · Cmd/Strg/Alt-Klick fügt einen Knoten hinzu · Cmd/Strg+Alt-Klick löscht den nächsten Knoten · Umschalt hält den Knoten fest · Esc, um einen anderen Weg zu wählen"
-    fillet_idle: "Auf die Ecke eines Wegs drücken und nach innen ziehen, um sie abzurunden · Esc zum Beenden"
+    fillet_idle: "Auf die Ecke eines Wegs drücken und nach innen ziehen, um sie abzurunden · Aufeinanderfolgende Knoten einer Kurve mit Umschalt-Klick wählen, dann einen ziehen, um daraus eine gleichmäßige Kurve zu machen · Esc zum Beenden"
     fillet_dragging: "Loslassen, um die Ecke abzurunden (Radius %{radius} m) · Esc zum Abbrechen"
+    fillet_dragging_bend: "Loslassen, um die Kurve zu vereinheitlichen (Radius %{radius} m) · Esc zum Abbrechen"
     smooth_idle: "Klicken, um eine Kurve zu beginnen, oder ziehen, um ihre Richtung festzulegen · Esc zum Beenden"
     smooth_started: "Klicken fügt einen Punkt hinzu · Ziehen biegt · Doppelklick oder Enter beendet · Klick auf den Anfang schließt · Rücktaste entfernt den letzten Punkt · Esc bricht ab"
     adjust_offset: "Ziehen verschiebt das Luftbild · Pfeiltasten schieben (Umschalt: 10 px) · Leertaste-Ziehen verschiebt die Karte · Eingabe übernimmt · Esc bricht ab"
@@ -523,8 +525,9 @@ panel:
     move_down: "Nach unten"
     remove: "Aus Relation entfernen"
     show_all: "Alle %{count} anzeigen"
+    add_hint: "Um ein Mitglied hinzuzufügen, das Objekt auswählen und in seinem Abschnitt „Relationen“ auf „Zu Relation hinzufügen …“ klicken."
   history:
-    title: "Verlauf"
+    title: "Bearbeitungsverlauf"
     empty: "Noch keine Aktionen."
     steps:
       one: "%{count} Schritt"
@@ -554,6 +557,7 @@ history:
   scaled: "Auswahl skaliert"
   extruded_segment: "Segment ausgezogen"
   filleted_corner: "Ecke abgerundet"
+  rounded_bend: "Kurve vereinheitlicht"
   drew_curve: "Glatte Kurve gezeichnet"
   inserted_node: "Knoten in Weg eingefügt"
   snapped_node: "Knoten an Weg eingerastet"
@@ -662,7 +666,7 @@ settings:
     taginfo_description: "Den Haupt-Tag des gewählten Objekts (z. B. amenity=bank) für bessere Vorschläge an taginfo.openstreetmap.org senden. Namen und Adressen werden nie gesendet. Ausgeschaltet kommen Vorschläge nur aus Offline-Daten."
     place_search_group: "Ortssuche"
     place_search_url: "Dienst für die Ortssuche"
-    place_search_url_description: "Wohin der Eintrag „Orte suchen“ der Befehlspalette deinen Text sendet, nur wenn du ihn auswählst. Jeder Nominatim-kompatible Such-Endpunkt geht. Leer lassen für nominatim.openstreetmap.org."
+    place_search_url_description: "Wohin „Darstellung > Gehe zu Ort …“ und der Eintrag „Orte suchen“ der Befehlspalette deinen Text senden, nur wenn du Enter drückst oder ihn auswählst. Jeder Nominatim-kompatible Such-Endpunkt geht. Leer lassen für nominatim.openstreetmap.org."
   account:
     title: "Konto"
     api_server_group: "API-Server"
@@ -796,7 +800,7 @@ settings:
       mode_modifier: "Dieses Kürzel darf keine Sondertasten enthalten."
 
 # Objektverlauf: die Versionen, die der Server vom gewählten Knoten, Weg oder
-# der Relation kennt. (Der Abschnitt „Verlauf“ im Seitenpanel ist der
+# der Relation kennt. (Der Abschnitt „Bearbeitungsverlauf“ im Seitenpanel ist der
 # Rückgängig-Verlauf; hier heißt es „Objektverlauf“.)
 object_history:
   title: "Objektverlauf · %{kind} %{id}"
@@ -875,6 +879,7 @@ shortcut:
   zoom_out: "Verkleinern"
   zoom_to_data: "Auf Daten zoomen"
   zoom_to_selection: "Auf Auswahl zoomen"
+  go_to_place: "Gehe zu Ort …"
   mode_select: "Zum Modus „Auswählen“ wechseln"
   mode_add: "Zum Modus „Hinzufügen“ wechseln"
   mode_building: "Zum Modus „Gebäude“ wechseln"
@@ -1423,6 +1428,9 @@ dialog:
     places_searching: "Orte werden gesucht …"
     places_none: "Keine Orte gefunden"
     search_places: "Orte suchen nach „%{query}“"
+    place_title: "Gehe zu Ort"
+    place_placeholder: "Nach einem Ort suchen …"
+    place_hint: "Ortsnamen oder Koordinaten eingeben, dann Enter drücken"
     kind:
       position: "Position"
       find: "Suchen"
@@ -1474,9 +1482,11 @@ dialog:
     name: "Name"
     name_placeholder: "Mein Hintergrundbild"
     url_template: "URL-Vorlage"
-    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}` and `{bbox-epsg-3857}` are
-    # literal URL placeholders and must be kept exactly as written.
-    url_help: "{z} ist die Zoomstufe, {x} die Spalte und {y} die Zeile ({-y} für TMS-Server). {switch:a,b,c} wechselt zwischen Subdomains. {bbox-epsg-3857} ist der Kachelausschnitt, für WMS- oder ArcGIS-Export-Server."
+    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}`, `{proj}`, `{bbox}`,
+    # `{width}`, `{height}` and `{bbox-epsg-3857}` are literal URL placeholders
+    # and must be kept exactly as written. SRS, CRS, BBOX, WIDTH and HEIGHT are
+    # WMS parameter names and GetMap a WMS request name; do not translate them.
+    url_help: "{z} ist die Zoomstufe, {x} die Spalte und {y} die Zeile ({-y} für TMS-Server). {switch:a,b,c} wechselt zwischen Subdomains. Für einen WMS-Server eine GetMap-Adresse wie in JOSM und iD einfügen, mit SRS={proj} (oder CRS={proj}), BBOX={bbox}, WIDTH={width} und HEIGHT={height}. {bbox-epsg-3857} ist der Kachelausschnitt, für ArcGIS-Export-Server."
     min_zoom: "Min. Zoom"
     max_zoom: "Max. Zoom"
     confirm: "Hinzufügen"
@@ -1485,7 +1495,10 @@ dialog:
     error:
       name_empty: "Ein Name ist erforderlich."
       template_empty: "Eine URL-Vorlage ist erforderlich."
-      template_missing_placeholder: "Die URL-Vorlage muss {z}, {x} und {y} (oder {-y}) oder {bbox-epsg-3857} enthalten."
+      template_missing_placeholder: "Die URL-Vorlage muss {z}, {x} und {y} (oder {-y}), ein WMS-{bbox} oder {bbox-epsg-3857} enthalten."
+      wms_needs_placeholders: "Das sieht nach einer WMS-Adresse aus. Bitte eine GetMap-Adresse mit LAYERS=… und SRS={proj} (oder CRS={proj}), BBOX={bbox}, WIDTH={width} und HEIGHT={height} verwenden; eine Ebene aus den Fähigkeiten (Capabilities) des Servers auszuwählen wird nicht unterstützt."
+      wms_missing_bbox: "Eine WMS-Adresse braucht BBOX={bbox}."
+      wms_unsupported_placeholder: "Der Platzhalter %{placeholder} in der WMS-Adresse wird nicht unterstützt."
       template_y_and_minus_y: "Die URL-Vorlage darf {y} oder {-y} verwenden, nicht beides."
       min_zoom_invalid: "Min. Zoom muss eine ganze Zahl von 0 bis 24 sein."
       max_zoom_invalid: "Max. Zoom muss eine ganze Zahl von 0 bis 24 sein."

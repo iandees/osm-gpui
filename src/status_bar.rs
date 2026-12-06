@@ -226,10 +226,12 @@ impl MapViewer {
         } else if self.mode() == EditMode::Circle && self.circle_progress().is_some() {
             div().child(tr!("status.hint.circle_started", sides = self.circle_sides))
         } else if let Some(radius) = self.fillet_preview_radius() {
-            div().child(tr!(
-                "status.hint.fillet_dragging",
-                radius = format!("{radius:.1}")
-            ))
+            let radius = format!("{radius:.1}");
+            if self.fillet_drag().is_some_and(|d| d.bend.is_some()) {
+                div().child(tr!("status.hint.fillet_dragging_bend", radius = radius))
+            } else {
+                div().child(tr!("status.hint.fillet_dragging", radius = radius))
+            }
         } else {
             div().child(mode_hint(
                 self.mode(),

@@ -10,6 +10,10 @@
 //!   map centre;
 //! * places, from a geocoding service, when that is turned on.
 //!
+//! View › Go to Place… opens it in place mode ([`PaletteOptions::places_only`]):
+//! only positions and places are listed, so the text typed and Enter search
+//! for a place straight away. The search is still only sent on Enter.
+//!
 //! Commands and presets are ranked together by [`fuzzy_score`]; a position
 //! and a tag query lead the list, a plain word's Find and places follow it.
 //! Enter picks the highlighted row (the first, unless the arrows moved it).
@@ -88,6 +92,9 @@ pub struct PaletteOptions {
     /// places" row so it is clear where the text would go. `None`: no such
     /// row.
     pub place_service: Option<SharedString>,
+    /// Go to Place: list only a position or the place search for the text
+    /// (no commands, presets or Find), so Enter searches straight away.
+    pub places_only: bool,
 }
 
 pub enum PaletteEvent {
@@ -284,9 +291,13 @@ pub enum PlaceState<'a> {
 /// only (recent ones first). Otherwise: a position, then a tag query's Find,
 /// then commands and presets ranked together, then a plain word's Find (only
 /// once it is known to match something), then the places found, or a row
-/// to search for them.
+/// to search for them. In place mode ([`PaletteOptions::places_only`]) only
+/// the position, or the place search and its places, are listed.
 pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
     let q = query.trim();
+    if src.options.places_only {
+        return place_rows(q, crate::coord_parse::parse(q), src);
+    }
     let commands = scored_entries(src.entries, q, src.recent);
     if q.is_empty() {
         return commands.into_iter().map(|(_, i)| Row::Command(i)).collect();
@@ -350,19 +361,30 @@ pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
     rows.extend(ranked.into_iter().map(|(_, _, row)| row));
 
     rows.extend(trail_find);
-    let searchable = src.options.place_service.is_some()
-        && position.is_none()
-        && crate::geocode::query_to_send(q).is_some();
-    if searchable {
-        match src.places {
-            PlaceState::NotSearched => rows.push(Row::SearchPlaces {
-                query: q.to_string(),
-            }),
-            PlaceState::Searching => {}
-            PlaceState::Found(places) => rows.extend((0..places.len()).map(Row::Place)),
-        }
+    if position.is_none() {
+        rows.extend(place_rows(q, None, src));
     }
     rows
+}
+
+/// The rows for `q` as a place: `position` when it is one, else the row to
+/// search for it (until searched) or the places found.
+fn place_rows(q: &str, position: Option<ParsedPosition>, src: &RowSources<'_>) -> Vec<Row> {
+    if let Some(p) = position {
+        return vec![Row::GoTo(p)];
+    }
+    let searchable =
+        src.options.place_service.is_some() && crate::geocode::query_to_send(q).is_some();
+    if !searchable {
+        return Vec::new();
+    }
+    match src.places {
+        PlaceState::NotSearched => vec![Row::SearchPlaces {
+            query: q.to_string(),
+        }],
+        PlaceState::Searching => Vec::new(),
+        PlaceState::Found(places) => (0..places.len()).map(Row::Place).collect(),
+    }
 }
 
 pub struct CommandPalette {
@@ -379,6 +401,11 @@ pub struct CommandPalette {
     /// while the search runs). Only shown while the text is still that.
     places_query: String,
     places: Option<Vec<Place>>,
+    /// The query text the list was last built for. The input also reports
+    /// a change when its text stays the same (Enter, a space in some
+    /// layouts); those must not count as new text, or the host would drop
+    /// the place search Enter just asked for.
+    last_text: String,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -404,8 +431,12 @@ impl CommandPalette {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let query =
-            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("dialog.palette.placeholder")));
+        let placeholder = if options.places_only {
+            tr!("dialog.palette.place_placeholder")
+        } else {
+            tr!("dialog.palette.placeholder")
+        };
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         query.update(cx, |state, cx| state.focus(window, cx));
         let subscription = cx.subscribe(&query, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -422,6 +453,7 @@ impl CommandPalette {
             find_count: None,
             places_query: String::new(),
             places: None,
+            last_text: String::new(),
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
@@ -576,6 +608,9 @@ impl CommandPalette {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let text = self.query_text(cx);
+        if !text_changed(&mut self.last_text, &text) {
+            return;
+        }
         self.rebuild(&text, false);
         cx.emit(PaletteEvent::QueryChanged {
             query: text.trim().to_string(),
@@ -667,6 +702,17 @@ impl CommandPalette {
     }
 }
 
+/// Record `text` as the query's text in `last`, and whether it differs from
+/// what was there before.
+fn text_changed(last: &mut String, text: &str) -> bool {
+    if last == text {
+        return false;
+    }
+    last.clear();
+    last.push_str(text);
+    true
+}
+
 impl modal::ModalDialog for CommandPalette {
     fn initial_focus(&self, cx: &App) -> FocusHandle {
         self.query.read(cx).focus_handle(cx)
@@ -741,11 +787,16 @@ impl Render for CommandPalette {
             });
 
         let list = if self.rows.is_empty() && !searching && !none_found {
+            let empty = if self.options.places_only {
+                tr!("dialog.palette.place_hint")
+            } else {
+                tr!("dialog.palette.empty")
+            };
             div()
                 .px_2()
                 .py_1()
                 .child(
-                    Label::new(tr!("dialog.palette.empty"))
+                    Label::new(empty)
                         .text_size(muted_text_size())
                         .text_color(muted),
                 )
@@ -782,7 +833,12 @@ impl Render for CommandPalette {
             .child(list)
             .children(footer);
 
-        let frame = modal::card(cx, px(560.0), tr!("dialog.palette.title"), body).build();
+        let title = if self.options.places_only {
+            tr!("dialog.palette.place_title")
+        } else {
+            tr!("dialog.palette.title")
+        };
+        let frame = modal::card(cx, px(560.0), title, body).build();
         modal::top_aligned(modal::scrim_dismissing(
             &self.focus_handle,
             cx.listener(Self::on_key_down),
@@ -794,6 +850,19 @@ impl Render for CommandPalette {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_input_change_with_the_same_text_is_not_a_new_query() {
+        // The input reports a change on Enter with its text unchanged; that
+        // must not count as new text, or the place search Enter asked for
+        // is dropped before it is sent.
+        let mut last = String::new();
+        assert!(!super::text_changed(&mut last, ""));
+        assert!(super::text_changed(&mut last, "City Hall"));
+        assert!(!super::text_changed(&mut last, "City Hall"));
+        assert!(super::text_changed(&mut last, "City Hal"));
+        assert_eq!(last, "City Hal");
+    }
+
     use super::*;
 
     gpui::actions!(palette_test, [Nop]);
@@ -902,6 +971,7 @@ mod tests {
                     }),
                     find: true,
                     place_service: Some("nominatim.example.org".into()),
+                    places_only: false,
                 },
                 places: vec![Place {
                     name: "Benchville".into(),
@@ -1060,6 +1130,41 @@ mod tests {
             .rows_with("pittsburgh", PlaceState::NotSearched)
             .iter()
             .any(|r| matches!(r, Row::SearchPlaces { .. })));
+    }
+
+    #[test]
+    fn place_mode_lists_only_the_place_search_or_a_position() {
+        let mut f = Fixture::new();
+        f.options.places_only = true;
+        // Nothing typed: no commands, just the hint.
+        assert_eq!(f.rows_with("", PlaceState::NotSearched), Vec::<Row>::new());
+        // A word that names commands and presets ("add", "bench") still only
+        // offers the search, first, so Enter runs it.
+        for q in ["add", "bench", "highway="] {
+            assert_eq!(
+                f.rows_with(q, PlaceState::NotSearched),
+                [Row::SearchPlaces { query: q.into() }],
+                "{q}"
+            );
+        }
+        assert_eq!(
+            f.rows_with("bench", PlaceState::Found(&f.places)),
+            [Row::Place(0)]
+        );
+        assert_eq!(
+            f.rows_with("bench", PlaceState::Searching),
+            Vec::<Row>::new()
+        );
+        // Coordinates still go straight there.
+        assert!(matches!(
+            f.rows_with("40.44, -79.98", PlaceState::NotSearched).as_slice(),
+            [Row::GoTo(p)] if p.lat == 40.44
+        ));
+        // Too short to send.
+        assert_eq!(
+            f.rows_with("pi", PlaceState::NotSearched),
+            Vec::<Row>::new()
+        );
     }
 
     #[test]

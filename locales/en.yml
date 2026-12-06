@@ -70,6 +70,7 @@ menu:
     zoom_out: "Zoom Out"
     zoom_to_data: "Zoom to Data"
     zoom_to_selection: "Zoom to Selection"
+    go_to_place: "Go to Place…"
     show_downloaded_area: "Show Downloaded Area"
     show_labels: "Show Labels"
     show_poi_icons: "Show POI Icons"
@@ -235,8 +236,9 @@ status:
     arc_end_placed: "Move to bend the arc, then click to finish · Esc to cancel"
     improve_idle: "Click a way to improve · Esc to exit"
     improve_way_chosen: "Click to move the nearest node · Cmd/Ctrl/Alt-click to add a node · Cmd/Ctrl+Alt-click to delete the nearest node · hold Shift to lock the node · Esc to pick another way"
-    fillet_idle: "Press on a way's corner and drag it inward to round it off · Esc to exit"
+    fillet_idle: "Press on a way's corner and drag it inward to round it off · Shift-click a run of nodes along a bend, then drag one to make it one even curve · Esc to exit"
     fillet_dragging: "Release to round the corner (radius %{radius} m) · Esc to cancel"
+    fillet_dragging_bend: "Release to make the bend one curve (radius %{radius} m) · Esc to cancel"
     smooth_idle: "Click to start a curve, or drag to set the direction it leaves in · Esc to exit"
     smooth_started: "Click to add a point · drag to bend · double-click or Enter to finish · click the start to close · Backspace removes the last point · Esc to cancel"
     adjust_offset: "Drag to move the imagery · arrow keys nudge (Shift for 10 px) · Space-drag to pan · Enter to keep · Esc to cancel"
@@ -554,8 +556,9 @@ panel:
     move_down: "Move down"
     remove: "Remove from relation"
     show_all: "Show all %{count}"
+    add_hint: "To add a member, select the feature and click Add to Relation… in its Relations section."
   history:
-    title: "History"
+    title: "Edit History"
     empty: "No actions yet."
     steps:
       one: "%{count} step"
@@ -585,6 +588,7 @@ history:
   scaled: "Scaled the selection"
   extruded_segment: "Extruded a segment"
   filleted_corner: "Rounded a corner"
+  rounded_bend: "Evened out a bend"
   drew_curve: "Drew a smooth curve"
   inserted_node: "Inserted a node into a way"
   snapped_node: "Snapped a node onto a way"
@@ -693,7 +697,7 @@ settings:
     taginfo_description: "Send the selected feature's main tag (e.g. amenity=bank) to taginfo.openstreetmap.org for better suggestions. Names and addresses are never sent. When off, suggestions use offline data only."
     place_search_group: "Place search"
     place_search_url: "Place search service"
-    place_search_url_description: "Where the command palette's \"Search places\" item sends your text, only when you pick it. Any Nominatim-compatible search endpoint works. Leave blank to use nominatim.openstreetmap.org."
+    place_search_url_description: "Where View > Go to Place… and the command palette's \"Search places\" item send your text, only when you press Enter or pick it. Any Nominatim-compatible search endpoint works. Leave blank to use nominatim.openstreetmap.org."
   account:
     title: "Account"
     api_server_group: "API Server"
@@ -829,7 +833,7 @@ settings:
 # Keyboard shortcut display names, one per shortcut id in
 # `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.
 # The object history view: the versions the server has of the selected
-# node, way or relation. (The side panel's "History" section is the undo
+# node, way or relation. (The side panel's "Edit History" section is the undo
 # history; this is a different thing, called "Object history" in the UI.)
 object_history:
   title: "Object history · %{kind} %{id}"
@@ -906,6 +910,7 @@ shortcut:
   zoom_out: "Zoom Out"
   zoom_to_data: "Zoom to Data"
   zoom_to_selection: "Zoom to Selection"
+  go_to_place: "Go to Place…"
   mode_select: "Switch to Select mode"
   mode_add: "Switch to Add mode"
   mode_building: "Switch to Building mode"
@@ -1482,6 +1487,10 @@ dialog:
     places_searching: "Searching places…"
     places_none: "No places found"
     search_places: "Search places for “%{query}”"
+    # View > Go to Place…: the palette searching only for places.
+    place_title: "Go to Place"
+    place_placeholder: "Search for a place…"
+    place_hint: "Type a place name or coordinates, then press Enter"
     kind:
       position: "Position"
       find: "Find"
@@ -1533,9 +1542,11 @@ dialog:
     name: "Name"
     name_placeholder: "My imagery"
     url_template: "URL template"
-    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}` and `{bbox-epsg-3857}` are
-    # literal URL placeholders and must be kept exactly as written.
-    url_help: "{z} is the zoom level, {x} the column and {y} the row ({-y} for TMS servers). {switch:a,b,c} rotates through subdomains. {bbox-epsg-3857} is the tile's bounding box, for WMS or ArcGIS export servers."
+    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}`, `{proj}`, `{bbox}`,
+    # `{width}`, `{height}` and `{bbox-epsg-3857}` are literal URL placeholders
+    # and must be kept exactly as written. SRS, CRS, BBOX, WIDTH and HEIGHT are
+    # WMS parameter names and GetMap a WMS request name; do not translate them.
+    url_help: "{z} is the zoom level, {x} the column and {y} the row ({-y} for TMS servers). {switch:a,b,c} rotates through subdomains. For a WMS server, paste a GetMap address as JOSM and iD use it, with SRS={proj} (or CRS={proj}), BBOX={bbox}, WIDTH={width} and HEIGHT={height}. {bbox-epsg-3857} is the tile's bounding box, for ArcGIS export servers."
     min_zoom: "Min zoom"
     max_zoom: "Max zoom"
     confirm: "Add"
@@ -1544,7 +1555,13 @@ dialog:
     error:
       name_empty: "Name is required."
       template_empty: "URL template is required."
-      template_missing_placeholder: "URL template must contain {z}, {x}, and {y} (or {-y}), or {bbox-epsg-3857}."
+      template_missing_placeholder: "URL template must contain {z}, {x}, and {y} (or {-y}), a WMS {bbox}, or {bbox-epsg-3857}."
+      # The address looks like a WMS service (for example a GetCapabilities
+      # address) but has none of the placeholders the app fills in.
+      wms_needs_placeholders: "This looks like a WMS address. Use a GetMap address with LAYERS=… and SRS={proj} (or CRS={proj}), BBOX={bbox}, WIDTH={width} and HEIGHT={height}; choosing a layer from the server's capabilities is not supported."
+      wms_missing_bbox: "A WMS address needs BBOX={bbox}."
+      # %{placeholder} is the unknown placeholder, e.g. "{time}".
+      wms_unsupported_placeholder: "The placeholder %{placeholder} in the WMS address is not supported."
       template_y_and_minus_y: "URL template must use {y} or {-y}, not both."
       min_zoom_invalid: "Min zoom must be a whole number from 0 to 24."
       max_zoom_invalid: "Max zoom must be a whole number from 0 to 24."
@@ -1890,7 +1907,7 @@ validator:
       one: "Relation lists the same member twice in a row (%{count} repeat)"
       other: "Relation lists the same member twice in a row (%{count} repeats)"
     repeated_way_node: "Way passes through node %{node} more than once"
-  # Names of the automatic fixes, shown on the Fix button and in History.
+  # Names of the automatic fixes, shown on the Fix button and in Edit History.
   fix:
     button: "Fix"
     fix_all: "Fix all"

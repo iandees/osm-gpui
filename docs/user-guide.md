@@ -128,8 +128,9 @@ Imagery gives you something to trace over. The **Imagery** menu has:
 
 - **OpenStreetMap Carto**: the standard map, which is the default background.
 - **OpenGeofiction Carto**, **Topo** and **CyclOGF**: OpenGeofiction's own maps, listed while OpenGeofiction is the server (Carto is then the default background).
-- **Available Imagery**: sources from the [Editor Layer Index](https://github.com/osmlab/editor-layer-index) that cover the area you are looking at. Recommended sources are marked with a star. Choosing one adds it as a layer.
-- **Custom Imagery > Add…**: add your own tile source. Give it a name, a URL template containing `{z}`, `{x}` and `{y}` (or `{-y}`, or `{bbox-epsg-3857}` for WMS), and a minimum and maximum zoom. Saved sources are listed in the menu and in **Settings > Imagery**, where you can edit or delete them.
+- **Available Imagery**: sources from the [Editor Layer Index](https://github.com/osmlab/editor-layer-index) that cover the area you are looking at, including WMS sources that offer Web Mercator. Recommended sources are marked with a star. Choosing one adds it as a layer.
+- **Custom Imagery > Add…**: add your own tile source. Give it a name, a URL template containing `{z}`, `{x}` and `{y}` (or `{-y}`), and a minimum and maximum zoom. Saved sources are listed in the menu and in **Settings > Imagery**, where you can edit or delete them.
+  - For a WMS server, paste a `GetMap` address in the form JOSM and iD use, with placeholders for the projection, box and image size, for example `https://example.com/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=ortho&STYLES=&FORMAT=image/png&SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}` (`CRS={proj}` for WMS 1.3.0). The server must offer Web Mercator (EPSG:3857), which is what is asked for. The address is saved with those filled in: `EPSG:3857`, `256` for the size, and `{bbox-epsg-3857}` (each tile's Web Mercator box) for the box, which you can also write yourself, for example for an ArcGIS `export` address. Picking a layer from a server's `GetCapabilities` is not supported: find the layer name there and put it in `LAYERS=`.
 - **Add Esri Layer…** browses ArcGIS (Esri) map and image servers.
 - **Add PMTiles Vector Layer…** adds a vector overlay from a PMTiles file or web address.
 - **Adjust Imagery Offset** / **Reset Imagery Offset**: nudge an imagery layer that is misaligned with the real world. The offset is remembered per layer.
@@ -173,7 +174,7 @@ Select features, then use the **Tools** menu or the right-click menu. Each actio
 - **Rotate Selection** (hold `⇧⌘`, or `Ctrl+Shift`, and move the pointer; release to apply) and **Scale Selection** (`D`) turn or resize the selected nodes and ways about their centre. Rotate follows the pointer around the centre. For Scale, hold the key and move the pointer, then release it to apply; or tap the key, move the pointer, and click or press Enter. Scale follows its distance from the centre (Shift snaps to 5%). Esc cancels.
 - **Extract Point** moves POI tags from a building onto a new node.
 - **Copy Tags** and **Paste Tags** (`⇧⌘C`, `⇧⌘V`) copy tags between features.
-- **Add to Relation** and **New Relation** manage relation membership. Selecting a relation from the side panel highlights its members and lets you edit their roles and order. Right-click a relation in the side panel (or a row in its member list) and choose **Download Missing Members** to fetch members that fall outside the area you downloaded.
+- **Add to Relation…** and **New Relation** manage relation membership. To add a feature to an existing relation, select the feature and choose **Add to Relation…**, then pick the relation; a selected node or way also has these two buttons at the bottom of its **Relations** section in the side panel (shown even when it is in no relation yet). Selecting a relation from the side panel highlights its members and lets you edit their roles and order or remove them; members are added from the feature's side, as above. Right-click a relation in the side panel (or a row in its member list) and choose **Download Missing Members** to fetch members that fall outside the area you downloaded.
 
 Split, Merge, Join and Delete keep relation memberships consistent for you.
 
@@ -181,7 +182,7 @@ Selecting a road also shows a **Lanes** section for editing lane counts and turn
 
 ### To-do list
 
-To work through a set of features one at a time, select them (on the map, or with **Edit > Find**) and choose **Add to To-do List** from the Tools or right-click menu. A **To-do** section appears in the side panel, above History.
+To work through a set of features one at a time, select them (on the map, or with **Edit > Find**) and choose **Add to To-do List** from the Tools or right-click menu. A **To-do** section appears in the side panel, above Edit History.
 
 - Click an entry to select it and zoom the map to it.
 - When you've finished with a feature, choose **Mark To-do Done** (or click the ✓ on its row). It comes off the list, and the next entry is selected.
@@ -218,7 +219,7 @@ Choose **Tools > Validate**. A **Validation** section appears in the side panel 
 
 The list updates as you keep editing, so you can fix problems one after another. Close the section with its Close button.
 
-Some findings have a **Fix** button that resolves them in one step, for example removing a repeated node, trimming stray whitespace from tags, replacing a deprecated tag, closing a nearly closed building, or deleting an unused node. **Fix all** applies every available fix at once. A fix is only offered when it is unambiguous, so a tag is never overwritten with a guess. Each fix is an ordinary edit: it appears in History and **Undo** takes it back.
+Some findings have a **Fix** button that resolves them in one step, for example removing a repeated node, trimming stray whitespace from tags, replacing a deprecated tag, closing a nearly closed building, or deleting an unused node. **Fix all** applies every available fix at once. A fix is only offered when it is unambiguous, so a tag is never overwritten with a guess. Each fix is an ordinary edit: it appears in Edit History and **Undo** takes it back.
 
 The check also runs automatically when you open the upload dialog:
 
@@ -279,9 +280,10 @@ If a file can't be read, a message appears in the status bar and any other files
 
 ## 9. Shortcuts, undo and saving
 
-- **Undo / Redo** (`⌘Z` / `⇧⌘Z`) work for every edit, and the **History** section in the side panel lists them. Undo and redo select the features they changed.
+- **Undo / Redo** (`⌘Z` / `⇧⌘Z`) work for every edit, and the **Edit History** section in the side panel lists them. Undo and redo select the features they changed.
 - Every shortcut can be changed in **Settings > Keyboard Shortcuts**. Changes and resets apply immediately; text inputs keep their standard editing shortcuts (Backspace, Select All, Copy and Paste). The single-letter map shortcuts only work while the map has focus.
 - Navigation: scroll or pinch to zoom, drag to pan (or hold Space and left-drag), arrow keys to pan, `+` and `-` to zoom, and `⌘0` / `⌘J` for Zoom to Data / Selection. Right-click without dragging opens the context menu.
+- **View > Go to Place…** (`⌘L`, Ctrl-L elsewhere) jumps to a place by name instead of panning there: type a town, street or address and press Enter, then pick one of the results. Coordinates and map links (`40.44, -79.98`, an openstreetmap.org URL) go straight there. Nothing is sent while you type; the text goes to the place search service in **Settings > Editing** (Nominatim by default) only on Enter. Edit > Find searches the loaded data instead.
 - The app warns on quit if you have unsaved changes. If it was closed abnormally, it offers to restore your work when next started.
 - **Settings > Language** switches between English and German. For one run only, start with `--language de`.
 - **Updates:** the app looks for a newer release once at startup and says so in the status bar (turn that off in **Settings > Appearance > Updates**). **Check for Updates…** (the app menu on macOS, **Help** elsewhere) shows the answer and offers **Install and Restart**: it downloads the release, checks its SHA-256 against the release's `SHA256SUMS`, replaces the installed app and restarts. Installing is refused while any layer has unsaved edits, and when the install location is not writable (a system package, an app owned by root); download the release by hand then.

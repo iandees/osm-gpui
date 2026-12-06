@@ -429,3 +429,124 @@ fn merging_relation_member_nodes_is_one_undo_step_and_redoable(cx: &mut TestAppC
         })
         .unwrap();
 }
+
+/// The ids of the membership buttons the Relations section offers.
+fn offered(view: &crate::MapViewer) -> Vec<&'static str> {
+    view.relation_membership_actions()
+        .iter()
+        .map(|action| action.id)
+        .collect()
+}
+
+#[gpui::test]
+fn relations_section_offers_add_to_relation_only_when_it_applies(cx: &mut TestAppContext) {
+    use osm_gpui::selection::FeatureKind::{Node, Way};
+    let window = setup_network(cx);
+    window
+        .update(cx, |view, _window, _cx| {
+            // In no relation yet, or already in one: both are offered.
+            select(view, Way, &[100]);
+            assert_eq!(offered(view), ["add_to_relation", "new_relation"]);
+            select(view, Node, &[7]);
+            assert_eq!(offered(view), ["add_to_relation", "new_relation"]);
+            // Several features, or a relation: the section is not theirs.
+            select(view, Way, &[100, 101]);
+            assert!(offered(view).is_empty());
+            view.select_relation(view.active_layer.unwrap(), RelationId(900));
+            assert!(offered(view).is_empty());
+            // No active layer: nothing can be edited.
+            select(view, Way, &[100]);
+            view.active_layer = None;
+            assert!(offered(view).is_empty());
+        })
+        .unwrap();
+    // A layer without relations has nothing to add to.
+    let window = setup_network_with(cx, |data| data.relations.clear());
+    window
+        .update(cx, |view, _window, _cx| {
+            select(view, Way, &[100]);
+            assert_eq!(offered(view), ["new_relation"]);
+        })
+        .unwrap();
+}
+
+/// Select node 5 (in no relation) of the network in a window wrapped in
+/// gpui-component's `Root` (the relation picker needs it to draw), let
+/// `prepare` adjust the view, draw it, and click the Relations section's
+/// Add to Relation… button if it is drawn. Returns whether it was drawn
+/// and whether the relation picker is open afterwards.
+fn click_add_to_relation(
+    cx: &mut TestAppContext,
+    edit: impl FnOnce(&mut osm_gpui::osm::OsmData),
+    prepare: impl FnOnce(&mut crate::MapViewer),
+) -> (bool, bool) {
+    use gpui::{point, px, size, AppContext as _};
+    let mut data = crate::selection_actions::test_support::network_data();
+    edit(&mut data);
+    cx.update(gpui_component::init);
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| crate::MapViewer::new(window, cx));
+        gpui_component::Root::new(view, window, cx)
+    });
+    let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let root = window.root(vcx).unwrap();
+    let view: gpui::Entity<crate::MapViewer> = root
+        .read_with(vcx, |root, _| root.view().clone())
+        .downcast::<crate::MapViewer>()
+        .unwrap();
+    view.update_in(vcx, |view, _, _| {
+        crate::test_support::activate_osm_layer(view, "Net", data, crate::EditMode::Select);
+        select(view, osm_gpui::selection::FeatureKind::Node, &[5]);
+        prepare(view);
+    });
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        vcx.draw(
+            point(px(0.0), px(0.0)),
+            size(
+                gpui::AvailableSpace::Definite(px(1200.0)),
+                gpui::AvailableSpace::Definite(px(800.0)),
+            ),
+            |_, _| gpui::AnyView::from(root.clone()),
+        );
+    };
+    draw(vcx);
+    let Some(button) = vcx.debug_bounds("relation-action-add_to_relation") else {
+        return (false, false);
+    };
+    vcx.simulate_click(button.center(), gpui::Modifiers::none());
+    // The picker opens on the next frame.
+    draw(vcx);
+    let open = view.read_with(vcx, |view, _| view.dialogs.relation_picker_dialog.is_some());
+    (true, open)
+}
+
+/// The Relations section's Add to Relation… button opens the relation
+/// picker, as Tools > Add to Relation… does, even for a feature that is
+/// in no relation yet.
+#[gpui::test]
+fn add_to_relation_button_opens_the_relation_picker(cx: &mut TestAppContext) {
+    assert_eq!(click_add_to_relation(cx, |_| {}, |_| {}), (true, true));
+}
+
+#[gpui::test]
+fn add_to_relation_button_is_hidden_without_a_relation_to_add_to(cx: &mut TestAppContext) {
+    let (drawn, _) = click_add_to_relation(cx, |data| data.relations.clear(), |_| {});
+    assert!(!drawn);
+}
+
+/// While an upload freezes the layers the button is drawn but does nothing.
+#[gpui::test]
+fn add_to_relation_button_does_nothing_during_an_upload(cx: &mut TestAppContext) {
+    use osm_gpui::transfer::{TransferHandle, TransferKind, TransferPhase};
+    let clicked = click_add_to_relation(
+        cx,
+        |_| {},
+        |view| {
+            view.transfer = Some(TransferHandle::new(
+                TransferKind::Upload,
+                TransferPhase::OpeningChangeset,
+            ));
+        },
+    );
+    assert_eq!(clicked, (true, false));
+}

@@ -261,6 +261,284 @@ pub fn splice<T: Copy + PartialEq>(
     changed.then_some(out)
 }
 
+fn cross(a: Pt, b: Pt) -> f64 {
+    a.0 * b.1 - a.1 * b.0
+}
+
+/// A bend: a run of nodes between two straight approaches, rounded as one.
+/// The way arrives from `a` at `run[0]` and leaves `run.last()` for `b`; the
+/// bend is replaced with one circular arc tangent to the line `a`→`run[0]`
+/// and to the line `run.last()`→`b`, turning as far as the run does (more
+/// than a half turn for a cloverleaf loop).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bend {
+    pub a: Pt,
+    pub run: Vec<Pt>,
+    pub b: Pt,
+}
+
+/// The arcs that can replace a [`Bend`], by radius. Everything is linear in
+/// the radius `r`: the first tangent point is `t1 + r * t1_r`, the centre
+/// `c + r * c_r`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BendArcs {
+    /// The signed angle the arc turns through (positive anticlockwise).
+    pub turn: f64,
+    t1: Pt,
+    t1_r: Pt,
+    c: Pt,
+    c_r: Pt,
+    /// The radii whose tangent points stay on the two approach segments
+    /// (`a`→`run[0]` extended, and `run.last()`→`b` extended back), so the
+    /// arc never runs past `a` or `b`.
+    pub min_radius: f64,
+    pub max_radius: f64,
+    a: Pt,
+    b: Pt,
+}
+
+/// A bend's arc for one radius.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BendArc {
+    /// From the tangent point on the `a` approach to the one on the `b`
+    /// approach.
+    pub arc: Vec<Pt>,
+    pub radius: f64,
+    /// The first (last) arc point is `a` (`b`) itself, within
+    /// `REUSE_NEIGHBOUR_M`.
+    pub reuses_a: bool,
+    pub reuses_b: bool,
+}
+
+impl Bend {
+    /// The arcs that fit this bend. `None` if it barely turns, turns back on
+    /// itself by exactly a half turn (parallel approaches), or has no radius
+    /// that keeps the arc between `a` and `b`.
+    pub fn arcs(&self) -> Option<BendArcs> {
+        let first = *self.run.first()?;
+        let last = *self.run.last()?;
+        let d1 = unit(sub(first, self.a))?;
+        let d2 = unit(sub(self.b, last))?;
+        // The run's total turning, summed segment by segment, so a loop
+        // counts as the three-quarter turn it is.
+        let mut path = vec![self.a];
+        path.extend(&self.run);
+        path.push(self.b);
+        let mut turn = 0.0;
+        for w in path.windows(3) {
+            let (Some(u), Some(v)) = (unit(sub(w[1], w[0])), unit(sub(w[2], w[1]))) else {
+                continue;
+            };
+            turn += cross(u, v).atan2(dot(u, v));
+        }
+        if turn.abs() < MIN_TURN_DEGREES.to_radians() {
+            return None;
+        }
+        let det = -cross(d1, d2);
+        if det.abs() < 1e-6 {
+            return None;
+        }
+        let s = turn.signum();
+        let left = |d: Pt| (-d.1, d.0);
+        let (n1, n2) = (left(d1), left(d2));
+        // T1 = a + x d1, T2 = b + y d2, and the centre is r to the turning
+        // side of both: x d1 - y d2 = (b - a) + s r (n2 - n1).
+        let rhs0 = sub(self.b, self.a);
+        let rhs1 = (s * (n2.0 - n1.0), s * (n2.1 - n1.1));
+        let neg_d2 = (-d2.0, -d2.1);
+        let solve = |rhs: Pt| (cross(rhs, neg_d2) / det, cross(d1, rhs) / det);
+        let (x0, y0) = solve(rhs0);
+        let (x1, y1) = solve(rhs1);
+        // x(r) >= 0 and y(r) <= 0, r > 0.
+        let (mut lo, mut hi) = (0.0_f64, f64::INFINITY);
+        let mut bound = |c0: f64, c1: f64| {
+            // c0 + r c1 >= 0
+            if c1.abs() < 1e-12 {
+                if c0 < 0.0 {
+                    lo = f64::INFINITY;
+                }
+            } else if c1 > 0.0 {
+                lo = lo.max(-c0 / c1);
+            } else {
+                hi = hi.min(-c0 / c1);
+            }
+        };
+        bound(x0, x1);
+        bound(-y0, -y1);
+        if !hi.is_finite() {
+            // Nothing caps it: no larger than the whole bend's span.
+            hi = lo + len(sub(self.b, self.a)).max(1.0) * 10.0;
+        }
+        let lo = lo.max(1e-3);
+        if lo >= hi {
+            return None;
+        }
+        let t1 = (self.a.0 + x0 * d1.0, self.a.1 + x0 * d1.1);
+        let t1_r = (x1 * d1.0, x1 * d1.1);
+        Some(BendArcs {
+            turn,
+            t1,
+            t1_r,
+            c: t1,
+            c_r: (t1_r.0 + s * n1.0, t1_r.1 + s * n1.1),
+            min_radius: lo,
+            max_radius: hi,
+            a: self.a,
+            b: self.b,
+        })
+    }
+}
+
+impl BendArcs {
+    fn centre(&self, r: f64) -> Pt {
+        (self.c.0 + r * self.c_r.0, self.c.1 + r * self.c_r.1)
+    }
+
+    /// The direction from the centre to the first tangent point (the same
+    /// for every radius).
+    fn start_angle(&self) -> f64 {
+        // t1 - c = r (t1_r - c_r); the radius cancels.
+        let d = sub(self.t1_r, self.c_r);
+        d.1.atan2(d.0)
+    }
+
+    /// The radius clamped to the ones this bend allows.
+    pub fn clamp(&self, r: f64) -> f64 {
+        r.clamp(self.min_radius, self.max_radius)
+    }
+
+    /// The arc's midpoint for radius `r`.
+    pub fn apex(&self, r: f64) -> Pt {
+        let c = self.centre(r);
+        let phi = self.start_angle() + self.turn / 2.0;
+        (c.0 + r * phi.cos(), c.1 + r * phi.sin())
+    }
+
+    /// The radius that best fits `points` (the bend's current nodes): the
+    /// circle they lie closest to, in the least-squares sense.
+    pub fn best_radius(&self, points: &[Pt]) -> f64 {
+        let cost = |r: f64| -> f64 {
+            let c = self.centre(r);
+            points.iter().map(|&p| (len(sub(p, c)) - r).powi(2)).sum()
+        };
+        let (lo, hi) = (self.min_radius, self.max_radius);
+        const SAMPLES: usize = 200;
+        let step = (hi - lo) / SAMPLES as f64;
+        let best = (0..=SAMPLES)
+            .map(|i| lo + step * i as f64)
+            .min_by(|&x, &y| cost(x).total_cmp(&cost(y)))
+            .unwrap_or(lo);
+        // Refine between the neighbouring samples.
+        let (mut l, mut h) = ((best - step).max(lo), (best + step).min(hi));
+        for _ in 0..60 {
+            let m1 = l + (h - l) / 3.0;
+            let m2 = h - (h - l) / 3.0;
+            if cost(m1) < cost(m2) {
+                h = m2;
+            } else {
+                l = m1;
+            }
+        }
+        (l + h) / 2.0
+    }
+
+    /// The radius after dragging the arc's midpoint by `delta` from where it
+    /// was at radius `r0`: the midpoint follows the drag's component along
+    /// the line it can move on.
+    pub fn radius_for_drag(&self, r0: f64, delta: Pt) -> f64 {
+        let w = sub(self.apex(r0 + 1.0), self.apex(r0));
+        let ww = dot(w, w);
+        if ww < 1e-12 {
+            return self.clamp(r0);
+        }
+        self.clamp(r0 + dot(delta, w) / ww)
+    }
+
+    /// The arc of radius `r` (clamped), cut into at least `min_segments`
+    /// segments.
+    pub fn arc(&self, r: f64, min_segments: usize) -> BendArc {
+        let r = self.clamp(r);
+        let c = self.centre(r);
+        let start = self.start_angle();
+        let n = segment_count(r, self.turn.abs()).max(min_segments);
+        let arc: Vec<Pt> = (0..=n)
+            .map(|i| {
+                let phi = start + self.turn * (i as f64 / n as f64);
+                (c.0 + r * phi.cos(), c.1 + r * phi.sin())
+            })
+            .collect();
+        BendArc {
+            reuses_a: len(sub(arc[0], self.a)) <= REUSE_NEIGHBOUR_M,
+            reuses_b: len(sub(arc[n], self.b)) <= REUSE_NEIGHBOUR_M,
+            arc,
+            radius: r,
+        }
+    }
+}
+
+/// Where `count` existing nodes go among `slots` arc points: spread evenly,
+/// the first and last at the ends. `count` must not exceed `slots`.
+pub fn spread(count: usize, slots: usize) -> Vec<usize> {
+    match count {
+        0 => Vec::new(),
+        1 => vec![slots / 2],
+        _ => (0..count)
+            .map(|i| ((i * (slots - 1)) as f64 / (count - 1) as f64).round() as usize)
+            .collect(),
+    }
+}
+
+/// `way` with the nodes strictly between `a` and `b` — `run`, in either
+/// direction, wrapping round a closed way — replaced by `new_run` (given in
+/// the `a`→`b` direction). `None` if the way has no `a`, `run`, `b` stretch.
+pub fn replace_run<T: Copy + PartialEq>(
+    way: &[T],
+    a: T,
+    run: &[T],
+    b: T,
+    new_run: &[T],
+) -> Option<Vec<T>> {
+    let closed = way.len() > 3 && way.first() == way.last();
+    let body = if closed { &way[..way.len() - 1] } else { way };
+    let n = body.len();
+    let forward: Vec<T> = std::iter::once(a)
+        .chain(run.iter().copied())
+        .chain(std::iter::once(b))
+        .collect();
+    let m = forward.len();
+    if m > n {
+        return None;
+    }
+    let backward: Vec<T> = forward.iter().rev().copied().collect();
+    let starts = if closed { n } else { n - m + 1 };
+    for (seq, reversed) in [(&forward, false), (&backward, true)] {
+        let Some(s) = (0..starts).find(|&s| (0..m).all(|t| body[(s + t) % n] == seq[t])) else {
+            continue;
+        };
+        let inner = |i: usize| (i + n - s) % n;
+        let mut out = Vec::with_capacity(n + new_run.len());
+        for (i, &node) in body.iter().enumerate() {
+            let k = inner(i);
+            if (1..m - 1).contains(&k) {
+                continue;
+            }
+            out.push(node);
+            if k == 0 {
+                if reversed {
+                    out.extend(new_run.iter().rev());
+                } else {
+                    out.extend_from_slice(new_run);
+                }
+            }
+        }
+        if closed {
+            out.push(out[0]);
+        }
+        return Some(out);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +735,135 @@ mod tests {
         let ring = [1, 2, 3, 4, 1];
         let out = splice(&ring, 1, 4, 2, &[10], &[12]).unwrap();
         assert_eq!(out, vec![1, 12, 2, 3, 4, 10, 1]);
+    }
+
+    /// Points on the circle of radius 20 about (0, 20), from `from` to `to`
+    /// degrees, `n` + 1 of them, the interior ones nudged by `wobble` metres.
+    fn circle_run(from: f64, to: f64, n: usize, wobble: f64) -> Vec<Pt> {
+        (0..=n)
+            .map(|i| {
+                let phi = (from + (to - from) * i as f64 / n as f64).to_radians();
+                let w = if i == 0 || i == n {
+                    0.0
+                } else if i % 2 == 0 {
+                    wobble
+                } else {
+                    -wobble
+                };
+                let r = 20.0 + w;
+                (r * phi.cos(), 20.0 + r * phi.sin())
+            })
+            .collect()
+    }
+
+    fn on_circle(arc: &[Pt], centre: Pt, r: f64, tol: f64) {
+        for p in arc {
+            assert!((dist(*p, centre) - r).abs() < tol, "{p:?} off the circle");
+        }
+    }
+
+    #[test]
+    fn a_wobbly_quarter_bend_fits_one_even_arc() {
+        // Heading east along y = 0, a left bend of radius ~20 about (0, 20),
+        // then north along x = 20.
+        let bend = Bend {
+            a: (-100.0, 0.0),
+            run: circle_run(-90.0, 0.0, 6, 1.5),
+            b: (20.0, 100.0),
+        };
+        let arcs = bend.arcs().unwrap();
+        assert!((arcs.turn - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+        let r = arcs.best_radius(&bend.run);
+        assert!((r - 20.0).abs() < 1.0, "fits about 20 m: {r}");
+        let arc = arcs.arc(20.0, 8);
+        assert!(arc.arc.len() >= 9);
+        on_circle(&arc.arc, (0.0, 20.0), 20.0, 1e-9);
+        assert!(dist(arc.arc[0], (0.0, 0.0)) < 1e-9);
+        assert!(dist(*arc.arc.last().unwrap(), (20.0, 20.0)) < 1e-9);
+        // The biggest arc runs up to b's approach being used up... or a's.
+        assert!(
+            (arcs.max_radius - 100.0).abs() < 1e-9,
+            "{}",
+            arcs.max_radius
+        );
+    }
+
+    #[test]
+    fn a_cloverleaf_loop_turns_three_quarters() {
+        // East along y = 0, a 270-degree left loop about (0, 20), then south
+        // along x = -20, crossing under the approach.
+        let bend = Bend {
+            a: (-100.0, 0.0),
+            run: circle_run(-90.0, 180.0, 12, 0.8),
+            b: (-20.0, -100.0),
+        };
+        let arcs = bend.arcs().unwrap();
+        assert!((arcs.turn - 1.5 * std::f64::consts::PI).abs() < 1e-9);
+        let r = arcs.best_radius(&bend.run);
+        assert!((r - 20.0).abs() < 1.0, "fits about 20 m: {r}");
+        let arc = arcs.arc(25.0, 2);
+        // A larger loop: still tangent to both approaches.
+        let first = arc.arc[0];
+        let last = *arc.arc.last().unwrap();
+        assert!(first.1.abs() < 1e-9, "on the approach: {first:?}");
+        assert!((last.0 + 20.0).abs() < 1e-9, "on the exit: {last:?}");
+        on_circle(&arc.arc, (first.0, 25.0), 25.0, 1e-9);
+        // The loop's middle is its north-east side; dragging it further out
+        // grows the loop, dragging it in shrinks it.
+        let bigger = arcs.radius_for_drag(20.0, (5.0, 5.0));
+        assert!(bigger > 20.0, "{bigger}");
+        let smaller = arcs.radius_for_drag(20.0, (-5.0, -5.0));
+        assert!(smaller < 20.0, "{smaller}");
+        let apex = arcs.apex(bigger);
+        let target = (arcs.apex(20.0).0 + 5.0, arcs.apex(20.0).1 + 5.0);
+        assert!(dist(apex, target) < 1e-6, "the middle follows the drag");
+    }
+
+    #[test]
+    fn straight_runs_are_not_bends() {
+        let bend = Bend {
+            a: (0.0, 0.0),
+            run: vec![(10.0, 0.0), (20.0, 0.0)],
+            b: (30.0, 0.0),
+        };
+        assert!(bend.arcs().is_none());
+    }
+
+    #[test]
+    fn spread_puts_nodes_at_both_ends_evenly() {
+        assert_eq!(spread(2, 5), vec![0, 4]);
+        assert_eq!(spread(3, 5), vec![0, 2, 4]);
+        assert_eq!(spread(4, 4), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn replace_run_swaps_the_stretch_in_either_direction() {
+        let way = [1, 2, 3, 4, 5];
+        assert_eq!(
+            replace_run(&way, 1, &[2, 3, 4], 5, &[2, 9, 3, 8, 4]),
+            Some(vec![1, 2, 9, 3, 8, 4, 5])
+        );
+        let rev = [5, 4, 3, 2, 1];
+        assert_eq!(
+            replace_run(&rev, 1, &[2, 3, 4], 5, &[2, 9, 4]),
+            Some(vec![5, 4, 9, 2, 1])
+        );
+        assert_eq!(replace_run(&way, 1, &[3], 5, &[9]), None);
+    }
+
+    #[test]
+    fn replace_run_wraps_a_closed_ring() {
+        // Run 5, 1, 2 between 4 and 3, across the ring's closing node.
+        let ring = [1, 2, 3, 4, 5, 1];
+        let out = replace_run(&ring, 4, &[5, 1, 2], 3, &[5, 9, 1, 2]).unwrap();
+        assert_eq!(out.first(), out.last());
+        // Cyclically 3, 4, 5, 9, 1, 2.
+        let body = &out[..out.len() - 1];
+        let at = body.iter().position(|&n| n == 3).unwrap();
+        let cyc: Vec<i32> = (0..body.len())
+            .map(|i| body[(at + i) % body.len()])
+            .collect();
+        assert_eq!(cyc, vec![3, 4, 5, 9, 1, 2]);
     }
 
     #[test]
