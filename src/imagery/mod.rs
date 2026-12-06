@@ -2,12 +2,17 @@
 //!
 //! Downloads, caches, and parses <https://osmlab.github.io/editor-layer-index/imagery.geojson>
 //! into a list of `ImageryEntry` values that can be filtered by viewport
-//! location for populating the Imagery menu. Only `tms` type entries are
-//! supported — WMS, Bing, and other types are filtered out.
+//! location for populating the Imagery menu. `tms` entries are kept, and so
+//! are `wms` entries that offer Web Mercator (EPSG:3857 or an alias) in their
+//! `available_projections`, the way iD picks them; their address becomes a tile
+//! template (see [`wms`]). WMS entries without Web Mercator or with an address
+//! that cannot become a template, WMS entries named like an entry of another
+//! type, overlays, and Bing and other types are filtered out.
 
 pub mod api_key;
 pub mod bing;
 pub mod esri;
+pub mod wms;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -201,8 +206,10 @@ fn download_with(client: &dyn crate::http::HttpClient) -> anyhow::Result<String>
         .map_err(|e| anyhow::anyhow!(e.to_string()))
 }
 
-/// Parse the ELI GeoJSON body into a list of `tms`-type imagery entries.
-/// Entries with `overlay == true` are filtered out.
+/// Parse the ELI GeoJSON body into a list of imagery entries: `tms` ones, and
+/// `wms` ones this app can show. Entries with `overlay == true` are filtered
+/// out, as is a `wms` entry with the name of an entry of another type (iD does
+/// the same: the index lists some sources both ways).
 pub fn parse(geojson_body: &str) -> Vec<ImageryEntry> {
     let root: serde_json::Value = match serde_json::from_str(geojson_body) {
         Ok(v) => v,
@@ -216,21 +223,33 @@ pub fn parse(geojson_body: &str) -> Vec<ImageryEntry> {
         return Vec::new();
     };
 
-    let mut out = Vec::with_capacity(features.len() / 2);
-    for feature in features {
-        if let Some(entry) = parse_feature(feature) {
-            out.push(entry);
-        }
-    }
-    out
+    let other_names: std::collections::HashSet<&str> = features
+        .iter()
+        .filter(|f| feature_type(f) != "wms")
+        .filter_map(|f| f.get("properties")?.get("name")?.as_str())
+        .collect();
+    features
+        .iter()
+        .filter_map(|feature| {
+            let entry = parse_feature(feature)?;
+            let duplicate =
+                feature_type(feature) == "wms" && other_names.contains(entry.name.as_str());
+            (!duplicate).then_some(entry)
+        })
+        .collect()
+}
+
+/// The ELI `properties.type` of a feature, `""` if it has none.
+fn feature_type(feature: &serde_json::Value) -> &str {
+    feature
+        .get("properties")
+        .and_then(|p| p.get("type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
 }
 
 fn parse_feature(feature: &serde_json::Value) -> Option<ImageryEntry> {
     let props = feature.get("properties")?;
-    let typ = props.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    if typ != "tms" {
-        return None;
-    }
     if props
         .get("overlay")
         .and_then(|v| v.as_bool())
@@ -238,7 +257,17 @@ fn parse_feature(feature: &serde_json::Value) -> Option<ImageryEntry> {
     {
         return None;
     }
-    let url_template = props.get("url").and_then(|v| v.as_str())?.to_string();
+    let url = props.get("url").and_then(|v| v.as_str())?;
+    let url_template = match feature_type(feature) {
+        "tms" => url.to_string(),
+        "wms" => {
+            let projections = props.get("available_projections")?.as_array()?;
+            let projection =
+                wms::web_mercator_projection(projections.iter().filter_map(|p| p.as_str()))?;
+            wms::index_tile_template(url, projection).ok()?
+        }
+        _ => return None,
+    };
     let name = props
         .get("name")
         .and_then(|v| v.as_str())
@@ -517,7 +546,74 @@ mod tests {
                     "id": "wms_filtered",
                     "name": "WMS Filtered",
                     "type": "wms",
-                    "url": "https://example.com/wms"
+                    "url": "https://example.com/wms",
+                    "available_projections": ["EPSG:3857"]
+                },
+                "geometry": null
+            },
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": "wms_kept",
+                    "name": "WMS Kept",
+                    "type": "wms",
+                    "url": "https://example.com/wms?SERVICE=WMS&REQUEST=GetMap&LAYERS=a&SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}",
+                    "available_projections": ["EPSG:4326", "EPSG:900913"]
+                },
+                "geometry": null
+            },
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": "wms_no_mercator",
+                    "name": "WMS No Mercator",
+                    "type": "wms",
+                    "url": "https://example.com/wms?SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}",
+                    "available_projections": ["EPSG:4326", "EPSG:25832"]
+                },
+                "geometry": null
+            },
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": "wms_no_projections",
+                    "name": "WMS No Projections",
+                    "type": "wms",
+                    "url": "https://example.com/wms?SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}"
+                },
+                "geometry": null
+            },
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": "wms_unknown_placeholder",
+                    "name": "WMS Unknown Placeholder",
+                    "type": "wms",
+                    "url": "https://example.com/wms?SRS={proj}&BBOX={bbox}&TIME={time}",
+                    "available_projections": ["EPSG:3857"]
+                },
+                "geometry": null
+            },
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": "wms_twin_of_tms",
+                    "name": "Global TMS",
+                    "type": "wms",
+                    "url": "https://example.com/wms?SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}",
+                    "available_projections": ["EPSG:3857"]
+                },
+                "geometry": null
+            },
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": "wms_overlay",
+                    "name": "WMS Overlay",
+                    "type": "wms",
+                    "url": "https://example.com/wms?SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}",
+                    "available_projections": ["EPSG:3857"],
+                    "overlay": true
                 },
                 "geometry": null
             },
@@ -582,7 +678,19 @@ mod tests {
         assert!(ids.contains(&"global_tms"));
         assert!(ids.contains(&"poly_entry"));
         assert!(ids.contains(&"multi_entry"));
-        assert!(!ids.contains(&"wms_filtered"), "wms should be filtered out");
+        assert!(
+            !ids.contains(&"wms_filtered"),
+            "wms without {{bbox}} should be filtered out"
+        );
+        for dropped in [
+            "wms_no_mercator",
+            "wms_no_projections",
+            "wms_unknown_placeholder",
+            "wms_twin_of_tms",
+            "wms_overlay",
+        ] {
+            assert!(!ids.contains(&dropped), "{dropped} should be filtered out");
+        }
         assert!(
             !ids.contains(&"overlay_filtered"),
             "overlay should be filtered out"
@@ -594,6 +702,42 @@ mod tests {
         let bbox = poly.bbox.expect("polygon should have bbox");
         assert!((bbox.min_lat - 40.0).abs() < 1e-9);
         assert!((bbox.max_lat - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_web_mercator_wms_entry_becomes_a_bbox_template() {
+        let entries = parse(SAMPLE_GEOJSON);
+        let wms = entries.iter().find(|e| e.id == "wms_kept").unwrap();
+        assert_eq!(wms.name, "WMS Kept");
+        // EPSG:4326 is listed first, but only Web Mercator is asked for.
+        assert_eq!(
+            wms.url_template,
+            "https://example.com/wms?SERVICE=WMS&REQUEST=GetMap&LAYERS=a\
+             &SRS=EPSG:900913&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256"
+        );
+        let url = crate::tiles::url_from_template(
+            &wms.url_template,
+            &crate::tiles::TileCoord::new(0, 0, 0),
+        );
+        assert!(url.contains("&BBOX=-20037508.340,-20037508.340,20037508.340,20037508.340&"));
+    }
+
+    #[test]
+    fn a_wms_entry_keeps_its_api_key_placeholder_for_the_key_lookup() {
+        let feature = serde_json::json!({
+            "type": "Feature",
+            "properties": {
+                "id": "keyed_wms",
+                "name": "Keyed WMS",
+                "type": "wms",
+                "url": "https://example.com/wms?key={apikey}&SRS={proj}&BBOX={bbox}",
+                "available_projections": ["EPSG:3857"]
+            },
+            "geometry": null
+        });
+        let entry = parse_feature(&feature).expect("should parse");
+        assert!(api_key::needs_key(&entry.url_template));
+        assert!(entry.url_template.contains("SRS=EPSG:3857"));
     }
 
     #[test]

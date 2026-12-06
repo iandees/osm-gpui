@@ -1476,9 +1476,11 @@ dialog:
     name: "Name"
     name_placeholder: "Mein Hintergrundbild"
     url_template: "URL-Vorlage"
-    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}` and `{bbox-epsg-3857}` are
-    # literal URL placeholders and must be kept exactly as written.
-    url_help: "{z} ist die Zoomstufe, {x} die Spalte und {y} die Zeile ({-y} für TMS-Server). {switch:a,b,c} wechselt zwischen Subdomains. {bbox-epsg-3857} ist der Kachelausschnitt, für WMS- oder ArcGIS-Export-Server."
+    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}`, `{proj}`, `{bbox}`,
+    # `{width}`, `{height}` and `{bbox-epsg-3857}` are literal URL placeholders
+    # and must be kept exactly as written. SRS, CRS, BBOX, WIDTH and HEIGHT are
+    # WMS parameter names and GetMap a WMS request name; do not translate them.
+    url_help: "{z} ist die Zoomstufe, {x} die Spalte und {y} die Zeile ({-y} für TMS-Server). {switch:a,b,c} wechselt zwischen Subdomains. Für einen WMS-Server eine GetMap-Adresse wie in JOSM und iD einfügen, mit SRS={proj} (oder CRS={proj}), BBOX={bbox}, WIDTH={width} und HEIGHT={height}. {bbox-epsg-3857} ist der Kachelausschnitt, für ArcGIS-Export-Server."
     min_zoom: "Min. Zoom"
     max_zoom: "Max. Zoom"
     confirm: "Hinzufügen"
@@ -1487,7 +1489,10 @@ dialog:
     error:
       name_empty: "Ein Name ist erforderlich."
       template_empty: "Eine URL-Vorlage ist erforderlich."
-      template_missing_placeholder: "Die URL-Vorlage muss {z}, {x} und {y} (oder {-y}) oder {bbox-epsg-3857} enthalten."
+      template_missing_placeholder: "Die URL-Vorlage muss {z}, {x} und {y} (oder {-y}), ein WMS-{bbox} oder {bbox-epsg-3857} enthalten."
+      wms_needs_placeholders: "Das sieht nach einer WMS-Adresse aus. Bitte eine GetMap-Adresse mit LAYERS=… und SRS={proj} (oder CRS={proj}), BBOX={bbox}, WIDTH={width} und HEIGHT={height} verwenden; eine Ebene aus den Fähigkeiten (Capabilities) des Servers auszuwählen wird nicht unterstützt."
+      wms_missing_bbox: "Eine WMS-Adresse braucht BBOX={bbox}."
+      wms_unsupported_placeholder: "Der Platzhalter %{placeholder} in der WMS-Adresse wird nicht unterstützt."
       template_y_and_minus_y: "Die URL-Vorlage darf {y} oder {-y} verwenden, nicht beides."
       min_zoom_invalid: "Min. Zoom muss eine ganze Zahl von 0 bis 24 sein."
       max_zoom_invalid: "Max. Zoom muss eine ganze Zahl von 0 bis 24 sein."

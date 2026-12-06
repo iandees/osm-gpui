@@ -3,6 +3,7 @@
 //! Settings window both use it.
 
 use crate::custom_imagery_store::CustomImageryEntry;
+use crate::imagery::wms;
 use crate::tr;
 use crate::ui::modal;
 use gpui::{
@@ -16,6 +17,13 @@ pub enum ValidationError {
     NameEmpty,
     TemplateEmpty,
     TemplateMissingPlaceholder,
+    /// The address looks like a WMS service but has no placeholders, e.g. a
+    /// `GetCapabilities` address or a `GetMap` request for one fixed box.
+    WmsNeedsPlaceholders,
+    /// A JOSM/iD-style WMS address without `{bbox}`.
+    WmsMissingBbox,
+    /// A WMS address with a placeholder nothing fills in.
+    WmsUnsupportedPlaceholder(String),
     TemplateYAndMinusY,
     MinZoomInvalid,
     MaxZoomInvalid,
@@ -24,6 +32,12 @@ pub enum ValidationError {
 
 /// Validate raw form fields (already trimmed by the caller) and return a
 /// normalised `CustomImageryEntry` on success.
+///
+/// A WMS address in the JOSM/iD form (`{proj}`, `{bbox}`, `{width}`,
+/// `{height}`) is saved as the tile template it becomes, with
+/// `{bbox-epsg-3857}` for the box (see [`wms::tile_template`]), so the entry
+/// is stored the way earlier versions stored a hand-written WMS template and
+/// edits back into a form that validates.
 pub fn validate(
     name: &str,
     url_template: &str,
@@ -37,6 +51,18 @@ pub fn validate(
     if template.is_empty() {
         return Err(ValidationError::TemplateEmpty);
     }
+    let converted;
+    let template = if wms::has_wms_placeholders(template) {
+        converted = wms::tile_template(template, wms::WEB_MERCATOR).map_err(|e| match e {
+            wms::WmsError::MissingBbox => ValidationError::WmsMissingBbox,
+            wms::WmsError::UnsupportedPlaceholder(p) => {
+                ValidationError::WmsUnsupportedPlaceholder(p)
+            }
+        })?;
+        converted.as_str()
+    } else {
+        template
+    };
     let has_z = template.contains("{z}");
     let has_x = template.contains("{x}");
     let has_y = template.contains("{y}");
@@ -44,6 +70,9 @@ pub fn validate(
     // A box-rendering server (WMS, ArcGIS export) needs no tile indices.
     let has_bbox = template.contains(crate::tiles::BBOX_3857_PLACEHOLDER);
     if !has_bbox && (!has_z || !has_x || (!has_y && !has_minus_y)) {
+        if !has_z && !has_x && !has_y && !has_minus_y && wms::looks_like_wms(template) {
+            return Err(ValidationError::WmsNeedsPlaceholders);
+        }
         return Err(ValidationError::TemplateMissingPlaceholder);
     }
     if has_y && has_minus_y {
@@ -156,7 +185,10 @@ impl CustomImageryDialog {
             Ok(mut entry) => {
                 if let Some(old) = &self.editing {
                     entry.attribution = old.attribution.clone();
-                    entry.tile_size = old.tile_size;
+                    // A pasted WMS address asks for standard-size images.
+                    if !wms::has_wms_placeholders(&tmpl) {
+                        entry.tile_size = old.tile_size;
+                    }
                 }
                 self.error = None;
                 cx.emit(DialogEvent::Submitted(entry));
@@ -203,6 +235,14 @@ pub fn error_message(e: &ValidationError) -> SharedString {
         ValidationError::TemplateMissingPlaceholder => {
             tr!("dialog.custom_imagery.error.template_missing_placeholder")
         }
+        ValidationError::WmsNeedsPlaceholders => {
+            tr!("dialog.custom_imagery.error.wms_needs_placeholders")
+        }
+        ValidationError::WmsMissingBbox => tr!("dialog.custom_imagery.error.wms_missing_bbox"),
+        ValidationError::WmsUnsupportedPlaceholder(p) => tr!(
+            "dialog.custom_imagery.error.wms_unsupported_placeholder",
+            placeholder = p
+        ),
         ValidationError::TemplateYAndMinusY => {
             tr!("dialog.custom_imagery.error.template_y_and_minus_y")
         }
@@ -357,6 +397,82 @@ mod tests {
         )
         .unwrap();
         assert_eq!(e.max_zoom, 22);
+    }
+
+    const JOSM_WMS: &str = "https://w.example/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap\
+        &LAYERS=ortho&STYLES=&FORMAT=image/png&SRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}";
+
+    #[test]
+    fn a_josm_style_wms_address_is_saved_as_a_bbox_template() {
+        let e = validate("Ortho", &format!("  {JOSM_WMS}\n"), "", "20").unwrap();
+        assert_eq!(
+            e.url_template,
+            "https://w.example/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap\
+             &LAYERS=ortho&STYLES=&FORMAT=image/png&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256"
+        );
+        assert_eq!(e.max_zoom, 20);
+        assert_eq!(e.tile_size, crate::layers::tile_layer::STANDARD_TILE_SIZE);
+        // Editing shows the saved template, which validates unchanged.
+        let again = validate("Ortho", &e.url_template, "", "20").unwrap();
+        assert_eq!(again.url_template, e.url_template);
+    }
+
+    #[test]
+    fn a_wms_1_3_0_address_uses_crs() {
+        let e = validate(
+            "WMS 1.3",
+            "https://w.example/ows?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=a\
+             &CRS={proj}&BBOX={bbox}&WIDTH={width}&HEIGHT={height}&FORMAT=image/jpeg",
+            "",
+            "",
+        )
+        .unwrap();
+        assert!(e
+            .url_template
+            .contains("&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&"));
+    }
+
+    #[test]
+    fn a_wms_address_must_be_one_the_app_can_fill_in() {
+        assert_eq!(
+            validate(
+                "W",
+                "https://w.example/wms?SRS={proj}&WIDTH={width}",
+                "",
+                ""
+            ),
+            Err(ValidationError::WmsMissingBbox)
+        );
+        assert_eq!(
+            validate(
+                "W",
+                "https://w.example/wms?SRS={proj}&BBOX={bbox}&TIME={time}",
+                "",
+                ""
+            ),
+            Err(ValidationError::WmsUnsupportedPlaceholder("{time}".into()))
+        );
+    }
+
+    #[test]
+    fn a_wms_address_without_placeholders_gets_a_wms_hint() {
+        for url in [
+            "https://w.example/geoserver/ows?service=WMS&request=GetCapabilities",
+            "https://w.example/cgi-bin/wms",
+            "https://w.example/wms?SERVICE=WMS&REQUEST=GetMap&LAYERS=a&SRS=EPSG:3857\
+             &BBOX=0,0,1000,1000&WIDTH=256&HEIGHT=256",
+        ] {
+            assert_eq!(
+                validate("W", url, "", ""),
+                Err(ValidationError::WmsNeedsPlaceholders),
+                "{url}"
+            );
+        }
+        // A tile address that is merely incomplete keeps the general message.
+        assert_eq!(
+            validate("T", "https://w.example/wms/{z}/{x}.png", "", ""),
+            Err(ValidationError::TemplateMissingPlaceholder)
+        );
     }
 
     #[test]

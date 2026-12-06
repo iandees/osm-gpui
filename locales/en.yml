@@ -1535,9 +1535,11 @@ dialog:
     name: "Name"
     name_placeholder: "My imagery"
     url_template: "URL template"
-    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}` and `{bbox-epsg-3857}` are
-    # literal URL placeholders and must be kept exactly as written.
-    url_help: "{z} is the zoom level, {x} the column and {y} the row ({-y} for TMS servers). {switch:a,b,c} rotates through subdomains. {bbox-epsg-3857} is the tile's bounding box, for WMS or ArcGIS export servers."
+    # `{z}`, `{x}`, `{y}`, `{-y}`, `{switch:a,b,c}`, `{proj}`, `{bbox}`,
+    # `{width}`, `{height}` and `{bbox-epsg-3857}` are literal URL placeholders
+    # and must be kept exactly as written. SRS, CRS, BBOX, WIDTH and HEIGHT are
+    # WMS parameter names and GetMap a WMS request name; do not translate them.
+    url_help: "{z} is the zoom level, {x} the column and {y} the row ({-y} for TMS servers). {switch:a,b,c} rotates through subdomains. For a WMS server, paste a GetMap address as JOSM and iD use it, with SRS={proj} (or CRS={proj}), BBOX={bbox}, WIDTH={width} and HEIGHT={height}. {bbox-epsg-3857} is the tile's bounding box, for ArcGIS export servers."
     min_zoom: "Min zoom"
     max_zoom: "Max zoom"
     confirm: "Add"
@@ -1546,7 +1548,13 @@ dialog:
     error:
       name_empty: "Name is required."
       template_empty: "URL template is required."
-      template_missing_placeholder: "URL template must contain {z}, {x}, and {y} (or {-y}), or {bbox-epsg-3857}."
+      template_missing_placeholder: "URL template must contain {z}, {x}, and {y} (or {-y}), a WMS {bbox}, or {bbox-epsg-3857}."
+      # The address looks like a WMS service (for example a GetCapabilities
+      # address) but has none of the placeholders the app fills in.
+      wms_needs_placeholders: "This looks like a WMS address. Use a GetMap address with LAYERS=… and SRS={proj} (or CRS={proj}), BBOX={bbox}, WIDTH={width} and HEIGHT={height}; choosing a layer from the server's capabilities is not supported."
+      wms_missing_bbox: "A WMS address needs BBOX={bbox}."
+      # %{placeholder} is the unknown placeholder, e.g. "{time}".
+      wms_unsupported_placeholder: "The placeholder %{placeholder} in the WMS address is not supported."
       template_y_and_minus_y: "URL template must use {y} or {-y}, not both."
       min_zoom_invalid: "Min zoom must be a whole number from 0 to 24."
       max_zoom_invalid: "Max zoom must be a whole number from 0 to 24."
