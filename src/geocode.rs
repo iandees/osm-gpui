@@ -2,7 +2,8 @@
 //! Nominatim-compatible service.
 //!
 //! Nothing is sent while the user types: the palette offers a "Search
-//! places" row, and only picking it sends the text to the service. This
+//! places" row, and only picking it (or pressing Enter in View > Go to
+//! Place…, where it is the first row) sends the text to the service. This
 //! module holds the parts that can be tested without a window: the URL,
 //! parsing the answer, and [`PlaceLookup`], the stale-answer / rate-limit /
 //! cache bookkeeping the palette host drives.

@@ -160,6 +160,7 @@ actions!(
         DeselectAll,
         Find,
         ShowCommandPalette,
+        GoToPlace,
         DeleteSelection,
         ZoomIn,
         ZoomOut,
@@ -221,6 +222,11 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "command_palette" => Some(KeyBinding::new(
             spec,
             ShowCommandPalette,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
+        "go_to_place" => Some(KeyBinding::new(
+            spec,
+            GoToPlace,
             Some(MAP_VIEWER_KEY_CONTEXT),
         )),
         "show_history" => Some(KeyBinding::new(
@@ -3143,6 +3149,24 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.toggle_command_palette(false, window, cx);
+    }
+
+    /// View > Go to Place…: the command palette in place mode, where the
+    /// text typed is searched for as a place (or read as a position) on
+    /// Enter. Pressing the shortcut again closes it.
+    fn on_go_to_place(&mut self, _: &GoToPlace, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_command_palette(true, window, cx);
+    }
+
+    /// Open the command palette, in place mode when `places_only`, or close
+    /// it when it is open.
+    fn toggle_command_palette(
+        &mut self,
+        places_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.dialogs.command_palette.take().is_some() {
             self.place_lookup.cancel();
             window.focus(&self.focus_handle, cx);
@@ -3152,10 +3176,20 @@ impl MapViewer {
         if self.any_dialog_open(cx) {
             return;
         }
-        let (center, state) = self.imagery_menu_context();
-        let entries = crate::menu::palette_entries(cx, center, state, self.menu_toggles());
-        let recent = self.palette_recent.clone();
-        let options = self.palette_options();
+        let (entries, recent, options) = if places_only {
+            let options = osm_gpui::ui::command_palette::PaletteOptions {
+                place_service: Some(
+                    osm_gpui::geocode::service_host(&Self::place_search_base()).into(),
+                ),
+                places_only: true,
+                ..Default::default()
+            };
+            (Vec::new(), Vec::new(), options)
+        } else {
+            let (center, state) = self.imagery_menu_context();
+            let entries = crate::menu::palette_entries(cx, center, state, self.menu_toggles());
+            (entries, self.palette_recent.clone(), self.palette_options())
+        };
         let palette = cx.new(|cx| {
             osm_gpui::ui::command_palette::CommandPalette::new_with(
                 entries, recent, options, window, cx,
@@ -3249,6 +3283,7 @@ impl MapViewer {
             presets,
             find: editable.is_some(),
             place_service: Some(osm_gpui::geocode::service_host(&Self::place_search_base()).into()),
+            places_only: false,
         }
     }
 
@@ -8048,6 +8083,7 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_deselect_all))
             .on_action(cx.listener(Self::on_find))
             .on_action(cx.listener(Self::on_show_command_palette))
+            .on_action(cx.listener(Self::on_go_to_place))
             .on_action(cx.listener(Self::on_show_object_history))
             .on_action(cx.listener(Self::on_delete_selection))
             .on_action(cx.listener(Self::on_zoom_in))

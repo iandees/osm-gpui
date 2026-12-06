@@ -2,7 +2,7 @@
 //! presets, picked through the real palette and handled by the map viewer.
 
 use super::{active, select_features, setup, tags_of, CENTER_LAT, CENTER_LON};
-use crate::{MapViewer, ShowCommandPalette};
+use crate::{GoToPlace, MapViewer, ShowCommandPalette};
 use gpui::TestAppContext;
 use osm_gpui::coordinates::LatLon;
 use osm_gpui::selection::FeatureKind::{Node, Way};
@@ -182,4 +182,108 @@ fn typing_a_place_name_offers_a_search_but_sends_nothing(cx: &mut TestAppContext
         .unwrap();
     cx.run_until_parked();
     assert_eq!(client.request_count(), 0, "nothing is sent while typing");
+}
+
+/// View > Go to Place…: typing lists only the place search, Enter asks for
+/// it, and picking a place found moves the map. All in one update, like
+/// `pick`: the palette's events reach the host only after it, so the host's
+/// part is asked for directly.
+#[gpui::test]
+fn go_to_place_searches_on_enter_and_moves_the_map_to_the_place(cx: &mut TestAppContext) {
+    use osm_gpui::geocode::Place;
+
+    let window = setup(cx);
+    window
+        .update(cx, |view, window, cx| {
+            view.on_go_to_place(&GoToPlace, window, cx);
+            let palette = view.dialogs.command_palette.clone().expect("palette opens");
+            palette.update(cx, |p, cx| {
+                // No commands: nothing is listed until something is typed.
+                assert!(p.rows().is_empty(), "{:?}", p.rows());
+                // "add" names commands, but here it is only a place to look up.
+                p.set_query("add", window, cx);
+                assert_eq!(
+                    p.rows(),
+                    [Row::SearchPlaces {
+                        query: "add".into()
+                    }]
+                );
+                p.set_query("40.44, -79.98", window, cx);
+                assert!(matches!(p.rows(), [Row::GoTo(_)]));
+                p.set_query("pittsburgh", window, cx);
+            });
+            view.palette_query_changed(&palette, "pittsburgh", cx);
+            assert!(
+                !view.place_lookup.pending(),
+                "nothing asked for while typing"
+            );
+            palette.update(cx, |p, cx| {
+                assert_eq!(
+                    p.rows(),
+                    [Row::SearchPlaces {
+                        query: "pittsburgh".into()
+                    }]
+                );
+                // Enter picks the highlighted row, the first: the search
+                // starts (its row gives way while it runs).
+                assert_eq!(p.selected_path(), p.shown_paths().first().cloned());
+                p.run_at(0, cx);
+                assert!(p.rows().is_empty(), "{:?}", p.rows());
+            });
+            view.palette_search_places(&palette, "pittsburgh", cx);
+            assert!(view.place_lookup.pending(), "the search waits to be sent");
+
+            // The answer, as `place_poll` hands it over.
+            let found = vec![Place {
+                name: "Pittsburgh, PA".into(),
+                lat: 40.44,
+                lon: -79.99,
+                bounds: None,
+            }];
+            palette.update(cx, |p, cx| {
+                p.set_places("pittsburgh", found, cx);
+                assert_eq!(p.rows(), [Row::Place(0)]);
+                p.run_at(0, cx);
+            });
+        })
+        .unwrap();
+    window
+        .update(cx, |view, _window, _cx| {
+            assert!(view.dialogs.command_palette.is_none(), "picking closes it");
+            assert!(!view.place_lookup.pending());
+            let LatLon { lat, lon } = view.viewport.center();
+            assert!((lat - 40.44).abs() < 1e-6 && (lon + 79.99).abs() < 1e-6);
+        })
+        .unwrap();
+}
+
+/// Go to Place is bound to Cmd/Ctrl-L on the map, and its View menu item is
+/// one of the palette's commands, with that shortcut.
+#[gpui::test]
+fn go_to_place_has_a_shortcut_and_a_palette_entry(cx: &mut TestAppContext) {
+    let window = setup(cx);
+    let settings = osm_gpui::settings_store::AppSettings::default();
+    let bindings = crate::key_bindings_from_settings(&settings, cfg!(target_os = "macos"));
+    let binding = bindings
+        .iter()
+        .find(|b| b.action().as_any().is::<GoToPlace>())
+        .expect("Go to Place is bound");
+    let expected = gpui::Keystroke::parse("secondary-l").unwrap();
+    assert_eq!(binding.keystrokes()[0].modifiers(), &expected.modifiers);
+    assert_eq!(binding.keystrokes()[0].key(), "l");
+    assert!(format!("{binding:?}").contains(crate::MAP_VIEWER_KEY_CONTEXT));
+
+    cx.update(|cx| cx.bind_keys(bindings));
+    window
+        .update(cx, |view, _window, cx| {
+            let (center, state) = view.imagery_menu_context();
+            let entries = crate::menu::palette_entries(cx, center, state, view.menu_toggles());
+            let entry = entries
+                .iter()
+                .find(|e| e.action.as_any().is::<GoToPlace>())
+                .expect("listed in the palette");
+            assert_eq!(entry.path, "View › Go to Place…");
+            assert!(entry.shortcut.is_some());
+        })
+        .unwrap();
 }

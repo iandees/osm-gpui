@@ -203,6 +203,12 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         default_spec: "secondary-j",
         category: ShortcutCategory::View,
     },
+    // The place-search palette. Like a browser's address bar.
+    ShortcutDef {
+        id: "go_to_place",
+        default_spec: "secondary-l",
+        category: ShortcutCategory::View,
+    },
     ShortcutDef {
         id: "mode_select",
         default_spec: "s",
@@ -494,6 +500,18 @@ mod tests {
     fn effective_spec_falls_back_to_default() {
         let s = AppSettings::default();
         assert_eq!(effective_spec(&s, "undo"), "secondary-z");
+    }
+
+    #[test]
+    fn go_to_place_defaults_to_secondary_l() {
+        let d = def("go_to_place");
+        assert_eq!(d.default_spec, "secondary-l");
+        assert_eq!(d.category, ShortcutCategory::View);
+        assert_eq!(d.label(), "Go to Place…");
+        assert_eq!(
+            effective_spec(&AppSettings::default(), "go_to_place"),
+            "secondary-l"
+        );
     }
 
     #[test]

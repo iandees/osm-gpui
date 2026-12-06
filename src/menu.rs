@@ -18,7 +18,7 @@ use crate::selection_actions;
 use crate::{
     with_map_viewer, with_map_viewer_in, AddCustomImagery, AddEsriImagery, AddImageryLayer,
     AddOsmCarto, AddSavedCustomImagery, AddTag, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
-    DeselectAll, DownloadFromOsm, EditMode, ExportOsmFile, Find, HideApp, HideOtherApps,
+    DeselectAll, DownloadFromOsm, EditMode, ExportOsmFile, Find, GoToPlace, HideApp, HideOtherApps,
     ImageryLoadState, LayerRequest, MinimizeWindow, OpenOsmFile, OpenSettings, Quit, Redo,
     RevertChangeset, RunSelectionAction, ScriptSeedCustomImagery, SelectAll, SetMode, ShowAllApps,
     ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadToOsm, Validate,
@@ -1052,6 +1052,7 @@ fn build_menus(
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.zoom_to_data"), ZoomToData),
                 MenuItem::action(tr!("menu.view.zoom_to_selection"), ZoomToSelection),
+                MenuItem::action(tr!("menu.view.go_to_place"), GoToPlace),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.show_downloaded_area"), ToggleDownloadedArea)
                     .checked(toggles.show_downloaded_area),
