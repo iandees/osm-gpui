@@ -137,3 +137,64 @@ fn reverse_flips_direction_tags_as_one_undoable_step(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+/// Select way 10 in a window wrapped in gpui-component's `Root` (the preset
+/// picker needs it to draw), let `prepare` adjust the view, draw it, and
+/// click the middle of the Selection header's preset row. Returns whether
+/// the preset picker is open afterwards.
+fn click_the_preset_header(cx: &mut TestAppContext, prepare: impl FnOnce(&mut MapViewer)) -> bool {
+    use gpui::{point, px, size, AppContext as _};
+    cx.update(gpui_component::init);
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| MapViewer::new(window, cx));
+        gpui_component::Root::new(view, window, cx)
+    });
+    let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let root = window.root(vcx).unwrap();
+    let view: gpui::Entity<MapViewer> = root
+        .read_with(vcx, |root, _| root.view().clone())
+        .downcast::<MapViewer>()
+        .unwrap();
+    view.update_in(vcx, |view, _, _| {
+        crate::test_support::activate_osm_layer(
+            view,
+            "L",
+            super::way_fixture(super::CENTER_LAT, super::CENTER_LON),
+            crate::EditMode::Select,
+        );
+        select(view, osm_gpui::selection::FeatureKind::Way, &[10]);
+        prepare(view);
+    });
+    vcx.draw(
+        point(px(0.0), px(0.0)),
+        size(
+            gpui::AvailableSpace::Definite(px(1200.0)),
+            gpui::AvailableSpace::Definite(px(800.0)),
+        ),
+        |_, _| gpui::AnyView::from(root),
+    );
+    let header = vcx
+        .debug_bounds("selection-header-preset")
+        .expect("the preset header is drawn");
+    vcx.simulate_click(header.center(), gpui::Modifiers::none());
+    view.read_with(vcx, |view, _| view.dialogs.preset_picker_dialog.is_some())
+}
+
+/// Clicking the preset icon and name in the Selection header opens the
+/// preset picker, as Edit > Change Feature Type does.
+#[gpui::test]
+fn clicking_the_preset_header_opens_the_preset_picker(cx: &mut TestAppContext) {
+    assert!(click_the_preset_header(cx, |_| {}));
+}
+
+/// While an upload freezes the layers the header is drawn but not clickable.
+#[gpui::test]
+fn the_preset_header_does_nothing_during_an_upload(cx: &mut TestAppContext) {
+    use osm_gpui::transfer::{TransferHandle, TransferKind, TransferPhase};
+    assert!(!click_the_preset_header(cx, |view| {
+        view.transfer = Some(TransferHandle::new(
+            TransferKind::Upload,
+            TransferPhase::OpeningChangeset,
+        ));
+    }));
+}

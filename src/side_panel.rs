@@ -1142,7 +1142,6 @@ impl MapViewer {
     /// preset icon and name in large type, with its kind and id as secondary
     /// text. An empty element otherwise.
     fn render_selection_header(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        use gpui_component::Disableable as _;
         use osm_gpui::selection::FeatureKind;
 
         let [feat] = self.selected.as_slice() else {
@@ -1194,29 +1193,26 @@ impl MapViewer {
         });
         // Object History is in Edit > Show Object History and the feature's
         // context menu; the header only offers changing the feature type.
-        let change_type_button = header_change_type_control(
+        // The whole icon-and-name row is that control (a pencil button alone
+        // was easy to miss), marked as a chooser by up/down chevrons.
+        let change_type = header_change_type_control(
             self.selected.len(),
             osm_gpui::transfer::blocks_edits(self.transfer.as_ref()),
-        )
-        .map(|enabled| {
-            Button::new("change-feature-type")
-                .ghost()
-                .xsmall()
-                .icon(Icon::empty().path(osm_gpui::assets::PENCIL_ICON_PATH))
-                .disabled(!enabled)
-                .tooltip(tr!("panel.fields.change_type"))
-                .on_click(cx.listener(|_this, _, window, cx| {
-                    window.dispatch_action(Box::new(crate::ChangeFeatureType), cx);
-                }))
-        });
+        );
+        let enabled = change_type == Some(true);
+        let hover_bg = cx.theme().list_hover;
+        let tooltip_text = tr!("panel.fields.change_type");
 
-        div()
+        let preset_row = div()
+            .id("selection-header-preset")
+            .debug_selector(|| "selection-header-preset".into())
             .flex()
             .flex_row()
             .items_center()
             .gap_2()
-            .px_3()
-            .py_2p5()
+            .px_2()
+            .py_1p5()
+            .rounded_md()
             // The icon slot is always reserved (empty when even the geometry
             // fallback is missing) so the title never shifts between features.
             .child(
@@ -1252,10 +1248,38 @@ impl MapViewer {
                             .text_size(muted_text_size())
                             .text_color(muted)
                             .child(detail),
-                    )
-                    .children(last_edit),
+                    ),
             )
-            .children(change_type_button)
+            .when_some(change_type, |row, enabled| {
+                row.child(
+                    Icon::new(IconName::ChevronsUpDown)
+                        .small()
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .when(!enabled, |icon| icon.opacity(0.5)),
+                )
+            })
+            .when(enabled, |row| {
+                row.cursor_pointer()
+                    .hover(move |this| this.bg(hover_bg))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tooltip_text.clone())
+                            .build(window, cx)
+                    })
+                    .on_click(cx.listener(|_this, _, window, cx| {
+                        window.dispatch_action(Box::new(crate::ChangeFeatureType), cx);
+                    }))
+            });
+
+        div()
+            .flex()
+            .flex_col()
+            .px_1()
+            .py_1()
+            .child(preset_row)
+            // The last-edit line holds links of its own, so it sits below the
+            // clickable row, lined up with the title (row padding, icon, gap).
+            .children(last_edit.map(|line| div().pl(px(40.0)).pr_2().pb_1().child(line)))
             .into_any_element()
     }
 
