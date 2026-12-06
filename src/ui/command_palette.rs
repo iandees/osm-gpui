@@ -401,6 +401,11 @@ pub struct CommandPalette {
     /// while the search runs). Only shown while the text is still that.
     places_query: String,
     places: Option<Vec<Place>>,
+    /// The query text the list was last built for. The input also reports
+    /// a change when its text stays the same (Enter, a space in some
+    /// layouts); those must not count as new text, or the host would drop
+    /// the place search Enter just asked for.
+    last_text: String,
     scroll: ScrollHandle,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -448,6 +453,7 @@ impl CommandPalette {
             find_count: None,
             places_query: String::new(),
             places: None,
+            last_text: String::new(),
             scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
@@ -602,6 +608,9 @@ impl CommandPalette {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let text = self.query_text(cx);
+        if !text_changed(&mut self.last_text, &text) {
+            return;
+        }
         self.rebuild(&text, false);
         cx.emit(PaletteEvent::QueryChanged {
             query: text.trim().to_string(),
@@ -691,6 +700,17 @@ impl CommandPalette {
             }
         }
     }
+}
+
+/// Record `text` as the query's text in `last`, and whether it differs from
+/// what was there before.
+fn text_changed(last: &mut String, text: &str) -> bool {
+    if last == text {
+        return false;
+    }
+    last.clear();
+    last.push_str(text);
+    true
 }
 
 impl modal::ModalDialog for CommandPalette {
@@ -830,6 +850,19 @@ impl Render for CommandPalette {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_input_change_with_the_same_text_is_not_a_new_query() {
+        // The input reports a change on Enter with its text unchanged; that
+        // must not count as new text, or the place search Enter asked for
+        // is dropped before it is sent.
+        let mut last = String::new();
+        assert!(!super::text_changed(&mut last, ""));
+        assert!(super::text_changed(&mut last, "City Hall"));
+        assert!(!super::text_changed(&mut last, "City Hall"));
+        assert!(super::text_changed(&mut last, "City Hal"));
+        assert_eq!(last, "City Hal");
+    }
+
     use super::*;
 
     gpui::actions!(palette_test, [Nop]);
