@@ -555,6 +555,7 @@ panel:
     move_down: "Move down"
     remove: "Remove from relation"
     show_all: "Show all %{count}"
+    add_hint: "To add a member, select the feature and click Add to Relation… in its Relations section."
   history:
     title: "History"
     empty: "No actions yet."
