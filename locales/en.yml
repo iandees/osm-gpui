@@ -70,6 +70,7 @@ menu:
     zoom_out: "Zoom Out"
     zoom_to_data: "Zoom to Data"
     zoom_to_selection: "Zoom to Selection"
+    go_to_place: "Go to Place…"
     show_downloaded_area: "Show Downloaded Area"
     show_labels: "Show Labels"
     show_poi_icons: "Show POI Icons"
@@ -695,7 +696,7 @@ settings:
     taginfo_description: "Send the selected feature's main tag (e.g. amenity=bank) to taginfo.openstreetmap.org for better suggestions. Names and addresses are never sent. When off, suggestions use offline data only."
     place_search_group: "Place search"
     place_search_url: "Place search service"
-    place_search_url_description: "Where the command palette's \"Search places\" item sends your text, only when you pick it. Any Nominatim-compatible search endpoint works. Leave blank to use nominatim.openstreetmap.org."
+    place_search_url_description: "Where View > Go to Place… and the command palette's \"Search places\" item send your text, only when you press Enter or pick it. Any Nominatim-compatible search endpoint works. Leave blank to use nominatim.openstreetmap.org."
   account:
     title: "Account"
     api_server_group: "API Server"
@@ -908,6 +909,7 @@ shortcut:
   zoom_out: "Zoom Out"
   zoom_to_data: "Zoom to Data"
   zoom_to_selection: "Zoom to Selection"
+  go_to_place: "Go to Place…"
   mode_select: "Switch to Select mode"
   mode_add: "Switch to Add mode"
   mode_building: "Switch to Building mode"
@@ -1484,6 +1486,10 @@ dialog:
     places_searching: "Searching places…"
     places_none: "No places found"
     search_places: "Search places for “%{query}”"
+    # View > Go to Place…: the palette searching only for places.
+    place_title: "Go to Place"
+    place_placeholder: "Search for a place…"
+    place_hint: "Type a place name or coordinates, then press Enter"
     kind:
       position: "Position"
       find: "Find"
