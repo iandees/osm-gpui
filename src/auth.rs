@@ -403,22 +403,14 @@ pub fn ensure_fresh_token_notify(
     ensure_fresh_token_using(client, &SystemKeyring, oauth_base_url, on_keychain_wait)
 }
 
-/// A fresh token for `oauth_base_url` only if its secret is already in memory; `None`
-/// (so the caller goes anonymous) when there is no login, it is unusable, or its secret
-/// has not yet been read from the keychain. Never performs a keychain read, so it can
-/// never raise the OS prompt. Used by map downloads, which work without authentication.
-pub fn fresh_token_if_loaded(client: &dyn HttpClient, oauth_base_url: &str) -> Option<StoredToken> {
-    fresh_token_if_loaded_using(client, &SystemKeyring, oauth_base_url)
-}
-
 /// The access token to send with a read (map, object, notes, traces download) from the
-/// API at `api_base_url`, or `None` to go anonymous. Call it off the main thread.
+/// API at `api_base_url`, or `None` to go anonymous (no login, or it is unusable). Call
+/// it off the main thread.
 ///
-/// Where reads work anonymously this never waits on the keychain (see
-/// [`fresh_token_if_loaded`]). A server that refuses anonymous reads (see
-/// [`crate::settings_store::reads_need_sign_in`]) gets the signed-in user's token even
-/// when it has not been read from the keychain yet this run, as it would not be right
-/// after a restart: going anonymous there only earns a refusal.
+/// When the user is signed in, the token is used even if it has not been read from the
+/// keychain yet this run (as right after a restart), so reads are always signed in: some
+/// servers (OpenHistoricalMap) refuse anonymous reads outright, and signed-in reads see
+/// the user's own private data, such as their private GPS traces.
 pub fn read_token(client: &dyn HttpClient, api_base_url: &str) -> Option<String> {
     read_token_using(client, &SystemKeyring, api_base_url)
 }
@@ -429,23 +421,9 @@ fn read_token_using(
     api_base_url: &str,
 ) -> Option<String> {
     let oauth = oauth_base_for(api_base_url);
-    let token = if crate::settings_store::reads_need_sign_in(api_base_url) {
-        ensure_fresh_token_using(client, backend, &oauth, &mut || {}).ok()
-    } else {
-        fresh_token_if_loaded_using(client, backend, &oauth)
-    };
-    token.map(|t| t.access_token)
-}
-
-fn fresh_token_if_loaded_using(
-    client: &dyn HttpClient,
-    backend: &dyn SecretBackend,
-    oauth_base_url: &str,
-) -> Option<StoredToken> {
-    if keyring_read_pending(oauth_base_url) {
-        return None;
-    }
-    ensure_fresh_token_using(client, backend, oauth_base_url, &mut || {}).ok()
+    ensure_fresh_token_using(client, backend, &oauth, &mut || {})
+        .ok()
+        .map(|t| t.access_token)
 }
 
 fn ensure_fresh_token_using(
@@ -1714,46 +1692,34 @@ mod tests {
     }
 
     #[test]
-    fn download_token_never_reads_the_keychain() {
-        let url = "https://kc-download.example";
-        seed_pending(url, "alice");
-        let backend = FakeBackend::with_secret();
+    fn reads_wait_for_the_keychain_on_every_server() {
+        // Right after a restart (login still pending in the keychain) a
+        // download reads the secret rather than going out anonymously, on
+        // OpenHistoricalMap and every other server alike.
         let client = crate::http::fake::FakeClient::new(vec![]);
-        assert!(fresh_token_if_loaded_using(&client, &backend, url).is_none());
-        assert_eq!(
-            backend.read_count(),
-            0,
-            "download must not raise the prompt"
-        );
-        assert!(keyring_read_pending(url));
-
-        // Once the secret has been resolved (e.g. by an upload) downloads use it.
-        try_current_token_using(&backend, url, &mut || {}).unwrap();
-        let t = fresh_token_if_loaded_using(&client, &backend, url).unwrap();
-        assert_eq!(t.access_token, "kc-access");
+        for api in [
+            crate::settings_store::OHM_API_URL,
+            "https://kc-read-other.example",
+        ] {
+            seed_pending(&oauth_base_for(api), "alice");
+            let backend = FakeBackend::with_secret();
+            assert_eq!(
+                read_token_using(&client, &backend, api).as_deref(),
+                Some("kc-access"),
+                "{api}"
+            );
+            assert_eq!(backend.read_count(), 1, "{api}");
+        }
     }
 
     #[test]
-    fn reads_from_openhistoricalmap_wait_for_the_keychain() {
-        // OHM refuses anonymous reads, so right after a restart (login still
-        // pending in the keychain) a download must read the secret rather
-        // than go out anonymously.
-        let ohm = crate::settings_store::OHM_API_URL;
-        seed_pending(&oauth_base_for(ohm), "alice");
-        let backend = FakeBackend::with_secret();
+    fn reads_go_anonymous_when_signed_out() {
         let client = crate::http::fake::FakeClient::new(vec![]);
-        assert_eq!(
-            read_token_using(&client, &backend, ohm).as_deref(),
-            Some("kc-access")
-        );
-        assert_eq!(backend.read_count(), 1);
-
-        // Elsewhere reads stay anonymous until the secret is loaded.
-        let other = "https://kc-read-other.example";
-        seed_pending(other, "alice");
         let backend = FakeBackend::with_secret();
-        assert_eq!(read_token_using(&client, &backend, other), None);
-        assert_eq!(backend.read_count(), 0);
+        assert_eq!(
+            read_token_using(&client, &backend, "https://kc-read-signed-out.example"),
+            None
+        );
     }
 
     fn tok(name: &str, access: &str) -> StoredToken {

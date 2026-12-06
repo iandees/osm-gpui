@@ -6972,13 +6972,10 @@ impl MapViewer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    // A map download works anonymously on most servers, so it
-                    // never waits on the system keychain there: the token is
-                    // used only if it is already in memory (it may refresh over
-                    // the network if expired, hence this background thread) and
-                    // otherwise, or on any error, the request goes out
-                    // anonymously. OpenHistoricalMap refuses anonymous reads, so
-                    // there the keychain is read (see `auth::read_token`).
+                    // Signed in when there is a login: the token may need a
+                    // keychain read or a refresh over the network, hence this
+                    // background thread. Without a login, or on any error, the
+                    // request goes out anonymously (see `auth::read_token`).
                     let token = auth::read_token(http.as_ref(), &base_url);
                     osm_api::fetch_bbox_tracked_with(
                         http.as_ref(),
