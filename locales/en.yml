@@ -556,7 +556,7 @@ panel:
     remove: "Remove from relation"
     show_all: "Show all %{count}"
   history:
-    title: "History"
+    title: "Edit History"
     empty: "No actions yet."
     steps:
       one: "%{count} step"
@@ -831,7 +831,7 @@ settings:
 # Keyboard shortcut display names, one per shortcut id in
 # `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.
 # The object history view: the versions the server has of the selected
-# node, way or relation. (The side panel's "History" section is the undo
+# node, way or relation. (The side panel's "Edit History" section is the undo
 # history; this is a different thing, called "Object history" in the UI.)
 object_history:
   title: "Object history · %{kind} %{id}"
@@ -1892,7 +1892,7 @@ validator:
       one: "Relation lists the same member twice in a row (%{count} repeat)"
       other: "Relation lists the same member twice in a row (%{count} repeats)"
     repeated_way_node: "Way passes through node %{node} more than once"
-  # Names of the automatic fixes, shown on the Fix button and in History.
+  # Names of the automatic fixes, shown on the Fix button and in Edit History.
   fix:
     button: "Fix"
     fix_all: "Fix all"

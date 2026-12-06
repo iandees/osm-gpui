@@ -3,7 +3,7 @@
 //! edited what, and "Revert tags to this version".
 //!
 //! "Object history" is the server's versions of one object. The side panel's
-//! "History" section is the undo history, a different thing.
+//! "Edit History" section is the undo history, a different thing.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

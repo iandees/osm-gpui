@@ -7,7 +7,7 @@
 //! newest versions until "Show more" is pressed, so a history of hundreds of
 //! versions stays cheap to draw.
 //!
-//! Not the app's undo history (the side panel's "History" section).
+//! Not the app's undo history (the side panel's "Edit History" section).
 
 use crate::tags::Tags;
 

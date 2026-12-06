@@ -525,7 +525,7 @@ panel:
     remove: "Aus Relation entfernen"
     show_all: "Alle %{count} anzeigen"
   history:
-    title: "Verlauf"
+    title: "Bearbeitungsverlauf"
     empty: "Noch keine Aktionen."
     steps:
       one: "%{count} Schritt"
@@ -798,7 +798,7 @@ settings:
       mode_modifier: "Dieses Kürzel darf keine Sondertasten enthalten."
 
 # Objektverlauf: die Versionen, die der Server vom gewählten Knoten, Weg oder
-# der Relation kennt. (Der Abschnitt „Verlauf“ im Seitenpanel ist der
+# der Relation kennt. (Der Abschnitt „Bearbeitungsverlauf“ im Seitenpanel ist der
 # Rückgängig-Verlauf; hier heißt es „Objektverlauf“.)
 object_history:
   title: "Objektverlauf · %{kind} %{id}"

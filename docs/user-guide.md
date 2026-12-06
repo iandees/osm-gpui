@@ -181,7 +181,7 @@ Selecting a road also shows a **Lanes** section for editing lane counts and turn
 
 ### To-do list
 
-To work through a set of features one at a time, select them (on the map, or with **Edit > Find**) and choose **Add to To-do List** from the Tools or right-click menu. A **To-do** section appears in the side panel, above History.
+To work through a set of features one at a time, select them (on the map, or with **Edit > Find**) and choose **Add to To-do List** from the Tools or right-click menu. A **To-do** section appears in the side panel, above Edit History.
 
 - Click an entry to select it and zoom the map to it.
 - When you've finished with a feature, choose **Mark To-do Done** (or click the ✓ on its row). It comes off the list, and the next entry is selected.
@@ -218,7 +218,7 @@ Choose **Tools > Validate**. A **Validation** section appears in the side panel 
 
 The list updates as you keep editing, so you can fix problems one after another. Close the section with its Close button.
 
-Some findings have a **Fix** button that resolves them in one step, for example removing a repeated node, trimming stray whitespace from tags, replacing a deprecated tag, closing a nearly closed building, or deleting an unused node. **Fix all** applies every available fix at once. A fix is only offered when it is unambiguous, so a tag is never overwritten with a guess. Each fix is an ordinary edit: it appears in History and **Undo** takes it back.
+Some findings have a **Fix** button that resolves them in one step, for example removing a repeated node, trimming stray whitespace from tags, replacing a deprecated tag, closing a nearly closed building, or deleting an unused node. **Fix all** applies every available fix at once. A fix is only offered when it is unambiguous, so a tag is never overwritten with a guess. Each fix is an ordinary edit: it appears in Edit History and **Undo** takes it back.
 
 The check also runs automatically when you open the upload dialog:
 
@@ -279,7 +279,7 @@ If a file can't be read, a message appears in the status bar and any other files
 
 ## 9. Shortcuts, undo and saving
 
-- **Undo / Redo** (`⌘Z` / `⇧⌘Z`) work for every edit, and the **History** section in the side panel lists them. Undo and redo select the features they changed.
+- **Undo / Redo** (`⌘Z` / `⇧⌘Z`) work for every edit, and the **Edit History** section in the side panel lists them. Undo and redo select the features they changed.
 - Every shortcut can be changed in **Settings > Keyboard Shortcuts**. Changes and resets apply immediately; text inputs keep their standard editing shortcuts (Backspace, Select All, Copy and Paste). The single-letter map shortcuts only work while the map has focus.
 - Navigation: scroll or pinch to zoom, drag to pan (or hold Space and left-drag), arrow keys to pan, `+` and `-` to zoom, and `⌘0` / `⌘J` for Zoom to Data / Selection. Right-click without dragging opens the context menu.
 - The app warns on quit if you have unsaved changes. If it was closed abnormally, it offers to restore your work when next started.
