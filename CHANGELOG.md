@@ -7,6 +7,43 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.21.0
+
+### Editing
+
+- Fillet Corner (`F`) rounds a way's sharp corner into a circular arc by dragging it inward, and Smooth Curve (`U`) draws curved ways pen-tool style. ([#514](https://github.com/iandees/osm-gpui/pull/514))
+- Fillet Corner rounds a selected run of nodes as one bend. ([#515](https://github.com/iandees/osm-gpui/pull/515))
+- The preset row at the top of the selection (icon and name) opens the preset picker when clicked, replacing the small pencil button. ([#519](https://github.com/iandees/osm-gpui/pull/519))
+- A selected node or way's Relations section has Add to Relation… and New Relation buttons, and a selected relation's Members section says how to add members. ([#521](https://github.com/iandees/osm-gpui/pull/521))
+- The side panel's undo history is now titled Edit History, so it isn't mistaken for an object's history. ([#517](https://github.com/iandees/osm-gpui/pull/517))
+- Map overlays (View > Overlay) for street lighting, sidewalks and surface colour each feature by its answer and let you set it from a quick-answer popup. ([#511](https://github.com/iandees/osm-gpui/pull/511))
+- File > Download Object… (`⇧⌘O`) downloads nodes, ways and relations by id or openstreetmap.org address. ([#509](https://github.com/iandees/osm-gpui/pull/509))
+- Discardable tags (`tiger:*` leftovers, `created_by`, `KSJ2:*` and others) are dropped from objects at upload, as iD and JOSM do. ([#506](https://github.com/iandees/osm-gpui/pull/506))
+
+### Map
+
+- Map Features in the side panel hides groups of features (points, buildings, paths, water and more) from the map, with editable built-in filters and custom MapCSS filters. ([#507](https://github.com/iandees/osm-gpui/pull/507))
+- Large areas are filled with a band inside their edges, as iD does, instead of washing the whole view in one colour. ([#512](https://github.com/iandees/osm-gpui/pull/512))
+- View > Go to Place… (`⌘L`) searches for a place and moves the map there. ([#520](https://github.com/iandees/osm-gpui/pull/520))
+
+### Imagery
+
+- Custom Imagery accepts WMS addresses in the JOSM/iD form (`{proj}`, `{bbox}`, `{width}`, `{height}`), and the imagery list now includes WMS sources that offer Web Mercator. ([#518](https://github.com/iandees/osm-gpui/pull/518))
+
+### OpenHistoricalMap
+
+- An optional date range filter (Settings > Editing > Filter features by date) shows only features that may have existed during the range, reading `start_date`/`end_date` and EDTF dates. ([#513](https://github.com/iandees/osm-gpui/pull/513))
+- Downloads sign in after a restart instead of failing with 403, download layers are named after their server, and raceways get their own colour. ([#513](https://github.com/iandees/osm-gpui/pull/513))
+
+### Fixes
+
+- POI icons, labels and turn restriction markers follow Map Features filters and layer order. ([#508](https://github.com/iandees/osm-gpui/pull/508))
+- Searching places from the command palette no longer stays on "Searching places…" after Enter. ([#520](https://github.com/iandees/osm-gpui/pull/520))
+
+### Documentation
+
+- The README and user guide have screenshots made from real OSM data. ([#505](https://github.com/iandees/osm-gpui/pull/505))
+
 ## 0.20.0
 
 ### Editing
