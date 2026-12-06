@@ -6,8 +6,8 @@
 //! (`osm_gpui::gps_traces`); this is the part that needs the window. A page
 //! takes the server several seconds, so the pages are fetched one at a time
 //! in the background and the layer is redrawn as each arrives. Reads are
-//! anonymous unless a login is already in memory (so this never raises the
-//! keychain prompt); progress and failures show in the status bar.
+//! signed in when there is a login (see `auth::read_token`); progress and
+//! failures show in the status bar.
 //! Downloading again replaces the layer; deleting the layer from the Layers
 //! list stops a running download.
 

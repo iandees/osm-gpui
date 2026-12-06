@@ -3,8 +3,8 @@
 //!
 //! The model, API calls and layer live in `osm_gpui::notes` and
 //! `osm_gpui::layers::notes_layer`. Notes are fetched in the background
-//! (anonymously unless a login is already in memory, so no keychain prompt)
-//! and report failures in the status bar. Writes need a signed-in user, are
+//! (signed in when there is a login, see `auth::read_token`) and report
+//! failures in the status bar. Writes need a signed-in user, are
 //! never retried, and show failures inline with the typed text kept.
 
 use std::time::{Duration, Instant};

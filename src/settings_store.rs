@@ -586,13 +586,6 @@ pub fn is_ohm_server(url: &str) -> bool {
         || Some(host.as_str()) == url_host(OHM_API_URL).strip_prefix("www.")
 }
 
-/// Whether the API at `url` refuses anonymous reads, so downloads need the
-/// user's sign-in. OpenHistoricalMap's API sits behind a firewall that answers
-/// every request without an `Authorization` header with 403.
-pub fn reads_need_sign_in(url: &str) -> bool {
-    is_ohm_server(url)
-}
-
 /// The name for a layer of data downloaded from the API at `url`: says whose
 /// data it is, so OpenHistoricalMap or OpenGeofiction data is not taken for
 /// OpenStreetMap's.
