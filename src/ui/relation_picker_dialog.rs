@@ -2,17 +2,18 @@
 //! box): "Add to Relation" appends the selected features to the chosen one.
 
 use gpui::{
-    div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    Window,
+    prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
 };
 use gpui_component::{
+    button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     label::Label,
-    v_flex, ActiveTheme as _,
+    v_flex, ActiveTheme as _, IconName, Sizable as _,
 };
 
 use crate::relations::{matching_choices, RelationChoice};
 use crate::ui::modal;
+use crate::ui::picker_list::{PickerEntry, PickerList};
 use crate::ui::style::muted_text_size;
 use crate::{tr, tr_count};
 
@@ -25,7 +26,7 @@ pub enum DialogEvent {
 pub struct RelationPickerDialog {
     query: Entity<InputState>,
     choices: Vec<RelationChoice>,
-    selected_index: usize,
+    list: PickerList,
     focus_handle: FocusHandle,
 }
 
@@ -43,7 +44,7 @@ impl RelationPickerDialog {
         Self {
             query,
             choices,
-            selected_index: 0,
+            list: PickerList::new(),
             focus_handle,
         }
     }
@@ -57,22 +58,25 @@ impl RelationPickerDialog {
             .collect()
     }
 
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        cx.emit(DialogEvent::Cancelled);
+    }
+
     fn submit_selected(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.matching_ids(cx).get(self.selected_index) {
+        if let Some(id) = self.matching_ids(cx).get(self.list.selected()) {
             cx.emit(DialogEvent::Submitted(*id));
         }
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         match modal::classify_key(ev) {
-            modal::ModalKey::Escape => cx.emit(DialogEvent::Cancelled),
+            modal::ModalKey::Escape => self.cancel(cx),
             modal::ModalKey::Enter => self.submit_selected(cx),
             modal::ModalKey::Other => {
                 let key = ev.keystroke.key.as_str();
                 if matches!(key, "up" | "down") {
                     let count = self.matching_ids(cx).len();
-                    if let Some(i) = modal::move_selection(self.selected_index, count, key) {
-                        self.selected_index = i;
+                    if self.list.handle_key(key, count) {
                         cx.notify();
                     }
                 }
@@ -101,57 +105,34 @@ impl Render for RelationPickerDialog {
             .into_iter()
             .cloned()
             .collect();
-        self.selected_index = if results.is_empty() {
-            0
-        } else {
-            self.selected_index.min(results.len() - 1)
-        };
+        self.list.clamp(results.len());
 
-        let list: gpui::AnyElement = if results.is_empty() {
-            Label::new(tr!("dialog.no_matches"))
-                .text_color(muted)
-                .into_any_element()
-        } else {
-            let selected_index = self.selected_index;
-            div()
-                .id("relation-picker-results")
-                .flex()
-                .flex_col()
-                .h(gpui::px(240.0))
-                .overflow_y_scroll()
-                .children(results.iter().enumerate().map(|(i, choice)| {
-                    let id = choice.id;
-                    let detail = tr!(
-                        "dialog.relation_picker.detail",
-                        id = choice.id,
-                        members = tr_count!("dialog.relation_picker.members", choice.member_count)
-                    );
-                    div()
-                        .id(("relation-picker-result", i))
-                        .flex()
-                        .flex_col()
-                        .px_2()
-                        .py_1()
-                        .cursor_pointer()
-                        .when(i == selected_index, |el| el.bg(cx.theme().accent))
-                        .hover(|el| el.bg(cx.theme().accent))
-                        .child(Label::new(choice.name.clone()))
-                        .child(
-                            Label::new(detail)
-                                .text_size(muted_text_size())
-                                .text_color(muted),
-                        )
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |_, _ev, _, cx| {
-                                cx.emit(DialogEvent::Submitted(id));
-                            }),
-                        )
-                }))
-                .into_any_element()
-        };
+        let entries = results
+            .iter()
+            .map(|choice| {
+                let id = choice.id;
+                let detail = tr!(
+                    "dialog.relation_picker.detail",
+                    id = choice.id,
+                    members = tr_count!("dialog.relation_picker.members", choice.member_count)
+                );
+                PickerEntry::row(
+                    v_flex().child(Label::new(choice.name.clone())).child(
+                        Label::new(detail)
+                            .text_size(muted_text_size())
+                            .text_color(muted),
+                    ),
+                    cx.listener(move |_, _ev, _, cx| cx.emit(DialogEvent::Submitted(id))),
+                )
+            })
+            .collect();
+        let list = self.list.render("relation-picker-results", entries, cx);
 
-        let body = v_flex().gap_3().child(Input::new(&self.query)).child(list);
+        let body = v_flex()
+            .w_full()
+            .gap_3()
+            .child(Input::new(&self.query).w_full())
+            .child(list);
 
         let frame = modal::card(
             cx,
@@ -159,8 +140,21 @@ impl Render for RelationPickerDialog {
             tr!("dialog.relation_picker.title"),
             body,
         )
+        .header_end(
+            Button::new("relation-picker-close")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Close)
+                .tooltip(tr!("dialog.close"))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+        )
         .build();
 
-        modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
+        modal::top_aligned(modal::scrim_dismissing(
+            &self.focus_handle,
+            cx.listener(Self::on_key_down),
+            cx.listener(|this, _, _, cx| this.cancel(cx)),
+            frame,
+        ))
     }
 }

@@ -618,13 +618,32 @@ fn new_note_ignores_escape_while_sending_and_enter_never_submits(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn only_the_preset_picker_closes_when_the_backdrop_is_clicked(cx: &mut TestAppContext) {
+fn the_pickers_close_when_the_backdrop_is_clicked_but_sign_in_does_not(cx: &mut TestAppContext) {
     use ui::preset_picker_dialog::{DialogEvent, PresetPickerDialog};
     let events = dialog_events(
         cx,
         |w, cx| PresetPickerDialog::new(Vec::new(), Vec::new(), w, cx),
         |e: &DialogEvent| match e {
             DialogEvent::Cancelled => "cancelled".to_string(),
+            _ => "other".to_string(),
+        },
+        |vcx, _| click_outside(vcx),
+    );
+    assert_eq!(events, ["cancelled"]);
+
+    let events = dialog_events(
+        cx,
+        |w, cx| ui::relation_picker_dialog::RelationPickerDialog::new(Vec::new(), w, cx),
+        relation_event,
+        |vcx, _| click_outside(vcx),
+    );
+    assert_eq!(events, ["cancelled"]);
+
+    let events = dialog_events(
+        cx,
+        |w, cx| ui::nsi_dialog::NsiPresetDialog::new(w, cx),
+        |e: &ui::nsi_dialog::DialogEvent| match e {
+            ui::nsi_dialog::DialogEvent::Cancelled => "cancelled".to_string(),
             _ => "other".to_string(),
         },
         |vcx, _| click_outside(vcx),

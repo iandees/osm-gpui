@@ -1273,6 +1273,7 @@ dialog:
     can_edit_data: "May read and change the OpenStreetMap data you have open (you can undo it)"
     can_see_imagery: "May see the map imagery you are showing"
   cancel: "Cancel"
+  close: "Close"
   no_matches: "No matches."
   upload:
     title: "Upload to OpenStreetMap"
@@ -1633,7 +1634,6 @@ dialog:
       no_layers: "Choose at least one layer."
   preset_picker:
     title: "Change Feature Type"
-    close: "Close"
     search_placeholder: "Search feature types…"
     # Group headings in the list shown before typing a search.
     # Presets the schema expects on the vertices of the selected node's ways.

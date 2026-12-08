@@ -1239,6 +1239,7 @@ dialog:
     can_edit_data: "Darf die geöffneten OpenStreetMap-Daten lesen und ändern (rückgängig machbar)"
     can_see_imagery: "Darf die angezeigten Luftbilder und Kartenkacheln sehen"
   cancel: "Abbrechen"
+  close: "Schließen"
   no_matches: "Keine Treffer."
   upload:
     title: "Auf OpenStreetMap hochladen"
@@ -1560,7 +1561,6 @@ dialog:
       no_layers: "Wähle mindestens eine Ebene."
   preset_picker:
     title: "Objekttyp ändern"
-    close: "Schließen"
     search_placeholder: "Objekttypen suchen …"
     suggested: "Vorgeschlagen"
     recent: "Zuletzt verwendet"
