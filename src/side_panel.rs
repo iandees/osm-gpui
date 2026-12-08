@@ -107,6 +107,15 @@ pub(crate) type LayerRowInfo = (
     Option<osm_gpui::imagery_offset::ImageryOffset>,
 );
 
+/// What a Members row needs to know about its relation, shared by every row.
+struct MemberRowContext<'a> {
+    layer_id: osm_gpui::layers::LayerId,
+    relation_id: osm_gpui::ids::RelationId,
+    editable: &'a dyn osm_gpui::layers::EditableLayer,
+    total: usize,
+    has_missing: bool,
+}
+
 /// One membership of the selected feature in a relation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Membership {
@@ -590,10 +599,8 @@ impl MapViewer {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<(usize, gpui::AnyElement)> {
-        use crate::MemberRef;
         use gpui_component::Disableable as _;
-        use osm_gpui::osm::MemberType;
-        use osm_gpui::selection::{FeatureKind, FeatureRef};
+        use osm_gpui::selection::FeatureKind;
 
         let [feature] = self.selected.as_slice() else {
             return None;
@@ -652,243 +659,19 @@ impl MapViewer {
             .enumerate()
             .take(shown)
             .map(|(i, member)| {
-                let member_ref = MemberRef {
-                    layer_id,
-                    relation_id: relation.id,
-                    index: i,
-                };
-                let (kind, loaded) = match member.member_type {
-                    MemberType::Node => (
-                        FeatureKind::Node,
-                        editable
-                            .node_lat_lon(osm_gpui::ids::NodeId(member.reference))
-                            .is_some(),
-                    ),
-                    MemberType::Way => (
-                        FeatureKind::Way,
-                        editable
-                            .way_node_ids(osm_gpui::ids::WayId(member.reference))
-                            .is_some(),
-                    ),
-                    MemberType::Relation => (
-                        FeatureKind::Relation,
-                        editable
-                            .relation(osm_gpui::ids::RelationId(member.reference))
-                            .is_some(),
-                    ),
-                };
-                let target = FeatureRef {
-                    layer_id,
-                    kind,
-                    id: member.reference,
-                };
-                let described = loaded
-                    .then(|| self.describe_selected_feature(&target))
-                    .flatten()
-                    .map(|(name, _)| name);
-                // The preset name may be cut short, but the id never is, so
-                // rows of one kind stay distinguishable at the narrowest
-                // panel width.
-                let (title, ident) = osm_gpui::relations::member_label_parts(
-                    member.member_type,
-                    member.reference,
-                    loaded,
-                    described.as_deref(),
-                );
-                let label = div()
-                    .flex()
-                    .flex_row()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .when_some(title, |this, title| {
-                        this.child(
-                            div()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(title),
-                        )
-                        .child(div().flex_shrink_0().whitespace_nowrap().child(" · "))
-                    })
-                    .child(div().flex_shrink_0().whitespace_nowrap().child(ident));
-                let letter: String = osm_gpui::relations::kind_label(member.member_type)
-                    .chars()
-                    .take(1)
-                    .collect();
-
-                let name = div()
-                    .id(("member-name", i))
-                    .flex_1()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .child(label);
-                let name = if loaded {
-                    let hover_bg = cx.theme().list_hover;
-                    name.cursor_pointer()
-                        .rounded_sm()
-                        .hover(move |this| this.bg(hover_bg))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                this.set_selection(vec![target]);
-                                cx.notify();
-                            }),
-                        )
-                } else {
-                    name.italic().text_color(muted)
-                };
-
-                let button = |id: &'static str, icon: IconName, tip: SharedString| {
-                    Button::new((id, i))
-                        .icon(icon)
-                        .ghost()
-                        .xsmall()
-                        .tooltip(tip)
-                };
-                // Quiet until the row is hovered or one of its buttons has
-                // focus (still laid out and clickable, so nothing shifts). This
-                // container's handle is not a tab stop; it only lets
-                // `contains_focused` see focus inside the row. (gpui's
-                // `in_focus` style means the opposite.)
-                let group_name = SharedString::from(format!("member-row-{i}"));
-                let controls_focus = {
-                    let mut handles = self.tag_edit.member_controls_focus.borrow_mut();
-                    while handles.len() <= i {
-                        handles.push(cx.focus_handle());
-                    }
-                    handles[i].clone()
-                };
-                let focus_in_row = controls_focus.contains_focused(window, cx);
-                let controls = div()
-                    .id(("member-controls", i))
-                    .track_focus(&controls_focus)
-                    .flex()
-                    .flex_row()
-                    .flex_shrink_0()
-                    .opacity(if focus_in_row { 1. } else { 0. })
-                    .group_hover(group_name.clone(), |s| s.opacity(1.))
-                    .child(
-                        button("member-up", IconName::ArrowUp, tr!("panel.members.move_up"))
-                            .disabled(i == 0)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.move_relation_member(member_ref, -1);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        button(
-                            "member-down",
-                            IconName::ArrowDown,
-                            tr!("panel.members.move_down"),
-                        )
-                        .disabled(i + 1 == total)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.move_relation_member(member_ref, 1);
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        button(
-                            "member-remove",
-                            IconName::Close,
-                            tr!("panel.members.remove"),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.remove_relation_member(member_ref);
-                            cx.notify();
-                        })),
-                    );
-
-                let role = member.role.clone();
-                let role_line = match self
-                    .tag_edit
-                    .role_edit
-                    .as_ref()
-                    .filter(|e| e.member == member_ref)
-                {
-                    Some(edit) => {
-                        let sizing = if role.is_empty() {
-                            tr!("panel.members.role")
-                        } else {
-                            SharedString::from(role.clone())
-                        };
-                        self.inline_input_cell(
-                            &edit.input,
-                            sizing,
-                            Self::cancel_role_edit,
-                            false,
-                            cx,
-                        )
-                        .into_any_element()
-                    }
-                    None => {
-                        let text = if role.is_empty() {
-                            div().italic().child(tr!("panel.relations.no_role"))
-                        } else {
-                            div().child(role.clone())
-                        };
-                        text.id(("member-role", i))
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .cursor_text()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                    this.tag_edit.pending_role_edit_open =
-                                        Some((member_ref, role.clone()));
-                                    cx.notify();
-                                }),
-                            )
-                            .into_any_element()
-                    }
-                };
-
-                div()
-                    .id(("member-row", i))
-                    .group(group_name)
-                    .context_menu(move |menu, _, _| {
-                        download_missing_menu(menu, layer_id, sort_relation_id, has_missing)
-                    })
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .h(px(PANEL_ROW_HEIGHT))
-                            .px_2()
-                            .child(
-                                div()
-                                    .w(px(14.))
-                                    .flex_shrink_0()
-                                    .text_size(muted_text_size())
-                                    .text_color(muted)
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(letter),
-                            )
-                            .child(name)
-                            .child(controls),
-                    )
-                    // The role sits under the name, indented past the
-                    // type letter, so a narrow panel has room for both.
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .pl(px(26.))
-                            .pr_2()
-                            .pb_1()
-                            .child(role_line),
-                    )
+                self.render_member_row(
+                    i,
+                    member,
+                    MemberRowContext {
+                        layer_id,
+                        relation_id: relation.id,
+                        editable,
+                        total,
+                        has_missing,
+                    },
+                    window,
+                    cx,
+                )
             });
 
         let mut column = div().flex().flex_col().gap_0p5().child(sort_row);
@@ -917,6 +700,262 @@ impl MapViewer {
         }
         column = column.child(add_hint());
         Some((total, column.into_any_element()))
+    }
+
+    /// One row of the Members list: type letter, a name that selects the
+    /// member, move/remove buttons, and the editable role underneath.
+    fn render_member_row(
+        &self,
+        i: usize,
+        member: &osm_gpui::osm::OsmMember,
+        ctx: MemberRowContext<'_>,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use crate::MemberRef;
+        use gpui_component::Disableable as _;
+        use osm_gpui::osm::MemberType;
+        use osm_gpui::selection::{FeatureKind, FeatureRef};
+
+        let MemberRowContext {
+            layer_id,
+            relation_id: sort_relation_id,
+            editable,
+            total,
+            has_missing,
+        } = ctx;
+        let muted = cx.theme().muted_foreground;
+        let member_ref = MemberRef {
+            layer_id,
+            relation_id: sort_relation_id,
+            index: i,
+        };
+        let (kind, loaded) = match member.member_type {
+            MemberType::Node => (
+                FeatureKind::Node,
+                editable
+                    .node_lat_lon(osm_gpui::ids::NodeId(member.reference))
+                    .is_some(),
+            ),
+            MemberType::Way => (
+                FeatureKind::Way,
+                editable
+                    .way_node_ids(osm_gpui::ids::WayId(member.reference))
+                    .is_some(),
+            ),
+            MemberType::Relation => (
+                FeatureKind::Relation,
+                editable
+                    .relation(osm_gpui::ids::RelationId(member.reference))
+                    .is_some(),
+            ),
+        };
+        let target = FeatureRef {
+            layer_id,
+            kind,
+            id: member.reference,
+        };
+        let described = loaded
+            .then(|| self.describe_selected_feature(&target))
+            .flatten()
+            .map(|(name, _)| name);
+        // The preset name may be cut short, but the id never is, so
+        // rows of one kind stay distinguishable at the narrowest
+        // panel width.
+        let (title, ident) = osm_gpui::relations::member_label_parts(
+            member.member_type,
+            member.reference,
+            loaded,
+            described.as_deref(),
+        );
+        let label = div()
+            .flex()
+            .flex_row()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .when_some(title, |this, title| {
+                this.child(
+                    div()
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(title),
+                )
+                .child(div().flex_shrink_0().whitespace_nowrap().child(" · "))
+            })
+            .child(div().flex_shrink_0().whitespace_nowrap().child(ident));
+        let letter: String = osm_gpui::relations::kind_label(member.member_type)
+            .chars()
+            .take(1)
+            .collect();
+
+        let name = div()
+            .id(("member-name", i))
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .child(label);
+        let name = if loaded {
+            let hover_bg = cx.theme().list_hover;
+            name.cursor_pointer()
+                .rounded_sm()
+                .hover(move |this| this.bg(hover_bg))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                        this.set_selection(vec![target]);
+                        cx.notify();
+                    }),
+                )
+        } else {
+            name.italic().text_color(muted)
+        };
+
+        let button = |id: &'static str, icon: IconName, tip: SharedString| {
+            Button::new((id, i))
+                .icon(icon)
+                .ghost()
+                .xsmall()
+                .tooltip(tip)
+        };
+        // Quiet until the row is hovered or one of its buttons has
+        // focus (still laid out and clickable, so nothing shifts). This
+        // container's handle is not a tab stop; it only lets
+        // `contains_focused` see focus inside the row. (gpui's
+        // `in_focus` style means the opposite.)
+        let group_name = SharedString::from(format!("member-row-{i}"));
+        let controls_focus = {
+            let mut handles = self.tag_edit.member_controls_focus.borrow_mut();
+            while handles.len() <= i {
+                handles.push(cx.focus_handle());
+            }
+            handles[i].clone()
+        };
+        let focus_in_row = controls_focus.contains_focused(window, cx);
+        let controls = div()
+            .id(("member-controls", i))
+            .track_focus(&controls_focus)
+            .flex()
+            .flex_row()
+            .flex_shrink_0()
+            .opacity(if focus_in_row { 1. } else { 0. })
+            .group_hover(group_name.clone(), |s| s.opacity(1.))
+            .child(
+                button("member-up", IconName::ArrowUp, tr!("panel.members.move_up"))
+                    .disabled(i == 0)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.move_relation_member(member_ref, -1);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                button(
+                    "member-down",
+                    IconName::ArrowDown,
+                    tr!("panel.members.move_down"),
+                )
+                .disabled(i + 1 == total)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.move_relation_member(member_ref, 1);
+                    cx.notify();
+                })),
+            )
+            .child(
+                button(
+                    "member-remove",
+                    IconName::Close,
+                    tr!("panel.members.remove"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.remove_relation_member(member_ref);
+                    cx.notify();
+                })),
+            );
+
+        let role = member.role.clone();
+        let role_line = match self
+            .tag_edit
+            .role_edit
+            .as_ref()
+            .filter(|e| e.member == member_ref)
+        {
+            Some(edit) => {
+                let sizing = if role.is_empty() {
+                    tr!("panel.members.role")
+                } else {
+                    SharedString::from(role.clone())
+                };
+                self.inline_input_cell(&edit.input, sizing, Self::cancel_role_edit, false, cx)
+                    .into_any_element()
+            }
+            None => {
+                let text = if role.is_empty() {
+                    div().italic().child(tr!("panel.relations.no_role"))
+                } else {
+                    div().child(role.clone())
+                };
+                text.id(("member-role", i))
+                    .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .cursor_text()
+                    .text_size(muted_text_size())
+                    .text_color(muted)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                            this.tag_edit.pending_role_edit_open = Some((member_ref, role.clone()));
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element()
+            }
+        };
+
+        div()
+            .id(("member-row", i))
+            .group(group_name)
+            .context_menu(move |menu, _, _| {
+                download_missing_menu(menu, layer_id, sort_relation_id, has_missing)
+            })
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .h(px(PANEL_ROW_HEIGHT))
+                    .px_2()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_shrink_0()
+                            .text_size(muted_text_size())
+                            .text_color(muted)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(letter),
+                    )
+                    .child(name)
+                    .child(controls),
+            )
+            // The role sits under the name, indented past the
+            // type letter, so a narrow panel has room for both.
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .pl(px(26.))
+                    .pr_2()
+                    .pb_1()
+                    .child(role_line),
+            )
+            .into_any_element()
     }
 
     /// The Relations accordion section: one read-only row per relation the
