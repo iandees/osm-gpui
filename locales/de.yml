@@ -458,6 +458,8 @@ panel:
     multi_add: "+ Hinzufügen"
     # Anzeige in einem Auswahlfeld ohne gesetzten Wert.
     none: "(keine)"
+    # Neben einem Kontrollkästchen, dessen Tag auf "no" steht.
+    check_no: "Nein"
   tags:
     title: "Tags"
     add: "Tag hinzufügen"

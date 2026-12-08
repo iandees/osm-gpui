@@ -126,6 +126,39 @@ fn field_row(
         .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(control))
 }
 
+/// A radio group with more than this many options would wrap onto a second
+/// row, so it is drawn as a select box instead.
+const MAX_RADIO_OPTIONS: usize = 2;
+
+/// The widget a field is drawn with: its own, except that a radio group with
+/// more than [`MAX_RADIO_OPTIONS`] options becomes a select box.
+fn effective_widget(field: &osm_gpui::fields::Field) -> osm_gpui::fields::Widget {
+    use osm_gpui::fields::Widget;
+    match field.widget() {
+        Widget::Radio if field.options.len() > MAX_RADIO_OPTIONS => Widget::Combo,
+        w => w,
+    }
+}
+
+/// The value a checkbox click writes: absent -> yes -> no -> absent (an empty
+/// string removes the tag). Any other value goes to yes.
+fn next_check_value(current: Option<&str>) -> &'static str {
+    match current {
+        Some("yes") => "no",
+        Some("no") => "",
+        _ => "yes",
+    }
+}
+
+/// The value a radio click writes: clicking the selected one clears the tag.
+fn radio_click_value(is_selected: bool, value: &str) -> String {
+    if is_selected {
+        String::new()
+    } else {
+        value.to_string()
+    }
+}
+
 /// A text input with a small icon button to its right.
 fn field_with_trailing(
     input: impl gpui::IntoElement,
@@ -582,7 +615,7 @@ impl MapViewer {
         let cat = osm_gpui::catalogue::Catalogue::bundled();
         let body = osm_gpui::ui::style::current_text_scale().body;
         use osm_gpui::fields::Widget;
-        match field.widget() {
+        match effective_widget(field) {
             Widget::Text => {
                 let current = tags.get(&field.key).map(str::to_string).unwrap_or_default();
                 let input = self.text_field_input(
@@ -753,7 +786,15 @@ impl MapViewer {
                     .into_any_element()
             }
             Widget::Check => {
-                let current = tags.get(&field.key) == Some("yes");
+                let raw = tags.get(&field.key).map(str::to_string);
+                let current = raw.as_deref() == Some("yes");
+                // The state in words beside the box when it is not plain
+                // yes/absent: "No", or another value as it is.
+                let state_text = match raw.as_deref() {
+                    None | Some("yes") => None,
+                    Some("no") => Some(tr!("panel.fields.check_no").to_string()),
+                    Some(other) => Some(other.to_string()),
+                };
                 let field_key = field.key.clone();
                 let element_id: gpui::ElementId =
                     gpui::SharedString::from(format!("field-check-{}", field.id)).into();
@@ -763,22 +804,28 @@ impl MapViewer {
                     .flex()
                     .flex_row()
                     .items_center()
+                    .gap(gpui::px(EDITOR_GAP))
                     .h(gpui::px(FIELD_CONTROL_HEIGHT))
                     .child(
                         gpui_component::checkbox::Checkbox::new(element_id)
                             .checked(current)
-                            .on_click(cx.listener(move |this, checked: &bool, _window, cx| {
-                                let value = if *checked { "yes" } else { "no" };
+                            .on_click(cx.listener(move |this, _: &bool, _window, cx| {
+                                // Cycles absent -> yes -> no -> absent.
                                 this.apply_field_values(
                                     &feature,
                                     std::collections::HashMap::from([(
                                         field_key.clone(),
-                                        value.to_string(),
+                                        next_check_value(raw.as_deref()).to_string(),
                                     )]),
                                 );
                                 cx.notify();
                             })),
-                    );
+                    )
+                    .children(state_text.map(|text| {
+                        Label::new(text)
+                            .text_size(osm_gpui::ui::style::body_text_size())
+                            .text_color(cx.theme().muted_foreground)
+                    }));
                 field_row(cat.field_label(field).to_string(), control, indent, cx)
                     .into_any_element()
             }
@@ -805,19 +852,21 @@ impl MapViewer {
                     .gap_y(gpui::px(EDITOR_GAP))
                     .children(options.iter().enumerate().map(|(index, opt)| {
                         let (field_key, value) = (field_key.clone(), opt.value.clone());
+                        let is_selected = selected_index == Some(index);
                         gpui_component::radio::Radio::new(index)
                             .label(gpui::SharedString::from(cat.option_label(field, opt)))
-                            .checked(selected_index == Some(index))
+                            .checked(is_selected)
                             .small()
                             .text_size(body)
                             .h(gpui::px(FIELD_CONTROL_HEIGHT))
                             .items_center()
                             .on_click(cx.listener(move |this, _: &bool, _window, cx| {
+                                // Clicking the selected radio again clears it.
                                 this.apply_field_values(
                                     &feature,
                                     std::collections::HashMap::from([(
                                         field_key.clone(),
-                                        value.clone(),
+                                        radio_click_value(is_selected, &value),
                                     )]),
                                 );
                                 cx.notify();
@@ -1608,6 +1657,47 @@ impl MapViewer {
         let geometry = editable.feature_geometry(feat, osm_gpui::presets::area_keys())?;
         let preset = osm_gpui::catalogue::Catalogue::bundled().match_preset(&tags, geometry)?;
         Some((preset, tags, geometry))
+    }
+}
+
+#[cfg(test)]
+mod check_radio_tests {
+    use super::*;
+
+    #[test]
+    fn check_cycles_absent_yes_no_absent() {
+        assert_eq!(next_check_value(None), "yes");
+        assert_eq!(next_check_value(Some("yes")), "no");
+        assert_eq!(next_check_value(Some("no")), "");
+        assert_eq!(next_check_value(Some("limited")), "yes");
+    }
+
+    #[test]
+    fn selected_radio_clears() {
+        assert_eq!(radio_click_value(true, "fee"), "");
+        assert_eq!(radio_click_value(false, "fee"), "fee");
+    }
+
+    fn radio_field(n: usize) -> osm_gpui::fields::Field {
+        osm_gpui::fields::Field {
+            id: "f".into(),
+            key: "k".into(),
+            field_type: osm_gpui::fields::FieldType::Radio,
+            options: (0..n)
+                .map(|i| osm_gpui::fields::FieldOption {
+                    value: format!("v{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn radio_with_many_options_is_a_select_box() {
+        use osm_gpui::fields::Widget;
+        assert_eq!(effective_widget(&radio_field(2)), Widget::Radio);
+        assert_eq!(effective_widget(&radio_field(3)), Widget::Combo);
     }
 }
 
