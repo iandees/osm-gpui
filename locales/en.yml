@@ -62,7 +62,7 @@ menu:
     unavailable: "(Imagery index unavailable)"
     # A recommended imagery source in the menu.
     best_entry: "★ %{name}"
-    adjust_offset: "Adjust Imagery Offset"
+    adjust_offset: "Adjust Imagery Offset…"
     reset_offset: "Reset Imagery Offset"
   view:
     title: "View"
@@ -77,7 +77,7 @@ menu:
     show_street_names: "Show Street Names"
     show_area_labels: "Show Area Labels"
     toggle_debug_overlay: "Toggle Debug Overlay"
-    command_palette: "Command Palette"
+    command_palette: "Command Palette…"
   window:
     title: "Window"
     minimize: "Minimize"
@@ -887,7 +887,7 @@ object_history:
 
 shortcut:
   open_settings: "Settings…"
-  command_palette: "Command Palette"
+  command_palette: "Command Palette…"
   quit: "Quit"
   open_osm_file: "Open…"
   download_osm: "Download from OSM"
