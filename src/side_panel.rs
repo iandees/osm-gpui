@@ -1174,7 +1174,12 @@ impl MapViewer {
                             ),
                             |this| this.flex().flex_col().flex_shrink(1.).min_h(px(0.)),
                         )
-                        .when(document_level, |this| this.px_2())
+                        // Layers rows carry their own px_2, so their highlight
+                        // can run the full width of the panel.
+                        .when(
+                            document_level && !matches!(section, SidePanelSection::Layers),
+                            |this| this.px_2(),
+                        )
                         // The junction diagram runs edge to edge; its text
                         // rows carry the usual inset themselves.
                         .when(
