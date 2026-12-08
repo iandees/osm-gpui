@@ -15,7 +15,7 @@ use osm_gpui::layers::{tile_layer::TileLayer, LayerManager};
 use osm_gpui::tr;
 use osm_gpui::ui::style::muted_text_size;
 
-use crate::{MapViewer, OpenOsmFile};
+use crate::{GoToPlace, MapViewer, OpenOsmFile};
 
 /// Name of the built-in OSM Carto imagery layer.
 pub(crate) const CARTO_LAYER_NAME: &str = "OpenStreetMap Carto";
@@ -146,6 +146,11 @@ impl MapViewer {
             .label(download_label)
             .disabled(state != DownloadState::Ready)
             .on_click(cx.listener(|this, _, _window, cx| this.request_download(cx)));
+        let go_to_place = Button::new("welcome-go-to-place")
+            .label(tr!("welcome.go_to_place"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.on_go_to_place(&GoToPlace, window, cx);
+            }));
         let open = Button::new("welcome-open")
             .label(tr!("welcome.open"))
             .on_click(cx.listener(|_this, _, _window, cx| {
@@ -220,6 +225,7 @@ impl MapViewer {
                     .gap_x_4()
                     .gap_y_2()
                     .child(with_shortcut(download, shortcut("download_osm")))
+                    .child(with_shortcut(go_to_place, shortcut("go_to_place")))
                     .child(with_shortcut(open, shortcut("open_osm_file"))),
             );
 

@@ -208,6 +208,7 @@ welcome:
   downloading: "Downloading…"
   # Shown in place of the download button while the view covers too large an area.
   zoom_in: "Zoom in to download"
+  go_to_place: "Go to Place…"
   open: "Open file…"
   # Tooltip of the close button; the card stays hidden until turned back on in Settings.
   dismiss: "Don't show this again (can be turned back on in Settings)"

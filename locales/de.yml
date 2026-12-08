@@ -201,6 +201,7 @@ welcome:
   downloading: "Wird heruntergeladen …"
   # Ersetzt die Schaltfläche zum Herunterladen, solange der Ausschnitt zu groß ist.
   zoom_in: "Zum Herunterladen näher heranzoomen"
+  go_to_place: "Gehe zu Ort …"
   open: "Datei öffnen …"
   # Kurzinfo der Schließen-Schaltfläche; der Kasten bleibt aus, bis er in den Einstellungen wieder eingeschaltet wird.
   dismiss: "Nicht mehr anzeigen (in den Einstellungen wieder einschaltbar)"
