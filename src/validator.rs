@@ -1513,17 +1513,43 @@ pub fn feature_label(data: &OsmData, kind: FeatureKind, id: i64) -> String {
     }
 }
 
-/// Name the objects of a finding: the first two, then how many more.
+/// Name the objects of a finding for a list row: every object, name first
+/// (`MacPhail Center × 2nd Street South`), falling back to `Way 12` for
+/// objects without one.
 fn label_for(data: &OsmData, features: &[Feature]) -> String {
-    let mut parts: Vec<String> = features
+    features
         .iter()
-        .take(2)
-        .map(|&(kind, id)| feature_label(data, kind, id))
-        .collect();
-    if features.len() > 2 {
-        parts.push(tr!("validator.feature.more", count = features.len() - 2).to_string());
+        .map(|&(kind, id)| object_name(data, kind, id))
+        .collect::<Vec<_>>()
+        .join(" × ")
+}
+
+/// One object's short name: its `name` tag, else `Way 12`.
+fn object_name(data: &OsmData, kind: FeatureKind, id: i64) -> String {
+    let tags = match kind {
+        FeatureKind::Node => data.nodes.get(&NodeId(id)).map(|n| &n.tags),
+        FeatureKind::Way => data.ways.get(&WayId(id)).map(|w| &w.tags),
+        FeatureKind::Relation => data
+            .relations
+            .iter()
+            .find(|r| r.id.get() == id)
+            .map(|r| &r.tags),
+    };
+    match tags
+        .and_then(|t| t.get("name"))
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+    {
+        Some(name) => short(name),
+        None => {
+            let kind_name = match kind {
+                FeatureKind::Node => tr!("validator.feature.node"),
+                FeatureKind::Way => tr!("validator.feature.way"),
+                FeatureKind::Relation => tr!("validator.feature.relation"),
+            };
+            tr!("validator.feature.plain", kind = kind_name, id = id).to_string()
+        }
     }
-    parts.join(", ")
 }
 
 #[cfg(test)]

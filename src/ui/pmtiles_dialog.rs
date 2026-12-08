@@ -8,7 +8,7 @@ use gpui::{
     div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
     SharedString, Window,
 };
-use gpui_component::{input::InputState, label::Label, v_flex, ActiveTheme as _};
+use gpui_component::{input::InputState, v_flex, ActiveTheme as _};
 
 pub enum DialogEvent {
     /// The archive to open and the layer's name (blank: name it after the file).
@@ -105,7 +105,7 @@ impl Render for PmtilesDialog {
                     .child(tr!("dialog.pmtiles.hint")),
             );
         if let Some(msg) = self.error.clone() {
-            body = body.child(Label::new(msg).text_color(cx.theme().danger));
+            body = body.child(modal::error_text(msg, cx));
         }
         let footer = modal::footer_row(
             "cancel",
@@ -117,7 +117,7 @@ impl Render for PmtilesDialog {
         );
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(480.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.pmtiles.title"),
             body,
             footer,

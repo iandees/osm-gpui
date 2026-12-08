@@ -16,6 +16,11 @@ use gpui_component::{
 
 use crate::ui::style::muted_text_size;
 
+/// An error line in `danger` colour, for dialog and page bodies.
+pub fn error_text(text: impl Into<SharedString>, cx: &App) -> Label {
+    Label::new(text.into()).text_color(cx.theme().danger)
+}
+
 /// A modal dialog the host (`MapViewer::render`) keeps focused while it is
 /// open. Something can take focus back before the next frame (the in-window
 /// menu bar restores focus to its previous holder), so the host calls
@@ -119,6 +124,13 @@ pub fn top_aligned(scrim: Div) -> Div {
 /// optional footer, sized to `width`. [`dialog_frame`] is the common case (a
 /// footer and nothing else); build one with [`card`] when a dialog needs a
 /// header control, a scrolling body or no footer.
+/// Standard dialog widths. Every dialog picks one of these rather than its own
+/// pixel value: small confirmations and short forms, ordinary forms and
+/// pickers, and wide dialogs with lists, tables or long fields.
+pub const WIDTH_S: f32 = 360.0;
+pub const WIDTH_M: f32 = 440.0;
+pub const WIDTH_L: f32 = 560.0;
+
 pub struct Card {
     width: Pixels,
     title: SharedString,

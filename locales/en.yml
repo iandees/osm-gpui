@@ -148,7 +148,6 @@ transfer:
     downloading_bytes: "Downloading OSM data… %{size}"
     downloading_total: "Downloading OSM data… %{size} of %{total}"
     reading: "Reading OSM data…"
-    cancel: "Cancel"
     cancelled: "Download cancelled"
   # Opening a file from disk; `%{size}`/`%{total}` as above.
   open:
@@ -219,11 +218,11 @@ status:
   # One-line hint for what the mouse and keyboard do in each mode.
   hint:
     select_empty: "Click to select · Shift-click to add · drag to box-select · Space-drag to pan"
-    select_selection: "Drag the selection to move it (a single node snaps onto ways and nodes; hold Alt to not snap) · Delete to remove · Esc to deselect"
+    select_selection: "Drag: move · Alt: no snap · Delete: remove · Esc: deselect"
     select_relation: "Relation selected: its members are highlighted · Esc to deselect"
     select_member_way: "Drag to move · Delete to remove · Esc to deselect · pick its relation in the side panel"
     add_idle: "Click to place a node or start a way · hold Alt to place without snapping · Esc to exit"
-    add_started: "Click to continue the way (snaps onto ways and nodes; hold Alt to not snap) · double-click, Enter or Esc to finish"
+    add_started: "Click: continue the way · Enter, double-click or Esc: finish · Alt: no snap"
     building_idle: "Click to place the building's first corner · Esc to exit"
     building_started: "Click to place the second corner · Esc to cancel"
     building_edge_placed: "Move to set the depth, then click to finish · Esc to cancel"
@@ -236,17 +235,19 @@ status:
     circle_started: "Click to set the radius · scroll or [ ] to change the vertex count (%{sides}) · Esc to cancel"
     arc_end_placed: "Move to bend the arc, then click to finish · Esc to cancel"
     improve_idle: "Click a way to improve · Esc to exit"
-    improve_way_chosen: "Click to move the nearest node · Cmd/Ctrl/Alt-click to add a node · Cmd/Ctrl+Alt-click to delete the nearest node · hold Shift to lock the node · Esc to pick another way"
-    fillet_idle: "Press on a way's corner and drag it inward to round it off · Shift-click a run of nodes along a bend, then drag one to make it one even curve · Esc to exit"
+    improve_way_chosen: "Click: move node · Cmd/Ctrl-click: add node · Cmd/Ctrl+Alt-click: delete node · Shift: lock · Esc: other way"
+    fillet_idle: "Drag a corner inward to round it · Shift-click nodes along a bend, then drag one · Esc: exit"
     fillet_dragging: "Release to round the corner (radius %{radius} m) · Esc to cancel"
     fillet_dragging_bend: "Release to make the bend one curve (radius %{radius} m) · Esc to cancel"
     smooth_idle: "Click to start a curve, or drag to set the direction it leaves in · Esc to exit"
-    smooth_started: "Click to add a point · drag to bend · double-click or Enter to finish · click the start to close · Backspace removes the last point · Esc to cancel"
-    adjust_offset: "Drag to move the imagery · arrow keys nudge (Shift for 10 px) · Space-drag to pan · Enter to keep · Esc to cancel"
-    adjust_photo: "Drag a corner to stretch the photo (Shift keeps its shape) · drag inside to move it · arrow keys nudge · Space-drag to pan · Enter to keep · Esc to cancel"
+    smooth_started: "Click: add point · Drag: bend · Enter: finish · Click start: close · Backspace: undo point · Esc: cancel"
+    adjust_offset: "Drag: move imagery · Arrows: nudge (Shift: 10 px) · Enter: keep · Esc: cancel"
+    adjust_photo: "Drag corner: stretch (Shift: keep shape) · Drag inside: move · Arrows: nudge · Enter: keep · Esc: cancel"
   pending_edits:
     one: "%{count} unsaved edit"
     other: "%{count} unsaved edits"
+  # Tooltip of the unsaved-edits count, which opens the upload dialog.
+  upload_tooltip: "Upload to OpenStreetMap…"
   not_signed_in: "Not signed in"
   zoom_in_to_download: "Zoom in to download"
   api_offline: "The OSM API reports it is offline; try again later"
@@ -454,6 +455,9 @@ panel:
     title_count:
       one: "Selection (%{count} item)"
       other: "Selection (%{count} items)"
+    # Empty state in a drawing mode; `%{mode}` is the mode's name.
+    mode_title: "%{mode} mode"
+    mode_exit: "Esc returns to Select."
     nothing: "Nothing selected"
     nothing_hint: "Click a feature, or drag a box to select several."
     node: "Node"
@@ -478,6 +482,8 @@ panel:
     multi_add: "+ Add"
     # Shown in a dropdown field with no value set.
     none: "(none)"
+    # Shown beside an unticked checkbox field whose tag is set to "no".
+    check_no: "No"
   tags:
     title: "Tags"
     add: "Add tag"
@@ -834,7 +840,6 @@ settings:
     keymap_confirm: "You have customized shortcuts. Keep them and apply the %{keymap} keymap around them, or replace them with the keymap?"
     keymap_keep: "Keep my shortcuts"
     keymap_replace: "Replace them"
-    keymap_cancel: "Cancel"
     recording: "Press keys… (Esc to cancel)"
     record: "Record"
     reset: "Reset"
@@ -843,15 +848,12 @@ settings:
       reserved: "That key is reserved."
       mode_modifier: "This shortcut can't use modifier keys."
 
-# Keyboard shortcut display names, one per shortcut id in
-# `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.
 # The object history view: the versions the server has of the selected
 # node, way or relation. (The side panel's "Edit History" section is the undo
 # history; this is a different thing, called "Object history" in the UI.)
 object_history:
   title: "Object history · %{kind} %{id}"
   loading: "Loading history…"
-  close: "Close"
   retry: "Retry"
   open_web: "Open on openstreetmap.org"
   unsaved: "Your unsaved changes"
@@ -898,32 +900,13 @@ object_history:
     empty: "The server returned no visible versions (they may all be redacted)."
     cancelled: "Cancelled."
 
+# Keyboard shortcut display names, one per shortcut id in
+# `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.
+# Only names that no menu item or selection action already carries live here;
+# the rest reuse the `menu.*` and `action.*.label` messages
+# (`ShortcutDef::label_key` lists which).
 shortcut:
-  open_settings: "Settings…"
-  command_palette: "Command Palette…"
   quit: "Quit"
-  open_osm_file: "Open…"
-  download_osm: "Download from OSM"
-  download_object: "Download object…"
-  upload_osm: "Upload to OSM…"
-  export_osm_file: "Export…"
-  undo: "Undo"
-  redo: "Redo"
-  select_all: "Select All"
-  find: "Find…"
-  show_history: "Show Object History"
-  add_tag: "Add Tag"
-  change_feature_type: "Change Feature Type…"
-  copy_features: "Copy"
-  paste_features: "Paste"
-  duplicate_features: "Duplicate"
-  copy_tags: "Copy Tags"
-  paste_tags: "Paste Tags"
-  zoom_in: "Zoom In"
-  zoom_out: "Zoom Out"
-  zoom_to_data: "Zoom to Data"
-  zoom_to_selection: "Zoom to Selection"
-  go_to_place: "Go to Place…"
   mode_select: "Switch to Select mode"
   mode_add: "Switch to Add mode"
   mode_building: "Switch to Building mode"
@@ -933,17 +916,6 @@ shortcut:
   mode_improve: "Switch to Improve Way mode"
   mode_fillet: "Switch to Fillet Corner mode"
   mode_smooth: "Switch to Smooth Curve mode"
-  action_square: "Square"
-  action_circularize: "Circularize"
-  action_reverse: "Reverse Way"
-  action_join: "Join Ways"
-  action_separate: "Separate Node"
-  action_extend: "Extend Way"
-  action_split: "Split Way"
-  action_merge: "Merge Nodes"
-  action_straighten: "Straighten Way"
-  action_align: "Align Nodes in Line"
-  action_scale: "Scale Selection"
 
 # Selection actions (`selection_actions::ACTIONS`): the right-click context
 # menu, the Tools menu, and their status-bar messages. Each action id has a
@@ -1258,7 +1230,6 @@ dialog:
     tab_available: "Available"
     install: "Install"
     install_confirm: "Install %{name}"
-    cancel: "Cancel"
     uninstall: "Uninstall"
     uninstall_question: "Uninstall %{name}? Its settings and saved secrets stay on this computer, so installing it again restores them."
     uninstall_confirm: "Uninstall %{name}"
@@ -1277,7 +1248,6 @@ dialog:
     none_installed: "No extensions are installed. See Available."
     install_dev: "Install Dev Extension…"
     refresh: "Refresh"
-    close: "Close"
     no_settings: "Nothing to configure."
     can_reach: "Can reach %{hosts} over HTTPS"
     no_network: "No network access"
@@ -1285,6 +1255,7 @@ dialog:
     can_read_data: "May read the OpenStreetMap data you have open"
     can_edit_data: "May read and change the OpenStreetMap data you have open (you can undo it)"
     can_see_imagery: "May see the map imagery you are showing"
+  add: "Add"
   cancel: "Cancel"
   close: "Close"
   no_matches: "No matches."
@@ -1374,7 +1345,6 @@ dialog:
     title: "About %{app}"
     version: "Version %{version}"
     description: "An experimental OpenStreetMap editor."
-    close: "Close"
   update:
     title: "Check for Updates"
     checking: "Checking for a newer version…"
@@ -1392,8 +1362,6 @@ dialog:
     release_notes: "Release Notes"
     open_release: "Open Release Page"
     retry: "Try Again"
-    cancel: "Cancel"
-    close: "Close"
   quit:
     title: "Unsaved Changes"
     body: "You have unsaved changes. Quit anyway?"
@@ -1856,7 +1824,6 @@ error:
 validator:
   title: "Validation"
   menu: "Validate"
-  close: "Close"
   show_in_panel: "Show in side panel"
   severity:
     error: "Error"
@@ -2084,7 +2051,6 @@ extensions:
   uninstall_failed: "Could not uninstall %{name}: %{detail}"
   panel:
     working: "Working…"
-    close: "Close"
 todo:
   title: "To-do"
   menu:
@@ -2110,7 +2076,6 @@ todo:
     all_done: "To-do list done"
     gone: "That feature is no longer in the data; mark it done to remove it"
 image_viewer:
-  close: "Close"
   loading: "Loading the picture…"
   failed: "The picture could not be loaded"
   open: "Double-click to see it full size"

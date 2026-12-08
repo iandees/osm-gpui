@@ -303,7 +303,7 @@ impl Render for CustomImageryDialog {
             );
 
         if let Some(msg) = self.error.clone() {
-            body = body.child(Label::new(msg).text_color(cx.theme().danger));
+            body = body.child(modal::error_text(msg, cx));
         }
 
         let footer = modal::footer_row(
@@ -321,7 +321,7 @@ impl Render for CustomImageryDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(560.0),
+            gpui::px(modal::WIDTH_L),
             if self.editing.is_some() {
                 tr!("dialog.custom_imagery.title_edit")
             } else {

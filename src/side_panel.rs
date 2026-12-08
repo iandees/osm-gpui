@@ -12,7 +12,10 @@ use gpui_component::{
 
 use osm_gpui::layers::LayerId;
 use osm_gpui::tags::Tags;
-use osm_gpui::ui::style::{interactive_row, muted_text_size, panel_row, PANEL_ROW_HEIGHT};
+use osm_gpui::ui::style::{
+    empty_state, hint, interactive_row, muted_text_size, panel_row, section_header,
+    PANEL_ROW_HEIGHT,
+};
 use osm_gpui::{tr, tr_count};
 
 use crate::imagery_offset_ui::{AdjustLayerImageryOffset, ResetLayerImageryOffset};
@@ -221,6 +224,26 @@ impl MapViewer {
         });
 
         let selected_count = self.selected.len();
+        // The empty state describes the current mode: Select's wording is
+        // wrong while a drawing mode is active.
+        let (empty_title, empty_hint): (SharedString, SharedString) =
+            if self.mode() == crate::EditMode::Select {
+                (
+                    tr!("panel.selection.nothing"),
+                    tr!("panel.selection.nothing_hint"),
+                )
+            } else {
+                let steps = crate::status_bar::mode_hint(
+                    self.mode(),
+                    self.mode_progress(),
+                    false,
+                    self.building_reference().is_some(),
+                );
+                (
+                    tr!("panel.selection.mode_title", mode = self.mode().name()),
+                    format!("{steps}\n{}", tr!("panel.selection.mode_exit")).into(),
+                )
+            };
         let muted = cx.theme().muted_foreground;
         let selection_header = self.render_selection_header(cx);
 
@@ -386,19 +409,15 @@ impl MapViewer {
                                                         .px_4()
                                                         .py_6()
                                                         .child(
-                                                            Label::new(tr!(
-                                                                "panel.selection.nothing"
-                                                            ))
-                                                            .text_color(muted),
+                                                            Label::new(empty_title.clone())
+                                                                .text_color(muted),
                                                         )
                                                         .child(
                                                             div()
                                                                 .text_size(muted_text_size())
                                                                 .text_color(muted)
                                                                 .text_center()
-                                                                .child(tr!(
-                                                                    "panel.selection.nothing_hint"
-                                                                )),
+                                                                .child(empty_hint.clone()),
                                                         ),
                                                 )
                                             },
@@ -581,21 +600,14 @@ impl MapViewer {
         let total = relation.members.len();
         let muted = cx.theme().muted_foreground;
         // How members get in: from the feature's side, not from here.
-        let add_hint = || {
-            div()
-                .pt_1()
-                .text_size(muted_text_size())
-                .text_color(muted)
-                .child(tr!("panel.members.add_hint"))
-        };
         if total == 0 {
             return Some((
                 0,
                 div()
                     .flex()
                     .flex_col()
-                    .child(Label::new(tr!("panel.members.empty")).text_color(muted))
-                    .child(add_hint())
+                    .child(empty_state(tr!("panel.members.empty"), cx))
+                    .child(hint(tr!("panel.members.add_hint"), cx).pt_1())
                     .into_any_element(),
             ));
         }
@@ -889,7 +901,7 @@ impl MapViewer {
                 ),
             );
         }
-        column = column.child(add_hint());
+        column = column.child(hint(tr!("panel.members.add_hint"), cx).pt_1());
         Some((total, column.into_any_element()))
     }
 
@@ -1045,9 +1057,7 @@ impl MapViewer {
             return div().into_any_element();
         }
         if self.undo_stack.actions.is_empty() {
-            return Label::new(tr!("panel.history.empty"))
-                .text_color(cx.theme().muted_foreground)
-                .into_any_element();
+            return empty_state(tr!("panel.history.empty"), cx).into_any_element();
         }
 
         let cursor = self.undo_stack.cursor;
@@ -1156,45 +1166,18 @@ impl MapViewer {
         // Zone headers are full-width tinted strips (see `zone_strip`);
         // sections inside the selection zone get a plain header and hairline.
         let document_level = section.is_document_level();
-        let title_label = if document_level {
-            Label::new(title)
-                .text_size(muted_text_size())
-                .text_color(cx.theme().foreground)
-        } else {
-            Label::new(title)
-        };
-        let header = div()
-            .id(("section-header", section as usize))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
-            .when(document_level, |this| this.px_2())
-            .when(!document_level, |this| this.px_3())
-            .h(px(32.))
-            .cursor_pointer()
-            .when(document_level, |this| {
-                this.bg(cx.theme().secondary)
-                    .hover(|this| this.bg(cx.theme().secondary_hover))
-            })
-            .when(!document_level, |this| {
-                this.hover(|this| this.bg(cx.theme().accent))
-            })
-            .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-            )
-            .child(title_label.font_weight(gpui::FontWeight::SEMIBOLD))
-            .children(trailing)
-            .on_click(cx.listener(move |this, _ev, _window, cx| {
-                this.side_panel_open.toggle(section);
-                cx.notify();
-            }));
+        let header = section_header(
+            ("section-header", section as usize),
+            title,
+            open,
+            document_level,
+            cx,
+        )
+        .children(trailing)
+        .on_click(cx.listener(move |this, _ev, _window, cx| {
+            this.side_panel_open.toggle(section);
+            cx.notify();
+        }));
 
         let border = cx.theme().border;
         div()
@@ -1221,10 +1204,15 @@ impl MapViewer {
                             ),
                             |this| this.flex().flex_col().flex_shrink(1.).min_h(px(0.)),
                         )
-                        // Layers rows carry their own px_2, so their highlight
-                        // can run the full width of the panel.
+                        // Layers and Validation rows carry their own px_2, so
+                        // their highlight and group bands can run the full
+                        // width of the panel.
                         .when(
-                            document_level && !matches!(section, SidePanelSection::Layers),
+                            document_level
+                                && !matches!(
+                                    section,
+                                    SidePanelSection::Layers | SidePanelSection::Validation
+                                ),
                             |this| this.px_2(),
                         )
                         // The junction diagram runs edge to edge; its text
@@ -1514,9 +1502,7 @@ impl MapViewer {
     ) -> gpui::AnyElement {
         let total = layer_info.len();
         if total == 0 {
-            return Label::new(tr!("panel.layers.empty"))
-                .text_color(cx.theme().muted_foreground)
-                .into_any_element();
+            return empty_state(tr!("panel.layers.empty"), cx).into_any_element();
         }
 
         let muted = cx.theme().muted_foreground;
@@ -1950,13 +1936,7 @@ impl MapViewer {
         let mut list = div().flex().flex_col().gap(gap);
 
         if aggregated.is_empty() && adding.is_none() {
-            list = list.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(tr!("panel.tags.empty")),
-            );
+            list = list.child(empty_state(tr!("panel.tags.empty"), cx));
         } else {
             let mut rows = div().flex().flex_col().gap(gap);
 

@@ -100,7 +100,7 @@ impl Render for TerraceDialog {
                     .text_color(muted),
             );
         if let Some(message) = self.error.clone() {
-            body = body.child(div().child(Label::new(message).text_color(cx.theme().danger)));
+            body = body.child(div().child(modal::error_text(message, cx)));
         }
 
         let footer = modal::footer_row(
@@ -113,7 +113,7 @@ impl Render for TerraceDialog {
         );
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(380.0),
+            gpui::px(modal::WIDTH_S),
             tr!("dialog.terrace.title"),
             body,
             footer,

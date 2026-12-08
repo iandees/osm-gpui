@@ -78,7 +78,13 @@ impl Render for NoticeDialog {
                 .on_click(cx.listener(|this, _, _w, cx| this.close(cx))),
         );
         let body = Label::new(self.message.clone()).text_color(cx.theme().foreground);
-        let frame = modal::dialog_frame(cx, gpui::px(420.0), self.title.clone(), body, footer);
+        let frame = modal::dialog_frame(
+            cx,
+            gpui::px(modal::WIDTH_M),
+            self.title.clone(),
+            body,
+            footer,
+        );
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }
 }

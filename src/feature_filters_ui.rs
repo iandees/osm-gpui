@@ -16,7 +16,7 @@ use osm_gpui::layers::MapLayer as _;
 use osm_gpui::settings_store;
 use osm_gpui::ui::date_range_dialog::{DateRangeDialog, DialogEvent as DateRangeEvent};
 use osm_gpui::ui::feature_filter_dialog::{DialogEvent, DialogMode, FeatureFilterDialog};
-use osm_gpui::ui::style::{muted_text_size, panel_row};
+use osm_gpui::ui::style::{hint, interactive_row, muted_text_size, remove_button};
 use osm_gpui::{i18n, tr, tr_count};
 
 use crate::MapViewer;
@@ -436,7 +436,6 @@ impl MapViewer {
         }
         let muted = cx.theme().muted_foreground;
         let foreground = cx.theme().foreground;
-        let danger = cx.theme().danger;
 
         let rows = set.filters().iter().enumerate().map(|(i, f)| {
             let key = f.key.clone();
@@ -470,32 +469,20 @@ impl MapViewer {
                     .text_color(muted)
                     .child(tr!("panel.features.edited"))
             });
-            let count = div()
-                .flex_shrink_0()
-                .text_size(muted_text_size())
-                .text_color(muted)
-                .child(counts[i].to_string());
+            let count = div().flex_shrink_0().child(hint(counts[i].to_string(), cx));
             let remove = custom.map(|_| {
                 let key = key.clone();
-                div()
-                    .id(("feature-filter-remove", i))
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .child(Icon::new(IconName::Close).xsmall().text_color(muted))
-                    .hover(move |d| d.text_color(danger))
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.remove_feature_filter(&key, cx);
-                        }),
-                    )
+                remove_button(("feature-filter-remove", i), cx).on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.remove_feature_filter(&key, cx);
+                    }),
+                )
             });
             let menu_filter = f.clone();
-            panel_row(("feature-filter-row", i))
+            interactive_row(("feature-filter-row", i), false, cx)
                 .gap_2()
-                .cursor_pointer()
-                .hover(|d| d.bg(cx.theme().accent))
                 .child(eye)
                 .child(name)
                 .children(edited)
@@ -514,10 +501,8 @@ impl MapViewer {
         let dates_enabled = settings_store::snapshot().feature_filters.dates_enabled;
         let date_label = set.date_range().and_then(|_| date_range_label());
         let date_active = date_label.is_some();
-        let date_row = panel_row("feature-filter-dates")
+        let date_row = interactive_row("feature-filter-dates", false, cx)
             .gap_2()
-            .cursor_pointer()
-            .hover(|d| d.bg(cx.theme().accent))
             .child(
                 div().flex_shrink_0().child(
                     Icon::new(IconName::Calendar)
@@ -548,19 +533,13 @@ impl MapViewer {
                     ),
             )
             .children(date_active.then(|| {
-                div()
-                    .id("feature-filter-dates-clear")
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .child(Icon::new(IconName::Close).xsmall().text_color(muted))
-                    .hover(move |d| d.text_color(danger))
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, _ev: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.set_feature_date_range("", "", cx);
-                        }),
-                    )
+                remove_button("feature-filter-dates-clear", cx).on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.set_feature_date_range("", "", cx);
+                    }),
+                )
             }))
             .on_mouse_down(
                 gpui::MouseButton::Left,
@@ -574,13 +553,7 @@ impl MapViewer {
             .built_ins_changed();
 
         let link = |id: &'static str, label: gpui::SharedString| {
-            div()
-                .id(id)
-                .cursor_pointer()
-                .text_size(muted_text_size())
-                .text_color(cx.theme().link)
-                .hover(|d| d.underline())
-                .child(label)
+            osm_gpui::ui::style::link(id, label, cx).text_size(muted_text_size())
         };
         let hidden_total = self.hidden_feature_total();
         let footer = div()
@@ -591,11 +564,10 @@ impl MapViewer {
             .px_2()
             .pt_1()
             .children((hidden_total > 0).then(|| {
-                div()
-                    .flex_1()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .child(tr_count!("panel.features.hidden_count", hidden_total))
+                div().flex_1().child(hint(
+                    tr_count!("panel.features.hidden_count", hidden_total),
+                    cx,
+                ))
             }))
             .when(hidden_total == 0, |d| d.child(div().flex_1()))
             .children(set.any_hidden().then(|| {
