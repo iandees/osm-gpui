@@ -8006,6 +8006,52 @@ impl Render for MapViewer {
                                         .into_any_element()
                                 }
                             })
+                            .child({
+                                // Distance reference: metric over imperial,
+                                // sized from the ground scale at the view centre.
+                                let mpp = osm_gpui::scale_bar::ground_meters_per_pixel_at(
+                                    self.viewport.transform.pixels_per_meter_x,
+                                    self.viewport.center(),
+                                );
+                                let bars: Vec<_> = [
+                                    osm_gpui::scale_bar::metric_bar(mpp),
+                                    osm_gpui::scale_bar::imperial_bar(mpp),
+                                ]
+                                .into_iter()
+                                .flatten()
+                                .collect();
+                                let line = cx.theme().popover_foreground;
+                                div()
+                                    .absolute()
+                                    .bottom_1()
+                                    .left_1()
+                                    .px_1()
+                                    .bg(cx.theme().popover)
+                                    .rounded_sm()
+                                    .text_color(cx.theme().popover_foreground)
+                                    .text_size(px(10.0))
+                                    .opacity(0.8)
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .children(bars.into_iter().map(|bar| {
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_end()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .w(px(bar.width_px))
+                                                    .h(px(5.0))
+                                                    .border_b_1()
+                                                    .border_l_1()
+                                                    .border_r_1()
+                                                    .border_color(line),
+                                            )
+                                            .child(bar.label)
+                                    }))
+                            })
                             // Last, so it paints over every other map overlay.
                             .children(self.render_welcome(cx)),
                     ),
