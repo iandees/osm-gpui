@@ -903,6 +903,25 @@ pub(crate) fn uploaded_taint(
 
 use osm_gpui::upload_chunks::UploadStop;
 
+/// The numbers shown in the map's debug overlay.
+struct DebugStats {
+    zoom_level: f64,
+    center_lat: f64,
+    center_lon: f64,
+    osm_objects: usize,
+    total_tiles: usize,
+    cached_files: usize,
+    fps: f32,
+}
+
+/// How far an upload got: the number of changesets planned, how many the
+/// server accepted, and the id of the last accepted one (0 if none).
+struct UploadTally {
+    total: usize,
+    accepted: usize,
+    last_changeset: u64,
+}
+
 /// The state of one editor window. Fields touched everywhere (viewport, layers,
 /// selection, undo stack, mode) live here directly; the rest is grouped by
 /// concern, so a new field goes in the group that owns its concern:
@@ -6178,6 +6197,48 @@ impl MapViewer {
         tags: osm_gpui::changeset_tags::ChangesetTags,
         cx: &mut Context<Self>,
     ) {
+        let Some((layer_ids, diffs)) = self.upload_preflight(cx) else {
+            return;
+        };
+
+        let progress = TransferHandle::new(TransferKind::Upload, TransferPhase::OpeningChangeset);
+        self.status_message = None;
+        self.transfer = Some(progress.clone());
+        if let Some(dialog) = &self.dialogs.upload_dialog {
+            dialog.update(cx, |dialog, cx| dialog.begin_transfer(progress.clone(), cx));
+        }
+        self.poll_transfer(progress.clone(), cx);
+        cx.notify();
+
+        let base_url = settings_store::api_base_url();
+        let max_elements = osm_gpui::limits::Limits::for_server(&base_url).changeset_elements;
+        let driver = {
+            let refs: Vec<&osm_gpui::layers::diff::LayerDiff> = diffs.iter().collect();
+            match osm_gpui::upload_chunks::UploadDriver::plan(&refs, max_elements, &tags) {
+                Ok(driver) => driver,
+                Err(e) => {
+                    self.transfer = None;
+                    if let Some(dialog) = &self.dialogs.upload_dialog {
+                        let message = e.to_string();
+                        dialog.update(cx, |dialog, cx| dialog.fail(message.into(), cx));
+                    }
+                    self.set_status(e.to_string());
+                    cx.notify();
+                    return;
+                }
+            }
+        };
+        drop(diffs);
+        self.spawn_upload_task(driver, layer_ids, progress, source, comment, cx);
+    }
+
+    /// Checks that must pass before an upload starts. On success returns the
+    /// ids of the modified OSM layers and their diffs; otherwise reports why
+    /// (status bar and/or dialog) and returns `None`.
+    fn upload_preflight(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<(Vec<LayerId>, Vec<osm_gpui::layers::diff::LayerDiff>)> {
         // The script-only preview can never upload.
         if self
             .dialogs
@@ -6185,7 +6246,7 @@ impl MapViewer {
             .as_ref()
             .is_some_and(|d| d.read(cx).is_preview())
         {
-            return;
+            return None;
         }
         // A scripted run never uploads anywhere but the development server,
         // whatever key or click reached this point.
@@ -6198,7 +6259,7 @@ impl MapViewer {
             }
             self.set_status(refusal);
             cx.notify();
-            return;
+            return None;
         }
         // Layers are looked up by `LayerId`, not name (names aren't unique); the name is
         // captured only for the changeset XML.
@@ -6223,7 +6284,7 @@ impl MapViewer {
         if diffs.iter().all(|d| d.is_empty()) {
             self.set_status(tr!("status.nothing_to_upload"));
             cx.notify();
-            return;
+            return None;
         }
 
         // The same server object edited in two layers would be modified
@@ -6241,46 +6302,32 @@ impl MapViewer {
                 count = shared.len()
             ));
             cx.notify();
-            return;
+            return None;
         }
 
         if self.transfer.is_some() {
             self.set_status(tr!("transfer.busy"));
             cx.notify();
-            return;
+            return None;
         }
 
-        let progress = TransferHandle::new(TransferKind::Upload, TransferPhase::OpeningChangeset);
-        self.status_message = None;
-        self.transfer = Some(progress.clone());
-        if let Some(dialog) = &self.dialogs.upload_dialog {
-            dialog.update(cx, |dialog, cx| dialog.begin_transfer(progress.clone(), cx));
-        }
-        self.poll_transfer(progress.clone(), cx);
-        cx.notify();
+        let layer_ids: Vec<LayerId> = modified.iter().map(|(id, _)| *id).collect();
+        Some((layer_ids, diffs))
+    }
 
+    /// Drive the upload chunk loop on a detached foreground task and report
+    /// the outcome through `finish_upload`.
+    fn spawn_upload_task(
+        &mut self,
+        mut driver: osm_gpui::upload_chunks::UploadDriver,
+        layer_ids: Vec<LayerId>,
+        progress: TransferHandle,
+        source: String,
+        comment: String,
+        cx: &mut Context<Self>,
+    ) {
         let base_url = settings_store::api_base_url();
         let oauth_base = auth::oauth_base_for(&base_url);
-        let layer_ids: Vec<LayerId> = modified.iter().map(|(id, _)| *id).collect();
-        let max_elements = osm_gpui::limits::Limits::for_server(&base_url).changeset_elements;
-        let mut driver = {
-            let refs: Vec<&osm_gpui::layers::diff::LayerDiff> = diffs.iter().collect();
-            match osm_gpui::upload_chunks::UploadDriver::plan(&refs, max_elements, &tags) {
-                Ok(driver) => driver,
-                Err(e) => {
-                    self.transfer = None;
-                    if let Some(dialog) = &self.dialogs.upload_dialog {
-                        let message = e.to_string();
-                        dialog.update(cx, |dialog, cx| dialog.fail(message.into(), cx));
-                    }
-                    self.set_status(e.to_string());
-                    cx.notify();
-                    return;
-                }
-            }
-        };
-        drop(diffs);
-
         // The chunks go one at a time: each is sent on the background
         // executor, and when it is accepted the layers are updated HERE, on
         // the foreground, before the next chunk is handed out. So the driver's
@@ -6395,86 +6442,109 @@ impl MapViewer {
                 (driver.total(), driver.accepted(), driver.last_changeset());
 
             let _ = this.update(cx, |this, cx| {
-                this.transfer = None;
-                this.data_generation += 1;
-                match stop {
-                    None => {
-                        this.dialogs.upload_dialog = None;
-                        this.upload_comment_draft.clear();
-                        this.remote_changeset = None;
-                        this.last_uploaded_changeset = Some(last_changeset).filter(|&c| c > 0);
-                        if last_changeset > 0 {
-                            this.extensions_upload_finished(vec![last_changeset as i64], cx);
-                        }
-                        this.upload_source_draft = None;
-                        // Remember the source and comment for next time. Never
-                        // written to disk from a script run or a test.
-                        settings_store::remember_upload_text(
-                            &source,
-                            &comment,
-                            may_persist_settings(),
-                        );
-                        if accepted > 1 {
-                            this.set_status(tr_count!(
-                                "status.uploaded_many",
-                                accepted,
-                                changeset = last_changeset
-                            ));
-                        } else {
-                            this.set_status(tr!("status.uploaded", changeset = last_changeset));
-                        }
-                    }
-                    Some(why) => {
-                        // Every changeset accepted so far is already in the
-                        // layers (applied as it landed), so what is pending
-                        // is exactly what was not sent.
-                        if let Some(dialog) = this.dialogs.upload_dialog.clone() {
-                            if accepted > 0 {
-                                this.refresh_upload_dialog(&dialog, cx);
-                            }
-                            let partial = (total > 1).then_some((accepted, total));
-                            dialog.update(cx, |dialog, _| dialog.set_partial(partial));
-                        }
-                        match why {
-                            UploadStop::Refused(conflict) => {
-                                // Keep the dialog open: it names the object
-                                // and offers the ways forward.
-                                let message = conflict.describe();
-                                let view = this.conflict_view(conflict);
-                                if let Some(dialog) = &this.dialogs.upload_dialog {
-                                    dialog.update(cx, |dialog, cx| {
-                                        dialog.fail_with_conflict(view, cx)
-                                    });
-                                }
-                                this.set_status(message);
-                            }
-                            UploadStop::OutcomeUnknown(message) => {
-                                // The dialog says to check the server first
-                                // and does not offer a plain retry.
-                                if let Some(dialog) = &this.dialogs.upload_dialog {
-                                    dialog.update(cx, |dialog, cx| {
-                                        dialog.fail_outcome_unknown(message.clone().into(), cx)
-                                    });
-                                }
-                                this.set_status(message);
-                            }
-                            UploadStop::Failed(e) => {
-                                // Keep the dialog open on the error so it can
-                                // be read and the upload retried; the status
-                                // bar gets the message too.
-                                if let Some(dialog) = &this.dialogs.upload_dialog {
-                                    dialog
-                                        .update(cx, |dialog, cx| dialog.fail(e.clone().into(), cx));
-                                }
-                                this.set_status(e);
-                            }
-                        }
-                    }
-                }
-                cx.notify();
+                this.finish_upload(
+                    stop,
+                    UploadTally {
+                        total,
+                        accepted,
+                        last_changeset,
+                    },
+                    &source,
+                    &comment,
+                    cx,
+                );
             });
         })
         .detach();
+    }
+
+    /// Final step of `start_upload`, run on the foreground once the chunk loop
+    /// ends: on success, close the dialog and report the changeset; on a stop,
+    /// leave the dialog open on the conflict or error.
+    fn finish_upload(
+        &mut self,
+        stop: Option<UploadStop>,
+        tally: UploadTally,
+        source: &str,
+        comment: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let UploadTally {
+            total,
+            accepted,
+            last_changeset,
+        } = tally;
+        let this = self;
+        this.transfer = None;
+        this.data_generation += 1;
+        match stop {
+            None => {
+                this.dialogs.upload_dialog = None;
+                this.upload_comment_draft.clear();
+                this.remote_changeset = None;
+                this.last_uploaded_changeset = Some(last_changeset).filter(|&c| c > 0);
+                if last_changeset > 0 {
+                    this.extensions_upload_finished(vec![last_changeset as i64], cx);
+                }
+                this.upload_source_draft = None;
+                // Remember the source and comment for next time. Never
+                // written to disk from a script run or a test.
+                settings_store::remember_upload_text(source, comment, may_persist_settings());
+                if accepted > 1 {
+                    this.set_status(tr_count!(
+                        "status.uploaded_many",
+                        accepted,
+                        changeset = last_changeset
+                    ));
+                } else {
+                    this.set_status(tr!("status.uploaded", changeset = last_changeset));
+                }
+            }
+            Some(why) => {
+                // Every changeset accepted so far is already in the
+                // layers (applied as it landed), so what is pending
+                // is exactly what was not sent.
+                if let Some(dialog) = this.dialogs.upload_dialog.clone() {
+                    if accepted > 0 {
+                        this.refresh_upload_dialog(&dialog, cx);
+                    }
+                    let partial = (total > 1).then_some((accepted, total));
+                    dialog.update(cx, |dialog, _| dialog.set_partial(partial));
+                }
+                match why {
+                    UploadStop::Refused(conflict) => {
+                        // Keep the dialog open: it names the object
+                        // and offers the ways forward.
+                        let message = conflict.describe();
+                        let view = this.conflict_view(conflict);
+                        if let Some(dialog) = &this.dialogs.upload_dialog {
+                            dialog.update(cx, |dialog, cx| dialog.fail_with_conflict(view, cx));
+                        }
+                        this.set_status(message);
+                    }
+                    UploadStop::OutcomeUnknown(message) => {
+                        // The dialog says to check the server first
+                        // and does not offer a plain retry.
+                        if let Some(dialog) = &this.dialogs.upload_dialog {
+                            dialog.update(cx, |dialog, cx| {
+                                dialog.fail_outcome_unknown(message.clone().into(), cx)
+                            });
+                        }
+                        this.set_status(message);
+                    }
+                    UploadStop::Failed(e) => {
+                        // Keep the dialog open on the error so it can
+                        // be read and the upload retried; the status
+                        // bar gets the message too.
+                        if let Some(dialog) = &this.dialogs.upload_dialog {
+                            dialog.update(cx, |dialog, cx| dialog.fail(e.clone().into(), cx));
+                        }
+                        this.set_status(e);
+                    }
+                }
+            }
+        }
+        cx.notify();
     }
 
     /// Close the upload dialog without uploading, remembering what was typed
@@ -7547,6 +7617,18 @@ impl Render for MapViewer {
         // Times building the element tree (not layout or paint).
         let _render_scope =
             osm_gpui::frame_stats::Scoped::new("view.render", osm_gpui::frame_stats::start());
+        self.run_frame_syncs(window, cx);
+        self.size_viewport_and_housekeep(window, cx);
+        self.build_map_view(window, cx)
+    }
+}
+
+impl MapViewer {
+    /// Per-frame work that runs before the element tree is built: consume
+    /// any pending script command, sync menus, open dialogs that need a
+    /// render pass, advance the extension/overlay/notes frames, and finally
+    /// signal the script bus that this frame's effects are visible.
+    fn run_frame_syncs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Consume any pending script command first.
         self.process_script_command(window, cx);
         self.sync_upload_menu(cx);
@@ -7587,7 +7669,12 @@ impl Render for MapViewer {
         if let Some(bus) = SCRIPT_BUS.get() {
             bus.signal_done_and_frame();
         }
+    }
 
+    /// Size the viewport to the map area, run the per-frame auto-fetch and
+    /// settings syncs, expire stale transient state, and make sure something
+    /// has keyboard focus.
+    fn size_viewport_and_housekeep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Size the viewport to the map area: the window's content area (not
         // `window.bounds()`, which includes the title bar) minus the side
         // panels and the status bar.
@@ -7624,511 +7711,135 @@ impl Render for MapViewer {
         }
 
         self.sync_selection_to_layers();
+    }
 
-        let LatLon {
-            lat: center_lat,
-            lon: center_lon,
-        } = self.viewport.center();
-        let zoom_level = self.viewport.zoom_level();
-        let (total_tiles, cached_files, osm_objects) = self.get_layer_stats();
-        let fps = self.tick_fps();
-        let status_bar = self.render_status_bar(cx);
-
-        // The stylesheet can set the map's background colour and hide the
-        // imagery (`canvas { fill-color: ..; show-imagery: no; }`).
-        let canvas_style = osm_gpui::style::custom::active_stylesheet().canvas_style();
-        let (map_layers, top_run) = self.render_map_layers(canvas_style.show_imagery, window, cx);
-        // A photo or picture shown above the map (see `image_viewer`).
-        let viewer_pane = self
-            .render_image_viewer(window, cx)
-            .or_else(|| self.render_extension_canvas(window, cx));
-        let main_row = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_row()
-            .child(self.render_mode_panel(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .children(viewer_pane)
-                    .child(
-                        // Map area
-                        div()
-                            .id("map-area")
-                            .flex_1()
-                            .min_h_0()
-                            .relative()
-                            .track_focus(&self.focus_handle)
-                            .cursor(match &self.offset_adjust {
-                                // Imagery is dragged with the left button: a hand.
-                                Some(adjust)
-                                    if !self.viewport.is_dragging && !self.pointer.space_held =>
-                                {
-                                    if adjust.dragging() {
-                                        gpui::CursorStyle::ClosedHand
-                                    } else {
-                                        gpui::CursorStyle::OpenHand
-                                    }
-                                }
-                                _ => modes::pointer::map_cursor(
-                                    // A New Note waiting for its click: a crosshair.
-                                    if self.notes_armed() {
-                                        EditMode::Add
-                                    } else {
-                                        self.mode()
-                                    },
-                                    self.viewport.is_dragging,
-                                    self.pointer.space_held,
-                                    self.pointer.hovered.is_some(),
-                                ),
-                            })
-                            // When the pointer leaves the map, drop everything that
-                            // tracks it: the hover highlight, the status bar's cursor
-                            // coordinates, and the drawing modes' rubber bands.
-                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                                if !*hovered {
-                                    this.pointer.hovered = None;
-                                    this.clear_vertex_preview();
-                                    this.pointer.snap_preview = None;
-                                    this.pointer.last_mouse_pos = None;
-                                    cx.notify();
-                                }
-                            }))
-                            // The right and middle buttons pan the map. A right press
-                            // released without moving is a click instead: it opens
-                            // the selection-actions context menu.
-                            .map(|mut area| {
-                                for button in [gpui::MouseButton::Right, gpui::MouseButton::Middle]
-                                {
-                                    let is_right = button == gpui::MouseButton::Right;
-                                    area = area
-                                        .on_mouse_down(
-                                            button,
-                                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                                if is_right {
-                                                    this.pointer.right_press = Some(ev.position);
-                                                }
-                                                let position = this.window_to_map(ev.position);
-                                                this.start_pan_drag(position, cx);
-                                            }),
-                                        )
-                                        .on_mouse_up(
-                                            button,
-                                            cx.listener(
-                                                move |this, ev: &MouseUpEvent, window, cx| {
-                                                    this.end_pan_drag(cx);
-                                                    if is_right {
-                                                        this.finish_right_press(
-                                                            ev.position,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    }
-                                                },
-                                            ),
-                                        )
-                                        .on_mouse_up_out(
-                                            button,
-                                            cx.listener(move |this, _ev: &MouseUpEvent, _, cx| {
-                                                if is_right {
-                                                    this.pointer.right_press = None;
-                                                }
-                                                this.end_pan_drag(cx);
-                                            }),
-                                        );
-                                }
-                                area
-                            })
-                            // Left button: selection, box-select, or move-drag if the
-                            // press lands on an already-selected feature — or a pan,
-                            // while Space is held.
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                                    this.on_left_press(ev, window, cx);
-                                }),
-                            )
-                            .on_mouse_up_out(
-                                gpui::MouseButton::Left,
-                                cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
-                                    if this.viewport.is_dragging {
-                                        this.end_pan_drag(cx);
-                                    }
-                                }),
-                            )
-                            .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
-                                if ev.keystroke.key == "space" && this.pointer.space_held {
-                                    this.pointer.space_held = false;
-                                    cx.notify();
-                                }
-                                if this.transform_key_released(&ev.keystroke.key) {
-                                    cx.notify();
-                                }
-                            }))
-                            .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
-                                this.handle_pinch(ev, cx);
-                            }))
-                            .on_key_down(cx.listener(
-                                |this, ev: &gpui::KeyDownEvent, window, cx| {
-                                    this.on_map_key_down(ev, window, cx);
-                                },
-                            ))
-                            .on_mouse_up(
-                                gpui::MouseButton::Left,
-                                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
-                                    this.on_left_release(ev, cx);
-                                }),
-                            )
-                            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                                this.handle_mouse_move(ev, cx);
-                            }))
-                            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
-                                this.handle_scroll(ev, cx);
-                            }))
-                            .child(
-                                div()
-                                    .size_full()
-                                    .relative()
-                                    .overflow_hidden()
-                                    .when_some(canvas_style.background, |d, color| d.bg(rgb(color)))
-                                    // The layer stack below its topmost canvas run, in
-                                    // drawing order (see `render_map_layers`).
-                                    .children(map_layers)
-                                    // The topmost run of canvas layers, then the
-                                    // overlays above every layer.
-                                    .child(
-                                        canvas(|_, _, _| {}, {
-                                            let viewport_clone = self.viewport.clone();
-                                            // The paint closure runs after `render` returns,
-                                            // so it can't borrow `self`; it holds an
-                                            // `Entity<Self>` and reads through it at paint time.
-                                            let entity = cx.entity();
-                                            let selected = self.selected.clone();
-                                            // An already-selected feature keeps its
-                                            // selection highlight under the cursor.
-                                            let hovered = self
-                                                .pointer
-                                                .hovered
-                                                .filter(|h| !self.selected.contains(h));
-                                            let fs_frame = osm_gpui::frame_stats::start();
-                                            move |bounds, _, window, cx| {
-                                                let fs_paint = osm_gpui::frame_stats::start();
-                                                let _paint_scope =
-                                                    osm_gpui::frame_stats::Scoped::new(
-                                                        "canvas.paint",
-                                                        fs_paint,
-                                                    );
-                                                let _frame_scope =
-                                                    osm_gpui::frame_stats::Scoped::new(
-                                                        "frame.render_start_to_canvas_end",
-                                                        fs_frame,
-                                                    );
-                                                osm_gpui::frame_stats::interval("frame.interval");
-                                                let this = entity.read(cx);
-                                                this.paint_layer_run(
-                                                    &top_run,
-                                                    &viewport_clone,
-                                                    bounds,
-                                                    window,
-                                                );
-                                                // A selection of tens of thousands (Edit >
-                                                // Find) highlights only its first
-                                                // `MAX_SELECTION_HIGHLIGHTS`; features off
-                                                // screen cost almost nothing.
-                                                for sel in
-                                                    selected.iter().take(MAX_SELECTION_HIGHLIGHTS)
-                                                {
-                                                    this.layer_manager.render_highlight(
-                                                        sel,
-                                                        HighlightKind::Selected,
-                                                        &viewport_clone,
-                                                        bounds,
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-
-                                                // Hover goes after the selection so a hovered
-                                                // vertex of a selected way shows above the way.
-                                                if let Some(hovered) = &hovered {
-                                                    this.layer_manager.render_highlight(
-                                                        hovered,
-                                                        HighlightKind::Hovered,
-                                                        &viewport_clone,
-                                                        bounds,
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-
-                                                // The top run's labels; lower runs
-                                                // paint theirs on their own canvas.
-                                                this.layer_manager.render_run_labels(
-                                                    &top_run.layers,
-                                                    &viewport_clone,
-                                                    bounds,
-                                                    &selected,
-                                                    hovered.as_ref(),
-                                                    osm_gpui::settings_store::snapshot()
-                                                        .label_visibility(),
-                                                    window,
-                                                    cx,
-                                                );
-
-                                                this.paint_mode_preview(
-                                                    &modes::PreviewFrame {
-                                                        viewport: &viewport_clone,
-                                                        bounds,
-                                                        cx,
-                                                    },
-                                                    window,
-                                                );
-                                            }
-                                        })
-                                        .absolute()
-                                        .size_full(),
-                                    ),
-                            )
-                            .child({
-                                // Debug info overlay (toggleable via View menu)
-                                if self.show_debug_overlay {
-                                    div()
-                                        .absolute()
-                                        .top_4()
-                                        .left_4()
-                                        .p_3()
-                                        .bg(cx.theme().popover)
-                                        .border_1()
-                                        .border_color(cx.theme().border)
-                                        .rounded_lg()
-                                        .text_color(cx.theme().popover_foreground)
-                                        .opacity(0.9)
-                                        .min_w_64()
-                                        .child(format!("Zoom: {:.1}", zoom_level))
-                                        .child(format!(
-                                            "Center: {:.4}, {:.4}",
-                                            center_lat, center_lon
-                                        ))
-                                        .child(format!("Objects: {}", osm_objects))
-                                        .child(format!("Tiles: {} visible", total_tiles))
-                                        .child(format!("Cache: {} files", cached_files))
-                                        .child(format!("FPS: {:.0}", fps))
-                                        .into_any_element()
-                                } else {
-                                    div().into_any_element()
-                                }
-                            })
-                            .child({
-                                if let Some((start, current)) =
-                                    self.pointer.interaction.box_select_rect()
-                                {
-                                    let rect = normalize_rect(from_pt(start), from_pt(current));
-                                    div()
-                                        .absolute()
-                                        .left(rect.origin.x)
-                                        .top(rect.origin.y)
-                                        .w(rect.size.width)
-                                        .h(rect.size.height)
-                                        // The same theme color as the selection
-                                        // highlight it will become.
-                                        .bg(cx.theme().selection)
-                                        .border_1()
-                                        .border_color(cx.theme().selection)
-                                        .opacity(0.35)
-                                        .into_any_element()
-                                } else {
-                                    div().into_any_element()
-                                }
-                            })
-                            .children(self.object_history.view.clone())
-                            .children(self.render_imagery_offset_panel(window, cx))
-                            .children(self.render_photo_adjust_handles(cx))
-                            .children(self.render_photo_adjust_panel(cx))
-                            .children(self.render_gps_traces_legend(cx))
-                            .children(self.render_overlay_legend(cx))
-                            .children(self.render_overlay_popup(cx))
-                            .children(self.render_lane_end_markers())
-                            .child({
-                                // Legally-required attribution for every visible
-                                // layer that has one, deduplicated. Linked
-                                // entries open in the system browser.
-                                let raw_credits =
-                                    self.layer_manager.layers().iter().filter_map(|layer| {
-                                        if !layer.is_visible() {
-                                            return None;
-                                        }
-                                        layer
-                                            .as_imagery()?
-                                            .attribution()
-                                            .map(|a| (a.text.clone(), a.url.clone()))
-                                    });
-                                let credits = interaction::dedupe_attributions(raw_credits);
-                                if credits.is_empty() {
-                                    div().into_any_element()
-                                } else {
-                                    let n = credits.len();
-                                    let link_hover = cx.theme().link_hover;
-                                    // Small and in the corner, so it covers as
-                                    // little of the map as it can.
-                                    div()
-                                        .absolute()
-                                        .bottom_0()
-                                        .right_0()
-                                        .px_1()
-                                        .bg(cx.theme().popover)
-                                        .rounded_tl_sm()
-                                        .text_color(cx.theme().popover_foreground)
-                                        .text_size(px(10.0))
-                                        .opacity(0.75)
-                                        .flex()
-                                        .flex_row()
-                                        .children(credits.into_iter().enumerate().map(
-                                            |(i, (text, url))| {
-                                                let separator = if i + 1 < n { " | " } else { "" };
-                                                let label = format!("{text}{separator}");
-                                                if let Some(url) = url {
-                                                    div()
-                                                        .id(("attribution-link", i))
-                                                        .cursor_pointer()
-                                                        .hover(move |this| {
-                                                            this.text_color(link_hover)
-                                                        })
-                                                        .on_mouse_down(
-                                                            gpui::MouseButton::Left,
-                                                            move |_ev: &MouseDownEvent, _, _| {
-                                                                let _ = open::that(&url);
-                                                            },
-                                                        )
-                                                        .child(label)
-                                                        .into_any_element()
-                                                } else {
-                                                    div().child(label).into_any_element()
-                                                }
-                                            },
-                                        ))
-                                        .into_any_element()
-                                }
-                            })
-                            .child({
-                                // Distance reference: metric over imperial,
-                                // sized from the ground scale at the view centre.
-                                let mpp = osm_gpui::scale_bar::ground_meters_per_pixel_at(
-                                    self.viewport.transform.pixels_per_meter_x,
-                                    self.viewport.center(),
-                                );
-                                let bars: Vec<_> = [
-                                    osm_gpui::scale_bar::metric_bar(mpp),
-                                    osm_gpui::scale_bar::imperial_bar(mpp),
-                                ]
-                                .into_iter()
-                                .flatten()
-                                .collect();
-                                let line = cx.theme().popover_foreground;
-                                div()
-                                    .absolute()
-                                    .bottom_1()
-                                    .left_1()
-                                    .px_1()
-                                    .bg(cx.theme().popover)
-                                    .rounded_sm()
-                                    .text_color(cx.theme().popover_foreground)
-                                    .text_size(px(10.0))
-                                    .opacity(0.8)
-                                    .flex()
-                                    .flex_col()
-                                    .gap_0p5()
-                                    .children(bars.into_iter().map(|bar| {
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_end()
-                                            .gap_1()
-                                            .child(
-                                                div()
-                                                    .w(px(bar.width_px))
-                                                    .h(px(5.0))
-                                                    .border_b_1()
-                                                    .border_l_1()
-                                                    .border_r_1()
-                                                    .border_color(line),
-                                            )
-                                            .child(bar.label)
-                                    }))
-                            })
-                            // Last, so it paints over every other map overlay.
-                            .children(self.render_welcome(cx)),
-                    ),
-            )
-            .child(
-                // Right panel with layer controls
-                self.render_side_panel(window, cx),
-            );
-
-        div()
-            .size_full()
-            .key_context(MAP_VIEWER_KEY_CONTEXT)
-            .bg(cx.theme().background)
-            .text_size(osm_gpui::ui::style::current_text_scale().body)
-            .flex()
-            .flex_col()
-            // Seen in the capture phase, before the open menu dismisses
-            // itself on this same press.
-            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, _| {
-                this.pointer.menu_swallow_press =
-                    ev.button == gpui::MouseButton::Left && menu::in_window_menu_open(window);
-            }))
-            // Windows/Linux (or macOS with OSM_GPUI_IN_WINDOW_MENU=1): the
-            // menu bar is a row inside the window, above everything else.
-            .children(menu::in_window_menu_bar(cx).map(|bar| {
-                div()
-                    .h(px(menu::IN_WINDOW_MENU_BAR_HEIGHT))
-                    .w_full()
-                    .flex_none()
-                    .px_1()
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().background)
-                    .child(bar)
-            }))
-            .child(main_row)
-            .child(status_bar)
-            // Files dragged in from Finder open as if picked with File >
-            // Open: `.gpx` and `.geojson` as reference layers, the rest as
-            // OSM data.
-            .on_drop(cx.listener(|_, paths: &gpui::ExternalPaths, _, cx| {
-                for path in paths.paths().iter().filter(|p| !p.is_dir()) {
-                    menu::open_osm_path(path.clone(), cx);
+    /// The map area's cursor and mouse, key, pinch and scroll handlers.
+    fn attach_map_area_input(
+        &self,
+        area: gpui::Stateful<gpui::Div>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        area.cursor(match &self.offset_adjust {
+            // Imagery is dragged with the left button: a hand.
+            Some(adjust) if !self.viewport.is_dragging && !self.pointer.space_held => {
+                if adjust.dragging() {
+                    gpui::CursorStyle::ClosedHand
+                } else {
+                    gpui::CursorStyle::OpenHand
                 }
-            }))
-            // A side panel resize drag is tracked here, on the window-sized
-            // root, so it keeps following the pointer over the map and the
-            // panel alike.
-            .when(self.side_panel_resize.is_some(), |root| {
-                root.cursor_col_resize()
-                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                        this.drag_side_panel_resize(ev, cx);
-                    }))
-                    .on_mouse_up(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
-                            this.finish_side_panel_resize(cx);
+            }
+            _ => modes::pointer::map_cursor(
+                // A New Note waiting for its click: a crosshair.
+                if self.notes_armed() {
+                    EditMode::Add
+                } else {
+                    self.mode()
+                },
+                self.viewport.is_dragging,
+                self.pointer.space_held,
+                self.pointer.hovered.is_some(),
+            ),
+        })
+        // When the pointer leaves the map, drop everything that
+        // tracks it: the hover highlight, the status bar's cursor
+        // coordinates, and the drawing modes' rubber bands.
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if !*hovered {
+                this.pointer.hovered = None;
+                this.clear_vertex_preview();
+                this.pointer.snap_preview = None;
+                this.pointer.last_mouse_pos = None;
+                cx.notify();
+            }
+        }))
+        // The right and middle buttons pan the map. A right press
+        // released without moving is a click instead: it opens
+        // the selection-actions context menu.
+        .map(|mut area| {
+            for button in [gpui::MouseButton::Right, gpui::MouseButton::Middle] {
+                let is_right = button == gpui::MouseButton::Right;
+                area = area
+                    .on_mouse_down(
+                        button,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            if is_right {
+                                this.pointer.right_press = Some(ev.position);
+                            }
+                            let position = this.window_to_map(ev.position);
+                            this.start_pan_drag(position, cx);
                         }),
                     )
-            })
-            // Alt / Ctrl switch snapping off: update the highlight when one
-            // is pressed or released, without a mouse move.
-            .on_modifiers_changed(
-                cx.listener(|this, ev: &gpui::ModifiersChangedEvent, _, cx| {
-                    this.handle_modifiers_changed(ev.modifiers, cx);
-                }),
-            )
-            .on_action(cx.listener(Self::on_export_osm_file))
+                    .on_mouse_up(
+                        button,
+                        cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
+                            this.end_pan_drag(cx);
+                            if is_right {
+                                this.finish_right_press(ev.position, window, cx);
+                            }
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        button,
+                        cx.listener(move |this, _ev: &MouseUpEvent, _, cx| {
+                            if is_right {
+                                this.pointer.right_press = None;
+                            }
+                            this.end_pan_drag(cx);
+                        }),
+                    );
+            }
+            area
+        })
+        // Left button: selection, box-select, or move-drag if the
+        // press lands on an already-selected feature — or a pan,
+        // while Space is held.
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                this.on_left_press(ev, window, cx);
+            }),
+        )
+        .on_mouse_up_out(
+            gpui::MouseButton::Left,
+            cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
+                if this.viewport.is_dragging {
+                    this.end_pan_drag(cx);
+                }
+            }),
+        )
+        .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
+            if ev.keystroke.key == "space" && this.pointer.space_held {
+                this.pointer.space_held = false;
+                cx.notify();
+            }
+            if this.transform_key_released(&ev.keystroke.key) {
+                cx.notify();
+            }
+        }))
+        .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
+            this.handle_pinch(ev, cx);
+        }))
+        .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+            this.on_map_key_down(ev, window, cx);
+        }))
+        .on_mouse_up(
+            gpui::MouseButton::Left,
+            cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                this.on_left_release(ev, cx);
+            }),
+        )
+        .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+            this.handle_mouse_move(ev, cx);
+        }))
+        .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
+            this.handle_scroll(ev, cx);
+        }))
+    }
+
+    /// Register the window-level action handlers (menu and shortcut actions)
+    /// on the root element.
+    fn attach_view_actions(root: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        root.on_action(cx.listener(Self::on_export_osm_file))
             .on_action(cx.listener(Self::on_select_all))
             .on_action(cx.listener(Self::on_deselect_all))
             .on_action(cx.listener(Self::on_find))
@@ -8211,6 +7922,406 @@ impl Render for MapViewer {
             .on_action(cx.listener(Self::on_open_pmtiles_dialog))
             .on_action(cx.listener(Self::on_show_about))
             .on_action(cx.listener(Self::on_check_for_updates))
+    }
+
+    /// The map's canvas: the layer stack below the topmost canvas run, then a
+    /// paint-time canvas for that run, the selection and hover highlights,
+    /// labels and the active mode's preview.
+    fn render_map_canvas(
+        &self,
+        background: Option<u32>,
+        map_layers: Vec<gpui::AnyElement>,
+        top_run: osm_gpui::layers::CanvasRun,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .when_some(background, |d, color| d.bg(rgb(color)))
+            // The layer stack below its topmost canvas run, in
+            // drawing order (see `render_map_layers`).
+            .children(map_layers)
+            // The topmost run of canvas layers, then the
+            // overlays above every layer.
+            .child(
+                canvas(|_, _, _| {}, {
+                    let viewport_clone = self.viewport.clone();
+                    // The paint closure runs after `render` returns,
+                    // so it can't borrow `self`; it holds an
+                    // `Entity<Self>` and reads through it at paint time.
+                    let entity = cx.entity();
+                    let selected = self.selected.clone();
+                    // An already-selected feature keeps its
+                    // selection highlight under the cursor.
+                    let hovered = self.pointer.hovered.filter(|h| !self.selected.contains(h));
+                    let fs_frame = osm_gpui::frame_stats::start();
+                    move |bounds, _, window, cx| {
+                        let fs_paint = osm_gpui::frame_stats::start();
+                        let _paint_scope =
+                            osm_gpui::frame_stats::Scoped::new("canvas.paint", fs_paint);
+                        let _frame_scope = osm_gpui::frame_stats::Scoped::new(
+                            "frame.render_start_to_canvas_end",
+                            fs_frame,
+                        );
+                        osm_gpui::frame_stats::interval("frame.interval");
+                        let this = entity.read(cx);
+                        this.paint_layer_run(&top_run, &viewport_clone, bounds, window);
+                        // A selection of tens of thousands (Edit >
+                        // Find) highlights only its first
+                        // `MAX_SELECTION_HIGHLIGHTS`; features off
+                        // screen cost almost nothing.
+                        for sel in selected.iter().take(MAX_SELECTION_HIGHLIGHTS) {
+                            this.layer_manager.render_highlight(
+                                sel,
+                                HighlightKind::Selected,
+                                &viewport_clone,
+                                bounds,
+                                window,
+                                cx,
+                            );
+                        }
+
+                        // Hover goes after the selection so a hovered
+                        // vertex of a selected way shows above the way.
+                        if let Some(hovered) = &hovered {
+                            this.layer_manager.render_highlight(
+                                hovered,
+                                HighlightKind::Hovered,
+                                &viewport_clone,
+                                bounds,
+                                window,
+                                cx,
+                            );
+                        }
+
+                        // The top run's labels; lower runs
+                        // paint theirs on their own canvas.
+                        this.layer_manager.render_run_labels(
+                            &top_run.layers,
+                            &viewport_clone,
+                            bounds,
+                            &selected,
+                            hovered.as_ref(),
+                            osm_gpui::settings_store::snapshot().label_visibility(),
+                            window,
+                            cx,
+                        );
+
+                        this.paint_mode_preview(
+                            &modes::PreviewFrame {
+                                viewport: &viewport_clone,
+                                bounds,
+                                cx,
+                            },
+                            window,
+                        );
+                    }
+                })
+                .absolute()
+                .size_full(),
+            )
+    }
+
+    /// Debug info overlay (toggleable via View menu); an empty element when
+    /// hidden.
+    fn render_debug_overlay(&self, stats: DebugStats, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.show_debug_overlay {
+            div()
+                .absolute()
+                .top_4()
+                .left_4()
+                .p_3()
+                .bg(cx.theme().popover)
+                .border_1()
+                .border_color(cx.theme().border)
+                .rounded_lg()
+                .text_color(cx.theme().popover_foreground)
+                .opacity(0.9)
+                .min_w_64()
+                .child(format!("Zoom: {:.1}", stats.zoom_level))
+                .child(format!(
+                    "Center: {:.4}, {:.4}",
+                    stats.center_lat, stats.center_lon
+                ))
+                .child(format!("Objects: {}", stats.osm_objects))
+                .child(format!("Tiles: {} visible", stats.total_tiles))
+                .child(format!("Cache: {} files", stats.cached_files))
+                .child(format!("FPS: {:.0}", stats.fps))
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        }
+    }
+
+    /// The rubber-band rectangle of an in-progress box select; an empty
+    /// element when none is active.
+    fn render_box_select_rect(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if let Some((start, current)) = self.pointer.interaction.box_select_rect() {
+            let rect = normalize_rect(from_pt(start), from_pt(current));
+            div()
+                .absolute()
+                .left(rect.origin.x)
+                .top(rect.origin.y)
+                .w(rect.size.width)
+                .h(rect.size.height)
+                // The same theme color as the selection
+                // highlight it will become.
+                .bg(cx.theme().selection)
+                .border_1()
+                .border_color(cx.theme().selection)
+                .opacity(0.35)
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        }
+    }
+
+    /// Legally-required attribution for every visible layer that has one,
+    /// deduplicated. Linked entries open in the system browser.
+    fn render_attribution(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let raw_credits = self.layer_manager.layers().iter().filter_map(|layer| {
+            if !layer.is_visible() {
+                return None;
+            }
+            layer
+                .as_imagery()?
+                .attribution()
+                .map(|a| (a.text.clone(), a.url.clone()))
+        });
+        let credits = interaction::dedupe_attributions(raw_credits);
+        if credits.is_empty() {
+            div().into_any_element()
+        } else {
+            let n = credits.len();
+            let link_hover = cx.theme().link_hover;
+            // Small and in the corner, so it covers as
+            // little of the map as it can.
+            div()
+                .absolute()
+                .bottom_0()
+                .right_0()
+                .px_1()
+                .bg(cx.theme().popover)
+                .rounded_tl_sm()
+                .text_color(cx.theme().popover_foreground)
+                .text_size(px(10.0))
+                .opacity(0.75)
+                .flex()
+                .flex_row()
+                .children(credits.into_iter().enumerate().map(|(i, (text, url))| {
+                    let separator = if i + 1 < n { " | " } else { "" };
+                    let label = format!("{text}{separator}");
+                    if let Some(url) = url {
+                        div()
+                            .id(("attribution-link", i))
+                            .cursor_pointer()
+                            .hover(move |this| this.text_color(link_hover))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                move |_ev: &MouseDownEvent, _, _| {
+                                    let _ = open::that(&url);
+                                },
+                            )
+                            .child(label)
+                            .into_any_element()
+                    } else {
+                        div().child(label).into_any_element()
+                    }
+                }))
+                .into_any_element()
+        }
+    }
+
+    /// Distance reference: metric over imperial, sized from the ground scale
+    /// at the view centre.
+    fn render_scale_bar(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let mpp = osm_gpui::scale_bar::ground_meters_per_pixel_at(
+            self.viewport.transform.pixels_per_meter_x,
+            self.viewport.center(),
+        );
+        let bars: Vec<_> = [
+            osm_gpui::scale_bar::metric_bar(mpp),
+            osm_gpui::scale_bar::imperial_bar(mpp),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let line = cx.theme().popover_foreground;
+        div()
+            .absolute()
+            .bottom_1()
+            .left_1()
+            .px_1()
+            .bg(cx.theme().popover)
+            .rounded_sm()
+            .text_color(cx.theme().popover_foreground)
+            .text_size(px(10.0))
+            .opacity(0.8)
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .children(bars.into_iter().map(|bar| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_end()
+                    .gap_1()
+                    .child(
+                        div()
+                            .w(px(bar.width_px))
+                            .h(px(5.0))
+                            .border_b_1()
+                            .border_l_1()
+                            .border_r_1()
+                            .border_color(line),
+                    )
+                    .child(bar.label)
+            }))
+    }
+
+    /// Build the element tree for the whole window: the map area with its
+    /// overlays, the mode and side panels, the status bar and the action
+    /// handlers.
+    fn build_map_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let LatLon {
+            lat: center_lat,
+            lon: center_lon,
+        } = self.viewport.center();
+        let zoom_level = self.viewport.zoom_level();
+        let (total_tiles, cached_files, osm_objects) = self.get_layer_stats();
+        let fps = self.tick_fps();
+        let status_bar = self.render_status_bar(cx);
+
+        // The stylesheet can set the map's background colour and hide the
+        // imagery (`canvas { fill-color: ..; show-imagery: no; }`).
+        let canvas_style = osm_gpui::style::custom::active_stylesheet().canvas_style();
+        let (map_layers, top_run) = self.render_map_layers(canvas_style.show_imagery, window, cx);
+        // A photo or picture shown above the map (see `image_viewer`).
+        let viewer_pane = self
+            .render_image_viewer(window, cx)
+            .or_else(|| self.render_extension_canvas(window, cx));
+        let main_row = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_row()
+            .child(self.render_mode_panel(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .children(viewer_pane)
+                    .child(
+                        // Map area
+                        div()
+                            .id("map-area")
+                            .flex_1()
+                            .min_h_0()
+                            .relative()
+                            .track_focus(&self.focus_handle)
+                            .map(|area| self.attach_map_area_input(area, cx))
+                            .child(self.render_map_canvas(
+                                canvas_style.background,
+                                map_layers,
+                                top_run,
+                                cx,
+                            ))
+                            .child(self.render_debug_overlay(
+                                DebugStats {
+                                    zoom_level,
+                                    center_lat,
+                                    center_lon,
+                                    osm_objects,
+                                    total_tiles,
+                                    cached_files,
+                                    fps,
+                                },
+                                cx,
+                            ))
+                            .child(self.render_box_select_rect(cx))
+                            .children(self.object_history.view.clone())
+                            .children(self.render_imagery_offset_panel(window, cx))
+                            .children(self.render_photo_adjust_handles(cx))
+                            .children(self.render_photo_adjust_panel(cx))
+                            .children(self.render_gps_traces_legend(cx))
+                            .children(self.render_overlay_legend(cx))
+                            .children(self.render_overlay_popup(cx))
+                            .children(self.render_lane_end_markers())
+                            .child(self.render_attribution(cx))
+                            .child(self.render_scale_bar(cx))
+                            // Last, so it paints over every other map overlay.
+                            .children(self.render_welcome(cx)),
+                    ),
+            )
+            .child(
+                // Right panel with layer controls
+                self.render_side_panel(window, cx),
+            );
+
+        div()
+            .size_full()
+            .key_context(MAP_VIEWER_KEY_CONTEXT)
+            .bg(cx.theme().background)
+            .text_size(osm_gpui::ui::style::current_text_scale().body)
+            .flex()
+            .flex_col()
+            // Seen in the capture phase, before the open menu dismisses
+            // itself on this same press.
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, _| {
+                this.pointer.menu_swallow_press =
+                    ev.button == gpui::MouseButton::Left && menu::in_window_menu_open(window);
+            }))
+            // Windows/Linux (or macOS with OSM_GPUI_IN_WINDOW_MENU=1): the
+            // menu bar is a row inside the window, above everything else.
+            .children(menu::in_window_menu_bar(cx).map(|bar| {
+                div()
+                    .h(px(menu::IN_WINDOW_MENU_BAR_HEIGHT))
+                    .w_full()
+                    .flex_none()
+                    .px_1()
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .child(bar)
+            }))
+            .child(main_row)
+            .child(status_bar)
+            // Files dragged in from Finder open as if picked with File >
+            // Open: `.gpx` and `.geojson` as reference layers, the rest as
+            // OSM data.
+            .on_drop(cx.listener(|_, paths: &gpui::ExternalPaths, _, cx| {
+                for path in paths.paths().iter().filter(|p| !p.is_dir()) {
+                    menu::open_osm_path(path.clone(), cx);
+                }
+            }))
+            // A side panel resize drag is tracked here, on the window-sized
+            // root, so it keeps following the pointer over the map and the
+            // panel alike.
+            .when(self.side_panel_resize.is_some(), |root| {
+                root.cursor_col_resize()
+                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        this.drag_side_panel_resize(ev, cx);
+                    }))
+                    .on_mouse_up(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
+                            this.finish_side_panel_resize(cx);
+                        }),
+                    )
+            })
+            // Alt / Ctrl switch snapping off: update the highlight when one
+            // is pressed or released, without a mouse move.
+            .on_modifiers_changed(
+                cx.listener(|this, ev: &gpui::ModifiersChangedEvent, _, cx| {
+                    this.handle_modifiers_changed(ev.modifiers, cx);
+                }),
+            )
+            .map(|root| Self::attach_view_actions(root, cx))
             .children(self.open_modals(cx).into_iter().map(|m| m.view))
             .children(self.render_context_menu(window, cx))
     }
@@ -8227,6 +8338,119 @@ fn main() {
     let (win_w, win_h) = args.window_size.unwrap_or((1200, 800));
     let cli_language = args.language.clone();
     let cli_theme = args.theme;
+    let autosave_root = init_run_policy_and_http(&args);
+
+    // Initialize the global idle tracker before the app starts so TileCache
+    // picks up the same Arc.
+    let idle = IdleTracker::new();
+    GLOBAL_IDLE.set(idle.clone()).ok();
+
+    let bus = ScriptBus::new();
+    SCRIPT_BUS.set(bus.clone()).ok();
+    KEYSTROKE_QUEUE.set(Arc::new(Mutex::new(Vec::new()))).ok();
+
+    IMAGERY_INDEX.set(Arc::new(Mutex::new(Vec::new()))).unwrap();
+
+    if let Some(script_path) = args.script {
+        spawn_script_thread(script_path, args.keep_open, args.script_delay, &idle, &bus);
+    }
+
+    // Files to open: command-line paths now, and on macOS whatever Finder
+    // hands over later (or at launch, before the window exists). They all
+    // wait in `open_queue` until the window is up; `open_wake` tells the
+    // foreground task that something new arrived.
+    let open_queue = Arc::new(Mutex::new(osm_gpui::open_files::OpenQueue::default()));
+    let (open_wake_tx, open_wake_rx) = futures::channel::mpsc::unbounded::<()>();
+    open_queue.lock().unwrap().push(args.files.clone());
+    let _ = open_wake_tx.unbounded_send(());
+
+    let app = gpui_platform::application().with_assets(osm_gpui::assets::AppAssets);
+    {
+        let open_queue = open_queue.clone();
+        app.on_open_urls(move |urls| {
+            let paths = osm_gpui::open_files::urls_to_paths(&urls);
+            if paths.is_empty() {
+                return;
+            }
+            open_queue.lock().unwrap().push(paths);
+            let _ = open_wake_tx.unbounded_send(());
+        });
+    }
+    app.run(move |cx: &mut App| {
+        gpui_component::init(cx);
+        // `--theme` overrides the saved appearance for this run only.
+        osm_gpui::appearance::set_run_override(cli_theme);
+
+        cx.activate(true);
+
+        register_global_actions(cx);
+        init_persisted_stores(cli_language.as_deref(), cx);
+        load_saved_map_style(cx);
+
+        // Initial menu (before ELI loads). MapViewer's render loop will call
+        // rebuild_menus again whenever the load state or viewport changes.
+        rebuild_menus(
+            cx,
+            LatLon::new(40.7128, -74.0060),
+            ImageryLoadState::Loading,
+            menu::MenuToggles::default(),
+        );
+
+        spawn_nsi_load(cx);
+
+        let map_window = open_map_window(window_size_given, (win_w, win_h), autosave_root, cx);
+
+        // Keep a script advancing while the window gets no frames (covered,
+        // minimised, on another Space).
+        if script_harness::script_mode() {
+            script_harness::spawn_frame_watchdog(map_window.into(), cx);
+        }
+
+        let map_window_id = map_window.window_id();
+        cx.on_window_closed(move |cx, window_id| {
+            if window_id == map_window_id {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        serve_open_queue(open_queue, open_wake_rx, cx);
+    });
+}
+
+/// Once the single window exists, open everything queued so far
+/// (command-line files, a launch-by-Finder document), then keep serving files
+/// that arrive while the app runs. They become layers of this window; no
+/// second window is ever opened.
+fn serve_open_queue(
+    open_queue: Arc<Mutex<osm_gpui::open_files::OpenQueue>>,
+    mut open_wake_rx: futures::channel::mpsc::UnboundedReceiver<()>,
+    cx: &mut App,
+) {
+    open_queue.lock().unwrap().mark_ready();
+    remote_control_ui::start(cx);
+    cx.spawn(async move |cx| {
+        use futures::StreamExt;
+        while open_wake_rx.next().await.is_some() {
+            let paths = open_queue.lock().unwrap().take_ready();
+            if paths.is_empty() {
+                continue;
+            }
+            cx.update(|cx| {
+                for path in paths {
+                    menu::open_osm_path(path, cx);
+                }
+                // Bring an already-running app forward.
+                cx.activate(true);
+            });
+        }
+    })
+    .detach();
+}
+
+/// Set the persistence policy, the API-server override and the default HTTP
+/// client for this run, and return where autosaves go (if anywhere).
+fn init_run_policy_and_http(args: &CliArgs) -> Option<PathBuf> {
     // The one place the persistence policy is raised above its safe default
     // (`Disabled`, which every test binary keeps). A normal run reads and
     // writes the user's saved state; a scripted run reads it but never
@@ -8276,355 +8500,292 @@ fn main() {
         real_client
     };
     osm_gpui::http::install_default_client(client);
+    autosave_root
+}
 
-    // Initialize the global idle tracker before the app starts so TileCache
-    // picks up the same Arc.
-    let idle = IdleTracker::new();
-    GLOBAL_IDLE.set(idle.clone()).ok();
+/// Spawn the script runner on a background OS thread before the app starts.
+/// The thread blocks until the window is visible, then drives the live app
+/// via the `ScriptBus`.
+fn spawn_script_thread(
+    script_path: PathBuf,
+    keep_open: bool,
+    script_delay: Option<Duration>,
+    idle: &Arc<IdleTracker>,
+    bus: &Arc<ScriptBus>,
+) {
+    script_harness::SCRIPT_MODE.store(true, std::sync::atomic::Ordering::Relaxed);
+    let script_delay = script_delay.unwrap_or_default();
+    let idle = idle.clone();
+    let idle_for_runner = idle.clone();
+    let bus_for_runner = bus.clone();
 
-    let bus = ScriptBus::new();
-    SCRIPT_BUS.set(bus.clone()).ok();
-    KEYSTROKE_QUEUE.set(Arc::new(Mutex::new(Vec::new()))).ok();
+    std::thread::spawn(move || {
+        SCRIPT_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+        // Wait for the app to complete its first render pass.
+        std::thread::sleep(Duration::from_millis(500));
 
-    IMAGERY_INDEX.set(Arc::new(Mutex::new(Vec::new()))).unwrap();
-
-    // If there's a script, spawn it on a background OS thread before the app
-    // starts. The thread blocks until the window is visible, then drives the
-    // live app via ScriptBus.
-    if let Some(script_path) = args.script {
-        script_harness::SCRIPT_MODE.store(true, std::sync::atomic::Ordering::Relaxed);
-        let keep_open = args.keep_open;
-        let script_delay = args.script_delay.unwrap_or_default();
-        let idle_for_runner = idle.clone();
-        let bus_for_runner = bus.clone();
-
-        std::thread::spawn(move || {
-            SCRIPT_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
-            // Wait for the app to complete its first render pass.
-            std::thread::sleep(Duration::from_millis(500));
-
-            let script_text = match std::fs::read_to_string(&script_path) {
-                Ok(t) => t,
-                Err(e) => {
-                    eprintln!("script: could not read {:?}: {}", script_path, e);
-                    std::process::exit(1);
-                }
-            };
-            let steps = match script::parse(&script_text) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("script: parse error: {}", e);
-                    std::process::exit(1);
-                }
-            };
-
-            let runner = Runner {
-                idle: idle_for_runner,
-                step_delay: script_delay,
-            };
-
-            let mut live_app = LiveApp {
-                _idle: idle.clone(),
-                bus: bus_for_runner,
-            };
-
-            match runner.run(&mut live_app, &steps) {
-                Ok(()) => {
-                    SCRIPT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
-                    if !keep_open {
-                        // A script that ends normally is a clean exit (one
-                        // that ends with `crash` never gets here).
-                        autosave_driver::finish_clean();
-                        std::process::exit(0);
-                    }
-                }
-                Err(e) => {
-                    SCRIPT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
-                    eprintln!("script error: {}", e);
-                    std::process::exit(1);
-                }
+        let script_text = match std::fs::read_to_string(&script_path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("script: could not read {:?}: {}", script_path, e);
+                std::process::exit(1);
             }
-        });
-    }
-
-    // Files to open: command-line paths now, and on macOS whatever Finder
-    // hands over later (or at launch, before the window exists). They all
-    // wait in `open_queue` until the window is up; `open_wake` tells the
-    // foreground task that something new arrived.
-    let open_queue = Arc::new(Mutex::new(osm_gpui::open_files::OpenQueue::default()));
-    let (open_wake_tx, mut open_wake_rx) = futures::channel::mpsc::unbounded::<()>();
-    open_queue.lock().unwrap().push(args.files.clone());
-    let _ = open_wake_tx.unbounded_send(());
-
-    let app = gpui_platform::application().with_assets(osm_gpui::assets::AppAssets);
-    {
-        let open_queue = open_queue.clone();
-        app.on_open_urls(move |urls| {
-            let paths = osm_gpui::open_files::urls_to_paths(&urls);
-            if paths.is_empty() {
-                return;
-            }
-            open_queue.lock().unwrap().push(paths);
-            let _ = open_wake_tx.unbounded_send(());
-        });
-    }
-    app.run(move |cx: &mut App| {
-        gpui_component::init(cx);
-        // `--theme` overrides the saved appearance for this run only.
-        osm_gpui::appearance::set_run_override(cli_theme);
-
-        cx.activate(true);
-
-        cx.on_action(open_osm_file);
-        cx.on_action(add_osm_carto);
-        cx.on_action(download_from_osm);
-        cx.on_action(revert_changeset);
-        cx.on_action(download_object::download_object);
-        cx.on_action(toggle_debug_overlay);
-        cx.on_action(add_imagery_layer);
-        cx.on_action(add_saved_custom_imagery);
-        cx.on_action(no_op_imagery_info);
-        cx.on_action(open_custom_imagery_dialog);
-        cx.on_action(open_esri_layer_dialog);
-        cx.on_action(open_pmtiles_dialog);
-        cx.on_action(menu::add_photo_overlay);
-        cx.on_action(open_settings);
-        cx.on_action(upload_to_osm);
-        cx.on_action(validate);
-        cx.on_action(quit);
-        menu::register_app_actions(cx);
-        // Any normal quit (the user confirmed discarding unsaved edits, or
-        // there were none) removes this run's autosaves. A crash, a force
-        // quit or a power cut never gets here, which is what leaves them for
-        // the next start.
-        cx.on_app_quit(|_| async {
-            autosave_driver::finish_clean();
-        })
-        .detach();
-
-        // Load persisted custom imagery entries. Scripted runs start with an
-        // empty list instead, so captures never show the user's own entries
-        // (the list is never written in a scripted run either: see
-        // `ScriptSeedCustomImagery`).
-        let loaded = if script_harness::script_mode() {
-            Vec::new()
-        } else {
-            custom_imagery_store::load()
         };
-        custom_imagery_store::init_store(loaded);
-        // The validator rule files the user added (never in a scripted run).
-        if !script_harness::script_mode() {
-            osm_gpui::validator::rule_store::init();
-        }
-        // Remembered imagery offsets. Scripted runs neither read nor write the
-        // user's file: their offsets live for the run only.
-        osm_gpui::imagery_offset::init_store(if script_harness::script_mode() {
-            Default::default()
-        } else {
-            osm_gpui::imagery_offset::load()
-        });
-
-        // Load persisted app settings (OSM API server choice, cache budget) and
-        // OAuth login. Seed the tile cache's live budget from the persisted value
-        // before the cache does any work.
-        let mut app_settings = settings_store::load();
-        // Script runs always start with the welcome card showing, whatever
-        // the user saved, so captures are deterministic. (In memory only.)
-        if script_harness::script_mode() {
-            app_settings.welcome_dismissed = false;
-        }
-        osm_gpui::tile_cache::set_budget_mb(app_settings.cache_budget_mb);
-        // Pick the UI language before any menu or window text is built.
-        // `--language` overrides the saved setting for this run only.
-        osm_gpui::i18n::init(cli_language.as_deref().or(app_settings.language.as_deref()));
-        settings_store::init_store(app_settings);
-        // Light, dark or the OS appearance, now that the saved choice is known.
-        osm_gpui::appearance::apply(cx);
-        auth::init_store(auth::load());
-        // Learn the server's limits (max download area etc.) in the
-        // background; defaults apply until it answers.
-        osm_gpui::capabilities::ensure_fetched(
-            osm_gpui::http::default_client(),
-            &settings_store::api_base_url(),
-        );
-        load_saved_map_style(cx);
-
-        // Initial menu (before ELI loads). MapViewer's render loop will call
-        // rebuild_menus again whenever the load state or viewport changes.
-        rebuild_menus(
-            cx,
-            LatLon::new(40.7128, -74.0060),
-            ImageryLoadState::Loading,
-            menu::MenuToggles::default(),
-        );
-
-        let startup_http = osm_gpui::http::default_client();
-
-        // Kick off background fetch/parse of the Name Suggestion Index.
-        osm_gpui::nsi::init_store();
-        cx.background_executor()
-            .spawn(async move {
-                match osm_gpui::nsi::fetch_and_cache(startup_http.as_ref())
-                    .and_then(|body| osm_gpui::nsi::parse(&body))
-                {
-                    Ok(entries) => {
-                        eprintln!("nsi: loaded {} brand entries", entries.len());
-                        osm_gpui::nsi::set_index(osm_gpui::nsi::NsiIndex::from_entries(entries));
-                    }
-                    Err(e) => {
-                        eprintln!("nsi: failed to load NSI data: {}", e);
-                    }
-                }
-            })
-            .detach();
-
-        // Reopen the window where it was left, unless the command line or a
-        // script sets the size, or the saved place is no longer on a screen.
-        let displays: Vec<(f32, f32, f32, f32)> = cx
-            .displays()
-            .iter()
-            .map(|d| {
-                let b = d.bounds();
-                (
-                    b.origin.x.as_f32(),
-                    b.origin.y.as_f32(),
-                    b.size.width.as_f32(),
-                    b.size.height.as_f32(),
-                )
-            })
-            .collect();
-        let saved_rect = if script_harness::script_mode() || window_size_given {
-            None
-        } else {
-            settings_store::snapshot()
-                .window_bounds
-                .and_then(|r| r.validated(&displays))
-        };
-        let initial_bounds = match saved_rect {
-            Some(r) => Bounds {
-                origin: point(px(r.x), px(r.y)),
-                size: size(px(r.width), px(r.height)),
-            },
-            None => Bounds {
-                origin: point(px(100.0), px(100.0)),
-                size: size(px(win_w as f32), px(win_h as f32)),
-            },
-        };
-        let map_window = cx
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(gpui::WindowBounds::Windowed(initial_bounds)),
-                    titlebar: Some(gpui::TitlebarOptions {
-                        title: Some(window_title(&settings_store::api_base_url()).into()),
-                        appears_transparent: false,
-                        traffic_light_position: None,
-                    }),
-                    focus: true,
-                    ..Default::default()
-                },
-                |window, cx| {
-                    // Built from the user's effective shortcut settings
-                    // (defaults, overridden by Settings > Keyboard Shortcuts).
-                    //
-                    // The bare-letter mode-switch shortcuts are deliberately
-                    // not bound here: unmodified letter keys would fire while
-                    // the user types into a text input. The map area's
-                    // `on_key_down` handler (`on_map_key_down`) takes them
-                    // instead, and only runs when the map has focus.
-                    cx.bind_keys(key_bindings_from_settings(
-                        &osm_gpui::settings_store::snapshot(),
-                        cfg!(target_os = "macos"),
-                    ));
-                    // Follow live OS light/dark changes while on System.
-                    osm_gpui::appearance::observe_system_appearance(window);
-                    osm_gpui::appearance::apply_with_system(
-                        gpui_component::ThemeMode::from(window.appearance()),
-                        cx,
-                    );
-                    let view = cx.new(|cx| {
-                        let mut viewer = MapViewer::new(window, cx);
-                        // Start on the standard map, not a blank canvas.
-                        viewer.add_default_layers();
-                        viewer.init_autosave(autosave_root.clone(), cx);
-                        viewer
-                    });
-                    #[cfg(debug_assertions)]
-                    view.update(cx, |v, cx| v.debug_show_transfer_demo(window, cx));
-                    // Download and parse the Editor Layer Index in the
-                    // background; the viewer is told when it is done.
-                    view.update(cx, |v, cx| v.load_imagery_index(cx));
-                    // Overlays from the overlays folder, for View > Overlay.
-                    view.update(cx, |v, cx| v.reload_overlays(cx));
-
-                    // The `on_window_should_close` closure below only has
-                    // `&mut Window`/`&mut App`, so it reaches the view through
-                    // this handle and reads its state live at decision time.
-                    let _ = MAP_VIEWER_HANDLE.set(view.downgrade());
-
-                    // The OS close button: returning `false` vetoes the close
-                    // (unlike `on_window_closed`, which fires after). With
-                    // unsaved changes, show the same confirmation as Cmd+Q;
-                    // otherwise let it close and `on_window_closed` quits.
-                    window.on_window_should_close(cx, |window, cx| {
-                        if let Some(view) = MAP_VIEWER_HANDLE.get().and_then(|h| h.upgrade()) {
-                            if osm_gpui::transfer::blocks_edits(view.read(cx).transfer.as_ref()) {
-                                view.update(cx, |v, cx| v.refuse_quit_during_upload(cx));
-                                return false;
-                            }
-                        }
-                        if has_unsaved_changes(cx) {
-                            if let Some(view) = MAP_VIEWER_HANDLE.get().and_then(|h| h.upgrade()) {
-                                view.update(cx, |v, cx| v.show_quit_confirm_dialog(window, cx));
-                            }
-                            false
-                        } else {
-                            true
-                        }
-                    });
-
-                    cx.new(|cx| gpui_component::Root::new(view, window, cx))
-                },
-            )
-            .unwrap();
-
-        // Keep a script advancing while the window gets no frames (covered,
-        // minimised, on another Space).
-        if script_harness::script_mode() {
-            script_harness::spawn_frame_watchdog(map_window.into(), cx);
-        }
-
-        let map_window_id = map_window.window_id();
-        cx.on_window_closed(move |cx, window_id| {
-            if window_id == map_window_id {
-                cx.quit();
+        let steps = match script::parse(&script_text) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("script: parse error: {}", e);
+                std::process::exit(1);
             }
-        })
-        .detach();
+        };
 
-        // The single window exists now: open everything queued so far
-        // (command-line files, a launch-by-Finder document), then keep
-        // serving files that arrive while the app runs. They become
-        // layers of this window; no second window is ever opened.
-        open_queue.lock().unwrap().mark_ready();
-        remote_control_ui::start(cx);
-        cx.spawn(async move |cx| {
-            use futures::StreamExt;
-            while open_wake_rx.next().await.is_some() {
-                let paths = open_queue.lock().unwrap().take_ready();
-                if paths.is_empty() {
-                    continue;
+        let runner = Runner {
+            idle: idle_for_runner,
+            step_delay: script_delay,
+        };
+
+        let mut live_app = LiveApp {
+            _idle: idle.clone(),
+            bus: bus_for_runner,
+        };
+
+        match runner.run(&mut live_app, &steps) {
+            Ok(()) => {
+                SCRIPT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+                if !keep_open {
+                    // A script that ends normally is a clean exit (one
+                    // that ends with `crash` never gets here).
+                    autosave_driver::finish_clean();
+                    std::process::exit(0);
                 }
-                cx.update(|cx| {
-                    for path in paths {
-                        menu::open_osm_path(path, cx);
-                    }
-                    // Bring an already-running app forward.
-                    cx.activate(true);
-                });
             }
-        })
-        .detach();
+            Err(e) => {
+                SCRIPT_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+                eprintln!("script error: {}", e);
+                std::process::exit(1);
+            }
+        }
     });
+}
+
+/// Register the app-wide (non-window) action handlers and the quit hook.
+fn register_global_actions(cx: &mut App) {
+    cx.on_action(open_osm_file);
+    cx.on_action(add_osm_carto);
+    cx.on_action(download_from_osm);
+    cx.on_action(revert_changeset);
+    cx.on_action(download_object::download_object);
+    cx.on_action(toggle_debug_overlay);
+    cx.on_action(add_imagery_layer);
+    cx.on_action(add_saved_custom_imagery);
+    cx.on_action(no_op_imagery_info);
+    cx.on_action(open_custom_imagery_dialog);
+    cx.on_action(open_esri_layer_dialog);
+    cx.on_action(open_pmtiles_dialog);
+    cx.on_action(menu::add_photo_overlay);
+    cx.on_action(open_settings);
+    cx.on_action(upload_to_osm);
+    cx.on_action(validate);
+    cx.on_action(quit);
+    menu::register_app_actions(cx);
+    // Any normal quit (the user confirmed discarding unsaved edits, or
+    // there were none) removes this run's autosaves. A crash, a force
+    // quit or a power cut never gets here, which is what leaves them for
+    // the next start.
+    cx.on_app_quit(|_| async {
+        autosave_driver::finish_clean();
+    })
+    .detach();
+}
+
+/// Load the persisted stores (custom imagery, validator rules, imagery
+/// offsets, settings, OAuth login) and apply the language and appearance.
+/// Scripted runs skip the user's files so captures stay deterministic.
+fn init_persisted_stores(cli_language: Option<&str>, cx: &mut App) {
+    // Load persisted custom imagery entries. Scripted runs start with an
+    // empty list instead, so captures never show the user's own entries
+    // (the list is never written in a scripted run either: see
+    // `ScriptSeedCustomImagery`).
+    let loaded = if script_harness::script_mode() {
+        Vec::new()
+    } else {
+        custom_imagery_store::load()
+    };
+    custom_imagery_store::init_store(loaded);
+    // The validator rule files the user added (never in a scripted run).
+    if !script_harness::script_mode() {
+        osm_gpui::validator::rule_store::init();
+    }
+    // Remembered imagery offsets. Scripted runs neither read nor write the
+    // user's file: their offsets live for the run only.
+    osm_gpui::imagery_offset::init_store(if script_harness::script_mode() {
+        Default::default()
+    } else {
+        osm_gpui::imagery_offset::load()
+    });
+
+    // Load persisted app settings (OSM API server choice, cache budget) and
+    // OAuth login. Seed the tile cache's live budget from the persisted value
+    // before the cache does any work.
+    let mut app_settings = settings_store::load();
+    // Script runs always start with the welcome card showing, whatever
+    // the user saved, so captures are deterministic. (In memory only.)
+    if script_harness::script_mode() {
+        app_settings.welcome_dismissed = false;
+    }
+    osm_gpui::tile_cache::set_budget_mb(app_settings.cache_budget_mb);
+    // Pick the UI language before any menu or window text is built.
+    // `--language` overrides the saved setting for this run only.
+    osm_gpui::i18n::init(cli_language.or(app_settings.language.as_deref()));
+    settings_store::init_store(app_settings);
+    // Light, dark or the OS appearance, now that the saved choice is known.
+    osm_gpui::appearance::apply(cx);
+    auth::init_store(auth::load());
+    // Learn the server's limits (max download area etc.) in the
+    // background; defaults apply until it answers.
+    osm_gpui::capabilities::ensure_fetched(
+        osm_gpui::http::default_client(),
+        &settings_store::api_base_url(),
+    );
+}
+
+/// Kick off the background fetch and parse of the Name Suggestion Index.
+fn spawn_nsi_load(cx: &mut App) {
+    let startup_http = osm_gpui::http::default_client();
+    osm_gpui::nsi::init_store();
+    cx.background_executor()
+        .spawn(async move {
+            match osm_gpui::nsi::fetch_and_cache(startup_http.as_ref())
+                .and_then(|body| osm_gpui::nsi::parse(&body))
+            {
+                Ok(entries) => {
+                    eprintln!("nsi: loaded {} brand entries", entries.len());
+                    osm_gpui::nsi::set_index(osm_gpui::nsi::NsiIndex::from_entries(entries));
+                }
+                Err(e) => {
+                    eprintln!("nsi: failed to load NSI data: {}", e);
+                }
+            }
+        })
+        .detach();
+}
+
+/// Open the single map window: the saved (or given) size and place, key
+/// bindings, appearance, the `MapViewer` with its startup loads, and the
+/// close-button veto for unsaved changes.
+fn open_map_window(
+    window_size_given: bool,
+    (win_w, win_h): (u32, u32),
+    autosave_root: Option<PathBuf>,
+    cx: &mut App,
+) -> gpui::WindowHandle<gpui_component::Root> {
+    // Reopen the window where it was left, unless the command line or a
+    // script sets the size, or the saved place is no longer on a screen.
+    let displays: Vec<(f32, f32, f32, f32)> = cx
+        .displays()
+        .iter()
+        .map(|d| {
+            let b = d.bounds();
+            (
+                b.origin.x.as_f32(),
+                b.origin.y.as_f32(),
+                b.size.width.as_f32(),
+                b.size.height.as_f32(),
+            )
+        })
+        .collect();
+    let saved_rect = if script_harness::script_mode() || window_size_given {
+        None
+    } else {
+        settings_store::snapshot()
+            .window_bounds
+            .and_then(|r| r.validated(&displays))
+    };
+    let initial_bounds = match saved_rect {
+        Some(r) => Bounds {
+            origin: point(px(r.x), px(r.y)),
+            size: size(px(r.width), px(r.height)),
+        },
+        None => Bounds {
+            origin: point(px(100.0), px(100.0)),
+            size: size(px(win_w as f32), px(win_h as f32)),
+        },
+    };
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Windowed(initial_bounds)),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(window_title(&settings_store::api_base_url()).into()),
+                appears_transparent: false,
+                traffic_light_position: None,
+            }),
+            focus: true,
+            ..Default::default()
+        },
+        |window, cx| {
+            // Built from the user's effective shortcut settings
+            // (defaults, overridden by Settings > Keyboard Shortcuts).
+            //
+            // The bare-letter mode-switch shortcuts are deliberately
+            // not bound here: unmodified letter keys would fire while
+            // the user types into a text input. The map area's
+            // `on_key_down` handler (`on_map_key_down`) takes them
+            // instead, and only runs when the map has focus.
+            cx.bind_keys(key_bindings_from_settings(
+                &osm_gpui::settings_store::snapshot(),
+                cfg!(target_os = "macos"),
+            ));
+            // Follow live OS light/dark changes while on System.
+            osm_gpui::appearance::observe_system_appearance(window);
+            osm_gpui::appearance::apply_with_system(
+                gpui_component::ThemeMode::from(window.appearance()),
+                cx,
+            );
+            let view = cx.new(|cx| {
+                let mut viewer = MapViewer::new(window, cx);
+                // Start on the standard map, not a blank canvas.
+                viewer.add_default_layers();
+                viewer.init_autosave(autosave_root.clone(), cx);
+                viewer
+            });
+            #[cfg(debug_assertions)]
+            view.update(cx, |v, cx| v.debug_show_transfer_demo(window, cx));
+            // Download and parse the Editor Layer Index in the
+            // background; the viewer is told when it is done.
+            view.update(cx, |v, cx| v.load_imagery_index(cx));
+            // Overlays from the overlays folder, for View > Overlay.
+            view.update(cx, |v, cx| v.reload_overlays(cx));
+
+            // The `on_window_should_close` closure below only has
+            // `&mut Window`/`&mut App`, so it reaches the view through
+            // this handle and reads its state live at decision time.
+            let _ = MAP_VIEWER_HANDLE.set(view.downgrade());
+
+            // The OS close button: returning `false` vetoes the close
+            // (unlike `on_window_closed`, which fires after). With
+            // unsaved changes, show the same confirmation as Cmd+Q;
+            // otherwise let it close and `on_window_closed` quits.
+            window.on_window_should_close(cx, |window, cx| {
+                if let Some(view) = MAP_VIEWER_HANDLE.get().and_then(|h| h.upgrade()) {
+                    if osm_gpui::transfer::blocks_edits(view.read(cx).transfer.as_ref()) {
+                        view.update(cx, |v, cx| v.refuse_quit_during_upload(cx));
+                        return false;
+                    }
+                }
+                if has_unsaved_changes(cx) {
+                    if let Some(view) = MAP_VIEWER_HANDLE.get().and_then(|h| h.upgrade()) {
+                        view.update(cx, |v, cx| v.show_quit_confirm_dialog(window, cx));
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
+
+            cx.new(|cx| gpui_component::Root::new(view, window, cx))
+        },
+    )
+    .unwrap()
 }
 
 /// Load the saved custom MapCSS style in the background (a URL may be slow)

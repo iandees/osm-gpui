@@ -111,6 +111,15 @@ pub(crate) type LayerRowInfo = (
     Option<osm_gpui::imagery_offset::ImageryOffset>,
 );
 
+/// What a Members row needs to know about its relation, shared by every row.
+struct MemberRowContext<'a> {
+    layer_id: osm_gpui::layers::LayerId,
+    relation_id: osm_gpui::ids::RelationId,
+    editable: &'a dyn osm_gpui::layers::EditableLayer,
+    total: usize,
+    has_missing: bool,
+}
+
 /// One membership of the selected feature in a relation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Membership {
@@ -225,26 +234,7 @@ impl MapViewer {
         });
 
         let selected_count = self.selected.len();
-        // The empty state describes the current mode: Select's wording is
-        // wrong while a drawing mode is active.
-        let (empty_title, empty_hint): (SharedString, SharedString) =
-            if self.mode() == crate::EditMode::Select {
-                (
-                    tr!("panel.selection.nothing"),
-                    tr!("panel.selection.nothing_hint"),
-                )
-            } else {
-                let steps = crate::status_bar::mode_hint(
-                    self.mode(),
-                    self.mode_progress(),
-                    false,
-                    self.building_reference().is_some(),
-                );
-                (
-                    tr!("panel.selection.mode_title", mode = self.mode().name()),
-                    format!("{steps}\n{}", tr!("panel.selection.mode_exit")).into(),
-                )
-            };
+        let (empty_title, empty_hint) = self.selection_empty_text();
         let muted = cx.theme().muted_foreground;
         let selection_header = self.render_selection_header(cx);
 
@@ -276,26 +266,7 @@ impl MapViewer {
             (false, _) => (None, None),
         };
 
-        // A thin strip along the panel's left edge that drags its width.
-        // The drag itself is tracked on the window root (see `render`), so
-        // it keeps following the pointer once it leaves this strip.
-        let handle_hover = cx.theme().border;
-        let resize_handle = div()
-            .id("side-panel-resize")
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left_0()
-            .w(px(5.0))
-            .cursor_col_resize()
-            .hover(move |this| this.bg(handle_hover))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                    this.start_side_panel_resize(ev.position.x.as_f32(), cx);
-                    cx.stop_propagation();
-                }),
-            );
+        let resize_handle = self.render_resize_handle(cx);
 
         div()
             .w(px(self.side_panel_width))
@@ -323,33 +294,7 @@ impl MapViewer {
                 .flex_shrink_0(),
             )
             // Map Features: which kinds of feature the map hides.
-            .child({
-                let open = self.side_panel_open.is_open(SidePanelSection::Features);
-                let summary = self.feature_filters_summary().map(|text| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(muted_text_size())
-                        .text_color(cx.theme().warning)
-                        .child(text)
-                        .into_any_element()
-                });
-                let content = if open {
-                    self.render_feature_filters_section(cx)
-                } else {
-                    div().into_any_element()
-                };
-                self.collapsible_section_with(
-                    tr!("panel.features.title"),
-                    SidePanelSection::Features,
-                    open,
-                    summary,
-                    content,
-                    cx,
-                )
-                .flex_shrink_0()
-            })
+            .child(self.render_features_zone(cx))
             // The middle zone, the flexible one: a title strip and (for an
             // open note, or one selected feature when there is room) its
             // header, both pinned, then a lighter surface holding everything
@@ -521,6 +466,80 @@ impl MapViewer {
             .child(resize_handle)
     }
 
+    /// The Map Features zone: which kinds of feature the map hides.
+    fn render_features_zone(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        let open = self.side_panel_open.is_open(SidePanelSection::Features);
+        let summary = self.feature_filters_summary().map(|text| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(muted_text_size())
+                .text_color(cx.theme().warning)
+                .child(text)
+                .into_any_element()
+        });
+        let content = if open {
+            self.render_feature_filters_section(cx)
+        } else {
+            div().into_any_element()
+        };
+        self.collapsible_section_with(
+            tr!("panel.features.title"),
+            SidePanelSection::Features,
+            open,
+            summary,
+            content,
+            cx,
+        )
+        .flex_shrink_0()
+    }
+
+    /// A thin strip along the panel's left edge that drags its width.
+    /// The drag itself is tracked on the window root (see `render`), so
+    /// it keeps following the pointer once it leaves this strip.
+    fn render_resize_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let handle_hover = cx.theme().border;
+        div()
+            .id("side-panel-resize")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(px(5.0))
+            .cursor_col_resize()
+            .hover(move |this| this.bg(handle_hover))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    this.start_side_panel_resize(ev.position.x.as_f32(), cx);
+                    cx.stop_propagation();
+                }),
+            )
+    }
+
+    /// The title and hint shown when nothing is selected. They describe the
+    /// current mode: Select's wording is wrong while a drawing mode is active.
+    fn selection_empty_text(&self) -> (SharedString, SharedString) {
+        if self.mode() == crate::EditMode::Select {
+            (
+                tr!("panel.selection.nothing"),
+                tr!("panel.selection.nothing_hint"),
+            )
+        } else {
+            let steps = crate::status_bar::mode_hint(
+                self.mode(),
+                self.mode_progress(),
+                false,
+                self.building_reference().is_some(),
+            );
+            (
+                tr!("panel.selection.mode_title", mode = self.mode().name()),
+                format!("{steps}\n{}", tr!("panel.selection.mode_exit")).into(),
+            )
+        }
+    }
+
     /// The relations the single selected feature belongs to, one entry per
     /// membership. Empty unless exactly one feature is selected and a
     /// relation has it as a member.
@@ -584,10 +603,8 @@ impl MapViewer {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<(usize, gpui::AnyElement)> {
-        use crate::MemberRef;
         use gpui_component::Disableable as _;
-        use osm_gpui::osm::MemberType;
-        use osm_gpui::selection::{FeatureKind, FeatureRef};
+        use osm_gpui::selection::FeatureKind;
 
         let [feature] = self.selected.as_slice() else {
             return None;
@@ -599,7 +616,6 @@ impl MapViewer {
         let editable = self.layer_manager.find_layer(layer_id)?.as_editable()?;
         let relation = editable.relation(osm_gpui::ids::RelationId(feature.id))?;
         let total = relation.members.len();
-        let muted = cx.theme().muted_foreground;
         // How members get in: from the feature's side, not from here.
         // Body size, like the rows it sits under.
         fn add_hint(cx: &gpui::App) -> gpui::Div {
@@ -645,242 +661,19 @@ impl MapViewer {
             .enumerate()
             .take(shown)
             .map(|(i, member)| {
-                let member_ref = MemberRef {
-                    layer_id,
-                    relation_id: relation.id,
-                    index: i,
-                };
-                let (kind, loaded) = match member.member_type {
-                    MemberType::Node => (
-                        FeatureKind::Node,
-                        editable
-                            .node_lat_lon(osm_gpui::ids::NodeId(member.reference))
-                            .is_some(),
-                    ),
-                    MemberType::Way => (
-                        FeatureKind::Way,
-                        editable
-                            .way_node_ids(osm_gpui::ids::WayId(member.reference))
-                            .is_some(),
-                    ),
-                    MemberType::Relation => (
-                        FeatureKind::Relation,
-                        editable
-                            .relation(osm_gpui::ids::RelationId(member.reference))
-                            .is_some(),
-                    ),
-                };
-                let target = FeatureRef {
-                    layer_id,
-                    kind,
-                    id: member.reference,
-                };
-                let described = loaded
-                    .then(|| self.describe_selected_feature(&target))
-                    .flatten()
-                    .map(|(name, _)| name);
-                // The preset name may be cut short, but the id never is, so
-                // rows of one kind stay distinguishable at the narrowest
-                // panel width.
-                let (title, ident) = osm_gpui::relations::member_label_parts(
-                    member.member_type,
-                    member.reference,
-                    loaded,
-                    described.as_deref(),
-                );
-                let label = div()
-                    .flex()
-                    .flex_row()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .when_some(title, |this, title| {
-                        this.child(
-                            div()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(title),
-                        )
-                        .child(div().flex_shrink_0().whitespace_nowrap().child(" · "))
-                    })
-                    .child(div().flex_shrink_0().whitespace_nowrap().child(ident));
-                let letter: String = osm_gpui::relations::kind_label(member.member_type)
-                    .chars()
-                    .take(1)
-                    .collect();
-
-                let name = div()
-                    .id(("member-name", i))
-                    .flex_1()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .child(label);
-                let name = if loaded {
-                    let hover_bg = cx.theme().list_hover;
-                    name.cursor_pointer()
-                        .rounded_sm()
-                        .hover(move |this| this.bg(hover_bg))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                this.set_selection(vec![target]);
-                                cx.notify();
-                            }),
-                        )
-                } else {
-                    name.italic().text_color(muted)
-                };
-
-                let button = |id: &'static str, icon: IconName, tip: SharedString| {
-                    Button::new((id, i))
-                        .icon(icon)
-                        .ghost()
-                        .xsmall()
-                        .tooltip(tip)
-                };
-                // Quiet until the row is hovered or one of its buttons has
-                // focus (still laid out and clickable, so nothing shifts). This
-                // container's handle is not a tab stop; it only lets
-                // `contains_focused` see focus inside the row. (gpui's
-                // `in_focus` style means the opposite.)
-                let group_name = SharedString::from(format!("member-row-{i}"));
-                let controls_focus = {
-                    let mut handles = self.tag_edit.member_controls_focus.borrow_mut();
-                    while handles.len() <= i {
-                        handles.push(cx.focus_handle());
-                    }
-                    handles[i].clone()
-                };
-                let focus_in_row = controls_focus.contains_focused(window, cx);
-                let controls = div()
-                    .id(("member-controls", i))
-                    .track_focus(&controls_focus)
-                    .flex()
-                    .flex_row()
-                    .flex_shrink_0()
-                    .opacity(if focus_in_row { 1. } else { 0. })
-                    .group_hover(group_name.clone(), |s| s.opacity(1.))
-                    .child(
-                        button("member-up", IconName::ArrowUp, tr!("panel.members.move_up"))
-                            .disabled(i == 0)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.move_relation_member(member_ref, -1);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        button(
-                            "member-down",
-                            IconName::ArrowDown,
-                            tr!("panel.members.move_down"),
-                        )
-                        .disabled(i + 1 == total)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.move_relation_member(member_ref, 1);
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        button(
-                            "member-remove",
-                            IconName::Close,
-                            tr!("panel.members.remove"),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.remove_relation_member(member_ref);
-                            cx.notify();
-                        })),
-                    );
-
-                let role = member.role.clone();
-                let role_line = match self
-                    .tag_edit
-                    .role_edit
-                    .as_ref()
-                    .filter(|e| e.member == member_ref)
-                {
-                    Some(edit) => {
-                        let sizing = if role.is_empty() {
-                            tr!("panel.members.role")
-                        } else {
-                            SharedString::from(role.clone())
-                        };
-                        self.inline_input_cell(
-                            &edit.input,
-                            sizing,
-                            Self::cancel_role_edit,
-                            false,
-                            cx,
-                        )
-                        .into_any_element()
-                    }
-                    None => {
-                        let text = if role.is_empty() {
-                            div().italic().child(tr!("panel.relations.no_role"))
-                        } else {
-                            div().child(role.clone())
-                        };
-                        text.id(("member-role", i))
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .cursor_text()
-                            .text_color(muted)
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                    this.tag_edit.pending_role_edit_open =
-                                        Some((member_ref, role.clone()));
-                                    cx.notify();
-                                }),
-                            )
-                            .into_any_element()
-                    }
-                };
-
-                div()
-                    .id(("member-row", i))
-                    .group(group_name)
-                    .context_menu(move |menu, _, _| {
-                        download_missing_menu(menu, layer_id, sort_relation_id, has_missing)
-                    })
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .h(px(PANEL_ROW_HEIGHT))
-                            .px_2()
-                            .child(
-                                div()
-                                    .w(px(14.))
-                                    .flex_shrink_0()
-                                    .text_color(muted)
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(letter),
-                            )
-                            .child(name)
-                            .child(controls),
-                    )
-                    // The role sits under the name, indented past the
-                    // type letter, so a narrow panel has room for both.
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .h(px(PANEL_ROW_HEIGHT))
-                            .pl(px(26.))
-                            .pr_2()
-                            .child(role_line),
-                    )
+                self.render_member_row(
+                    i,
+                    member,
+                    MemberRowContext {
+                        layer_id,
+                        relation_id: relation.id,
+                        editable,
+                        total,
+                        has_missing,
+                    },
+                    window,
+                    cx,
+                )
             });
 
         let mut column = div().flex().flex_col().gap(px(EDITOR_GAP)).child(sort_row);
@@ -909,6 +702,261 @@ impl MapViewer {
         }
         column = column.child(add_hint(cx));
         Some((total, column.into_any_element()))
+    }
+
+    /// One row of the Members list: type letter, a name that selects the
+    /// member, move/remove buttons, and the editable role underneath.
+    fn render_member_row(
+        &self,
+        i: usize,
+        member: &osm_gpui::osm::OsmMember,
+        ctx: MemberRowContext<'_>,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use crate::MemberRef;
+        use gpui_component::Disableable as _;
+        use osm_gpui::osm::MemberType;
+        use osm_gpui::selection::{FeatureKind, FeatureRef};
+
+        let MemberRowContext {
+            layer_id,
+            relation_id: sort_relation_id,
+            editable,
+            total,
+            has_missing,
+        } = ctx;
+        let muted = cx.theme().muted_foreground;
+        let member_ref = MemberRef {
+            layer_id,
+            relation_id: sort_relation_id,
+            index: i,
+        };
+        let (kind, loaded) = match member.member_type {
+            MemberType::Node => (
+                FeatureKind::Node,
+                editable
+                    .node_lat_lon(osm_gpui::ids::NodeId(member.reference))
+                    .is_some(),
+            ),
+            MemberType::Way => (
+                FeatureKind::Way,
+                editable
+                    .way_node_ids(osm_gpui::ids::WayId(member.reference))
+                    .is_some(),
+            ),
+            MemberType::Relation => (
+                FeatureKind::Relation,
+                editable
+                    .relation(osm_gpui::ids::RelationId(member.reference))
+                    .is_some(),
+            ),
+        };
+        let target = FeatureRef {
+            layer_id,
+            kind,
+            id: member.reference,
+        };
+        let described = loaded
+            .then(|| self.describe_selected_feature(&target))
+            .flatten()
+            .map(|(name, _)| name);
+        // The preset name may be cut short, but the id never is, so
+        // rows of one kind stay distinguishable at the narrowest
+        // panel width.
+        let (title, ident) = osm_gpui::relations::member_label_parts(
+            member.member_type,
+            member.reference,
+            loaded,
+            described.as_deref(),
+        );
+        let label = div()
+            .flex()
+            .flex_row()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .when_some(title, |this, title| {
+                this.child(
+                    div()
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(title),
+                )
+                .child(div().flex_shrink_0().whitespace_nowrap().child(" · "))
+            })
+            .child(div().flex_shrink_0().whitespace_nowrap().child(ident));
+        let letter: String = osm_gpui::relations::kind_label(member.member_type)
+            .chars()
+            .take(1)
+            .collect();
+
+        let name = div()
+            .id(("member-name", i))
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .child(label);
+        let name = if loaded {
+            let hover_bg = cx.theme().list_hover;
+            name.cursor_pointer()
+                .rounded_sm()
+                .hover(move |this| this.bg(hover_bg))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                        this.set_selection(vec![target]);
+                        cx.notify();
+                    }),
+                )
+        } else {
+            name.italic().text_color(muted)
+        };
+
+        let button = |id: &'static str, icon: IconName, tip: SharedString| {
+            Button::new((id, i))
+                .icon(icon)
+                .ghost()
+                .xsmall()
+                .tooltip(tip)
+        };
+        // Quiet until the row is hovered or one of its buttons has
+        // focus (still laid out and clickable, so nothing shifts). This
+        // container's handle is not a tab stop; it only lets
+        // `contains_focused` see focus inside the row. (gpui's
+        // `in_focus` style means the opposite.)
+        let group_name = SharedString::from(format!("member-row-{i}"));
+        let controls_focus = {
+            let mut handles = self.tag_edit.member_controls_focus.borrow_mut();
+            while handles.len() <= i {
+                handles.push(cx.focus_handle());
+            }
+            handles[i].clone()
+        };
+        let focus_in_row = controls_focus.contains_focused(window, cx);
+        let controls = div()
+            .id(("member-controls", i))
+            .track_focus(&controls_focus)
+            .flex()
+            .flex_row()
+            .flex_shrink_0()
+            .opacity(if focus_in_row { 1. } else { 0. })
+            .group_hover(group_name.clone(), |s| s.opacity(1.))
+            .child(
+                button("member-up", IconName::ArrowUp, tr!("panel.members.move_up"))
+                    .disabled(i == 0)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.move_relation_member(member_ref, -1);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                button(
+                    "member-down",
+                    IconName::ArrowDown,
+                    tr!("panel.members.move_down"),
+                )
+                .disabled(i + 1 == total)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.move_relation_member(member_ref, 1);
+                    cx.notify();
+                })),
+            )
+            .child(
+                button(
+                    "member-remove",
+                    IconName::Close,
+                    tr!("panel.members.remove"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.remove_relation_member(member_ref);
+                    cx.notify();
+                })),
+            );
+
+        let role = member.role.clone();
+        let role_line = match self
+            .tag_edit
+            .role_edit
+            .as_ref()
+            .filter(|e| e.member == member_ref)
+        {
+            Some(edit) => {
+                let sizing = if role.is_empty() {
+                    tr!("panel.members.role")
+                } else {
+                    SharedString::from(role.clone())
+                };
+                self.inline_input_cell(&edit.input, sizing, Self::cancel_role_edit, false, cx)
+                    .into_any_element()
+            }
+            None => {
+                let text = if role.is_empty() {
+                    div().italic().child(tr!("panel.relations.no_role"))
+                } else {
+                    div().child(role.clone())
+                };
+                text.id(("member-role", i))
+                    .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .cursor_text()
+                    .text_color(muted)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                            this.tag_edit.pending_role_edit_open = Some((member_ref, role.clone()));
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element()
+            }
+        };
+
+        div()
+            .id(("member-row", i))
+            .group(group_name)
+            .context_menu(move |menu, _, _| {
+                download_missing_menu(menu, layer_id, sort_relation_id, has_missing)
+            })
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .h(px(PANEL_ROW_HEIGHT))
+                    .px_2()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_shrink_0()
+                            .text_color(muted)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(letter),
+                    )
+                    .child(name)
+                    .child(controls),
+            )
+            // The role sits under the name, indented past the
+            // type letter, so a narrow panel has room for both.
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .h(px(PANEL_ROW_HEIGHT))
+                    .pl(px(26.))
+                    .pr_2()
+                    .child(role_line),
+            )
+            .into_any_element()
     }
 
     /// The Relations accordion section: one read-only row per relation the
@@ -1519,9 +1567,6 @@ impl MapViewer {
             return empty_state(tr!("panel.layers.empty"), cx).into_any_element();
         }
 
-        let muted = cx.theme().muted_foreground;
-        let foreground = cx.theme().foreground;
-
         div()
             .id("layers-list")
             .flex()
@@ -1533,250 +1578,239 @@ impl MapViewer {
             .children(
                 layer_info
                     .iter()
-                    .map(
-                        |(
-                            index,
-                            layer_id,
-                            name,
-                            is_visible,
-                            is_modified,
-                            is_osm,
-                            imagery_offset,
-                        )| {
-                            let index = *index;
-                            let layer_id = *layer_id;
-                            let is_imagery = imagery_offset.is_some();
-                            // Imagery drawn shifted says so, so nobody traces
-                            // on moved imagery without knowing.
-                            let shifted = imagery_offset.filter(|o| !o.is_zero());
-                            let is_osm = *is_osm;
-                            let is_active = self.active_layer == Some(layer_id);
-                            let is_visible = *is_visible;
-
-                            let eye = div()
-                                .id(("layer-eye", index))
-                                .flex_shrink_0()
-                                .cursor_pointer()
-                                .child(
-                                    Icon::new(if is_visible {
-                                        IconName::Eye
-                                    } else {
-                                        IconName::EyeOff
-                                    })
-                                    .small()
-                                    .text_color(if is_visible { foreground } else { muted }),
-                                )
-                                .on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                        this.toggle_layer_visibility(layer_id);
-                                        // Don't also activate the layer.
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }),
-                                );
-
-                            let name_label = div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_color(if is_visible { foreground } else { muted })
-                                .when(is_active, |this| {
-                                    this.font_weight(gpui::FontWeight::SEMIBOLD)
-                                })
-                                .child(name.clone());
-
-                            // The dot after the name marks unsaved edits.
-                            let unsaved_dot = (*is_modified).then(|| {
-                                div()
-                                    .id(("layer-unsaved", index))
-                                    .flex_shrink_0()
-                                    .text_color(if is_visible { foreground } else { muted })
-                                    .child("\u{2022}")
-                                    .tooltip(|window, cx| {
-                                        gpui_component::tooltip::Tooltip::new(tr!(
-                                            "panel.layers.unsaved_tip"
-                                        ))
-                                        .build(window, cx)
-                                    })
-                            });
-
-                            // Only OSM layers can be activated, so only
-                            // their rows look and act clickable.
-                            let row = if is_osm {
-                                interactive_row(("layer-row", index), is_active, cx).on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                        this.active_layer = Some(layer_id);
-                                        cx.notify();
-                                    }),
-                                )
-                            } else {
-                                panel_row(("layer-row", index))
-                            };
-
-                            // GPX / GeoJSON layers carry their format as a tag.
-                            let format_tag = self
-                                .layer_manager
-                                .layers()
-                                .get(index)
-                                .and_then(|l| l.as_reference())
-                                .map(|l| l.format().tag());
-                            let is_photo =
-                                self.layer_manager.layers().get(index).is_some_and(|l| {
-                                    l.kind() == osm_gpui::layers::LayerKind::ImageOverlay
-                                });
-                            let trace_style = self
-                                .layer_manager
-                                .layers()
-                                .get(index)
-                                .and_then(|l| crate::gps_traces_ui::trace_style_of(l.as_ref()));
-
-                            let protection = self
-                                .layer_manager
-                                .layers()
-                                .get(index)
-                                .and_then(|l| l.as_osm())
-                                .map(|o| o.protection().clone())
-                                .filter(|p| p.is_any());
-                            let protected = protection.is_some();
-                            let protection_badge = protection
-                                .as_ref()
-                                .and_then(crate::layer_protection_ui::badge_text);
-
-                            // One menu for both right-click and the "⋯" button.
-                            let menu_builder = std::rc::Rc::new(
-                                move |menu: gpui_component::menu::PopupMenu,
-                                      window: &mut gpui::Window,
-                                      cx: &mut Context<gpui_component::menu::PopupMenu>| {
-                                    layer_row_menu(
-                                        menu,
-                                        window,
-                                        cx,
-                                        LayerMenuInfo {
-                                            index,
-                                            total,
-                                            is_osm,
-                                            is_active,
-                                            is_visible,
-                                            is_imagery,
-                                            is_photo,
-                                            protected,
-                                            shifted: shifted.is_some(),
-                                            trace_style,
-                                        },
-                                    )
-                                },
-                            );
-                            let button_menu = menu_builder.clone();
-
-                            // Quiet until the row is hovered or the button has
-                            // focus (still laid out, so nothing shifts).
-                            let group_name = SharedString::from(format!("layer-row-{index}"));
-                            let more_focus = {
-                                let mut handles = self.tag_edit.layer_row_more_focus.borrow_mut();
-                                while handles.len() <= index {
-                                    handles.push(cx.focus_handle());
-                                }
-                                handles[index].clone()
-                            };
-                            let more_focused = more_focus.contains_focused(window, cx);
-                            let more = div()
-                                .id(("layer-more-wrap", index))
-                                .track_focus(&more_focus)
-                                .flex_shrink_0()
-                                .opacity(if more_focused { 1. } else { 0. })
-                                .group_hover(group_name.clone(), |s| s.opacity(1.))
-                                // Don't also activate the layer.
-                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                                    cx.stop_propagation()
-                                })
-                                .child(
-                                    Button::new(("layer-more", index))
-                                        .icon(IconName::Ellipsis)
-                                        .ghost()
-                                        .xsmall()
-                                        .tooltip(tr!("panel.layers.more_actions"))
-                                        .dropdown_menu(move |menu, window, cx| {
-                                            button_menu(menu, window, cx)
-                                        }),
-                                );
-
-                            // Full-width rows: square corners, like the zone strips.
-                            row.rounded_none()
-                                .group(group_name)
-                                .gap_2()
-                                .child(eye)
-                                .child(name_label)
-                                .children(unsaved_dot)
-                                .children(protection_badge.map(|text| {
-                                    div()
-                                        .id(("layer-protection-tag", index))
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .text_size(muted_text_size())
-                                        .bg(cx.theme().warning.opacity(0.35))
-                                        .text_color(cx.theme().foreground)
-                                        .child(text)
-                                }))
-                                .children(format_tag.map(|tag| {
-                                    div()
-                                        .id(("layer-format-tag", index))
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .text_size(muted_text_size())
-                                        .bg(cx.theme().muted)
-                                        .text_color(muted)
-                                        .child(tag)
-                                }))
-                                .children(shifted.map(|offset| {
-                                    div()
-                                        .id(("layer-offset-tag", index))
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .text_size(muted_text_size())
-                                        .bg(cx.theme().warning.opacity(0.35))
-                                        .text_color(cx.theme().foreground)
-                                        .child(tr!(
-                                            "panel.layers.offset_tag",
-                                            east = osm_gpui::imagery_offset::format_metres(
-                                                offset.east_m
-                                            ),
-                                            north = osm_gpui::imagery_offset::format_metres(
-                                                offset.north_m
-                                            )
-                                        ))
-                                }))
-                                .when(is_active, |this| {
-                                    this.child(
-                                        div()
-                                            .id(("layer-editing", index))
-                                            .flex_shrink_0()
-                                            .text_size(muted_text_size())
-                                            .text_color(muted)
-                                            .child(tr!("panel.layers.editing"))
-                                            .tooltip(|window, cx| {
-                                                gpui_component::tooltip::Tooltip::new(tr!(
-                                                    "panel.layers.editing_tip"
-                                                ))
-                                                .build(window, cx)
-                                            }),
-                                    )
-                                })
-                                .child(more)
-                                .context_menu(move |menu, window, cx| {
-                                    menu_builder(menu, window, cx)
-                                })
-                                .into_any_element()
-                        },
-                    )
+                    .map(|row| self.render_layer_row(row, total, window, cx))
                     .collect::<Vec<_>>(),
             )
+            .into_any_element()
+    }
+
+    /// One row of the Layers list: visibility eye, name, badges, and the
+    /// actions menu (also on right-click).
+    fn render_layer_row(
+        &self,
+        (index, layer_id, name, is_visible, is_modified, is_osm, imagery_offset): &LayerRowInfo,
+        total: usize,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let foreground = cx.theme().foreground;
+        let index = *index;
+        let layer_id = *layer_id;
+        let is_imagery = imagery_offset.is_some();
+        // Imagery drawn shifted says so, so nobody traces
+        // on moved imagery without knowing.
+        let shifted = imagery_offset.filter(|o| !o.is_zero());
+        let is_osm = *is_osm;
+        let is_active = self.active_layer == Some(layer_id);
+        let is_visible = *is_visible;
+
+        let eye = div()
+            .id(("layer-eye", index))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .child(
+                Icon::new(if is_visible {
+                    IconName::Eye
+                } else {
+                    IconName::EyeOff
+                })
+                .small()
+                .text_color(if is_visible { foreground } else { muted }),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                    this.toggle_layer_visibility(layer_id);
+                    // Don't also activate the layer.
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            );
+
+        let name_label = div()
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_color(if is_visible { foreground } else { muted })
+            .when(is_active, |this| {
+                this.font_weight(gpui::FontWeight::SEMIBOLD)
+            })
+            .child(name.clone());
+
+        // The dot after the name marks unsaved edits.
+        let unsaved_dot = (*is_modified).then(|| {
+            div()
+                .id(("layer-unsaved", index))
+                .flex_shrink_0()
+                .text_color(if is_visible { foreground } else { muted })
+                .child("\u{2022}")
+                .tooltip(|window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tr!("panel.layers.unsaved_tip"))
+                        .build(window, cx)
+                })
+        });
+
+        // Only OSM layers can be activated, so only
+        // their rows look and act clickable.
+        let row = if is_osm {
+            interactive_row(("layer-row", index), is_active, cx).on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                    this.active_layer = Some(layer_id);
+                    cx.notify();
+                }),
+            )
+        } else {
+            panel_row(("layer-row", index))
+        };
+
+        // GPX / GeoJSON layers carry their format as a tag.
+        let format_tag = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .and_then(|l| l.as_reference())
+            .map(|l| l.format().tag());
+        let is_photo = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .is_some_and(|l| l.kind() == osm_gpui::layers::LayerKind::ImageOverlay);
+        let trace_style = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .and_then(|l| crate::gps_traces_ui::trace_style_of(l.as_ref()));
+
+        let protection = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .and_then(|l| l.as_osm())
+            .map(|o| o.protection().clone())
+            .filter(|p| p.is_any());
+        let protected = protection.is_some();
+        let protection_badge = protection
+            .as_ref()
+            .and_then(crate::layer_protection_ui::badge_text);
+
+        // One menu for both right-click and the "⋯" button.
+        let menu_builder = std::rc::Rc::new(
+            move |menu: gpui_component::menu::PopupMenu,
+                  window: &mut gpui::Window,
+                  cx: &mut Context<gpui_component::menu::PopupMenu>| {
+                layer_row_menu(
+                    menu,
+                    window,
+                    cx,
+                    LayerMenuInfo {
+                        index,
+                        total,
+                        is_osm,
+                        is_active,
+                        is_visible,
+                        is_imagery,
+                        is_photo,
+                        protected,
+                        shifted: shifted.is_some(),
+                        trace_style,
+                    },
+                )
+            },
+        );
+        let button_menu = menu_builder.clone();
+
+        // Quiet until the row is hovered or the button has
+        // focus (still laid out, so nothing shifts).
+        let group_name = SharedString::from(format!("layer-row-{index}"));
+        let more_focus = {
+            let mut handles = self.tag_edit.layer_row_more_focus.borrow_mut();
+            while handles.len() <= index {
+                handles.push(cx.focus_handle());
+            }
+            handles[index].clone()
+        };
+        let more_focused = more_focus.contains_focused(window, cx);
+        let more = div()
+            .id(("layer-more-wrap", index))
+            .track_focus(&more_focus)
+            .flex_shrink_0()
+            .opacity(if more_focused { 1. } else { 0. })
+            .group_hover(group_name.clone(), |s| s.opacity(1.))
+            // Don't also activate the layer.
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new(("layer-more", index))
+                    .icon(IconName::Ellipsis)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(tr!("panel.layers.more_actions"))
+                    .dropdown_menu(move |menu, window, cx| button_menu(menu, window, cx)),
+            );
+
+        // Full-width rows: square corners, like the zone strips.
+        row.rounded_none()
+            .group(group_name)
+            .gap_2()
+            .child(eye)
+            .child(name_label)
+            .children(unsaved_dot)
+            .children(protection_badge.map(|text| {
+                div()
+                    .id(("layer-protection-tag", index))
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded_sm()
+                    .text_size(muted_text_size())
+                    .bg(cx.theme().warning.opacity(0.35))
+                    .text_color(cx.theme().foreground)
+                    .child(text)
+            }))
+            .children(format_tag.map(|tag| {
+                div()
+                    .id(("layer-format-tag", index))
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded_sm()
+                    .text_size(muted_text_size())
+                    .bg(cx.theme().muted)
+                    .text_color(muted)
+                    .child(tag)
+            }))
+            .children(shifted.map(|offset| {
+                div()
+                    .id(("layer-offset-tag", index))
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded_sm()
+                    .text_size(muted_text_size())
+                    .bg(cx.theme().warning.opacity(0.35))
+                    .text_color(cx.theme().foreground)
+                    .child(tr!(
+                        "panel.layers.offset_tag",
+                        east = osm_gpui::imagery_offset::format_metres(offset.east_m),
+                        north = osm_gpui::imagery_offset::format_metres(offset.north_m)
+                    ))
+            }))
+            .when(is_active, |this| {
+                this.child(
+                    div()
+                        .id(("layer-editing", index))
+                        .flex_shrink_0()
+                        .text_size(muted_text_size())
+                        .text_color(muted)
+                        .child(tr!("panel.layers.editing"))
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(tr!("panel.layers.editing_tip"))
+                                .build(window, cx)
+                        }),
+                )
+            })
+            .child(more)
+            .context_menu(move |menu, window, cx| menu_builder(menu, window, cx))
             .into_any_element()
     }
 

@@ -760,19 +760,9 @@ fn extension_commands(location: &str) -> Vec<MenuItem> {
     items
 }
 
-/// The app's menus: the single definition behind both the native macOS menu
-/// bar and the in-window bar.
-///
-/// `is_macos` selects the platform's layout. macOS gets the app-name menu (About, Settings,
-/// Services, Hide..., Quit). Elsewhere that menu is dropped, since Hide/Services do nothing
-/// off macOS: Quit goes at the end of File, Settings at the end of Edit, About at the end of
-/// Help.
-fn build_menus(
-    is_macos: bool,
-    center: LatLon,
-    state: ImageryLoadState,
-    toggles: MenuToggles,
-) -> Vec<Menu> {
+/// The Imagery menu's items: custom sources, the built-in layers, offset
+/// controls, and the imagery-index entries that cover `center`.
+fn imagery_menu_items(center: LatLon, state: ImageryLoadState) -> Vec<MenuItem> {
     let custom = custom_imagery_snapshot();
     let mut custom_items: Vec<MenuItem> = vec![
         MenuItem::action(tr!("menu.imagery.custom_add"), AddCustomImagery),
@@ -855,6 +845,23 @@ fn build_menus(
             }
         }
     }
+    imagery_items
+}
+
+/// The app's menus: the single definition behind both the native macOS menu
+/// bar and the in-window bar.
+///
+/// `is_macos` selects the platform's layout. macOS gets the app-name menu (About, Settings,
+/// Services, Hide..., Quit). Elsewhere that menu is dropped, since Hide/Services do nothing
+/// off macOS: Quit goes at the end of File, Settings at the end of Edit, About at the end of
+/// Help.
+fn build_menus(
+    is_macos: bool,
+    center: LatLon,
+    state: ImageryLoadState,
+    toggles: MenuToggles,
+) -> Vec<Menu> {
+    let imagery_items = imagery_menu_items(center, state);
 
     // Off macOS there is no app-name menu (see `build_menus`): Quit goes at
     // the end of File, Settings at the end of Edit, About at the end of Help.

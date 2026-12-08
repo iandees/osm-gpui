@@ -15,6 +15,7 @@ use osm_gpui::tags::Tags;
 use crate::side_panel_state::OptionDescriptions;
 use crate::MapViewer;
 use osm_gpui::tr;
+use osm_gpui::ui::modal::{classify_key, ModalKey};
 use osm_gpui::ui::style::muted_text_size;
 
 // The selection editor (the Fields and Tags sections) is laid out on one
@@ -683,846 +684,939 @@ impl MapViewer {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        use osm_gpui::fields::Widget;
+        match effective_widget(field) {
+            Widget::Text => self.render_text_field(field, tags, feature, indent, window, cx),
+            Widget::Check => self.render_check_field(field, tags, feature, indent, cx),
+            Widget::Radio => self.render_radio_field(field, tags, feature, indent, cx),
+            Widget::Combo => self.render_combo_field(field, tags, feature, indent, cx),
+            Widget::MultiKey if field.field_type == osm_gpui::fields::FieldType::StructureRadio => {
+                self.render_structure_radio_field(field, tags, feature, indent, cx)
+            }
+            Widget::MultiKey => self.render_multi_key_field(field, tags, feature, window, cx),
+            Widget::PrefixMulti => self.render_prefix_multi_field(field, tags, feature, indent, cx),
+            Widget::SemiCombo => self.render_semi_combo_field(field, tags, feature, indent, cx),
+        }
+    }
+
+    /// A single-line text box, with the chips and pickers some field types add.
+    fn render_text_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         // Labels, placeholders and option labels follow the UI language;
         // tag keys and values never do.
         let cat = osm_gpui::catalogue::Catalogue::bundled();
-        let body = osm_gpui::ui::style::current_text_scale().body;
-        use osm_gpui::fields::Widget;
-        match effective_widget(field) {
-            Widget::Text => {
-                let current = tags.get(&field.key).map(str::to_string).unwrap_or_default();
-                let input = self.text_field_input(
-                    &field.id,
-                    &current,
-                    // Drawn by `text_control`, in a lighter colour.
-                    None,
-                    feature,
-                    field.key.clone(),
-                    window,
-                    cx,
-                );
-                if self.fields_panel.pending_field_focus.as_deref() == Some(field.id.as_str()) {
-                    self.fields_panel.pending_field_focus = None;
-                    input.update(cx, |state, cx| state.focus(window, cx));
-                }
-                if field.field_type == osm_gpui::fields::FieldType::Tel
-                    && self
-                        .fields_panel
-                        .fields_text_subscribed
-                        .insert(format!("{}#phone", field.id))
-                {
-                    cx.subscribe_in(
-                        &input,
-                        window,
-                        move |this: &mut Self, input, event: &InputEvent, window, cx| {
-                            if !matches!(event, InputEvent::Change) {
-                                return;
-                            }
-                            let value = input.read(cx).value().to_string();
-                            let formatted = osm_gpui::phone::format_phone(
-                                &value,
-                                this.phone_region(&feature).as_deref(),
-                            );
-                            if formatted != value {
-                                input
-                                    .update(cx, |state, cx| state.set_value(formatted, window, cx));
-                            }
-                        },
-                    )
-                    .detach();
-                }
-                // Roads near the feature, offered as one-click street names.
-                let nearby: Vec<String> = if field.key == "addr:street" {
-                    self.layer_manager
-                        .find_layer(feature.layer_id)
-                        .and_then(|l| l.as_editable())
-                        .map(|e| {
-                            e.nearby_road_names(
-                                &feature,
-                                osm_gpui::tag_suggest::NEARBY_ROAD_RADIUS_M,
-                            )
-                        })
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|n| *n != current)
-                        // Each is about a row wide at the panel's default
-                        // width, so only the nearest few are offered.
-                        .take(3)
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let chips = (!nearby.is_empty()).then(|| {
-                    let field_key = field.key.clone();
-                    gpui::div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(gpui::px(EDITOR_GAP))
-                        .when(indent, |this| this.pl(gpui::px(GROUP_INDENT)))
-                        .children(nearby.into_iter().enumerate().map(|(i, name)| {
-                            let (input, field_key, value) =
-                                (input.clone(), field_key.clone(), name.clone());
-                            Button::new(("street-suggestion", i))
-                                .label(name)
-                                .small()
-                                .outline()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    input.update(cx, |state, cx| {
-                                        state.set_value(value.clone(), window, cx)
-                                    });
-                                    this.apply_field_values(
-                                        &feature,
-                                        std::collections::HashMap::from([(
-                                            field_key.clone(),
-                                            value.clone(),
-                                        )]),
-                                    );
-                                    cx.notify();
-                                }))
-                        }))
-                });
-                let label = cat.field_label(field).to_string();
-                // The buttons sit inside the control's frame, at its right.
-                let trailing: Option<gpui::AnyElement> = if is_opening_hours_key(&field.key) {
-                    // Hours fields get a button that opens the hours editor.
-                    let (input, field_key, title) =
-                        (input.clone(), field.key.clone(), label.clone());
-                    Some(
-                        Button::new(gpui::SharedString::from(format!(
-                            "field-hours-edit-{}",
-                            field.id
-                        )))
-                        .icon(IconName::Calendar)
-                        .ghost()
-                        .xsmall()
-                        .tooltip(tr!("dialog.opening_hours.open"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_opening_hours_dialog(
-                                feature,
-                                field_key.clone(),
-                                title.clone(),
-                                input.clone(),
-                                window,
-                                cx,
-                            );
-                        }))
-                        .into_any_element(),
-                    )
-                } else if field.field_type == osm_gpui::fields::FieldType::Url {
-                    // URL fields get a button that opens the value in the
-                    // default browser.
-                    let input = input.clone();
-                    let trailing = Button::new(gpui::SharedString::from(format!(
-                        "field-url-open-{}",
-                        field.id
-                    )))
-                    .icon(IconName::ExternalLink)
-                    .ghost()
-                    .xsmall()
-                    .tooltip(tr!("dialog.field.open_url"))
-                    .on_click(move |_, _, cx| {
-                        if let Some(url) = web_url(input.read(cx).value().as_ref()) {
-                            let _ = open::that(url);
-                        }
-                    });
-                    Some(trailing.into_any_element())
-                } else if field.field_type == osm_gpui::fields::FieldType::Colour
-                    || osm_gpui::colour::is_colour_key(&field.key)
-                {
-                    Some(self.colour_picker_button(field, &current, feature, window, cx))
-                } else if field.field_type == osm_gpui::fields::FieldType::Date {
-                    Some(self.date_picker_button(field, &current, feature, window, cx))
-                } else {
-                    None
-                };
-                let control = text_control(
-                    &field.id,
+        {
+            let current = tags.get(&field.key).map(str::to_string).unwrap_or_default();
+            let input = self.text_field_input(
+                &field.id,
+                &current,
+                // Drawn by `text_control`, in a lighter colour.
+                None,
+                feature,
+                field.key.clone(),
+                window,
+                cx,
+            );
+            if self.fields_panel.pending_field_focus.as_deref() == Some(field.id.as_str()) {
+                self.fields_panel.pending_field_focus = None;
+                input.update(cx, |state, cx| state.focus(window, cx));
+            }
+            if field.field_type == osm_gpui::fields::FieldType::Tel
+                && self
+                    .fields_panel
+                    .fields_text_subscribed
+                    .insert(format!("{}#phone", field.id))
+            {
+                cx.subscribe_in(
                     &input,
-                    cat.field_placeholder(field).unwrap_or(""),
-                    trailing,
                     window,
-                    cx,
-                );
-                // The suggestions go under the whole row, where two fit side
-                // by side, not in the narrower control column.
+                    move |this: &mut Self, input, event: &InputEvent, window, cx| {
+                        if !matches!(event, InputEvent::Change) {
+                            return;
+                        }
+                        let value = input.read(cx).value().to_string();
+                        let formatted = osm_gpui::phone::format_phone(
+                            &value,
+                            this.phone_region(&feature).as_deref(),
+                        );
+                        if formatted != value {
+                            input.update(cx, |state, cx| state.set_value(formatted, window, cx));
+                        }
+                    },
+                )
+                .detach();
+            }
+            // Roads near the feature, offered as one-click street names.
+            let nearby: Vec<String> = if field.key == "addr:street" {
+                self.layer_manager
+                    .find_layer(feature.layer_id)
+                    .and_then(|l| l.as_editable())
+                    .map(|e| {
+                        e.nearby_road_names(&feature, osm_gpui::tag_suggest::NEARBY_ROAD_RADIUS_M)
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|n| *n != current)
+                    // Each is about a row wide at the panel's default
+                    // width, so only the nearest few are offered.
+                    .take(3)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let chips = (!nearby.is_empty()).then(|| {
+                let field_key = field.key.clone();
                 gpui::div()
                     .flex()
-                    .flex_col()
-                    .gap(gpui::px(EDITOR_GAP))
-                    .child(field_row(label, control, indent, cx))
-                    .children(chips)
-                    .into_any_element()
-            }
-            Widget::Check => {
-                let raw = tags.get(&field.key).map(str::to_string);
-                let current = raw.as_deref() == Some("yes");
-                // The state in words beside the box when it is not plain
-                // yes/absent: "No", or another value as it is.
-                let state_text = match raw.as_deref() {
-                    None | Some("yes") => None,
-                    Some("no") => Some(tr!("panel.fields.check_no").to_string()),
-                    Some(other) => Some(other.to_string()),
-                };
-                let field_key = field.key.clone();
-                let element_id: gpui::ElementId =
-                    gpui::SharedString::from(format!("field-check-{}", field.id)).into();
-                // Same row as the other controls: the name in the label
-                // column, the box where a value would be.
-                let control = gpui::div()
-                    .flex()
                     .flex_row()
-                    .items_center()
+                    .flex_wrap()
                     .gap(gpui::px(EDITOR_GAP))
-                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
-                    .child(
-                        gpui_component::checkbox::Checkbox::new(element_id)
-                            .checked(current)
-                            .on_click(cx.listener(move |this, _: &bool, _window, cx| {
-                                // Cycles absent -> yes -> no -> absent.
+                    .when(indent, |this| this.pl(gpui::px(GROUP_INDENT)))
+                    .children(nearby.into_iter().enumerate().map(|(i, name)| {
+                        let (input, field_key, value) =
+                            (input.clone(), field_key.clone(), name.clone());
+                        Button::new(("street-suggestion", i))
+                            .label(name)
+                            .small()
+                            .outline()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                input.update(cx, |state, cx| {
+                                    state.set_value(value.clone(), window, cx)
+                                });
                                 this.apply_field_values(
                                     &feature,
                                     std::collections::HashMap::from([(
                                         field_key.clone(),
-                                        next_check_value(raw.as_deref()).to_string(),
+                                        value.clone(),
                                     )]),
                                 );
                                 cx.notify();
-                            })),
-                    )
-                    .children(state_text.map(|text| {
-                        Label::new(text)
-                            .text_size(osm_gpui::ui::style::body_text_size())
-                            .text_color(cx.theme().muted_foreground)
-                    }));
-                field_row(cat.field_label(field).to_string(), control, indent, cx)
-                    .into_any_element()
-            }
-            Widget::Radio => {
-                let current_value = tags.get(&field.key).map(str::to_string);
-                let field_key = field.key.clone();
-                let options = field.options.clone();
-                let selected_index = options
-                    .iter()
-                    .position(|opt| Some(&opt.value) == current_value.as_ref());
-                // Laid out here rather than by `RadioGroup`, whose wrapped
-                // lines are neither one row tall nor one spacing unit apart.
-                // Each radio is a row tall with body-size text, so a group
-                // that wraps stays on the grid.
-                let control = gpui::div()
-                    .id(gpui::SharedString::from(format!(
-                        "field-radio-{}",
+                            }))
+                    }))
+            });
+            let label = cat.field_label(field).to_string();
+            // The buttons sit inside the control's frame, at its right.
+            let trailing: Option<gpui::AnyElement> = if is_opening_hours_key(&field.key) {
+                // Hours fields get a button that opens the hours editor.
+                let (input, field_key, title) = (input.clone(), field.key.clone(), label.clone());
+                Some(
+                    Button::new(gpui::SharedString::from(format!(
+                        "field-hours-edit-{}",
                         field.id
                     )))
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_x_3()
-                    .gap_y(gpui::px(EDITOR_GAP))
-                    .children(options.iter().enumerate().map(|(index, opt)| {
-                        let (field_key, value) = (field_key.clone(), opt.value.clone());
-                        let is_selected = selected_index == Some(index);
+                    .icon(IconName::Calendar)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(tr!("dialog.opening_hours.open"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_opening_hours_dialog(
+                            feature,
+                            field_key.clone(),
+                            title.clone(),
+                            input.clone(),
+                            window,
+                            cx,
+                        );
+                    }))
+                    .into_any_element(),
+                )
+            } else if field.field_type == osm_gpui::fields::FieldType::Url {
+                // URL fields get a button that opens the value in the
+                // default browser.
+                let input = input.clone();
+                let trailing = Button::new(gpui::SharedString::from(format!(
+                    "field-url-open-{}",
+                    field.id
+                )))
+                .icon(IconName::ExternalLink)
+                .ghost()
+                .xsmall()
+                .tooltip(tr!("dialog.field.open_url"))
+                .on_click(move |_, _, cx| {
+                    if let Some(url) = web_url(input.read(cx).value().as_ref()) {
+                        let _ = open::that(url);
+                    }
+                });
+                Some(trailing.into_any_element())
+            } else if field.field_type == osm_gpui::fields::FieldType::Colour
+                || osm_gpui::colour::is_colour_key(&field.key)
+            {
+                Some(self.colour_picker_button(field, &current, feature, window, cx))
+            } else if field.field_type == osm_gpui::fields::FieldType::Date {
+                Some(self.date_picker_button(field, &current, feature, window, cx))
+            } else {
+                None
+            };
+            let control = text_control(
+                &field.id,
+                &input,
+                cat.field_placeholder(field).unwrap_or(""),
+                trailing,
+                window,
+                cx,
+            );
+            // The suggestions go under the whole row, where two fit side
+            // by side, not in the narrower control column.
+            gpui::div()
+                .flex()
+                .flex_col()
+                .gap(gpui::px(EDITOR_GAP))
+                .child(field_row(label, control, indent, cx))
+                .children(chips)
+                .into_any_element()
+        }
+    }
+
+    /// A yes/no checkbox.
+    fn render_check_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        {
+            let raw = tags.get(&field.key).map(str::to_string);
+            let current = raw.as_deref() == Some("yes");
+            // The state in words beside the box when it is not plain
+            // yes/absent: "No", or another value as it is.
+            let state_text = match raw.as_deref() {
+                None | Some("yes") => None,
+                Some("no") => Some(tr!("panel.fields.check_no").to_string()),
+                Some(other) => Some(other.to_string()),
+            };
+            let field_key = field.key.clone();
+            let element_id: gpui::ElementId =
+                gpui::SharedString::from(format!("field-check-{}", field.id)).into();
+            // Same row as the other controls: the name in the label
+            // column, the box where a value would be.
+            let control = gpui::div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(gpui::px(EDITOR_GAP))
+                .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                .child(
+                    gpui_component::checkbox::Checkbox::new(element_id)
+                        .checked(current)
+                        .on_click(cx.listener(move |this, _: &bool, _window, cx| {
+                            // Cycles absent -> yes -> no -> absent.
+                            this.apply_field_values(
+                                &feature,
+                                std::collections::HashMap::from([(
+                                    field_key.clone(),
+                                    next_check_value(raw.as_deref()).to_string(),
+                                )]),
+                            );
+                            cx.notify();
+                        })),
+                )
+                .children(state_text.map(|text| {
+                    Label::new(text)
+                        .text_size(osm_gpui::ui::style::body_text_size())
+                        .text_color(cx.theme().muted_foreground)
+                }));
+            field_row(cat.field_label(field).to_string(), control, indent, cx).into_any_element()
+        }
+    }
+
+    /// A row of mutually exclusive options.
+    fn render_radio_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        let body = osm_gpui::ui::style::current_text_scale().body;
+        {
+            let current_value = tags.get(&field.key).map(str::to_string);
+            let field_key = field.key.clone();
+            let options = field.options.clone();
+            let selected_index = options
+                .iter()
+                .position(|opt| Some(&opt.value) == current_value.as_ref());
+            // Laid out here rather than by `RadioGroup`, whose wrapped
+            // lines are neither one row tall nor one spacing unit apart.
+            // Each radio is a row tall with body-size text, so a group
+            // that wraps stays on the grid.
+            let control = gpui::div()
+                .id(gpui::SharedString::from(format!(
+                    "field-radio-{}",
+                    field.id
+                )))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y(gpui::px(EDITOR_GAP))
+                .children(options.iter().enumerate().map(|(index, opt)| {
+                    let (field_key, value) = (field_key.clone(), opt.value.clone());
+                    let is_selected = selected_index == Some(index);
+                    gpui_component::radio::Radio::new(index)
+                        .label(gpui::SharedString::from(cat.option_label(field, opt)))
+                        .checked(is_selected)
+                        .small()
+                        .text_size(body)
+                        .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                        .items_center()
+                        .on_click(cx.listener(move |this, _: &bool, _window, cx| {
+                            // Clicking the selected radio again clears it.
+                            this.apply_field_values(
+                                &feature,
+                                std::collections::HashMap::from([(
+                                    field_key.clone(),
+                                    radio_click_value(is_selected, &value),
+                                )]),
+                            );
+                            cx.notify();
+                        }))
+                }));
+            field_row(cat.field_label(field).to_string(), control, indent, cx).into_any_element()
+        }
+    }
+
+    /// A drop-down of one value from a list.
+    fn render_combo_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        {
+            let current_value = tags.get(&field.key).map(str::to_string);
+            let is_open = self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
+            // A value the options don't list (a custom one) is shown as
+            // it is rather than as "None".
+            let current_label = current_value
+                .as_ref()
+                .map(|v| {
+                    field
+                        .options
+                        .iter()
+                        .find(|o| &o.value == v)
+                        .map(|o| cat.option_label(field, o).to_string())
+                        .unwrap_or_else(|| v.clone())
+                })
+                .unwrap_or_else(|| tr!("panel.fields.none").to_string());
+
+            // Typing while open filters the options (substring match on
+            // label or value); Enter picks the first match.
+            let query = if is_open {
+                self.fields_panel.fields_combo_query.to_lowercase()
+            } else {
+                String::new()
+            };
+            let matches: Vec<(usize, String)> = field
+                .options
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| {
+                    query.is_empty()
+                        || o.value.to_lowercase().contains(&query)
+                        || cat.option_label(field, o).to_lowercase().contains(&query)
+                })
+                .map(|(i, o)| (i, o.value.clone()))
+                .collect();
+            let current_label = if is_open && !query.is_empty() {
+                self.fields_panel.fields_combo_query.clone()
+            } else {
+                current_label
+            };
+            let focus = self
+                .fields_panel
+                .fields_combo_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+
+            let field_id_for_toggle = field.id.clone();
+            let key_for_toggle = field.key.clone();
+            // Wiki descriptions from taginfo, for values the schema has
+            // no description for (loaded when the list is first opened).
+            let taginfo_descriptions = match self
+                .fields_panel
+                .option_descriptions
+                .get(&(field.key.clone(), description_language()))
+            {
+                Some(OptionDescriptions::Ready(m)) if is_open => m.clone(),
+                _ => Default::default(),
+            };
+            let focus_for_toggle = focus.clone();
+            // A select box: framed like the text inputs, with a chevron,
+            // so a read-only-looking value reads as a control.
+            let header = editor_box(cx)
+                .id(format!("field-combo-header-{}", field.id))
+                .justify_between()
+                .hover(|el| el.bg(cx.theme().accent))
+                .cursor_pointer()
+                .child(
+                    gpui::div()
+                        .flex_1()
+                        .min_w(gpui::px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .when(current_value.is_none(), |this| {
+                            this.text_color(cx.theme().muted_foreground)
+                        })
+                        .child(current_label),
+                )
+                .child(
+                    gpui_component::Icon::new(if is_open {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _ev, window, cx| {
+                        this.fields_panel.fields_combo_query.clear();
+                        this.fields_panel.fields_open_combo =
+                            if this.fields_panel.fields_open_combo.as_deref()
+                                == Some(field_id_for_toggle.as_str())
+                            {
+                                None
+                            } else {
+                                window.focus(&focus_for_toggle, cx);
+                                Some(field_id_for_toggle.clone())
+                            };
+                        if this.fields_panel.fields_open_combo.is_none() {
+                            window.focus(&this.focus_handle, cx);
+                        } else {
+                            this.request_option_descriptions(&key_for_toggle, cx);
+                        }
+                        cx.notify();
+                    }),
+                );
+
+            let mut column = gpui::div()
+                .flex()
+                .flex_col()
+                .gap(gpui::px(EDITOR_GAP))
+                .child(header);
+
+            if is_open {
+                let key_field_key = field.key.clone();
+                let first_match = matches.first().map(|(_, v)| v.clone());
+                column = column.track_focus(&focus).on_key_down(cx.listener(
+                    move |this, ev: &gpui::KeyDownEvent, window, cx| {
+                        let ks = &ev.keystroke;
+                        match (classify_key(ev), ks.key.as_str()) {
+                            (ModalKey::Escape, _) => {
+                                this.fields_panel.fields_open_combo = None;
+                                window.focus(&this.focus_handle, cx);
+                            }
+                            (ModalKey::Enter, _) => {
+                                if let Some(value) = first_match.clone() {
+                                    this.apply_field_values(
+                                        &feature,
+                                        std::collections::HashMap::from([(
+                                            key_field_key.clone(),
+                                            value,
+                                        )]),
+                                    );
+                                    this.fields_panel.fields_open_combo = None;
+                                    window.focus(&this.focus_handle, cx);
+                                }
+                            }
+                            (_, "backspace") => {
+                                this.fields_panel.fields_combo_query.pop();
+                            }
+                            _ => match &ks.key_char {
+                                Some(ch)
+                                    if !ch.is_empty()
+                                        && !ks.modifiers.control
+                                        && !ks.modifiers.platform =>
+                                {
+                                    this.fields_panel.fields_combo_query.push_str(ch);
+                                }
+                                _ => return,
+                            },
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    },
+                ));
+                let field_key = field.key.clone();
+                // The first row clears the field (removes the tag).
+                let clear_key = field.key.clone();
+                let clear_row = gpui::div()
+                    .id(format!("field-combo-clear-{}", field.id))
+                    .px_2()
+                    .py_1()
+                    .cursor_pointer()
+                    .hover(|el| el.bg(cx.theme().accent))
+                    .child(
+                        Label::new(tr!("panel.fields.none"))
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _ev, window, cx| {
+                            this.apply_field_values(
+                                &feature,
+                                std::collections::HashMap::from([(
+                                    clear_key.clone(),
+                                    String::new(),
+                                )]),
+                            );
+                            this.fields_panel.fields_open_combo = None;
+                            window.focus(&this.focus_handle, cx);
+                            cx.notify();
+                        }),
+                    );
+                column = column.child(
+                    gpui::div()
+                        .id(format!("field-combo-options-{}", field.id))
+                        .flex()
+                        .flex_col()
+                        .max_h(gpui::px(160.0))
+                        .overflow_y_scroll()
+                        // gpui's scroll listener never stops propagation, so without
+                        // this the inspector behind the list scrolls along with it.
+                        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .when(query.is_empty(), |d| d.child(clear_row))
+                        .children(matches.iter().map(|(i, _)| {
+                            let i = *i;
+                            let opt = &field.options[i];
+                            let value = opt.value.clone();
+                            let field_key = field_key.clone();
+                            gpui::div()
+                                .id(("field-combo-option", i))
+                                .px_2()
+                                .py_1()
+                                .cursor_pointer()
+                                .hover(|el| el.bg(cx.theme().accent))
+                                .child(combo_option_row(
+                                    cat.option_label(field, opt).to_string(),
+                                    cat.option_description(field, opt)
+                                        .map(str::to_string)
+                                        .or_else(|| taginfo_descriptions.get(&opt.value).cloned()),
+                                    opt,
+                                    field.options.iter().any(|o| o.icon.is_some()),
+                                    cx,
+                                ))
+                                .on_mouse_down(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(move |this, _ev, window, cx| {
+                                        this.apply_field_values(
+                                            &feature,
+                                            std::collections::HashMap::from([(
+                                                field_key.clone(),
+                                                value.clone(),
+                                            )]),
+                                        );
+                                        this.fields_panel.fields_open_combo = None;
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    }),
+                                )
+                        })),
+                );
+            }
+
+            field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
+        }
+    }
+
+    /// The Structure field: at most one of bridge/tunnel/... as one
+    /// single-choice row.
+    fn render_structure_radio_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        let body = osm_gpui::ui::style::current_text_scale().body;
+        {
+            // At most one of bridge/tunnel/... applies, so it is one
+            // single-choice row. A way that already carries several
+            // keeps showing each (all are checked) until one is picked.
+            let subs = cat.sub_fields(field, tags);
+            let all_keys: Vec<String> = subs.iter().map(|s| s.key.clone()).collect();
+            let none_checked = !subs.iter().any(|s| tags.get(&s.key) == Some("yes"));
+            let mut entries: Vec<(Option<String>, String, bool)> =
+                vec![(None, tr!("panel.fields.none").to_string(), none_checked)];
+            entries.extend(subs.iter().map(|s| {
+                (
+                    Some(s.key.clone()),
+                    s.label.clone(),
+                    tags.get(&s.key) == Some("yes"),
+                )
+            }));
+            let control = gpui::div()
+                .id(gpui::SharedString::from(format!(
+                    "field-structure-{}",
+                    field.id
+                )))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y(gpui::px(EDITOR_GAP))
+                .children(entries.into_iter().enumerate().map(
+                    |(index, (chosen, label, checked))| {
+                        let all_keys = all_keys.clone();
                         gpui_component::radio::Radio::new(index)
-                            .label(gpui::SharedString::from(cat.option_label(field, opt)))
-                            .checked(is_selected)
+                            .label(gpui::SharedString::from(label))
+                            .checked(checked)
                             .small()
                             .text_size(body)
                             .h(gpui::px(FIELD_CONTROL_HEIGHT))
                             .items_center()
                             .on_click(cx.listener(move |this, _: &bool, _window, cx| {
-                                // Clicking the selected radio again clears it.
+                                // One tag write, so one undo step.
+                                let values = all_keys
+                                    .iter()
+                                    .map(|k| {
+                                        let v = if Some(k) == chosen.as_ref() {
+                                            "yes"
+                                        } else {
+                                            ""
+                                        };
+                                        (k.clone(), v.to_string())
+                                    })
+                                    .collect();
+                                this.apply_field_values(&feature, values);
+                                cx.notify();
+                            }))
+                    },
+                ));
+            field_row(cat.field_label(field).to_string(), control, indent, cx).into_any_element()
+        }
+    }
+
+    /// Several keys under one heading, one row per key.
+    fn render_multi_key_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        let body = osm_gpui::ui::style::current_text_scale().body;
+        {
+            // Several keys: the field's name as a sub-heading, then one
+            // row per key, set in from a rule so the group reads as one.
+            let heading = gpui::div()
+                .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                .flex()
+                .flex_row()
+                .items_center()
+                .text_size(body)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(cat.field_label(field).to_string());
+            // The rule is drawn over the rows' left edge (not as a
+            // border, which would push them sideways), and the rows set
+            // only their names in from it.
+            let rule = gpui::div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .w(gpui::px(2.))
+                .bg(cx.theme().border);
+            let mut group = gpui::div()
+                .relative()
+                .flex()
+                .flex_col()
+                .gap(gpui::px(EDITOR_GAP));
+            for sub in cat.sub_fields(field, tags) {
+                group = group.child(self.render_one_field(&sub, tags, feature, true, window, cx));
+            }
+            gpui::div()
+                .flex()
+                .flex_col()
+                .gap(gpui::px(EDITOR_GAP))
+                .child(heading)
+                .child(group.child(rule))
+                .into_any_element()
+        }
+    }
+
+    /// A prefix plus option (`payment:cash=yes`) shown as chips.
+    fn render_prefix_multi_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        let body = osm_gpui::ui::style::current_text_scale().body;
+        {
+            // `payment:` + `cash` -> payment:cash=yes. Chips for the set
+            // options; picking one sets its key, a chip's x clears it.
+            let set: Vec<&osm_gpui::fields::FieldOption> = field
+                .options
+                .iter()
+                .filter(|o| tags.get(&format!("{}{}", field.key, o.value)).is_some())
+                .collect();
+            let is_open = self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
+            let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
+            // The set values and the "add" link share one wrapping line.
+            let chip_row = gpui::div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(gpui::px(EDITOR_GAP))
+                .children(set.iter().map(|opt| {
+                    let tag_key = format!("{}{}", field.key, opt.value);
+                    value_chip(cx)
+                        .id(format!("field-prefixmulti-chip-{}", tag_key))
+                        .child(
+                            Label::new(format!("{} ×", cat.option_label(field, opt)))
+                                .text_size(body),
+                        )
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _ev, _window, cx| {
+                                this.apply_field_values(
+                                    &feature,
+                                    std::collections::HashMap::from([(
+                                        tag_key.clone(),
+                                        String::new(),
+                                    )]),
+                                );
+                                cx.notify();
+                            }),
+                        )
+                }));
+            let field_id_for_toggle = field.id.clone();
+            column = column.child(
+                chip_row.child(
+                    add_value_link(cx)
+                        .id(format!("field-prefixmulti-add-{}", field.id))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _ev, _window, cx| {
+                                this.fields_panel.fields_open_combo =
+                                    if this.fields_panel.fields_open_combo.as_deref()
+                                        == Some(field_id_for_toggle.as_str())
+                                    {
+                                        None
+                                    } else {
+                                        Some(field_id_for_toggle.clone())
+                                    };
+                                cx.notify();
+                            }),
+                        ),
+                ),
+            );
+            if is_open {
+                column = column.child(
+                    gpui::div()
+                        .id(format!("field-prefixmulti-options-{}", field.id))
+                        .flex()
+                        .flex_col()
+                        .max_h(gpui::px(160.0))
+                        .overflow_y_scroll()
+                        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .children(
+                            field
+                                .options
+                                .iter()
+                                .filter(|o| !set.iter().any(|s| s.value == o.value))
+                                .enumerate()
+                                .map(|(i, opt)| {
+                                    let tag_key = format!("{}{}", field.key, opt.value);
+                                    gpui::div()
+                                        .id(("field-prefixmulti-option", i))
+                                        .px_2()
+                                        .py_1()
+                                        .cursor_pointer()
+                                        .hover(|el| el.bg(cx.theme().accent))
+                                        .child(Label::new(cat.option_label(field, opt).to_string()))
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(move |this, _ev, _window, cx| {
+                                                this.apply_field_values(
+                                                    &feature,
+                                                    std::collections::HashMap::from([(
+                                                        tag_key.clone(),
+                                                        "yes".to_string(),
+                                                    )]),
+                                                );
+                                                this.fields_panel.fields_open_combo = None;
+                                                cx.notify();
+                                            }),
+                                        )
+                                }),
+                        ),
+                );
+            }
+            field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
+        }
+    }
+
+    /// A semicolon-separated list of values shown as chips.
+    fn render_semi_combo_field(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        tags: &Tags,
+        feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cat = osm_gpui::catalogue::Catalogue::bundled();
+        let body = osm_gpui::ui::style::current_text_scale().body;
+        {
+            let current_values: Vec<String> = tags
+                .get(&field.key)
+                .map(|v| {
+                    v.split(';')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let is_open = self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
+
+            let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
+
+            // Chips for already-selected values, each removable; the
+            // "add" link shares their line.
+            let chips = gpui::div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(gpui::px(EDITOR_GAP))
+                .children(current_values.iter().map(|value| {
+                    let field_key = field.key.clone();
+                    let value_to_remove = value.clone();
+                    let remaining: Vec<String> = current_values
+                        .iter()
+                        .filter(|v| *v != &value_to_remove)
+                        .cloned()
+                        .collect();
+                    let label = field
+                        .options
+                        .iter()
+                        .find(|o| &o.value == value)
+                        .map(|o| cat.option_label(field, o).to_string())
+                        .unwrap_or_else(|| value.clone());
+                    value_chip(cx)
+                        .id(format!("field-multicombo-chip-{}", value))
+                        .child(Label::new(format!("{} ×", label)).text_size(body))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _ev, _window, cx| {
                                 this.apply_field_values(
                                     &feature,
                                     std::collections::HashMap::from([(
                                         field_key.clone(),
-                                        radio_click_value(is_selected, &value),
+                                        remaining.join(";"),
                                     )]),
                                 );
-                                cx.notify();
-                            }))
-                    }));
-                field_row(cat.field_label(field).to_string(), control, indent, cx)
-                    .into_any_element()
-            }
-            Widget::Combo => {
-                let current_value = tags.get(&field.key).map(str::to_string);
-                let is_open =
-                    self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
-                // A value the options don't list (a custom one) is shown as
-                // it is rather than as "None".
-                let current_label = current_value
-                    .as_ref()
-                    .map(|v| {
-                        field
-                            .options
-                            .iter()
-                            .find(|o| &o.value == v)
-                            .map(|o| cat.option_label(field, o).to_string())
-                            .unwrap_or_else(|| v.clone())
-                    })
-                    .unwrap_or_else(|| tr!("panel.fields.none").to_string());
-
-                // Typing while open filters the options (substring match on
-                // label or value); Enter picks the first match.
-                let query = if is_open {
-                    self.fields_panel.fields_combo_query.to_lowercase()
-                } else {
-                    String::new()
-                };
-                let matches: Vec<(usize, String)> = field
-                    .options
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, o)| {
-                        query.is_empty()
-                            || o.value.to_lowercase().contains(&query)
-                            || cat.option_label(field, o).to_lowercase().contains(&query)
-                    })
-                    .map(|(i, o)| (i, o.value.clone()))
-                    .collect();
-                let current_label = if is_open && !query.is_empty() {
-                    self.fields_panel.fields_combo_query.clone()
-                } else {
-                    current_label
-                };
-                let focus = self
-                    .fields_panel
-                    .fields_combo_focus
-                    .get_or_insert_with(|| cx.focus_handle())
-                    .clone();
-
-                let field_id_for_toggle = field.id.clone();
-                let key_for_toggle = field.key.clone();
-                // Wiki descriptions from taginfo, for values the schema has
-                // no description for (loaded when the list is first opened).
-                let taginfo_descriptions = match self
-                    .fields_panel
-                    .option_descriptions
-                    .get(&(field.key.clone(), description_language()))
-                {
-                    Some(OptionDescriptions::Ready(m)) if is_open => m.clone(),
-                    _ => Default::default(),
-                };
-                let focus_for_toggle = focus.clone();
-                // A select box: framed like the text inputs, with a chevron,
-                // so a read-only-looking value reads as a control.
-                let header = editor_box(cx)
-                    .id(format!("field-combo-header-{}", field.id))
-                    .justify_between()
-                    .hover(|el| el.bg(cx.theme().accent))
-                    .cursor_pointer()
-                    .child(
-                        gpui::div()
-                            .flex_1()
-                            .min_w(gpui::px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .when(current_value.is_none(), |this| {
-                                this.text_color(cx.theme().muted_foreground)
-                            })
-                            .child(current_label),
-                    )
-                    .child(
-                        gpui_component::Icon::new(if is_open {
-                            IconName::ChevronUp
-                        } else {
-                            IconName::ChevronDown
-                        })
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
-                    )
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |this, _ev, window, cx| {
-                            this.fields_panel.fields_combo_query.clear();
-                            this.fields_panel.fields_open_combo =
-                                if this.fields_panel.fields_open_combo.as_deref()
-                                    == Some(field_id_for_toggle.as_str())
-                                {
-                                    None
-                                } else {
-                                    window.focus(&focus_for_toggle, cx);
-                                    Some(field_id_for_toggle.clone())
-                                };
-                            if this.fields_panel.fields_open_combo.is_none() {
-                                window.focus(&this.focus_handle, cx);
-                            } else {
-                                this.request_option_descriptions(&key_for_toggle, cx);
-                            }
-                            cx.notify();
-                        }),
-                    );
-
-                let mut column = gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap(gpui::px(EDITOR_GAP))
-                    .child(header);
-
-                if is_open {
-                    let key_field_key = field.key.clone();
-                    let first_match = matches.first().map(|(_, v)| v.clone());
-                    column = column.track_focus(&focus).on_key_down(cx.listener(
-                        move |this, ev: &gpui::KeyDownEvent, window, cx| {
-                            let ks = &ev.keystroke;
-                            match ks.key.as_str() {
-                                "escape" => {
-                                    this.fields_panel.fields_open_combo = None;
-                                    window.focus(&this.focus_handle, cx);
-                                }
-                                "enter" => {
-                                    if let Some(value) = first_match.clone() {
-                                        this.apply_field_values(
-                                            &feature,
-                                            std::collections::HashMap::from([(
-                                                key_field_key.clone(),
-                                                value,
-                                            )]),
-                                        );
-                                        this.fields_panel.fields_open_combo = None;
-                                        window.focus(&this.focus_handle, cx);
-                                    }
-                                }
-                                "backspace" => {
-                                    this.fields_panel.fields_combo_query.pop();
-                                }
-                                _ => match &ks.key_char {
-                                    Some(ch)
-                                        if !ch.is_empty()
-                                            && !ks.modifiers.control
-                                            && !ks.modifiers.platform =>
-                                    {
-                                        this.fields_panel.fields_combo_query.push_str(ch);
-                                    }
-                                    _ => return,
-                                },
-                            }
-                            cx.stop_propagation();
-                            cx.notify();
-                        },
-                    ));
-                    let field_key = field.key.clone();
-                    // The first row clears the field (removes the tag).
-                    let clear_key = field.key.clone();
-                    let clear_row = gpui::div()
-                        .id(format!("field-combo-clear-{}", field.id))
-                        .px_2()
-                        .py_1()
-                        .cursor_pointer()
-                        .hover(|el| el.bg(cx.theme().accent))
-                        .child(
-                            Label::new(tr!("panel.fields.none"))
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _ev, window, cx| {
-                                this.apply_field_values(
-                                    &feature,
-                                    std::collections::HashMap::from([(
-                                        clear_key.clone(),
-                                        String::new(),
-                                    )]),
-                                );
-                                this.fields_panel.fields_open_combo = None;
-                                window.focus(&this.focus_handle, cx);
                                 cx.notify();
                             }),
-                        );
-                    column = column.child(
-                        gpui::div()
-                            .id(format!("field-combo-options-{}", field.id))
-                            .flex()
-                            .flex_col()
-                            .max_h(gpui::px(160.0))
-                            .overflow_y_scroll()
-                            // gpui's scroll listener never stops propagation, so without
-                            // this the inspector behind the list scrolls along with it.
-                            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .when(query.is_empty(), |d| d.child(clear_row))
-                            .children(matches.iter().map(|(i, _)| {
-                                let i = *i;
-                                let opt = &field.options[i];
-                                let value = opt.value.clone();
-                                let field_key = field_key.clone();
-                                gpui::div()
-                                    .id(("field-combo-option", i))
-                                    .px_2()
-                                    .py_1()
-                                    .cursor_pointer()
-                                    .hover(|el| el.bg(cx.theme().accent))
-                                    .child(combo_option_row(
-                                        cat.option_label(field, opt).to_string(),
-                                        cat.option_description(field, opt)
-                                            .map(str::to_string)
-                                            .or_else(|| {
-                                                taginfo_descriptions.get(&opt.value).cloned()
-                                            }),
-                                        opt,
-                                        field.options.iter().any(|o| o.icon.is_some()),
-                                        cx,
-                                    ))
-                                    .on_mouse_down(
-                                        gpui::MouseButton::Left,
-                                        cx.listener(move |this, _ev, window, cx| {
-                                            this.apply_field_values(
-                                                &feature,
-                                                std::collections::HashMap::from([(
-                                                    field_key.clone(),
-                                                    value.clone(),
-                                                )]),
-                                            );
-                                            this.fields_panel.fields_open_combo = None;
-                                            window.focus(&this.focus_handle, cx);
-                                            cx.notify();
-                                        }),
-                                    )
-                            })),
-                    );
-                }
-
-                field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
-            }
-            Widget::MultiKey if field.field_type == osm_gpui::fields::FieldType::StructureRadio => {
-                // At most one of bridge/tunnel/... applies, so it is one
-                // single-choice row. A way that already carries several
-                // keeps showing each (all are checked) until one is picked.
-                let subs = cat.sub_fields(field, tags);
-                let all_keys: Vec<String> = subs.iter().map(|s| s.key.clone()).collect();
-                let none_checked = !subs.iter().any(|s| tags.get(&s.key) == Some("yes"));
-                let mut entries: Vec<(Option<String>, String, bool)> =
-                    vec![(None, tr!("panel.fields.none").to_string(), none_checked)];
-                entries.extend(subs.iter().map(|s| {
-                    (
-                        Some(s.key.clone()),
-                        s.label.clone(),
-                        tags.get(&s.key) == Some("yes"),
-                    )
+                        )
                 }));
-                let control = gpui::div()
-                    .id(gpui::SharedString::from(format!(
-                        "field-structure-{}",
-                        field.id
-                    )))
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_x_3()
-                    .gap_y(gpui::px(EDITOR_GAP))
-                    .children(entries.into_iter().enumerate().map(
-                        |(index, (chosen, label, checked))| {
-                            let all_keys = all_keys.clone();
-                            gpui_component::radio::Radio::new(index)
-                                .label(gpui::SharedString::from(label))
-                                .checked(checked)
-                                .small()
-                                .text_size(body)
-                                .h(gpui::px(FIELD_CONTROL_HEIGHT))
-                                .items_center()
-                                .on_click(cx.listener(move |this, _: &bool, _window, cx| {
-                                    // One tag write, so one undo step.
-                                    let values = all_keys
-                                        .iter()
-                                        .map(|k| {
-                                            let v = if Some(k) == chosen.as_ref() {
-                                                "yes"
-                                            } else {
-                                                ""
-                                            };
-                                            (k.clone(), v.to_string())
-                                        })
-                                        .collect();
-                                    this.apply_field_values(&feature, values);
-                                    cx.notify();
-                                }))
-                        },
-                    ));
-                field_row(cat.field_label(field).to_string(), control, indent, cx)
-                    .into_any_element()
-            }
-            Widget::MultiKey => {
-                // Several keys: the field's name as a sub-heading, then one
-                // row per key, set in from a rule so the group reads as one.
-                let heading = gpui::div()
-                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .text_size(body)
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(cat.field_label(field).to_string());
-                // The rule is drawn over the rows' left edge (not as a
-                // border, which would push them sideways), and the rows set
-                // only their names in from it.
-                let rule = gpui::div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(gpui::px(2.))
-                    .bg(cx.theme().border);
-                let mut group = gpui::div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(gpui::px(EDITOR_GAP));
-                for sub in cat.sub_fields(field, tags) {
-                    group =
-                        group.child(self.render_one_field(&sub, tags, feature, true, window, cx));
-                }
-                gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap(gpui::px(EDITOR_GAP))
-                    .child(heading)
-                    .child(group.child(rule))
-                    .into_any_element()
-            }
-            Widget::PrefixMulti => {
-                // `payment:` + `cash` -> payment:cash=yes. Chips for the set
-                // options; picking one sets its key, a chip's x clears it.
-                let set: Vec<&osm_gpui::fields::FieldOption> = field
-                    .options
-                    .iter()
-                    .filter(|o| tags.get(&format!("{}{}", field.key, o.value)).is_some())
-                    .collect();
-                let is_open =
-                    self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
-                let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
-                // The set values and the "add" link share one wrapping line.
-                let chip_row = gpui::div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(gpui::px(EDITOR_GAP))
-                    .children(set.iter().map(|opt| {
-                        let tag_key = format!("{}{}", field.key, opt.value);
-                        value_chip(cx)
-                            .id(format!("field-prefixmulti-chip-{}", tag_key))
-                            .child(
-                                Label::new(format!("{} ×", cat.option_label(field, opt)))
-                                    .text_size(body),
-                            )
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _ev, _window, cx| {
-                                    this.apply_field_values(
-                                        &feature,
-                                        std::collections::HashMap::from([(
-                                            tag_key.clone(),
-                                            String::new(),
-                                        )]),
-                                    );
-                                    cx.notify();
-                                }),
-                            )
-                    }));
-                let field_id_for_toggle = field.id.clone();
+
+            let field_id_for_toggle = field.id.clone();
+            column = column.child(
+                chips.child(
+                    add_value_link(cx)
+                        .id(format!("field-multicombo-add-{}", field.id))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _ev, _window, cx| {
+                                this.fields_panel.fields_open_combo =
+                                    if this.fields_panel.fields_open_combo.as_deref()
+                                        == Some(field_id_for_toggle.as_str())
+                                    {
+                                        None
+                                    } else {
+                                        Some(field_id_for_toggle.clone())
+                                    };
+                                cx.notify();
+                            }),
+                        ),
+                ),
+            );
+
+            if is_open {
+                let field_key = field.key.clone();
+                let current_values_for_options = current_values.clone();
                 column = column.child(
-                    chip_row.child(
-                        add_value_link(cx)
-                            .id(format!("field-prefixmulti-add-{}", field.id))
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _ev, _window, cx| {
-                                    this.fields_panel.fields_open_combo =
-                                        if this.fields_panel.fields_open_combo.as_deref()
-                                            == Some(field_id_for_toggle.as_str())
-                                        {
-                                            None
-                                        } else {
-                                            Some(field_id_for_toggle.clone())
-                                        };
-                                    cx.notify();
+                    gpui::div()
+                        .id(format!("field-multicombo-options-{}", field.id))
+                        .flex()
+                        .flex_col()
+                        .max_h(gpui::px(160.0))
+                        .overflow_y_scroll()
+                        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .children(
+                            field
+                                .options
+                                .iter()
+                                .filter(|opt| !current_values_for_options.contains(&opt.value))
+                                .enumerate()
+                                .map(|(i, opt)| {
+                                    let value = opt.value.clone();
+                                    let field_key = field_key.clone();
+                                    let base_values = current_values_for_options.clone();
+                                    gpui::div()
+                                        .id(("field-multicombo-option", i))
+                                        .px_2()
+                                        .py_1()
+                                        .cursor_pointer()
+                                        .hover(|el| el.bg(cx.theme().accent))
+                                        .child(Label::new(cat.option_label(field, opt).to_string()))
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(move |this, _ev, _window, cx| {
+                                                let mut updated = base_values.clone();
+                                                updated.push(value.clone());
+                                                this.apply_field_values(
+                                                    &feature,
+                                                    std::collections::HashMap::from([(
+                                                        field_key.clone(),
+                                                        updated.join(";"),
+                                                    )]),
+                                                );
+                                                this.fields_panel.fields_open_combo = None;
+                                                cx.notify();
+                                            }),
+                                        )
                                 }),
-                            ),
-                    ),
+                        ),
                 );
-                if is_open {
-                    column = column.child(
-                        gpui::div()
-                            .id(format!("field-prefixmulti-options-{}", field.id))
-                            .flex()
-                            .flex_col()
-                            .max_h(gpui::px(160.0))
-                            .overflow_y_scroll()
-                            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .children(
-                                field
-                                    .options
-                                    .iter()
-                                    .filter(|o| !set.iter().any(|s| s.value == o.value))
-                                    .enumerate()
-                                    .map(|(i, opt)| {
-                                        let tag_key = format!("{}{}", field.key, opt.value);
-                                        gpui::div()
-                                            .id(("field-prefixmulti-option", i))
-                                            .px_2()
-                                            .py_1()
-                                            .cursor_pointer()
-                                            .hover(|el| el.bg(cx.theme().accent))
-                                            .child(Label::new(
-                                                cat.option_label(field, opt).to_string(),
-                                            ))
-                                            .on_mouse_down(
-                                                gpui::MouseButton::Left,
-                                                cx.listener(move |this, _ev, _window, cx| {
-                                                    this.apply_field_values(
-                                                        &feature,
-                                                        std::collections::HashMap::from([(
-                                                            tag_key.clone(),
-                                                            "yes".to_string(),
-                                                        )]),
-                                                    );
-                                                    this.fields_panel.fields_open_combo = None;
-                                                    cx.notify();
-                                                }),
-                                            )
-                                    }),
-                            ),
-                    );
-                }
-                field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
             }
-            Widget::SemiCombo => {
-                let current_values: Vec<String> = tags
-                    .get(&field.key)
-                    .map(|v| {
-                        v.split(';')
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_string)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let is_open =
-                    self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
 
-                let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
-
-                // Chips for already-selected values, each removable; the
-                // "add" link shares their line.
-                let chips = gpui::div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(gpui::px(EDITOR_GAP))
-                    .children(current_values.iter().map(|value| {
-                        let field_key = field.key.clone();
-                        let value_to_remove = value.clone();
-                        let remaining: Vec<String> = current_values
-                            .iter()
-                            .filter(|v| *v != &value_to_remove)
-                            .cloned()
-                            .collect();
-                        let label = field
-                            .options
-                            .iter()
-                            .find(|o| &o.value == value)
-                            .map(|o| cat.option_label(field, o).to_string())
-                            .unwrap_or_else(|| value.clone());
-                        value_chip(cx)
-                            .id(format!("field-multicombo-chip-{}", value))
-                            .child(Label::new(format!("{} ×", label)).text_size(body))
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _ev, _window, cx| {
-                                    this.apply_field_values(
-                                        &feature,
-                                        std::collections::HashMap::from([(
-                                            field_key.clone(),
-                                            remaining.join(";"),
-                                        )]),
-                                    );
-                                    cx.notify();
-                                }),
-                            )
-                    }));
-
-                let field_id_for_toggle = field.id.clone();
-                column = column.child(
-                    chips.child(
-                        add_value_link(cx)
-                            .id(format!("field-multicombo-add-{}", field.id))
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _ev, _window, cx| {
-                                    this.fields_panel.fields_open_combo =
-                                        if this.fields_panel.fields_open_combo.as_deref()
-                                            == Some(field_id_for_toggle.as_str())
-                                        {
-                                            None
-                                        } else {
-                                            Some(field_id_for_toggle.clone())
-                                        };
-                                    cx.notify();
-                                }),
-                            ),
-                    ),
-                );
-
-                if is_open {
-                    let field_key = field.key.clone();
-                    let current_values_for_options = current_values.clone();
-                    column = column.child(
-                        gpui::div()
-                            .id(format!("field-multicombo-options-{}", field.id))
-                            .flex()
-                            .flex_col()
-                            .max_h(gpui::px(160.0))
-                            .overflow_y_scroll()
-                            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .children(
-                                field
-                                    .options
-                                    .iter()
-                                    .filter(|opt| !current_values_for_options.contains(&opt.value))
-                                    .enumerate()
-                                    .map(|(i, opt)| {
-                                        let value = opt.value.clone();
-                                        let field_key = field_key.clone();
-                                        let base_values = current_values_for_options.clone();
-                                        gpui::div()
-                                            .id(("field-multicombo-option", i))
-                                            .px_2()
-                                            .py_1()
-                                            .cursor_pointer()
-                                            .hover(|el| el.bg(cx.theme().accent))
-                                            .child(Label::new(
-                                                cat.option_label(field, opt).to_string(),
-                                            ))
-                                            .on_mouse_down(
-                                                gpui::MouseButton::Left,
-                                                cx.listener(move |this, _ev, _window, cx| {
-                                                    let mut updated = base_values.clone();
-                                                    updated.push(value.clone());
-                                                    this.apply_field_values(
-                                                        &feature,
-                                                        std::collections::HashMap::from([(
-                                                            field_key.clone(),
-                                                            updated.join(";"),
-                                                        )]),
-                                                    );
-                                                    this.fields_panel.fields_open_combo = None;
-                                                    cx.notify();
-                                                }),
-                                            )
-                                    }),
-                            ),
-                    );
-                }
-
-                field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
-            }
+            field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
         }
     }
 
@@ -1644,17 +1738,17 @@ impl MapViewer {
                         .on_key_down(cx.listener(
                             move |this, ev: &gpui::KeyDownEvent, window, cx| {
                                 let ks = &ev.keystroke;
-                                match ks.key.as_str() {
-                                    "escape" => {
+                                match (classify_key(ev), ks.key.as_str()) {
+                                    (ModalKey::Escape, _) => {
                                         this.fields_panel.fields_more_open_for = None;
                                         window.focus(&this.focus_handle, cx);
                                     }
-                                    "enter" => {
+                                    (ModalKey::Enter, _) => {
                                         if let Some(id) = first_match.clone() {
                                             this.add_field(id, window, cx);
                                         }
                                     }
-                                    "backspace" => {
+                                    (_, "backspace") => {
                                         this.fields_panel.add_field_query.pop();
                                     }
                                     _ => match &ks.key_char {
