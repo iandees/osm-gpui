@@ -163,8 +163,59 @@ impl PrerequisiteTag {
     }
 }
 
+/// The countries (EU members, ...) the schema's `locationSet` of a field is
+/// made of. Only the codes this app can resolve count as matching: ISO 3166-1
+/// alpha-2 country codes (any case), `001` / `Planet` (the world) and `EU`.
+/// Custom geojson ids and `[lon, lat, radius]` points are not supported and
+/// never match.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct LocationSet {
+    pub include: Vec<serde_json::Value>,
+    pub exclude: Vec<serde_json::Value>,
+}
+
+const EU_MEMBERS: [&str; 27] = [
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT",
+    "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+];
+
+impl LocationSet {
+    /// Whether one entry covers `country` (ISO alpha-2). With an unknown
+    /// country only the world matches.
+    fn entry_covers(entry: &serde_json::Value, country: Option<&str>) -> bool {
+        let Some(code) = entry.as_str() else {
+            return false;
+        };
+        if code == "001" || code.eq_ignore_ascii_case("planet") {
+            return true;
+        }
+        let Some(country) = country else {
+            return false;
+        };
+        if code.eq_ignore_ascii_case("eu") {
+            return EU_MEMBERS.iter().any(|m| m.eq_ignore_ascii_case(country));
+        }
+        code.eq_ignore_ascii_case(country)
+    }
+
+    /// Whether a feature in `country` (`None`: unknown) is inside the set.
+    pub fn matches(&self, country: Option<&str>) -> bool {
+        let included =
+            self.include.is_empty() || self.include.iter().any(|e| Self::entry_covers(e, country));
+        // An unknown country cannot be shown to be excluded.
+        let excluded =
+            country.is_some() && self.exclude.iter().any(|e| Self::entry_covers(e, country));
+        included && !excluded
+    }
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct Field {
+    /// Where the field applies (a regional variant of another field); `None`
+    /// everywhere.
+    #[serde(default)]
+    pub location_set: Option<LocationSet>,
     pub id: String,
     /// The field's main tag key; empty for a field that only has `keys`.
     #[serde(default)]
@@ -521,32 +572,71 @@ impl FieldIndex {
     /// universal one) the feature already has a value for, then the
     /// `promoted` ones the user asked for. `addable`: the remaining allowed
     /// `more_fields` followed by the remaining universal fields. A field is
-    /// never in both lists or twice in one.
+    /// never in both lists or twice in one. `country` (ISO 3166-1 alpha-2, `None`
+    /// when unknown) picks between regional variants of a field.
     pub fn for_feature(
         &self,
         preset: &Preset,
         geometry: Geometry,
         tags: &Tags,
         promoted: &HashSet<String>,
+        country: Option<&str>,
     ) -> ResolvedFields<'_> {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut shown: Vec<&Field> = Vec::new();
-        for id in &preset.fields {
-            if let Some(f) = self.get(id) {
-                if f.is_allowed(geometry, tags) && seen.insert(f.id.as_str()) {
-                    shown.push(f);
-                }
-            }
-        }
         let optional: Vec<&Field> = preset
             .more_fields
             .iter()
             .filter_map(|id| self.get(id))
             .chain(self.universal())
             .collect();
+        // iD lists regional variants of one field (`crossing/markings-PL`,
+        // `-DE-AT-CH`, ...) next to the generic one and picks by locationSet. A field
+        // whose locationSet does not cover `country` is hidden; where a variant that
+        // does cover it exists, the generic fields editing the same key under the
+        // same label give way to it. Otherwise the first generic one is kept.
+        let in_region = |f: &Field| {
+            f.location_set
+                .as_ref()
+                .is_none_or(|set| set.matches(country))
+        };
+        let specialised: HashSet<(&str, &str)> = preset
+            .fields
+            .iter()
+            .filter_map(|id| self.get(id))
+            .chain(optional.iter().copied())
+            .filter(|f| {
+                !f.key.is_empty()
+                    && f.location_set.is_some()
+                    && f.is_allowed(geometry, tags)
+                    && in_region(f)
+            })
+            .map(|f| (f.key.as_str(), f.label.as_str()))
+            .collect();
+        let usable = |f: &Field| {
+            f.is_allowed(geometry, tags)
+                && in_region(f)
+                && (f.location_set.is_some()
+                    || f.key.is_empty()
+                    || !specialised.contains(&(f.key.as_str(), f.label.as_str())))
+        };
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut claimed: HashSet<(&str, &str)> = HashSet::new();
+        let mut shown: Vec<&Field> = Vec::new();
+        for id in &preset.fields {
+            if let Some(f) = self.get(id) {
+                if usable(f)
+                    && (f.key.is_empty() || claimed.insert((f.key.as_str(), f.label.as_str())))
+                    && seen.insert(f.id.as_str())
+                {
+                    shown.push(f);
+                }
+            }
+        }
         let mut addable: Vec<&Field> = Vec::new();
         for f in optional {
-            if !f.is_allowed(geometry, tags) || seen.contains(f.id.as_str()) {
+            if !usable(f)
+                || seen.contains(f.id.as_str())
+                || (!f.key.is_empty() && !claimed.insert((f.key.as_str(), f.label.as_str())))
+            {
                 continue;
             }
             seen.insert(f.id.as_str());
@@ -1005,22 +1095,22 @@ mod tests {
         // tunnel/name needs a tunnel, toll a highway, lines_only a line, and
         // restrictions has no key to edit: only name remains. Add field:
         // the preset's more_fields, then the universal ones.
-        let r = index.for_feature(cafe, Geometry::Point, &tags(&[]), &none);
+        let r = index.for_feature(cafe, Geometry::Point, &tags(&[]), &none, None);
         assert_eq!(ids(&r.shown), ["name"]);
         assert_eq!(ids(&r.addable), ["cuisine", "not_building", "note"]);
 
         // A more field with a value is shown without being asked for, and
         // leaves the Add field list; so does a promoted one.
         let with_note = tags(&[("note", "hi"), ("tunnel", "yes")]);
-        let r = index.for_feature(cafe, Geometry::Point, &with_note, &none);
+        let r = index.for_feature(cafe, Geometry::Point, &with_note, &none, None);
         assert_eq!(ids(&r.shown), ["name", "tunnel/name", "note"]);
         assert_eq!(ids(&r.addable), ["cuisine", "not_building"]);
         let promoted = HashSet::from(["cuisine".to_string()]);
-        let r = index.for_feature(cafe, Geometry::Point, &tags(&[]), &promoted);
+        let r = index.for_feature(cafe, Geometry::Point, &tags(&[]), &promoted, None);
         assert_eq!(ids(&r.shown), ["name", "cuisine"]);
 
         // On a line, the line-only field appears.
-        let r = index.for_feature(cafe, Geometry::Line, &tags(&[]), &none);
+        let r = index.for_feature(cafe, Geometry::Line, &tags(&[]), &none, None);
         assert_eq!(ids(&r.shown), ["name", "lines_only"]);
     }
 
@@ -1149,7 +1239,7 @@ mod tests {
         let preset = preset_index()
             .match_feature(&tags, geometry)
             .unwrap_or_else(|| panic!("no preset for {pairs:?} as {geometry:?}"));
-        let r = field_index().for_feature(preset, geometry, &tags, &HashSet::new());
+        let r = field_index().for_feature(preset, geometry, &tags, &HashSet::new(), None);
         Shown {
             preset: preset.id.clone(),
             shown: ids(&r.shown),
@@ -1521,6 +1611,100 @@ mod tests {
             t.elapsed(),
             p.len()
         );
+    }
+
+    #[test]
+    fn crossing_node_shows_no_duplicate_fields() {
+        // The schema lists regional variants (`crossing/markings-BG`, ...) of the same
+        // field; however the country is known, only one of them may show.
+        for pairs in [
+            &[("highway", "crossing"), ("crossing:markings", "zebra")][..],
+            &[("highway", "crossing")][..],
+        ] {
+            for country in [None, Some("PL"), Some("DE"), Some("US")] {
+                let tags = tags(pairs);
+                let preset = preset_index()
+                    .match_feature(&tags, Geometry::Vertex)
+                    .unwrap();
+                let r = field_index().for_feature(
+                    preset,
+                    Geometry::Vertex,
+                    &tags,
+                    &HashSet::new(),
+                    country,
+                );
+                let mut seen = HashSet::new();
+                for f in r.shown.iter().chain(&r.addable) {
+                    assert!(
+                        seen.insert((f.key.clone(), f.label.clone())),
+                        "{pairs:?} in {country:?}: duplicate `{}` ({}) in {:?} / {:?}",
+                        f.label,
+                        f.id,
+                        ids(&r.shown),
+                        ids(&r.addable)
+                    );
+                }
+                let markings = ids(&r.shown)
+                    .into_iter()
+                    .filter(|id| id.starts_with("crossing/markings"))
+                    .collect::<Vec<_>>();
+                assert_eq!(markings.len(), 1, "{pairs:?} in {country:?}: {markings:?}");
+            }
+        }
+    }
+
+    /// The Crossing Markings field shown for a crossing at `(lat, lon)`, the
+    /// country judged the way the side panel does.
+    fn crossing_markings_at(lat: f64, lon: f64) -> String {
+        let tags = tags(&[("highway", "crossing"), ("crossing:markings", "zebra")]);
+        let preset = preset_index()
+            .match_feature(&tags, Geometry::Vertex)
+            .unwrap();
+        let country = crate::phone::region_at(lat, lon);
+        let r =
+            field_index().for_feature(preset, Geometry::Vertex, &tags, &HashSet::new(), country);
+        let markings: Vec<&str> = r
+            .shown
+            .iter()
+            .filter(|f| f.label == "Crossing Markings")
+            .map(|f| f.id.as_str())
+            .collect();
+        assert_eq!(markings.len(), 1, "{country:?}: {markings:?}");
+        markings[0].to_string()
+    }
+
+    #[test]
+    fn crossing_markings_variant_follows_the_country() {
+        assert_eq!(crossing_markings_at(52.23, 21.01), "crossing/markings-PL");
+        assert_eq!(
+            crossing_markings_at(52.52, 13.40),
+            "crossing/markings-DE-AT-CH"
+        );
+        assert_eq!(
+            crossing_markings_at(44.9784394, -93.2598558),
+            "crossing/markings"
+        );
+        // Out at sea: the generic field.
+        assert_eq!(crossing_markings_at(35.0, -40.0), "crossing/markings");
+    }
+
+    #[test]
+    fn location_sets_match_countries_the_world_and_the_eu() {
+        let set = |j: &str| serde_json::from_str::<LocationSet>(j).unwrap();
+        let jp = set(r#"{"include":["JP"]}"#);
+        assert!(jp.matches(Some("JP")));
+        assert!(!jp.matches(Some("US")));
+        assert!(!jp.matches(None));
+        assert!(set(r#"{"include":["us"]}"#).matches(Some("US")));
+        let not_nl = set(r#"{"include":["Planet"],"exclude":["BE","NL"]}"#);
+        assert!(not_nl.matches(Some("US")));
+        assert!(!not_nl.matches(Some("NL")));
+        assert!(not_nl.matches(None));
+        assert!(set(r#"{"include":["EU"]}"#).matches(Some("FR")));
+        assert!(!set(r#"{"include":["EU"]}"#).matches(Some("CH")));
+        // Entries that are not country codes (points, geojson ids) never match.
+        assert!(!set(r#"{"include":[[1.0,2.0,3.0]]}"#).matches(Some("US")));
+        assert!(!set(r#"{"include":["foo.geojson"]}"#).matches(Some("US")));
     }
 
     #[test]
