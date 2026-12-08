@@ -10,7 +10,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     progress::Progress,
     spinner::Spinner,
-    ActiveTheme, Sizable,
+    ActiveTheme, Disableable as _, IconName, Sizable,
 };
 
 use osm_gpui::auth;
@@ -81,7 +81,7 @@ pub(crate) fn pending_edits_label(count: usize) -> Option<SharedString> {
 }
 
 impl MapViewer {
-    fn mode_progress(&self) -> ModeProgress {
+    pub(crate) fn mode_progress(&self) -> ModeProgress {
         match self.mode() {
             EditMode::Add => {
                 if self.add_progress().is_some() {
@@ -241,6 +241,7 @@ impl MapViewer {
             ))
         };
 
+        let uploading = self.transfer.is_some();
         let pending = pending_edits_label(self.pending_edit_count());
         let server_host = settings_store::non_primary_host_label(&settings_store::api_base_url());
         let account =
@@ -256,6 +257,19 @@ impl MapViewer {
                 == crate::welcome::DownloadState::ZoomIn;
 
         let segment = || div().flex_shrink_0();
+        // A thin rule before each right-hand segment.
+        let border = cx.theme().border;
+        let sep = move || div().flex_shrink_0().w(px(1.0)).h(px(12.0)).bg(border);
+        let with_sep = move |child: gpui::Div| {
+            div()
+                .flex()
+                .flex_row()
+                .flex_shrink_0()
+                .items_center()
+                .gap_4()
+                .child(sep())
+                .child(child)
+        };
 
         div()
             .id("status-bar")
@@ -281,30 +295,54 @@ impl MapViewer {
                     }),
             )
             .when(too_large_to_download, |bar| {
-                bar.child(segment().child(tr!("status.zoom_in_to_download")))
+                bar.child(with_sep(segment().child(tr!("status.zoom_in_to_download"))))
             })
             // Uploads go to this server, so say so whenever it is not the
             // production one (a saved choice or `--api-server`).
             .children(server_host.map(|host| {
-                segment()
-                    .text_color(cx.theme().danger)
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(host)
+                with_sep(
+                    segment()
+                        .text_color(cx.theme().danger)
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child(host),
+                )
             }))
-            .children(pending.map(|label| segment().text_color(foreground).child(label)))
-            .child(segment().child(match account {
+            // The unsaved-edit count opens the upload dialog (the same path
+            // as File > Upload, so sign-in and layer checks still apply).
+            .children(pending.map(|label| {
+                with_sep(
+                    segment().child(
+                        Button::new("status-upload")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::ArrowUp)
+                            .label(label)
+                            .text_color(cx.theme().primary)
+                            .tooltip(tr!("status.upload_tooltip"))
+                            .disabled(uploading)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_upload_dialog(window, cx);
+                            })),
+                    ),
+                )
+            }))
+            .child(with_sep(segment().child(match account {
                 Some(name) => name.into(),
                 None => tr!("status.not_signed_in"),
-            }))
+            })))
             .children(cursor.map(|LatLon { lat, lon }| {
                 // Fixed width so the segments to its left don't jitter as
                 // the digits change.
-                segment()
-                    .w(px(150.0))
-                    .text_right()
-                    .child(format!("{lat:.5}, {lon:.5}"))
+                with_sep(
+                    segment()
+                        .w(px(150.0))
+                        .text_right()
+                        .child(format!("{lat:.5}, {lon:.5}")),
+                )
             }))
-            .child(segment().child(format!("z{:.1}", self.viewport.zoom_level())))
+            .child(with_sep(
+                segment().child(format!("z{:.1}", self.viewport.zoom_level())),
+            ))
             .into_any_element()
     }
 }
@@ -318,7 +356,7 @@ mod tests {
         let empty = mode_hint(EditMode::Select, ModeProgress::Idle, false, false);
         let selected = mode_hint(EditMode::Select, ModeProgress::Idle, true, false);
         assert!(empty.starts_with("Click to select"));
-        assert!(selected.contains("Esc to deselect"));
+        assert!(selected.contains("Esc: deselect"));
     }
 
     #[test]

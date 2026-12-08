@@ -221,6 +221,26 @@ impl MapViewer {
         });
 
         let selected_count = self.selected.len();
+        // The empty state describes the current mode: Select's wording is
+        // wrong while a drawing mode is active.
+        let (empty_title, empty_hint): (SharedString, SharedString) =
+            if self.mode() == crate::EditMode::Select {
+                (
+                    tr!("panel.selection.nothing"),
+                    tr!("panel.selection.nothing_hint"),
+                )
+            } else {
+                let steps = crate::status_bar::mode_hint(
+                    self.mode(),
+                    self.mode_progress(),
+                    false,
+                    self.building_reference().is_some(),
+                );
+                (
+                    tr!("panel.selection.mode_title", mode = self.mode().name()),
+                    format!("{steps}\n{}", tr!("panel.selection.mode_exit")).into(),
+                )
+            };
         let muted = cx.theme().muted_foreground;
         let selection_header = self.render_selection_header(cx);
 
@@ -386,19 +406,15 @@ impl MapViewer {
                                                         .px_4()
                                                         .py_6()
                                                         .child(
-                                                            Label::new(tr!(
-                                                                "panel.selection.nothing"
-                                                            ))
-                                                            .text_color(muted),
+                                                            Label::new(empty_title.clone())
+                                                                .text_color(muted),
                                                         )
                                                         .child(
                                                             div()
                                                                 .text_size(muted_text_size())
                                                                 .text_color(muted)
                                                                 .text_center()
-                                                                .child(tr!(
-                                                                    "panel.selection.nothing_hint"
-                                                                )),
+                                                                .child(empty_hint.clone()),
                                                         ),
                                                 )
                                             },

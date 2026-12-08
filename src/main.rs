@@ -1793,6 +1793,9 @@ impl MapViewer {
         // Picking a tool ends the imagery offset adjustment, keeping it.
         self.finish_offset_adjust(true, window, cx);
         self.finish_photo_adjust(true, window, cx);
+        // A lingering message from an earlier action would hide the new
+        // mode's hint, which is the guidance needed right after switching.
+        self.status_message = None;
         self.switch_to_mode(mode);
         self.pointer.hovered = None;
         self.clear_vertex_preview();
