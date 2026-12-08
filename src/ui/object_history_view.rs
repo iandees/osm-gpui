@@ -542,7 +542,7 @@ impl Render for ObjectHistoryView {
                     .ghost()
                     .xsmall()
                     .icon(Icon::new(IconName::Close))
-                    .tooltip(tr!("object_history.close"))
+                    .tooltip(tr!("dialog.close"))
                     .on_click(cx.listener(|this, _, _, cx| this.press_close(cx))),
             );
 

@@ -152,7 +152,7 @@ impl Render for NsiPresetDialog {
             .child(Input::new(&self.query).w_full())
             .child(list);
 
-        let frame = modal::card(cx, gpui::px(420.0), tr!("dialog.nsi.title"), body)
+        let frame = modal::card(cx, gpui::px(modal::WIDTH_M), tr!("dialog.nsi.title"), body)
             .header_end(
                 Button::new("nsi-close")
                     .ghost()

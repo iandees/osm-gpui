@@ -641,7 +641,7 @@ impl ExtensionsPage {
                         .child(
                             Button::new(("ext-confirm-cancel", index))
                                 .small()
-                                .label(tr!("dialog.extensions.cancel"))
+                                .label(tr!("dialog.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel_confirm(cx))),
                         )
                         .child(confirm_button),

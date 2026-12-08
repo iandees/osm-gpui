@@ -273,16 +273,21 @@ impl Render for PresetPickerDialog {
             .child(Input::new(&self.query).w_full())
             .child(list);
 
-        let frame = modal::card(cx, gpui::px(420.0), tr!("dialog.preset_picker.title"), body)
-            .header_end(
-                Button::new("preset-picker-close")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Close)
-                    .tooltip(tr!("dialog.close"))
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
-            )
-            .build();
+        let frame = modal::card(
+            cx,
+            gpui::px(modal::WIDTH_M),
+            tr!("dialog.preset_picker.title"),
+            body,
+        )
+        .header_end(
+            Button::new("preset-picker-close")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Close)
+                .tooltip(tr!("dialog.close"))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+        )
+        .build();
 
         modal::top_aligned(modal::scrim_dismissing(
             &self.focus_handle,

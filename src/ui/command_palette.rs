@@ -827,7 +827,7 @@ impl Render for CommandPalette {
         });
 
         let body = v_flex()
-            .w(px(560.0 - 32.0))
+            .w(px(modal::WIDTH_L - 32.0))
             .gap_2()
             .child(div().w_full().child(Input::new(&self.query).w_full()))
             .child(list)
@@ -838,7 +838,7 @@ impl Render for CommandPalette {
         } else {
             tr!("dialog.palette.title")
         };
-        let frame = modal::card(cx, px(560.0), title, body).build();
+        let frame = modal::card(cx, px(modal::WIDTH_L), title, body).build();
         modal::top_aligned(modal::scrim_dismissing(
             &self.focus_handle,
             cx.listener(Self::on_key_down),

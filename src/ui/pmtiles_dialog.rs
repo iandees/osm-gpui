@@ -117,7 +117,7 @@ impl Render for PmtilesDialog {
         );
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(480.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.pmtiles.title"),
             body,
             footer,

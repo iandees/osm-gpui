@@ -1210,13 +1210,18 @@ impl Render for UploadDialog {
 
         // The body scrolls when the window is too short for it, so the title
         // and the buttons stay on screen.
-        let frame = modal::card(cx, gpui::px(420.0), tr!("dialog.upload.title"), body)
-            .scroll_body(
-                "upload-body",
-                window.viewport_size().height - gpui::px(170.0),
-            )
-            .footer(footer)
-            .build();
+        let frame = modal::card(
+            cx,
+            gpui::px(modal::WIDTH_M),
+            tr!("dialog.upload.title"),
+            body,
+        )
+        .scroll_body(
+            "upload-body",
+            window.viewport_size().height - gpui::px(170.0),
+        )
+        .footer(footer)
+        .build();
 
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }

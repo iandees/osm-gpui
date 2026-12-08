@@ -63,7 +63,7 @@ impl Render for AboutDialog {
         let footer = div().flex().flex_row().justify_end().child(
             Button::new("about-close")
                 .primary()
-                .label(tr!("dialog.about.close"))
+                .label(tr!("dialog.close"))
                 .on_click(cx.listener(|this, _, _w, cx| this.close(cx))),
         );
 
@@ -91,7 +91,7 @@ impl Render for AboutDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(360.0),
+            gpui::px(modal::WIDTH_S),
             tr!("dialog.about.title", app = APP_NAME),
             body,
             footer,
