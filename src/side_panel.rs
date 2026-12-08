@@ -1880,9 +1880,9 @@ impl MapViewer {
                 .columns(1)
                 .label_width(key_width)
                 .bordered(true)
-                // Medium cells (8px inset, ~28px rows) match the Fields
-                // controls' inset and height.
-                .with_size(Size::Medium);
+                // Small cells keep the rows about as tall as the Fields
+                // controls.
+                .with_size(Size::Small);
 
             for (k, v) in aggregated.into_iter() {
                 // `None` when the selection disagrees on the value.
@@ -1925,6 +1925,22 @@ impl MapViewer {
                     _ => div()
                         .id(SharedString::from(format!("tag-key-{k}")))
                         .cursor_text()
+                        // The key is what the eye looks for: full contrast,
+                        // one line. The smaller size fits most keys; a longer
+                        // one is cut with an ellipsis (not wrapped mid-word)
+                        // and shown whole in the tooltip.
+                        .text_color(cx.theme().foreground)
+                        .text_size(osm_gpui::ui::style::muted_text_size())
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .tooltip({
+                            let full = SharedString::from(k.clone());
+                            move |window, cx| {
+                                gpui_component::tooltip::Tooltip::new(full.clone())
+                                    .build(window, cx)
+                            }
+                        })
                         .child(k.clone())
                         .on_mouse_down(
                             gpui::MouseButton::Left,

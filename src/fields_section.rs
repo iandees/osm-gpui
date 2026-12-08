@@ -19,7 +19,52 @@ use osm_gpui::ui::style::muted_text_size;
 
 /// Height of every Fields control (text input, select box, checkbox row), so
 /// the column reads as one rhythm; the Tags table rows are about the same.
-const FIELD_CONTROL_HEIGHT: f32 = 28.0;
+const FIELD_CONTROL_HEIGHT: f32 = 24.0;
+
+/// Share of a field row's width that its label takes; the control gets the
+/// rest. About the same split as the Tags table's key column.
+const FIELD_LABEL_SHARE: f32 = 0.36;
+
+/// One field as a single row: its name at the left (cut with an ellipsis if
+/// it does not fit), its control filling the rest. A control taller than one
+/// row (chips, an open dropdown) grows downwards; the label stays on the
+/// first row.
+fn field_row(
+    label: impl Into<gpui::SharedString>,
+    control: impl gpui::IntoElement,
+    cx: &gpui::App,
+) -> gpui::Div {
+    let label: gpui::SharedString = label.into();
+    // The whole name is in the tooltip, for when it is cut short.
+    let full = label.clone();
+    gpui::div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap_2()
+        .child(
+            gpui::div()
+                .id(gpui::SharedString::from(format!("field-label-{label}")))
+                .w(gpui::relative(FIELD_LABEL_SHARE))
+                .flex_shrink_0()
+                .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                .flex()
+                .flex_row()
+                .items_center()
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+                })
+                .child(
+                    field_label(label, cx)
+                        .flex_1()
+                        .min_w(gpui::px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis(),
+                ),
+        )
+        .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(control))
+}
 
 /// A text input with a small icon button to its right.
 fn field_with_trailing(
@@ -628,12 +673,13 @@ impl MapViewer {
                 } else {
                     text_input.into_any_element()
                 };
+                // The suggestions go under the whole row, where two fit side
+                // by side, not in the narrower control column.
                 gpui::div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(field_label(label, cx))
-                    .child(control)
+                    .child(field_row(label, control, cx))
                     .children(chips)
                     .into_any_element()
             }
@@ -642,9 +688,9 @@ impl MapViewer {
                 let field_key = field.key.clone();
                 let element_id: gpui::ElementId =
                     gpui::SharedString::from(format!("field-check-{}", field.id)).into();
-                // Same row height as the other controls; the label is body
-                // text like a value (it is the control's own text).
-                gpui::div()
+                // Same row as the other controls: the name in the label
+                // column, the box where a value would be.
+                let control = gpui::div()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -652,8 +698,6 @@ impl MapViewer {
                     .child(
                         gpui_component::checkbox::Checkbox::new(element_id)
                             .checked(current)
-                            .label(cat.field_label(field).to_string())
-                            .text_size(body)
                             .on_click(cx.listener(move |this, checked: &bool, _window, cx| {
                                 let value = if *checked { "yes" } else { "no" };
                                 this.apply_field_values(
@@ -665,8 +709,8 @@ impl MapViewer {
                                 );
                                 cx.notify();
                             })),
-                    )
-                    .into_any_element()
+                    );
+                field_row(cat.field_label(field).to_string(), control, cx).into_any_element()
             }
             Widget::Radio => {
                 let current_value = tags.get(&field.key).map(str::to_string);
@@ -699,13 +743,13 @@ impl MapViewer {
                         cx.notify();
                     }));
 
-                gpui::div()
+                let control = gpui::div()
                     .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx))
-                    .child(group)
-                    .into_any_element()
+                    .flex_row()
+                    .items_center()
+                    .min_h(gpui::px(FIELD_CONTROL_HEIGHT))
+                    .child(group);
+                field_row(cat.field_label(field).to_string(), control, cx).into_any_element()
             }
             Widget::Combo => {
                 let current_value = tags.get(&field.key).map(str::to_string);
@@ -827,12 +871,7 @@ impl MapViewer {
                         }),
                     );
 
-                let mut column = gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx))
-                    .child(header);
+                let mut column = gpui::div().flex().flex_col().gap_1().child(header);
 
                 if is_open {
                     let key_field_key = field.key.clone();
@@ -958,19 +997,35 @@ impl MapViewer {
                     );
                 }
 
-                column.into_any_element()
+                field_row(cat.field_label(field).to_string(), column, cx).into_any_element()
             }
             Widget::MultiKey => {
-                // Several keys: one simple row per key under the field's name.
-                let mut column = gpui::div()
+                // Several keys: the field's name as a sub-heading, then one
+                // row per key, set in from a rule so the group reads as one.
+                let heading = gpui::div()
+                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .text_size(muted_text_size())
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(cat.field_label(field).to_string());
+                let mut group = gpui::div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(field_label(cat.field_label(field).to_string(), cx));
+                    .gap_1()
+                    .pl_2()
+                    .border_l_2()
+                    .border_color(cx.theme().border);
                 for sub in cat.sub_fields(field, tags) {
-                    column = column.child(self.render_one_field(&sub, tags, feature, window, cx));
+                    group = group.child(self.render_one_field(&sub, tags, feature, window, cx));
                 }
-                column.into_any_element()
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .child(heading)
+                    .child(group)
+                    .into_any_element()
             }
             Widget::PrefixMulti => {
                 // `payment:` + `cash` -> payment:cash=yes. Chips for the set
@@ -982,11 +1037,7 @@ impl MapViewer {
                     .collect();
                 let is_open =
                     self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
-                let mut column = gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx));
+                let mut column = gpui::div().flex().flex_col().gap_1();
                 column = column.child(gpui::div().flex().flex_row().flex_wrap().gap_1().children(
                     set.iter().map(|opt| {
                         let tag_key = format!("{}{}", field.key, opt.value);
@@ -1087,7 +1138,7 @@ impl MapViewer {
                             ),
                     );
                 }
-                column.into_any_element()
+                field_row(cat.field_label(field).to_string(), column, cx).into_any_element()
             }
             Widget::SemiCombo => {
                 let current_values: Vec<String> = tags
@@ -1103,11 +1154,7 @@ impl MapViewer {
                 let is_open =
                     self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
 
-                let mut column = gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx));
+                let mut column = gpui::div().flex().flex_col().gap_1();
 
                 // Chips for already-selected values, each removable.
                 let chips = gpui::div().flex().flex_row().flex_wrap().gap_1().children(
@@ -1229,7 +1276,7 @@ impl MapViewer {
                     );
                 }
 
-                column.into_any_element()
+                field_row(cat.field_label(field).to_string(), column, cx).into_any_element()
             }
         }
     }
@@ -1292,7 +1339,7 @@ impl MapViewer {
         // A field that isn't a text box has nothing to focus.
         self.fields_panel.pending_field_focus = None;
 
-        let mut column = gpui::div().flex().flex_col().gap_3();
+        let mut column = gpui::div().flex().flex_col().gap_1();
         column = column.children(field_elements);
 
         let addable = resolved.addable;
