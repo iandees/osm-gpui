@@ -192,7 +192,7 @@ impl Render for DownloadObjectDialog {
             cx.listener(Self::on_key_down),
             modal::dialog_frame(
                 cx,
-                gpui::px(460.0),
+                gpui::px(modal::WIDTH_M),
                 tr!("download_object.title"),
                 body,
                 footer,

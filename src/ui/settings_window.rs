@@ -2286,7 +2286,7 @@ impl Render for SettingsWindow {
             ));
             let frame = crate::ui::modal::dialog_frame(
                 cx,
-                px(480.0),
+                px(crate::ui::modal::WIDTH_M),
                 tr!("settings.shortcuts.keymap_confirm_title"),
                 body,
                 footer,

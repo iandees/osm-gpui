@@ -495,8 +495,13 @@ impl Render for FindDialog {
             tr!("dialog.find.apply"),
             cx.listener(|this, _, _w, cx| this.press_apply(cx)),
         );
-        let frame =
-            modal::dialog_frame(cx, gpui::px(680.0), tr!("dialog.find.title"), body, footer);
+        let frame = modal::dialog_frame(
+            cx,
+            gpui::px(modal::WIDTH_L),
+            tr!("dialog.find.title"),
+            body,
+            footer,
+        );
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }
 }

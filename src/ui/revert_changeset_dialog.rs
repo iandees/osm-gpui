@@ -154,7 +154,13 @@ impl Render for RevertChangesetDialog {
         modal::scrim(
             &self.focus_handle,
             cx.listener(Self::on_key_down),
-            modal::dialog_frame(cx, gpui::px(440.0), tr!("revert.title"), body, footer),
+            modal::dialog_frame(
+                cx,
+                gpui::px(modal::WIDTH_M),
+                tr!("revert.title"),
+                body,
+                footer,
+            ),
         )
     }
 }

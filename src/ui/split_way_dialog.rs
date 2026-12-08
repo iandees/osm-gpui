@@ -98,7 +98,7 @@ impl Render for SplitWayDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(560.0),
+            gpui::px(modal::WIDTH_L),
             tr!("dialog.split_way.title"),
             body,
             footer,

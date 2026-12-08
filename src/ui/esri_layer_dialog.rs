@@ -478,8 +478,13 @@ impl Render for EsriLayerDialog {
                 .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
         );
 
-        let frame =
-            modal::dialog_frame(cx, gpui::px(560.0), tr!("dialog.esri.title"), body, footer);
+        let frame = modal::dialog_frame(
+            cx,
+            gpui::px(modal::WIDTH_L),
+            tr!("dialog.esri.title"),
+            body,
+            footer,
+        );
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }
 }
