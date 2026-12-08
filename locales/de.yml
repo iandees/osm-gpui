@@ -795,6 +795,7 @@ settings:
     keymap_default: "Standard"
     keymap_id: "Wie iD"
     keymap_josm: "Wie JOSM"
+    keymap_confirm_title: "Tastenbelegung anwenden"
     keymap_confirm: "Du hast Kürzel angepasst. Die Belegung „%{keymap}“ um sie herum anwenden oder sie ersetzen?"
     keymap_keep: "Meine Kürzel behalten"
     keymap_replace: "Ersetzen"
