@@ -443,7 +443,7 @@ impl Render for OpeningHoursDialog {
                     Label::new(value)
                 }
             }
-            Err(message) => Label::new(message.clone()).text_color(cx.theme().danger),
+            Err(message) => modal::error_text(message.clone(), cx),
         };
         body = body.child(
             v_flex()

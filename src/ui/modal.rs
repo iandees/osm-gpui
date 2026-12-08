@@ -16,6 +16,11 @@ use gpui_component::{
 
 use crate::ui::style::muted_text_size;
 
+/// An error line in `danger` colour, for dialog and page bodies.
+pub fn error_text(text: impl Into<SharedString>, cx: &App) -> Label {
+    Label::new(text.into()).text_color(cx.theme().danger)
+}
+
 /// A modal dialog the host (`MapViewer::render`) keeps focused while it is
 /// open. Something can take focus back before the next frame (the in-window
 /// menu bar restores focus to its previous holder), so the host calls
