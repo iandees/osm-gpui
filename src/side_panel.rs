@@ -1387,6 +1387,7 @@ impl MapViewer {
                     .hover(move |this| this.bg(hover_bg))
                     .tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::new(tooltip_text.clone())
+                            .action(&crate::ChangeFeatureType, None)
                             .build(window, cx)
                     })
                     .on_click(cx.listener(|_this, _, window, cx| {
