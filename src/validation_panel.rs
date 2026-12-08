@@ -19,7 +19,8 @@ use osm_gpui::edit_ops::Recording;
 use osm_gpui::layers::LayerId;
 use osm_gpui::ui::style::muted_text_size;
 use osm_gpui::ui::validation_list::{
-    feature_refs, finding_key, findings_rows, note_row, position_of, summary_text, FindingKey,
+    feature_refs, finding_key, findings_rows, group_findings, note_row, position_of, summary_text,
+    FindingKey,
 };
 use osm_gpui::validator::{apply_fix, Fix, Report};
 use osm_gpui::{tr, tr_count};
@@ -52,6 +53,8 @@ pub(crate) struct ValidationPanel {
     /// The finding last clicked, so its row stays highlighted across
     /// refreshes while it still exists and its objects stay selected.
     current: Option<FindingKey>,
+    /// Keys of the groups (see `validation_list::Group`) folded shut.
+    collapsed: std::collections::HashSet<String>,
 }
 
 impl ValidationPanel {
@@ -60,8 +63,8 @@ impl ValidationPanel {
     }
 }
 
-/// About how tall one finding's row is (a title and a line of objects).
-const ROW_HEIGHT_ESTIMATE: f32 = 48.0;
+/// About how tall one finding's row (a line of objects) or group header is.
+const ROW_HEIGHT_ESTIMATE: f32 = 28.0;
 
 impl MapViewer {
     /// What the Validation section asks of the side panel layout, or `None`
@@ -70,7 +73,9 @@ impl MapViewer {
         let panel = self.validation.as_ref()?;
         Some(crate::side_panel_layout::Want {
             open: self.side_panel_open.is_open(SidePanelSection::Validation),
-            content: panel.report.entries.len().max(1) as f32 * ROW_HEIGHT_ESTIMATE,
+            content: (panel.report.entries.len() + group_findings(&panel.report).len()).max(1)
+                as f32
+                * ROW_HEIGHT_ESTIMATE,
         })
     }
 
@@ -112,13 +117,18 @@ impl MapViewer {
             tr!("validator.nothing_pending")
         });
         let signal = self.validation_signal();
-        let current = self.validation.take().and_then(|p| p.current);
+        let (current, collapsed) = self
+            .validation
+            .take()
+            .map(|p| (p.current, p.collapsed))
+            .unwrap_or_default();
         self.validation = Some(ValidationPanel {
             report,
             ran_at: signal,
             seen: signal,
             generation: 0,
             current,
+            collapsed,
         });
         cx.notify();
     }
@@ -388,11 +398,20 @@ impl MapViewer {
                 report,
                 "validation-row",
                 self.highlighted_finding(),
+                &panel.collapsed,
                 cx,
                 |this: &mut MapViewer, index, cx| {
                     this.select_finding(index, cx);
                 },
                 |this: &mut MapViewer, index, cx| this.fix_finding(index, cx),
+                |this: &mut MapViewer, key: &str, cx| {
+                    if let Some(panel) = this.validation.as_mut() {
+                        if !panel.collapsed.remove(key) {
+                            panel.collapsed.insert(key.to_string());
+                        }
+                    }
+                    cx.notify();
+                },
             );
             div()
                 .id("validation-list")

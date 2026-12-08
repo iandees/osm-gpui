@@ -1221,10 +1221,15 @@ impl MapViewer {
                             ),
                             |this| this.flex().flex_col().flex_shrink(1.).min_h(px(0.)),
                         )
-                        // Layers rows carry their own px_2, so their highlight
-                        // can run the full width of the panel.
+                        // Layers and Validation rows carry their own px_2, so
+                        // their highlight and group bands can run the full
+                        // width of the panel.
                         .when(
-                            document_level && !matches!(section, SidePanelSection::Layers),
+                            document_level
+                                && !matches!(
+                                    section,
+                                    SidePanelSection::Layers | SidePanelSection::Validation
+                                ),
                             |this| this.px_2(),
                         )
                         // The junction diagram runs edge to edge; its text
