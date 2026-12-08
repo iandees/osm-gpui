@@ -530,10 +530,17 @@ impl FieldIndex {
         promoted: &HashSet<String>,
     ) -> ResolvedFields<'_> {
         let mut seen: HashSet<&str> = HashSet::new();
+        // iD lists regional variants of one field (`crossing/markings-BG`, `-PL`, ...)
+        // side by side and picks one by locationSet, which the bundled data drops. Keep
+        // the first (the generic one) of fields that edit the same key under one label.
+        let mut claimed: HashSet<(&str, &str)> = HashSet::new();
         let mut shown: Vec<&Field> = Vec::new();
         for id in &preset.fields {
             if let Some(f) = self.get(id) {
-                if f.is_allowed(geometry, tags) && seen.insert(f.id.as_str()) {
+                if f.is_allowed(geometry, tags)
+                    && (f.key.is_empty() || claimed.insert((f.key.as_str(), f.label.as_str())))
+                    && seen.insert(f.id.as_str())
+                {
                     shown.push(f);
                 }
             }
@@ -546,7 +553,10 @@ impl FieldIndex {
             .collect();
         let mut addable: Vec<&Field> = Vec::new();
         for f in optional {
-            if !f.is_allowed(geometry, tags) || seen.contains(f.id.as_str()) {
+            if !f.is_allowed(geometry, tags)
+                || seen.contains(f.id.as_str())
+                || (!f.key.is_empty() && !claimed.insert((f.key.as_str(), f.label.as_str())))
+            {
                 continue;
             }
             seen.insert(f.id.as_str());
@@ -1521,6 +1531,33 @@ mod tests {
             t.elapsed(),
             p.len()
         );
+    }
+
+    #[test]
+    fn crossing_node_shows_no_duplicate_fields() {
+        // The schema lists regional variants (`crossing/markings-BG`, ...) of the same
+        // field; the bundled data has no locationSet, so they must not all show.
+        for pairs in [
+            &[("highway", "crossing"), ("crossing:markings", "zebra")][..],
+            &[("highway", "crossing")][..],
+        ] {
+            let tags = tags(pairs);
+            let preset = preset_index()
+                .match_feature(&tags, Geometry::Vertex)
+                .unwrap();
+            let r = field_index().for_feature(preset, Geometry::Vertex, &tags, &HashSet::new());
+            let mut seen = HashSet::new();
+            for f in r.shown.iter().chain(&r.addable) {
+                assert!(
+                    seen.insert((f.key.clone(), f.label.clone())),
+                    "{pairs:?}: duplicate `{}` ({}) in {:?} / {:?}",
+                    f.label,
+                    f.id,
+                    ids(&r.shown),
+                    ids(&r.addable)
+                );
+            }
+        }
     }
 
     #[test]
