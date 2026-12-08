@@ -142,6 +142,8 @@ pub fn findings_rows<V: 'static>(
             // A tinted band, so headers stand apart from the finding rows.
             .bg(theme.secondary)
             .when(group_index > 0, |h| h.mt_1())
+            // Square at the bottom while the rows hang beneath it.
+            .when(!is_collapsed, |h| h.rounded_b_none())
             .child(
                 Icon::new(if is_collapsed {
                     IconName::ChevronRight
