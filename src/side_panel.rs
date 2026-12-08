@@ -7,7 +7,7 @@ use gpui_component::{
     description_list::{DescriptionItem, DescriptionList},
     input::Input,
     label::Label,
-    menu::ContextMenuExt,
+    menu::{ContextMenuExt, DropdownMenu as _},
     ActiveTheme, Icon, IconName, Sizable,
 };
 
@@ -186,7 +186,7 @@ impl MapViewer {
             },
         );
 
-        let layers_section = self.render_layers_section(&layer_info, plan.layers, cx);
+        let layers_section = self.render_layers_section(&layer_info, plan.layers, window, cx);
         let selection_section = self.render_selection_section(cx);
         let fields_section = self.render_fields_section(window, cx);
         let tags_section = self.render_tags_section(cx);
@@ -1216,7 +1216,12 @@ impl MapViewer {
                             ),
                             |this| this.flex().flex_col().flex_shrink(1.).min_h(px(0.)),
                         )
-                        .when(document_level, |this| this.px_2())
+                        // Layers rows carry their own px_2, so their highlight
+                        // can run the full width of the panel.
+                        .when(
+                            document_level && !matches!(section, SidePanelSection::Layers),
+                            |this| this.px_2(),
+                        )
                         // The junction diagram runs edge to edge; its text
                         // rows carry the usual inset themselves.
                         .when(
@@ -1499,6 +1504,7 @@ impl MapViewer {
         &self,
         layer_info: &[LayerRowInfo],
         max_height: f32,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let total = layer_info.len();
@@ -1575,11 +1581,22 @@ impl MapViewer {
                                 .when(is_active, |this| {
                                     this.font_weight(gpui::FontWeight::SEMIBOLD)
                                 })
-                                .child(if *is_modified {
-                                    format!("{} \u{2022}", name)
-                                } else {
-                                    name.clone()
-                                });
+                                .child(name.clone());
+
+                            // The dot after the name marks unsaved edits.
+                            let unsaved_dot = (*is_modified).then(|| {
+                                div()
+                                    .id(("layer-unsaved", index))
+                                    .flex_shrink_0()
+                                    .text_color(if is_visible { foreground } else { muted })
+                                    .child("\u{2022}")
+                                    .tooltip(|window, cx| {
+                                        gpui_component::tooltip::Tooltip::new(tr!(
+                                            "panel.layers.unsaved_tip"
+                                        ))
+                                        .build(window, cx)
+                                    })
+                            });
 
                             // Only OSM layers can be activated, so only
                             // their rows look and act clickable.
@@ -1624,9 +1641,71 @@ impl MapViewer {
                                 .as_ref()
                                 .and_then(crate::layer_protection_ui::badge_text);
 
-                            row.gap_2()
+                            // One menu for both right-click and the "⋯" button.
+                            let menu_builder = std::rc::Rc::new(
+                                move |menu: gpui_component::menu::PopupMenu,
+                                      window: &mut gpui::Window,
+                                      cx: &mut Context<gpui_component::menu::PopupMenu>| {
+                                    layer_row_menu(
+                                        menu,
+                                        window,
+                                        cx,
+                                        LayerMenuInfo {
+                                            index,
+                                            total,
+                                            is_osm,
+                                            is_active,
+                                            is_visible,
+                                            is_imagery,
+                                            is_photo,
+                                            protected,
+                                            shifted: shifted.is_some(),
+                                            trace_style,
+                                        },
+                                    )
+                                },
+                            );
+                            let button_menu = menu_builder.clone();
+
+                            // Quiet until the row is hovered or the button has
+                            // focus (still laid out, so nothing shifts).
+                            let group_name = SharedString::from(format!("layer-row-{index}"));
+                            let more_focus = {
+                                let mut handles = self.tag_edit.layer_row_more_focus.borrow_mut();
+                                while handles.len() <= index {
+                                    handles.push(cx.focus_handle());
+                                }
+                                handles[index].clone()
+                            };
+                            let more_focused = more_focus.contains_focused(window, cx);
+                            let more = div()
+                                .id(("layer-more-wrap", index))
+                                .track_focus(&more_focus)
+                                .flex_shrink_0()
+                                .opacity(if more_focused { 1. } else { 0. })
+                                .group_hover(group_name.clone(), |s| s.opacity(1.))
+                                // Don't also activate the layer.
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation()
+                                })
+                                .child(
+                                    Button::new(("layer-more", index))
+                                        .icon(IconName::Ellipsis)
+                                        .ghost()
+                                        .xsmall()
+                                        .tooltip(tr!("panel.layers.more_actions"))
+                                        .dropdown_menu(move |menu, window, cx| {
+                                            button_menu(menu, window, cx)
+                                        }),
+                                );
+
+                            // Full-width rows: square corners, like the zone strips.
+                            row.rounded_none()
+                                .group(group_name)
+                                .gap_2()
                                 .child(eye)
                                 .child(name_label)
+                                .children(unsaved_dot)
                                 .children(protection_badge.map(|text| {
                                     div()
                                         .id(("layer-protection-tag", index))
@@ -1671,81 +1750,22 @@ impl MapViewer {
                                 .when(is_active, |this| {
                                     this.child(
                                         div()
+                                            .id(("layer-editing", index))
                                             .flex_shrink_0()
                                             .text_size(muted_text_size())
                                             .text_color(muted)
-                                            .child(tr!("panel.layers.editing")),
+                                            .child(tr!("panel.layers.editing"))
+                                            .tooltip(|window, cx| {
+                                                gpui_component::tooltip::Tooltip::new(tr!(
+                                                    "panel.layers.editing_tip"
+                                                ))
+                                                .build(window, cx)
+                                            }),
                                     )
                                 })
+                                .child(more)
                                 .context_menu(move |menu, window, cx| {
-                                    let mut menu = menu;
-                                    if let Some(style) = trace_style {
-                                        menu = crate::gps_traces_ui::trace_style_menu(
-                                            menu, index, style, window, cx,
-                                        )
-                                        .separator();
-                                    }
-                                    if is_osm && !is_active {
-                                        menu = menu.menu(
-                                            tr!("panel.layers.set_active"),
-                                            Box::new(SetActiveLayer { index }),
-                                        );
-                                    }
-                                    if protected {
-                                        menu = menu.menu(
-                                            tr!("layer_protection.unlock"),
-                                            Box::new(crate::ClearLayerProtection { index }),
-                                        );
-                                    }
-                                    // Up the list is up the stack: drawn
-                                    // higher. The top row has no Move Up,
-                                    // the bottom row no Move Down.
-                                    if index + 1 < total {
-                                        menu = menu.menu(
-                                            tr!("panel.layers.move_up"),
-                                            Box::new(MoveLayer::up(index)),
-                                        );
-                                    }
-                                    if index > 0 {
-                                        menu = menu.menu(
-                                            tr!("panel.layers.move_down"),
-                                            Box::new(MoveLayer::down(index)),
-                                        );
-                                    }
-                                    if is_imagery {
-                                        menu = menu.separator().menu(
-                                            tr!("panel.layers.adjust_offset"),
-                                            Box::new(AdjustLayerImageryOffset { index }),
-                                        );
-                                        if shifted.is_some() {
-                                            menu = menu.menu(
-                                                tr!("panel.layers.reset_offset"),
-                                                Box::new(ResetLayerImageryOffset { index }),
-                                            );
-                                        }
-                                    }
-                                    if is_photo {
-                                        menu = menu.separator().menu(
-                                            tr!("panel.layers.adjust_photo"),
-                                            Box::new(crate::photo_overlay_ui::AdjustLayerPhoto {
-                                                index,
-                                            }),
-                                        );
-                                    }
-                                    menu.separator()
-                                        .menu(
-                                            if is_visible {
-                                                tr!("panel.layers.hide")
-                                            } else {
-                                                tr!("panel.layers.show")
-                                            },
-                                            Box::new(ToggleLayerVisibilityAction { index }),
-                                        )
-                                        .separator()
-                                        .menu(
-                                            tr!("panel.layers.delete"),
-                                            Box::new(DeleteLayer { index }),
-                                        )
+                                    menu_builder(menu, window, cx)
                                 })
                                 .into_any_element()
                         },
@@ -2293,4 +2313,100 @@ mod preset_label_tests {
         );
         assert_eq!(name, "Cafe");
     }
+}
+
+/// What `layer_row_menu` needs to know about one Layers row.
+#[derive(Clone, Copy)]
+struct LayerMenuInfo {
+    index: usize,
+    total: usize,
+    is_osm: bool,
+    is_active: bool,
+    is_visible: bool,
+    is_imagery: bool,
+    is_photo: bool,
+    protected: bool,
+    shifted: bool,
+    trace_style: Option<(
+        osm_gpui::trace_style::TraceStyle,
+        osm_gpui::reference::Format,
+    )>,
+}
+
+/// The actions menu of a Layers row, shared by right-click and the "⋯" button.
+fn layer_row_menu(
+    menu: gpui_component::menu::PopupMenu,
+    window: &mut gpui::Window,
+    cx: &mut Context<gpui_component::menu::PopupMenu>,
+    info: LayerMenuInfo,
+) -> gpui_component::menu::PopupMenu {
+    let LayerMenuInfo {
+        index,
+        total,
+        is_osm,
+        is_active,
+        is_visible,
+        is_imagery,
+        is_photo,
+        protected,
+        shifted,
+        trace_style,
+    } = info;
+    let mut menu = menu;
+    if let Some(style) = trace_style {
+        menu = crate::gps_traces_ui::trace_style_menu(menu, index, style, window, cx).separator();
+    }
+    if is_osm && !is_active {
+        menu = menu.menu(
+            tr!("panel.layers.set_active"),
+            Box::new(SetActiveLayer { index }),
+        );
+    }
+    if protected {
+        menu = menu.menu(
+            tr!("layer_protection.unlock"),
+            Box::new(crate::ClearLayerProtection { index }),
+        );
+    }
+    // Up the list is up the stack: drawn
+    // higher. The top row has no Move Up,
+    // the bottom row no Move Down.
+    if index + 1 < total {
+        menu = menu.menu(tr!("panel.layers.move_up"), Box::new(MoveLayer::up(index)));
+    }
+    if index > 0 {
+        menu = menu.menu(
+            tr!("panel.layers.move_down"),
+            Box::new(MoveLayer::down(index)),
+        );
+    }
+    if is_imagery {
+        menu = menu.separator().menu(
+            tr!("panel.layers.adjust_offset"),
+            Box::new(AdjustLayerImageryOffset { index }),
+        );
+        if shifted {
+            menu = menu.menu(
+                tr!("panel.layers.reset_offset"),
+                Box::new(ResetLayerImageryOffset { index }),
+            );
+        }
+    }
+    if is_photo {
+        menu = menu.separator().menu(
+            tr!("panel.layers.adjust_photo"),
+            Box::new(crate::photo_overlay_ui::AdjustLayerPhoto { index }),
+        );
+    }
+    menu.separator()
+        .menu(
+            if is_visible {
+                tr!("panel.layers.hide")
+            } else {
+                tr!("panel.layers.show")
+            },
+            Box::new(ToggleLayerVisibilityAction { index }),
+        )
+        .separator()
+        .menu(tr!("panel.layers.delete"), Box::new(DeleteLayer { index }))
 }
