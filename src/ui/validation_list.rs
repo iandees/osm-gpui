@@ -140,10 +140,11 @@ pub fn findings_rows<V: 'static>(
             .py_1()
             .gap_1()
             // A tinted band, so headers stand apart from the finding rows.
-            .bg(theme.secondary)
+            // (lighter than the section header above, so they don't clash).
+            .bg(theme.secondary.opacity(0.5))
             .when(group_index > 0, |h| h.mt_1())
-            // Square at the bottom while the rows hang beneath it.
-            .when(!is_collapsed, |h| h.rounded_b_none())
+            // Full-width bands, square-cornered.
+            .rounded_none()
             .child(
                 Icon::new(if is_collapsed {
                     IconName::ChevronRight
@@ -205,6 +206,7 @@ pub fn findings_rows<V: 'static>(
                 .h_auto()
                 .min_h(px(PANEL_ROW_HEIGHT))
                 .items_center()
+                .rounded_none()
                 .py_1()
                 // Indented under the header's message, plain regular text.
                 .pl_9()
