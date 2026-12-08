@@ -3,8 +3,8 @@
 # memory only (the user's settings file is never written), and a saved
 # dismissal never hides the card here, so this always starts with the card.
 #
-# The card is 560 wide, centred on the map area (window x 56..920, centre 488),
-# so its right edge is x=768; the x button sits inside the 16px padding at the
+# The card is 680 wide, centred on the map area (window x 56..920, centre 488),
+# so its right edge is x=828; the x button sits inside the 16px padding at the
 # top right of the card.
 
 window 1200 800
@@ -13,11 +13,11 @@ viewport 40.7128 -74.0060 16
 wait_idle 5s
 capture out/dismiss-1-card.png
 
-hover 742,606
+hover 802,606
 wait 2s
 capture out/dismiss-2-tooltip.png
 
-click 742,606
+click 802,606
 wait_idle 3s
 capture out/dismiss-3-dismissed.png
 
