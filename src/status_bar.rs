@@ -200,7 +200,7 @@ impl MapViewer {
                         Button::new("transfer-cancel")
                             .ghost()
                             .xsmall()
-                            .label(tr!("transfer.download.cancel"))
+                            .label(tr!("dialog.cancel"))
                             .on_click(cx.listener(|this, _, _window, cx| this.cancel_transfer(cx))),
                     )
                 })

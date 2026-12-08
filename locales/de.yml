@@ -145,7 +145,6 @@ transfer:
     downloading_bytes: "OSM-Daten werden heruntergeladen … %{size}"
     downloading_total: "OSM-Daten werden heruntergeladen … %{size} von %{total}"
     reading: "OSM-Daten werden eingelesen …"
-    cancel: "Abbrechen"
     cancelled: "Herunterladen abgebrochen"
   open:
     reading: "Datei wird geöffnet… %{size}"
@@ -807,7 +806,6 @@ settings:
     keymap_confirm: "Du hast Kürzel angepasst. Die Belegung „%{keymap}“ um sie herum anwenden oder sie ersetzen?"
     keymap_keep: "Meine Kürzel behalten"
     keymap_replace: "Ersetzen"
-    keymap_cancel: "Abbrechen"
     recording: "Tasten drücken … (Esc zum Abbrechen)"
     record: "Aufnehmen"
     reset: "Zurücksetzen"
@@ -822,7 +820,6 @@ settings:
 object_history:
   title: "Objektverlauf · %{kind} %{id}"
   loading: "Verlauf wird geladen …"
-  close: "Schließen"
   retry: "Erneut versuchen"
   open_web: "Auf openstreetmap.org öffnen"
   unsaved: "Deine ungespeicherten Änderungen"
@@ -871,32 +868,11 @@ object_history:
 
 # Anzeigenamen der Tastaturkürzel, einer pro Kürzel-ID in
 # `keybindings::SHORTCUTS`. Die IDs selbst sind stabil und nicht übersetzt.
+# Hier stehen nur Namen, die kein Menüeintrag und keine Auswahlaktion schon
+# trägt; die übrigen verwenden die Texte unter `menu.*` und `action.*.label`
+# (`ShortcutDef::label_key` listet sie auf).
 shortcut:
-  open_settings: "Einstellungen …"
-  command_palette: "Befehlspalette …"
   quit: "Beenden"
-  open_osm_file: "Öffnen …"
-  download_osm: "Von OSM herunterladen"
-  download_object: "Objekt herunterladen …"
-  upload_osm: "Auf OSM hochladen …"
-  export_osm_file: "Exportieren …"
-  undo: "Widerrufen"
-  redo: "Wiederholen"
-  select_all: "Alles auswählen"
-  find: "Suchen…"
-  show_history: "Objektverlauf anzeigen"
-  add_tag: "Tag hinzufügen"
-  change_feature_type: "Objekttyp ändern …"
-  copy_features: "Kopieren"
-  paste_features: "Einsetzen"
-  duplicate_features: "Duplizieren"
-  copy_tags: "Tags kopieren"
-  paste_tags: "Tags einsetzen"
-  zoom_in: "Vergrößern"
-  zoom_out: "Verkleinern"
-  zoom_to_data: "Auf Daten zoomen"
-  zoom_to_selection: "Auf Auswahl zoomen"
-  go_to_place: "Gehe zu Ort …"
   mode_select: "Zum Modus „Auswählen“ wechseln"
   mode_add: "Zum Modus „Hinzufügen“ wechseln"
   mode_building: "Zum Modus „Gebäude“ wechseln"
@@ -906,17 +882,6 @@ shortcut:
   mode_improve: "Zum Modus „Weg verbessern“ wechseln"
   mode_fillet: "Zum Modus „Ecke abrunden“ wechseln"
   mode_smooth: "Zum Modus „Glatte Kurve“ wechseln"
-  action_square: "Rechtwinklig machen"
-  action_circularize: "Kreisförmig anordnen"
-  action_reverse: "Weg umkehren"
-  action_join: "Wege verbinden"
-  action_separate: "Knoten abtrennen"
-  action_extend: "Weg verlängern"
-  action_split: "Weg teilen"
-  action_merge: "Knoten vereinigen"
-  action_straighten: "Weg begradigen"
-  action_align: "Knoten in einer Linie ausrichten"
-  action_scale: "Auswahl skalieren"
 
 # Auswahlaktionen (`selection_actions::ACTIONS`): Kontextmenü, Werkzeugmenü
 # und ihre Statusmeldungen. Jede Aktion hat ein `label` (Menüeintrag) und
@@ -1228,7 +1193,6 @@ dialog:
     tab_available: "Verfügbar"
     install: "Installieren"
     install_confirm: "%{name} installieren"
-    cancel: "Abbrechen"
     uninstall: "Deinstallieren"
     uninstall_question: "%{name} deinstallieren? Seine Einstellungen und gespeicherten Geheimnisse bleiben auf diesem Computer; eine erneute Installation stellt sie wieder her."
     uninstall_confirm: "%{name} deinstallieren"
@@ -1247,7 +1211,6 @@ dialog:
     none_installed: "Keine Erweiterungen installiert. Siehe „Verfügbar“."
     install_dev: "Entwicklungs-Erweiterung installieren…"
     refresh: "Aktualisieren"
-    close: "Schließen"
     no_settings: "Nichts einzustellen."
     can_reach: "Darf %{hosts} über HTTPS erreichen"
     no_network: "Kein Netzzugriff"
@@ -1255,6 +1218,7 @@ dialog:
     can_read_data: "Darf die geöffneten OpenStreetMap-Daten lesen"
     can_edit_data: "Darf die geöffneten OpenStreetMap-Daten lesen und ändern (rückgängig machbar)"
     can_see_imagery: "Darf die angezeigten Luftbilder und Kartenkacheln sehen"
+  add: "Hinzufügen"
   cancel: "Abbrechen"
   close: "Schließen"
   no_matches: "Keine Treffer."
@@ -1333,7 +1297,6 @@ dialog:
     title: "Über %{app}"
     version: "Version %{version}"
     description: "Ein experimenteller OpenStreetMap-Editor."
-    close: "Schließen"
   update:
     title: "Nach Updates suchen"
     checking: "Suche nach einer neueren Version …"
@@ -1349,8 +1312,6 @@ dialog:
     release_notes: "Versionshinweise"
     open_release: "Release-Seite öffnen"
     retry: "Erneut versuchen"
-    cancel: "Abbrechen"
-    close: "Schließen"
   quit:
     title: "Ungesicherte Änderungen"
     body: "Es gibt ungesicherte Änderungen. Trotzdem beenden?"
@@ -1776,7 +1737,6 @@ error:
 validator:
   title: "Prüfung"
   menu: "Prüfen"
-  close: "Schließen"
   show_in_panel: "In der Seitenleiste anzeigen"
   severity:
     error: "Fehler"
@@ -1999,7 +1959,6 @@ extensions:
   uninstall_failed: "%{name} konnte nicht deinstalliert werden: %{detail}"
   panel:
     working: "Arbeitet…"
-    close: "Schließen"
 todo:
   title: "To-do"
   menu:
@@ -2025,7 +1984,6 @@ todo:
     all_done: "To-do-Liste erledigt"
     gone: "Dieses Objekt ist nicht mehr in den Daten; als erledigt markieren, um es zu entfernen"
 image_viewer:
-  close: "Schließen"
   loading: "Bild wird geladen…"
   failed: "Das Bild konnte nicht geladen werden"
   open: "Doppelklick zeigt es in voller Größe"

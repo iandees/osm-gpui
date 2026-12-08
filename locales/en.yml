@@ -148,7 +148,6 @@ transfer:
     downloading_bytes: "Downloading OSM data… %{size}"
     downloading_total: "Downloading OSM data… %{size} of %{total}"
     reading: "Reading OSM data…"
-    cancel: "Cancel"
     cancelled: "Download cancelled"
   # Opening a file from disk; `%{size}`/`%{total}` as above.
   open:
@@ -839,7 +838,6 @@ settings:
     keymap_confirm: "You have customized shortcuts. Keep them and apply the %{keymap} keymap around them, or replace them with the keymap?"
     keymap_keep: "Keep my shortcuts"
     keymap_replace: "Replace them"
-    keymap_cancel: "Cancel"
     recording: "Press keys… (Esc to cancel)"
     record: "Record"
     reset: "Reset"
@@ -848,15 +846,12 @@ settings:
       reserved: "That key is reserved."
       mode_modifier: "This shortcut can't use modifier keys."
 
-# Keyboard shortcut display names, one per shortcut id in
-# `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.
 # The object history view: the versions the server has of the selected
 # node, way or relation. (The side panel's "Edit History" section is the undo
 # history; this is a different thing, called "Object history" in the UI.)
 object_history:
   title: "Object history · %{kind} %{id}"
   loading: "Loading history…"
-  close: "Close"
   retry: "Retry"
   open_web: "Open on openstreetmap.org"
   unsaved: "Your unsaved changes"
@@ -903,32 +898,13 @@ object_history:
     empty: "The server returned no visible versions (they may all be redacted)."
     cancelled: "Cancelled."
 
+# Keyboard shortcut display names, one per shortcut id in
+# `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.
+# Only names that no menu item or selection action already carries live here;
+# the rest reuse the `menu.*` and `action.*.label` messages
+# (`ShortcutDef::label_key` lists which).
 shortcut:
-  open_settings: "Settings…"
-  command_palette: "Command Palette…"
   quit: "Quit"
-  open_osm_file: "Open…"
-  download_osm: "Download from OSM"
-  download_object: "Download object…"
-  upload_osm: "Upload to OSM…"
-  export_osm_file: "Export…"
-  undo: "Undo"
-  redo: "Redo"
-  select_all: "Select All"
-  find: "Find…"
-  show_history: "Show Object History"
-  add_tag: "Add Tag"
-  change_feature_type: "Change Feature Type…"
-  copy_features: "Copy"
-  paste_features: "Paste"
-  duplicate_features: "Duplicate"
-  copy_tags: "Copy Tags"
-  paste_tags: "Paste Tags"
-  zoom_in: "Zoom In"
-  zoom_out: "Zoom Out"
-  zoom_to_data: "Zoom to Data"
-  zoom_to_selection: "Zoom to Selection"
-  go_to_place: "Go to Place…"
   mode_select: "Switch to Select mode"
   mode_add: "Switch to Add mode"
   mode_building: "Switch to Building mode"
@@ -938,17 +914,6 @@ shortcut:
   mode_improve: "Switch to Improve Way mode"
   mode_fillet: "Switch to Fillet Corner mode"
   mode_smooth: "Switch to Smooth Curve mode"
-  action_square: "Square"
-  action_circularize: "Circularize"
-  action_reverse: "Reverse Way"
-  action_join: "Join Ways"
-  action_separate: "Separate Node"
-  action_extend: "Extend Way"
-  action_split: "Split Way"
-  action_merge: "Merge Nodes"
-  action_straighten: "Straighten Way"
-  action_align: "Align Nodes in Line"
-  action_scale: "Scale Selection"
 
 # Selection actions (`selection_actions::ACTIONS`): the right-click context
 # menu, the Tools menu, and their status-bar messages. Each action id has a
@@ -1263,7 +1228,6 @@ dialog:
     tab_available: "Available"
     install: "Install"
     install_confirm: "Install %{name}"
-    cancel: "Cancel"
     uninstall: "Uninstall"
     uninstall_question: "Uninstall %{name}? Its settings and saved secrets stay on this computer, so installing it again restores them."
     uninstall_confirm: "Uninstall %{name}"
@@ -1282,7 +1246,6 @@ dialog:
     none_installed: "No extensions are installed. See Available."
     install_dev: "Install Dev Extension…"
     refresh: "Refresh"
-    close: "Close"
     no_settings: "Nothing to configure."
     can_reach: "Can reach %{hosts} over HTTPS"
     no_network: "No network access"
@@ -1290,6 +1253,7 @@ dialog:
     can_read_data: "May read the OpenStreetMap data you have open"
     can_edit_data: "May read and change the OpenStreetMap data you have open (you can undo it)"
     can_see_imagery: "May see the map imagery you are showing"
+  add: "Add"
   cancel: "Cancel"
   close: "Close"
   no_matches: "No matches."
@@ -1379,7 +1343,6 @@ dialog:
     title: "About %{app}"
     version: "Version %{version}"
     description: "An experimental OpenStreetMap editor."
-    close: "Close"
   update:
     title: "Check for Updates"
     checking: "Checking for a newer version…"
@@ -1397,8 +1360,6 @@ dialog:
     release_notes: "Release Notes"
     open_release: "Open Release Page"
     retry: "Try Again"
-    cancel: "Cancel"
-    close: "Close"
   quit:
     title: "Unsaved Changes"
     body: "You have unsaved changes. Quit anyway?"
@@ -1861,7 +1822,6 @@ error:
 validator:
   title: "Validation"
   menu: "Validate"
-  close: "Close"
   show_in_panel: "Show in side panel"
   severity:
     error: "Error"
@@ -2089,7 +2049,6 @@ extensions:
   uninstall_failed: "Could not uninstall %{name}: %{detail}"
   panel:
     working: "Working…"
-    close: "Close"
 todo:
   title: "To-do"
   menu:
@@ -2115,7 +2074,6 @@ todo:
     all_done: "To-do list done"
     gone: "That feature is no longer in the data; mark it done to remove it"
 image_viewer:
-  close: "Close"
   loading: "Loading the picture…"
   failed: "The picture could not be loaded"
   open: "Double-click to see it full size"

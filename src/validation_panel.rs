@@ -378,7 +378,7 @@ impl MapViewer {
                     .icon(IconName::Close)
                     .ghost()
                     .xsmall()
-                    .tooltip(tr!("validator.close"))
+                    .tooltip(tr!("dialog.close"))
                     .on_click(cx.listener(|this, _, _window, cx| {
                         cx.stop_propagation();
                         this.close_validation(cx);

@@ -473,7 +473,7 @@ impl Render for EsriLayerDialog {
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Cancelled))),
             Button::new("esri-add")
                 .primary()
-                .label(tr!("dialog.custom_imagery.confirm"))
+                .label(tr!("dialog.add"))
                 .disabled(!is_service)
                 .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
         );

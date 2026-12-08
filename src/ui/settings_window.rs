@@ -2259,7 +2259,7 @@ impl Render for SettingsWindow {
                 .gap_2()
                 .child(
                     Button::new("keymap-cancel")
-                        .label(tr!("settings.shortcuts.keymap_cancel"))
+                        .label(tr!("dialog.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.pending_keymap = None;
                             cx.notify();
@@ -2324,7 +2324,7 @@ impl Render for SettingsWindow {
                         Button::new("settings-close")
                             .ghost()
                             .icon(IconName::Close)
-                            .tooltip(tr!("dialog.extensions.close"))
+                            .tooltip(tr!("dialog.close"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Closed))),
                     ),
             )

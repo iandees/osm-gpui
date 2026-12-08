@@ -1009,7 +1009,7 @@ impl MapViewer {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Close)
-                        .tooltip(tr!("extensions.panel.close"))
+                        .tooltip(tr!("dialog.close"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.close_extension_panel(index, cx);

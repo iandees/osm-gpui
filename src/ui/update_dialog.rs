@@ -172,12 +172,12 @@ impl Render for UpdateDialog {
             }
             UpdateStatus::NoPackage { .. } => {
                 footer = footer
-                    .child(close_button("update-close", tr!("dialog.update.close"), cx))
+                    .child(close_button("update-close", tr!("dialog.close"), cx))
                     .child(notes_button(true, tr!("dialog.update.open_release"), cx));
             }
             UpdateStatus::Failed(_) => {
                 footer = footer
-                    .child(close_button("update-close", tr!("dialog.update.close"), cx))
+                    .child(close_button("update-close", tr!("dialog.close"), cx))
                     .child(
                         Button::new("update-retry")
                             .primary()
@@ -186,18 +186,14 @@ impl Render for UpdateDialog {
                     );
             }
             UpdateStatus::Checking | UpdateStatus::Downloading { .. } => {
-                footer = footer.child(close_button(
-                    "update-cancel",
-                    tr!("dialog.update.cancel"),
-                    cx,
-                ));
+                footer = footer.child(close_button("update-cancel", tr!("dialog.cancel"), cx));
             }
             UpdateStatus::Installing => {}
             UpdateStatus::UpToDate => {
                 footer = footer.child(
                     Button::new("update-close")
                         .primary()
-                        .label(tr!("dialog.update.close"))
+                        .label(tr!("dialog.close"))
                         .on_click(cx.listener(|_, _, _w, cx| cx.emit(DialogEvent::Closed))),
                 );
             }

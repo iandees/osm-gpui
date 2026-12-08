@@ -63,7 +63,7 @@ impl Render for AboutDialog {
         let footer = div().flex().flex_row().justify_end().child(
             Button::new("about-close")
                 .primary()
-                .label(tr!("dialog.about.close"))
+                .label(tr!("dialog.close"))
                 .on_click(cx.listener(|this, _, _w, cx| this.close(cx))),
         );
 

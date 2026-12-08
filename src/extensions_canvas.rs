@@ -348,7 +348,7 @@ impl MapViewer {
                                 .ghost()
                                 .text_color(gpui::white())
                                 .icon(IconName::Close)
-                                .tooltip(tr!("image_viewer.close"))
+                                .tooltip(tr!("dialog.close"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.close_extension_canvas(cx);
                                     cx.notify();
