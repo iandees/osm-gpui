@@ -87,6 +87,7 @@ pub mod remote_control;
 pub mod road_paint;
 pub mod rotate;
 pub mod scale;
+pub mod scale_bar;
 pub mod script;
 pub mod search;
 pub mod secrets;
