@@ -90,7 +90,13 @@ impl Render for LayerProtectionDialog {
         let body = div()
             .text_color(cx.theme().foreground)
             .child(self.message.clone());
-        let frame = modal::dialog_frame(cx, gpui::px(460.0), self.title.clone(), body, footer);
+        let frame = modal::dialog_frame(
+            cx,
+            gpui::px(modal::WIDTH_M),
+            self.title.clone(),
+            body,
+            footer,
+        );
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }
 }

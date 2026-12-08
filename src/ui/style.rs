@@ -31,7 +31,7 @@
 
 use crate::settings_store::{self, TextSizePreset};
 use gpui::{div, prelude::*, px, App, Div, ElementId, Pixels, Rgba, SharedString, Stateful};
-use gpui_component::ActiveTheme as _;
+use gpui_component::{label::Label, ActiveTheme as _, Icon, IconName, Sizable as _};
 
 /// Default width of the right-hand side panel. The live width is
 /// `MapViewer::side_panel_width`, which the user can drag between
@@ -130,6 +130,94 @@ pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -
         .text_color(color)
         .hover(move |this| this.text_color(hover).underline())
         .child(text.into())
+}
+
+/// Muted secondary text (helper lines, captions, counters): the muted size in
+/// `muted_foreground`. Chain `.child(..)`-style modifiers on the result as
+/// needed (padding, italics); it is a plain `Div`.
+pub fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_size(muted_text_size())
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// The message shown in place of a list or section that has nothing in it:
+/// body-size muted text with the standard row inset.
+pub fn empty_state(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .px_2()
+        .py_1()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// A per-row "×" that removes the row's item: a borderless muted close icon
+/// that turns `danger` on hover. The caller adds the click handler (and
+/// should stop propagation so the row itself isn't also activated).
+pub fn remove_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+    let danger = cx.theme().danger;
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .cursor_pointer()
+        .child(
+            Icon::new(IconName::Close)
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .hover(move |d| d.text_color(danger))
+}
+
+/// The header strip of a collapsible side-panel section: chevron plus
+/// semibold `title`. `document_level` headers are the full-width tinted zone
+/// strips with a muted-size title; the others get the plain accent-hover
+/// header. The caller appends any trailing elements and the `.on_click`.
+pub fn section_header(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    open: bool,
+    document_level: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    // Two deliberate levels, both pinned to the text scale: zone titles
+    // (outer, on the tinted band) at the muted size, section titles (inside
+    // the selection) at the body size.
+    let title = if document_level {
+        Label::new(title).text_size(muted_text_size())
+    } else {
+        Label::new(title).text_size(body_text_size())
+    }
+    .text_color(theme.foreground);
+    let (secondary, secondary_hover, accent) =
+        (theme.secondary, theme.secondary_hover, theme.accent);
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .h(px(32.))
+        .cursor_pointer()
+        .when(document_level, |this| {
+            this.px_2()
+                .bg(secondary)
+                .hover(move |this| this.bg(secondary_hover))
+        })
+        .when(!document_level, |this| {
+            this.px_3().hover(move |this| this.bg(accent))
+        })
+        .child(
+            Icon::new(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .xsmall()
+            .text_color(theme.muted_foreground),
+        )
+        .child(title.font_weight(gpui::FontWeight::SEMIBOLD))
 }
 
 /// The one semi-transparent black used behind every modal dialog.

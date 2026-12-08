@@ -59,7 +59,53 @@ pub struct ShortcutDef {
 impl ShortcutDef {
     /// Localized display name, e.g. "Switch to Select mode".
     pub fn label(&self) -> SharedString {
-        crate::i18n::tr_dynamic(&format!("shortcut.{}", self.id))
+        crate::i18n::tr_dynamic(&self.label_key())
+    }
+
+    /// The catalog key of the display name. Most shortcuts are named like
+    /// the menu item or selection action they trigger, so they reuse that
+    /// message instead of repeating it; the rest have their own
+    /// `shortcut.<id>` message.
+    pub fn label_key(&self) -> String {
+        let shared = match self.id {
+            "open_settings" => "menu.app.settings",
+            "command_palette" => "menu.view.command_palette",
+            "open_osm_file" => "menu.file.open",
+            "download_osm" => "menu.file.download",
+            "download_object" => "menu.file.download_object",
+            "upload_osm" => "menu.file.upload",
+            "export_osm_file" => "menu.file.export",
+            "undo" => "menu.edit.undo",
+            "redo" => "menu.edit.redo",
+            "select_all" => "menu.edit.select_all",
+            "find" => "menu.edit.find",
+            "show_history" => "menu.edit.show_history",
+            "add_tag" => "menu.edit.add_tag",
+            "change_feature_type" => "menu.edit.change_feature_type",
+            "zoom_in" => "menu.view.zoom_in",
+            "zoom_out" => "menu.view.zoom_out",
+            "zoom_to_data" => "menu.view.zoom_to_data",
+            "zoom_to_selection" => "menu.view.zoom_to_selection",
+            "go_to_place" => "menu.view.go_to_place",
+            "copy_features" => "action.copy_features.label",
+            "paste_features" => "action.paste_features.label",
+            "duplicate_features" => "action.duplicate_features.label",
+            "copy_tags" => "action.copy_tags.label",
+            "paste_tags" => "action.paste_tags.label",
+            "action_square" => "action.square.label",
+            "action_circularize" => "action.circularize.label",
+            "action_reverse" => "action.reverse.label",
+            "action_join" => "action.join.label",
+            "action_separate" => "action.separate.label",
+            "action_extend" => "action.extend.label",
+            "action_split" => "action.split.label",
+            "action_merge" => "action.merge.label",
+            "action_straighten" => "action.straighten.label",
+            "action_align" => "action.align.label",
+            "action_scale" => "action.scale.label",
+            _ => return format!("shortcut.{}", self.id),
+        };
+        shared.to_string()
     }
 }
 

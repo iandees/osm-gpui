@@ -1068,6 +1068,63 @@ impl MapViewer {
 
                 field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
             }
+            Widget::MultiKey if field.field_type == osm_gpui::fields::FieldType::StructureRadio => {
+                // At most one of bridge/tunnel/... applies, so it is one
+                // single-choice row. A way that already carries several
+                // keeps showing each (all are checked) until one is picked.
+                let subs = cat.sub_fields(field, tags);
+                let all_keys: Vec<String> = subs.iter().map(|s| s.key.clone()).collect();
+                let none_checked = !subs.iter().any(|s| tags.get(&s.key) == Some("yes"));
+                let mut entries: Vec<(Option<String>, String, bool)> =
+                    vec![(None, tr!("panel.fields.none").to_string(), none_checked)];
+                entries.extend(subs.iter().map(|s| {
+                    (
+                        Some(s.key.clone()),
+                        s.label.clone(),
+                        tags.get(&s.key) == Some("yes"),
+                    )
+                }));
+                let control = gpui::div()
+                    .id(gpui::SharedString::from(format!(
+                        "field-structure-{}",
+                        field.id
+                    )))
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .gap_y(gpui::px(EDITOR_GAP))
+                    .children(entries.into_iter().enumerate().map(
+                        |(index, (chosen, label, checked))| {
+                            let all_keys = all_keys.clone();
+                            gpui_component::radio::Radio::new(index)
+                                .label(gpui::SharedString::from(label))
+                                .checked(checked)
+                                .small()
+                                .text_size(body)
+                                .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                                .items_center()
+                                .on_click(cx.listener(move |this, _: &bool, _window, cx| {
+                                    // One tag write, so one undo step.
+                                    let values = all_keys
+                                        .iter()
+                                        .map(|k| {
+                                            let v = if Some(k) == chosen.as_ref() {
+                                                "yes"
+                                            } else {
+                                                ""
+                                            };
+                                            (k.clone(), v.to_string())
+                                        })
+                                        .collect();
+                                    this.apply_field_values(&feature, values);
+                                    cx.notify();
+                                }))
+                        },
+                    ));
+                field_row(cat.field_label(field).to_string(), control, indent, cx)
+                    .into_any_element()
+            }
             Widget::MultiKey => {
                 // Several keys: the field's name as a sub-heading, then one
                 // row per key, set in from a rule so the group reads as one.

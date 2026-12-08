@@ -592,12 +592,7 @@ impl MapViewer {
         let id = note.id;
         let busy = self.notes.writing;
         let theme = cx.theme();
-        let (muted, border, foreground, danger) = (
-            theme.muted_foreground,
-            theme.border,
-            theme.foreground,
-            theme.danger,
-        );
+        let (muted, border, foreground) = (theme.muted_foreground, theme.border, theme.foreground);
         let now = notes::now_unix();
 
         let dot = match note.status {
@@ -701,7 +696,11 @@ impl MapViewer {
             .py_2()
             .border_t_1()
             .border_color(border)
-            .children(open.error.clone().map(|e| Label::new(e).text_color(danger)))
+            .children(
+                open.error
+                    .clone()
+                    .map(|e| osm_gpui::ui::modal::error_text(e, cx)),
+            )
             .child(Input::new(&open.input).disabled(busy))
             .child(
                 div()

@@ -353,7 +353,7 @@ impl Render for RestoreDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(520.0),
+            gpui::px(modal::WIDTH_L),
             tr!("dialog.restore.title"),
             body,
             footer,

@@ -121,7 +121,7 @@ impl Render for DeleteLayerDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(420.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.delete_layer.title"),
             body,
             footer,

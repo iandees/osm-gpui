@@ -121,7 +121,7 @@ impl Render for DateRangeDialog {
                     .text_color(muted),
             );
         if let Some(msg) = self.error.clone() {
-            body = body.child(Label::new(msg).text_color(cx.theme().danger));
+            body = body.child(modal::error_text(msg, cx));
         }
         let footer = modal::footer_row(
             "cancel",
@@ -133,7 +133,7 @@ impl Render for DateRangeDialog {
         );
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(440.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.date_range.title"),
             body,
             footer,

@@ -2259,7 +2259,7 @@ impl Render for SettingsWindow {
                 .gap_2()
                 .child(
                     Button::new("keymap-cancel")
-                        .label(tr!("settings.shortcuts.keymap_cancel"))
+                        .label(tr!("dialog.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.pending_keymap = None;
                             cx.notify();
@@ -2286,7 +2286,7 @@ impl Render for SettingsWindow {
             ));
             let frame = crate::ui::modal::dialog_frame(
                 cx,
-                px(480.0),
+                px(crate::ui::modal::WIDTH_M),
                 tr!("settings.shortcuts.keymap_confirm_title"),
                 body,
                 footer,
@@ -2324,7 +2324,7 @@ impl Render for SettingsWindow {
                         Button::new("settings-close")
                             .ghost()
                             .icon(IconName::Close)
-                            .tooltip(tr!("dialog.extensions.close"))
+                            .tooltip(tr!("dialog.close"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Closed))),
                     ),
             )
