@@ -1387,7 +1387,13 @@ impl MapViewer {
                     .hover(move |this| this.bg(hover_bg))
                     .tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::new(tooltip_text.clone())
-                            .action(&crate::ChangeFeatureType, None)
+                            // The binding lives in the map viewer's key
+                            // context; naming it finds the shortcut whatever
+                            // has focus.
+                            .action(
+                                &crate::ChangeFeatureType,
+                                Some(crate::MAP_VIEWER_KEY_CONTEXT),
+                            )
                             .build(window, cx)
                     })
                     .on_click(cx.listener(|_this, _, window, cx| {
