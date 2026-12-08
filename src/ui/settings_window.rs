@@ -915,6 +915,7 @@ impl SettingsWindow {
                 SettingsPage::Shortcuts => self.shortcuts_page(view.clone(), cx),
                 SettingsPage::Extensions => self.extensions_page(),
                 SettingsPage::Validation => SettingPage::new(SettingsPage::Validation.title())
+                    .icon(Icon::new(IconName::CircleCheck))
                     .group(SettingGroup::new().item(SettingItem::render({
                         let page = self.validation_rules.clone();
                         move |_options, _window, _cx| {
@@ -1584,12 +1585,16 @@ impl SettingsWindow {
     /// ([`SettingsWindow::set_extensions_page`]).
     fn extensions_page(&self) -> SettingPage {
         let page = self.extensions.clone();
-        SettingPage::new(SettingsPage::Extensions.title()).group(SettingGroup::new().item(
-            SettingItem::render(move |_options, _window, _cx| match &page {
-                Some(page) => div().w_full().child(page.clone()).into_any_element(),
-                None => div().into_any_element(),
-            }),
-        ))
+        SettingPage::new(SettingsPage::Extensions.title())
+            .icon(Icon::new(IconName::Frame))
+            .group(
+                SettingGroup::new().item(SettingItem::render(move |_options, _window, _cx| {
+                    match &page {
+                        Some(page) => div().w_full().child(page.clone()).into_any_element(),
+                        None => div().into_any_element(),
+                    }
+                })),
+            )
     }
 
     /// Show `page` on the Extensions page.
@@ -1674,7 +1679,9 @@ impl SettingsWindow {
             },
         )));
 
-        SettingPage::new(SettingsPage::Shortcuts.title()).groups(groups)
+        SettingPage::new(SettingsPage::Shortcuts.title())
+            .icon(Icon::new(IconName::SquareTerminal))
+            .groups(groups)
     }
 }
 
@@ -1741,6 +1748,7 @@ fn render_custom_api_url(
         Button::new("save-custom-api-url")
             .label(tr!("settings.save"))
             .primary()
+            .self_start()
             .compact()
             .on_click(move |_ev, window, cx| {
                 view.update(cx, |this, cx| this.save_custom_api_url(window, cx));
@@ -1768,6 +1776,7 @@ fn render_place_search_url(
         Button::new("save-place-search-url")
             .label(tr!("settings.save"))
             .primary()
+            .self_start()
             .compact()
             .on_click(move |_ev, window, cx| {
                 view.update(cx, |this, cx| this.save_place_search_url(window, cx));
@@ -1794,6 +1803,7 @@ fn render_client_id(
             Button::new("save-client-id")
                 .label(tr!("settings.save"))
                 .primary()
+                .self_start()
                 .compact()
                 .on_click(move |_ev, _window, cx| {
                     view.update(cx, |this, cx| this.save_client_id(cx));
@@ -1889,6 +1899,7 @@ fn render_simplify_tolerance(
         Button::new("save-simplify-tolerance")
             .label(tr!("settings.save"))
             .primary()
+            .self_start()
             .compact()
             .on_click(move |_ev, _window, cx| {
                 view.update(cx, |this, cx| this.save_simplify_tolerance(cx));
@@ -1916,6 +1927,7 @@ fn render_cache_budget(
         Button::new("save-cache-budget")
             .label(tr!("settings.save"))
             .primary()
+            .self_start()
             .compact()
             .on_click(move |_ev, _window, cx| {
                 view.update(cx, |this, cx| this.save_cache_budget(cx));
@@ -1949,6 +1961,7 @@ fn render_login_state(
         LoginState::LoggedOut => Button::new("login")
             .label(tr!("settings.account.sign_in"))
             .primary()
+            .self_start()
             .on_click(move |_ev, _window, cx| {
                 view.update(cx, |this, cx| this.start_login(cx));
             })
@@ -1982,6 +1995,7 @@ fn render_login_state(
                 Button::new("login-retry")
                     .label(tr!("settings.account.try_again"))
                     .primary()
+                    .self_start()
                     .compact()
                     .on_click(move |_ev, _window, cx| {
                         view.update(cx, |this, cx| this.start_login(cx));
