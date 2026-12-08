@@ -136,24 +136,25 @@ pub fn findings_rows<V: 'static>(
         let header = interactive_row((id, 2_000_000 + group_index), false, cx)
             .h_auto()
             .min_h(px(PANEL_ROW_HEIGHT))
-            .items_start()
+            .items_center()
             .py_1()
             .gap_1()
+            // A tinted band, so headers stand apart from the finding rows.
+            .bg(theme.secondary)
+            .when(group_index > 0, |h| h.mt_1())
             .child(
-                div().flex_shrink_0().pt(px(2.0)).child(
-                    Icon::new(if is_collapsed {
-                        IconName::ChevronRight
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .xsmall()
-                    .text_color(theme.muted_foreground),
-                ),
+                Icon::new(if is_collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .xsmall()
+                .flex_shrink_0()
+                .text_color(theme.muted_foreground),
             )
             .child(
                 div()
                     .flex_shrink_0()
-                    .pt(px(2.0))
                     .child(Icon::new(icon).xsmall().text_color(color)),
             )
             .child(
@@ -161,8 +162,18 @@ pub fn findings_rows<V: 'static>(
                     .flex_1()
                     .min_w_0()
                     .line_clamp(2)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.foreground)
-                    .child(format!("{} · {}", group.message, group.indices.len())),
+                    .child(group.message.clone()),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .min_w(px(24.0))
+                    .text_right()
+                    .text_size(muted_text_size())
+                    .text_color(theme.muted_foreground)
+                    .child(group.indices.len().to_string()),
             )
             .on_click(cx.listener(move |this, _, _window, cx| on_toggle(this, &key, cx)));
         list = list.child(header);
@@ -193,7 +204,8 @@ pub fn findings_rows<V: 'static>(
                 .min_h(px(PANEL_ROW_HEIGHT))
                 .items_center()
                 .py_1()
-                .pl_6()
+                // Indented under the header's message, plain regular text.
+                .pl_9()
                 .pr_2()
                 .gap_2()
                 .child(
@@ -202,7 +214,7 @@ pub fn findings_rows<V: 'static>(
                         .min_w_0()
                         .truncate()
                         .text_size(muted_text_size())
-                        .text_color(theme.foreground)
+                        .text_color(theme.muted_foreground)
                         .child(entry.label.clone()),
                 )
                 .children(fix_button.map(|b| div().flex_shrink_0().child(b)))
