@@ -5,8 +5,8 @@
 
 use gpui::{div, prelude::*, px, Context, SharedString};
 use gpui_component::{
-    button::Button, h_flex, label::Label, tooltip::Tooltip, v_flex, ActiveTheme as _, Icon,
-    IconName, Sizable as _,
+    button::Button, label::Label, tooltip::Tooltip, v_flex, ActiveTheme as _, Icon, IconName,
+    Sizable as _,
 };
 
 use crate::selection::FeatureRef;
@@ -167,11 +167,7 @@ pub fn findings_rows<V: 'static>(
 
 /// A one-line note in the panel's style (the "no problems" message).
 pub fn note_row<V: 'static>(text: SharedString, cx: &mut Context<V>) -> gpui::Div {
-    h_flex().px_2().py_1().child(
-        Label::new(text)
-            .text_size(muted_text_size())
-            .text_color(cx.theme().muted_foreground),
-    )
+    crate::ui::style::empty_state(text, cx)
 }
 
 #[cfg(test)]

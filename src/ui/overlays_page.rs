@@ -455,7 +455,7 @@ impl OverlaysPage {
                 )
         };
         if let Some(error) = &self.error {
-            body = body.child(Label::new(error.clone()).text_color(theme.danger));
+            body = body.child(crate::ui::modal::error_text(error.clone(), cx));
         }
         body.child(
             h_flex()
@@ -508,7 +508,7 @@ impl Render for OverlaysPage {
             col.child(v_flex().gap_2().children(rows))
         };
         if let (None, Some(error)) = (&self.editing, &self.error) {
-            col = col.child(Label::new(error.clone()).text_color(theme.danger));
+            col = col.child(crate::ui::modal::error_text(error.clone(), cx));
         }
         col.children(editor).child(
             h_flex()

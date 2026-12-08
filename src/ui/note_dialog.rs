@@ -138,11 +138,7 @@ impl Render for NewNoteDialog {
                     .text_color(muted),
             )
             .child(Input::new(&self.input).disabled(self.busy))
-            .children(
-                self.error
-                    .clone()
-                    .map(|e| Label::new(e).text_color(cx.theme().danger)),
-            );
+            .children(self.error.clone().map(|e| modal::error_text(e, cx)));
 
         let footer = modal::footer_buttons(
             Button::new("new-note-cancel")
