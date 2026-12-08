@@ -1550,9 +1550,6 @@ impl MapViewer {
                 .into_any_element();
         }
 
-        let muted = cx.theme().muted_foreground;
-        let foreground = cx.theme().foreground;
-
         div()
             .id("layers-list")
             .flex()
@@ -1564,250 +1561,239 @@ impl MapViewer {
             .children(
                 layer_info
                     .iter()
-                    .map(
-                        |(
-                            index,
-                            layer_id,
-                            name,
-                            is_visible,
-                            is_modified,
-                            is_osm,
-                            imagery_offset,
-                        )| {
-                            let index = *index;
-                            let layer_id = *layer_id;
-                            let is_imagery = imagery_offset.is_some();
-                            // Imagery drawn shifted says so, so nobody traces
-                            // on moved imagery without knowing.
-                            let shifted = imagery_offset.filter(|o| !o.is_zero());
-                            let is_osm = *is_osm;
-                            let is_active = self.active_layer == Some(layer_id);
-                            let is_visible = *is_visible;
-
-                            let eye = div()
-                                .id(("layer-eye", index))
-                                .flex_shrink_0()
-                                .cursor_pointer()
-                                .child(
-                                    Icon::new(if is_visible {
-                                        IconName::Eye
-                                    } else {
-                                        IconName::EyeOff
-                                    })
-                                    .small()
-                                    .text_color(if is_visible { foreground } else { muted }),
-                                )
-                                .on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                        this.toggle_layer_visibility(layer_id);
-                                        // Don't also activate the layer.
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }),
-                                );
-
-                            let name_label = div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_color(if is_visible { foreground } else { muted })
-                                .when(is_active, |this| {
-                                    this.font_weight(gpui::FontWeight::SEMIBOLD)
-                                })
-                                .child(name.clone());
-
-                            // The dot after the name marks unsaved edits.
-                            let unsaved_dot = (*is_modified).then(|| {
-                                div()
-                                    .id(("layer-unsaved", index))
-                                    .flex_shrink_0()
-                                    .text_color(if is_visible { foreground } else { muted })
-                                    .child("\u{2022}")
-                                    .tooltip(|window, cx| {
-                                        gpui_component::tooltip::Tooltip::new(tr!(
-                                            "panel.layers.unsaved_tip"
-                                        ))
-                                        .build(window, cx)
-                                    })
-                            });
-
-                            // Only OSM layers can be activated, so only
-                            // their rows look and act clickable.
-                            let row = if is_osm {
-                                interactive_row(("layer-row", index), is_active, cx).on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                                        this.active_layer = Some(layer_id);
-                                        cx.notify();
-                                    }),
-                                )
-                            } else {
-                                panel_row(("layer-row", index))
-                            };
-
-                            // GPX / GeoJSON layers carry their format as a tag.
-                            let format_tag = self
-                                .layer_manager
-                                .layers()
-                                .get(index)
-                                .and_then(|l| l.as_reference())
-                                .map(|l| l.format().tag());
-                            let is_photo =
-                                self.layer_manager.layers().get(index).is_some_and(|l| {
-                                    l.kind() == osm_gpui::layers::LayerKind::ImageOverlay
-                                });
-                            let trace_style = self
-                                .layer_manager
-                                .layers()
-                                .get(index)
-                                .and_then(|l| crate::gps_traces_ui::trace_style_of(l.as_ref()));
-
-                            let protection = self
-                                .layer_manager
-                                .layers()
-                                .get(index)
-                                .and_then(|l| l.as_osm())
-                                .map(|o| o.protection().clone())
-                                .filter(|p| p.is_any());
-                            let protected = protection.is_some();
-                            let protection_badge = protection
-                                .as_ref()
-                                .and_then(crate::layer_protection_ui::badge_text);
-
-                            // One menu for both right-click and the "⋯" button.
-                            let menu_builder = std::rc::Rc::new(
-                                move |menu: gpui_component::menu::PopupMenu,
-                                      window: &mut gpui::Window,
-                                      cx: &mut Context<gpui_component::menu::PopupMenu>| {
-                                    layer_row_menu(
-                                        menu,
-                                        window,
-                                        cx,
-                                        LayerMenuInfo {
-                                            index,
-                                            total,
-                                            is_osm,
-                                            is_active,
-                                            is_visible,
-                                            is_imagery,
-                                            is_photo,
-                                            protected,
-                                            shifted: shifted.is_some(),
-                                            trace_style,
-                                        },
-                                    )
-                                },
-                            );
-                            let button_menu = menu_builder.clone();
-
-                            // Quiet until the row is hovered or the button has
-                            // focus (still laid out, so nothing shifts).
-                            let group_name = SharedString::from(format!("layer-row-{index}"));
-                            let more_focus = {
-                                let mut handles = self.tag_edit.layer_row_more_focus.borrow_mut();
-                                while handles.len() <= index {
-                                    handles.push(cx.focus_handle());
-                                }
-                                handles[index].clone()
-                            };
-                            let more_focused = more_focus.contains_focused(window, cx);
-                            let more = div()
-                                .id(("layer-more-wrap", index))
-                                .track_focus(&more_focus)
-                                .flex_shrink_0()
-                                .opacity(if more_focused { 1. } else { 0. })
-                                .group_hover(group_name.clone(), |s| s.opacity(1.))
-                                // Don't also activate the layer.
-                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                                    cx.stop_propagation()
-                                })
-                                .child(
-                                    Button::new(("layer-more", index))
-                                        .icon(IconName::Ellipsis)
-                                        .ghost()
-                                        .xsmall()
-                                        .tooltip(tr!("panel.layers.more_actions"))
-                                        .dropdown_menu(move |menu, window, cx| {
-                                            button_menu(menu, window, cx)
-                                        }),
-                                );
-
-                            // Full-width rows: square corners, like the zone strips.
-                            row.rounded_none()
-                                .group(group_name)
-                                .gap_2()
-                                .child(eye)
-                                .child(name_label)
-                                .children(unsaved_dot)
-                                .children(protection_badge.map(|text| {
-                                    div()
-                                        .id(("layer-protection-tag", index))
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .text_size(muted_text_size())
-                                        .bg(cx.theme().warning.opacity(0.35))
-                                        .text_color(cx.theme().foreground)
-                                        .child(text)
-                                }))
-                                .children(format_tag.map(|tag| {
-                                    div()
-                                        .id(("layer-format-tag", index))
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .text_size(muted_text_size())
-                                        .bg(cx.theme().muted)
-                                        .text_color(muted)
-                                        .child(tag)
-                                }))
-                                .children(shifted.map(|offset| {
-                                    div()
-                                        .id(("layer-offset-tag", index))
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .text_size(muted_text_size())
-                                        .bg(cx.theme().warning.opacity(0.35))
-                                        .text_color(cx.theme().foreground)
-                                        .child(tr!(
-                                            "panel.layers.offset_tag",
-                                            east = osm_gpui::imagery_offset::format_metres(
-                                                offset.east_m
-                                            ),
-                                            north = osm_gpui::imagery_offset::format_metres(
-                                                offset.north_m
-                                            )
-                                        ))
-                                }))
-                                .when(is_active, |this| {
-                                    this.child(
-                                        div()
-                                            .id(("layer-editing", index))
-                                            .flex_shrink_0()
-                                            .text_size(muted_text_size())
-                                            .text_color(muted)
-                                            .child(tr!("panel.layers.editing"))
-                                            .tooltip(|window, cx| {
-                                                gpui_component::tooltip::Tooltip::new(tr!(
-                                                    "panel.layers.editing_tip"
-                                                ))
-                                                .build(window, cx)
-                                            }),
-                                    )
-                                })
-                                .child(more)
-                                .context_menu(move |menu, window, cx| {
-                                    menu_builder(menu, window, cx)
-                                })
-                                .into_any_element()
-                        },
-                    )
+                    .map(|row| self.render_layer_row(row, total, window, cx))
                     .collect::<Vec<_>>(),
             )
+            .into_any_element()
+    }
+
+    /// One row of the Layers list: visibility eye, name, badges, and the
+    /// actions menu (also on right-click).
+    fn render_layer_row(
+        &self,
+        (index, layer_id, name, is_visible, is_modified, is_osm, imagery_offset): &LayerRowInfo,
+        total: usize,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let foreground = cx.theme().foreground;
+        let index = *index;
+        let layer_id = *layer_id;
+        let is_imagery = imagery_offset.is_some();
+        // Imagery drawn shifted says so, so nobody traces
+        // on moved imagery without knowing.
+        let shifted = imagery_offset.filter(|o| !o.is_zero());
+        let is_osm = *is_osm;
+        let is_active = self.active_layer == Some(layer_id);
+        let is_visible = *is_visible;
+
+        let eye = div()
+            .id(("layer-eye", index))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .child(
+                Icon::new(if is_visible {
+                    IconName::Eye
+                } else {
+                    IconName::EyeOff
+                })
+                .small()
+                .text_color(if is_visible { foreground } else { muted }),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                    this.toggle_layer_visibility(layer_id);
+                    // Don't also activate the layer.
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            );
+
+        let name_label = div()
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_color(if is_visible { foreground } else { muted })
+            .when(is_active, |this| {
+                this.font_weight(gpui::FontWeight::SEMIBOLD)
+            })
+            .child(name.clone());
+
+        // The dot after the name marks unsaved edits.
+        let unsaved_dot = (*is_modified).then(|| {
+            div()
+                .id(("layer-unsaved", index))
+                .flex_shrink_0()
+                .text_color(if is_visible { foreground } else { muted })
+                .child("\u{2022}")
+                .tooltip(|window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tr!("panel.layers.unsaved_tip"))
+                        .build(window, cx)
+                })
+        });
+
+        // Only OSM layers can be activated, so only
+        // their rows look and act clickable.
+        let row = if is_osm {
+            interactive_row(("layer-row", index), is_active, cx).on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                    this.active_layer = Some(layer_id);
+                    cx.notify();
+                }),
+            )
+        } else {
+            panel_row(("layer-row", index))
+        };
+
+        // GPX / GeoJSON layers carry their format as a tag.
+        let format_tag = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .and_then(|l| l.as_reference())
+            .map(|l| l.format().tag());
+        let is_photo = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .is_some_and(|l| l.kind() == osm_gpui::layers::LayerKind::ImageOverlay);
+        let trace_style = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .and_then(|l| crate::gps_traces_ui::trace_style_of(l.as_ref()));
+
+        let protection = self
+            .layer_manager
+            .layers()
+            .get(index)
+            .and_then(|l| l.as_osm())
+            .map(|o| o.protection().clone())
+            .filter(|p| p.is_any());
+        let protected = protection.is_some();
+        let protection_badge = protection
+            .as_ref()
+            .and_then(crate::layer_protection_ui::badge_text);
+
+        // One menu for both right-click and the "⋯" button.
+        let menu_builder = std::rc::Rc::new(
+            move |menu: gpui_component::menu::PopupMenu,
+                  window: &mut gpui::Window,
+                  cx: &mut Context<gpui_component::menu::PopupMenu>| {
+                layer_row_menu(
+                    menu,
+                    window,
+                    cx,
+                    LayerMenuInfo {
+                        index,
+                        total,
+                        is_osm,
+                        is_active,
+                        is_visible,
+                        is_imagery,
+                        is_photo,
+                        protected,
+                        shifted: shifted.is_some(),
+                        trace_style,
+                    },
+                )
+            },
+        );
+        let button_menu = menu_builder.clone();
+
+        // Quiet until the row is hovered or the button has
+        // focus (still laid out, so nothing shifts).
+        let group_name = SharedString::from(format!("layer-row-{index}"));
+        let more_focus = {
+            let mut handles = self.tag_edit.layer_row_more_focus.borrow_mut();
+            while handles.len() <= index {
+                handles.push(cx.focus_handle());
+            }
+            handles[index].clone()
+        };
+        let more_focused = more_focus.contains_focused(window, cx);
+        let more = div()
+            .id(("layer-more-wrap", index))
+            .track_focus(&more_focus)
+            .flex_shrink_0()
+            .opacity(if more_focused { 1. } else { 0. })
+            .group_hover(group_name.clone(), |s| s.opacity(1.))
+            // Don't also activate the layer.
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new(("layer-more", index))
+                    .icon(IconName::Ellipsis)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(tr!("panel.layers.more_actions"))
+                    .dropdown_menu(move |menu, window, cx| button_menu(menu, window, cx)),
+            );
+
+        // Full-width rows: square corners, like the zone strips.
+        row.rounded_none()
+            .group(group_name)
+            .gap_2()
+            .child(eye)
+            .child(name_label)
+            .children(unsaved_dot)
+            .children(protection_badge.map(|text| {
+                div()
+                    .id(("layer-protection-tag", index))
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded_sm()
+                    .text_size(muted_text_size())
+                    .bg(cx.theme().warning.opacity(0.35))
+                    .text_color(cx.theme().foreground)
+                    .child(text)
+            }))
+            .children(format_tag.map(|tag| {
+                div()
+                    .id(("layer-format-tag", index))
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded_sm()
+                    .text_size(muted_text_size())
+                    .bg(cx.theme().muted)
+                    .text_color(muted)
+                    .child(tag)
+            }))
+            .children(shifted.map(|offset| {
+                div()
+                    .id(("layer-offset-tag", index))
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded_sm()
+                    .text_size(muted_text_size())
+                    .bg(cx.theme().warning.opacity(0.35))
+                    .text_color(cx.theme().foreground)
+                    .child(tr!(
+                        "panel.layers.offset_tag",
+                        east = osm_gpui::imagery_offset::format_metres(offset.east_m),
+                        north = osm_gpui::imagery_offset::format_metres(offset.north_m)
+                    ))
+            }))
+            .when(is_active, |this| {
+                this.child(
+                    div()
+                        .id(("layer-editing", index))
+                        .flex_shrink_0()
+                        .text_size(muted_text_size())
+                        .text_color(muted)
+                        .child(tr!("panel.layers.editing"))
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(tr!("panel.layers.editing_tip"))
+                                .build(window, cx)
+                        }),
+                )
+            })
+            .child(more)
+            .context_menu(move |menu, window, cx| menu_builder(menu, window, cx))
             .into_any_element()
     }
 
