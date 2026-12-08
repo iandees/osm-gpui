@@ -641,7 +641,7 @@ fn the_pickers_close_when_the_backdrop_is_clicked_but_sign_in_does_not(cx: &mut 
 
     let events = dialog_events(
         cx,
-        |w, cx| ui::nsi_dialog::NsiPresetDialog::new(w, cx),
+        ui::nsi_dialog::NsiPresetDialog::new,
         |e: &ui::nsi_dialog::DialogEvent| match e {
             ui::nsi_dialog::DialogEvent::Cancelled => "cancelled".to_string(),
             _ => "other".to_string(),
