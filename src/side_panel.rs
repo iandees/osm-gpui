@@ -221,26 +221,7 @@ impl MapViewer {
         });
 
         let selected_count = self.selected.len();
-        // The empty state describes the current mode: Select's wording is
-        // wrong while a drawing mode is active.
-        let (empty_title, empty_hint): (SharedString, SharedString) =
-            if self.mode() == crate::EditMode::Select {
-                (
-                    tr!("panel.selection.nothing"),
-                    tr!("panel.selection.nothing_hint"),
-                )
-            } else {
-                let steps = crate::status_bar::mode_hint(
-                    self.mode(),
-                    self.mode_progress(),
-                    false,
-                    self.building_reference().is_some(),
-                );
-                (
-                    tr!("panel.selection.mode_title", mode = self.mode().name()),
-                    format!("{steps}\n{}", tr!("panel.selection.mode_exit")).into(),
-                )
-            };
+        let (empty_title, empty_hint) = self.selection_empty_text();
         let muted = cx.theme().muted_foreground;
         let selection_header = self.render_selection_header(cx);
 
@@ -272,26 +253,7 @@ impl MapViewer {
             (false, _) => (None, None),
         };
 
-        // A thin strip along the panel's left edge that drags its width.
-        // The drag itself is tracked on the window root (see `render`), so
-        // it keeps following the pointer once it leaves this strip.
-        let handle_hover = cx.theme().border;
-        let resize_handle = div()
-            .id("side-panel-resize")
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left_0()
-            .w(px(5.0))
-            .cursor_col_resize()
-            .hover(move |this| this.bg(handle_hover))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                    this.start_side_panel_resize(ev.position.x.as_f32(), cx);
-                    cx.stop_propagation();
-                }),
-            );
+        let resize_handle = self.render_resize_handle(cx);
 
         div()
             .w(px(self.side_panel_width))
@@ -319,33 +281,7 @@ impl MapViewer {
                 .flex_shrink_0(),
             )
             // Map Features: which kinds of feature the map hides.
-            .child({
-                let open = self.side_panel_open.is_open(SidePanelSection::Features);
-                let summary = self.feature_filters_summary().map(|text| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(muted_text_size())
-                        .text_color(cx.theme().warning)
-                        .child(text)
-                        .into_any_element()
-                });
-                let content = if open {
-                    self.render_feature_filters_section(cx)
-                } else {
-                    div().into_any_element()
-                };
-                self.collapsible_section_with(
-                    tr!("panel.features.title"),
-                    SidePanelSection::Features,
-                    open,
-                    summary,
-                    content,
-                    cx,
-                )
-                .flex_shrink_0()
-            })
+            .child(self.render_features_zone(cx))
             // The middle zone, the flexible one: a title strip and (for an
             // open note, or one selected feature when there is room) its
             // header, both pinned, then a lighter surface holding everything
@@ -515,6 +451,80 @@ impl MapViewer {
             )
             // Last, so it sits on top of the scrolling content.
             .child(resize_handle)
+    }
+
+    /// The Map Features zone: which kinds of feature the map hides.
+    fn render_features_zone(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        let open = self.side_panel_open.is_open(SidePanelSection::Features);
+        let summary = self.feature_filters_summary().map(|text| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(muted_text_size())
+                .text_color(cx.theme().warning)
+                .child(text)
+                .into_any_element()
+        });
+        let content = if open {
+            self.render_feature_filters_section(cx)
+        } else {
+            div().into_any_element()
+        };
+        self.collapsible_section_with(
+            tr!("panel.features.title"),
+            SidePanelSection::Features,
+            open,
+            summary,
+            content,
+            cx,
+        )
+        .flex_shrink_0()
+    }
+
+    /// A thin strip along the panel's left edge that drags its width.
+    /// The drag itself is tracked on the window root (see `render`), so
+    /// it keeps following the pointer once it leaves this strip.
+    fn render_resize_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let handle_hover = cx.theme().border;
+        div()
+            .id("side-panel-resize")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(px(5.0))
+            .cursor_col_resize()
+            .hover(move |this| this.bg(handle_hover))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    this.start_side_panel_resize(ev.position.x.as_f32(), cx);
+                    cx.stop_propagation();
+                }),
+            )
+    }
+
+    /// The title and hint shown when nothing is selected. They describe the
+    /// current mode: Select's wording is wrong while a drawing mode is active.
+    fn selection_empty_text(&self) -> (SharedString, SharedString) {
+        if self.mode() == crate::EditMode::Select {
+            (
+                tr!("panel.selection.nothing"),
+                tr!("panel.selection.nothing_hint"),
+            )
+        } else {
+            let steps = crate::status_bar::mode_hint(
+                self.mode(),
+                self.mode_progress(),
+                false,
+                self.building_reference().is_some(),
+            );
+            (
+                tr!("panel.selection.mode_title", mode = self.mode().name()),
+                format!("{steps}\n{}", tr!("panel.selection.mode_exit")).into(),
+            )
+        }
     }
 
     /// The relations the single selected feature belongs to, one entry per
