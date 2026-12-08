@@ -67,8 +67,6 @@ impl Render for AboutDialog {
                 .on_click(cx.listener(|this, _, _w, cx| this.close(cx))),
         );
 
-        let link_color = cx.theme().link;
-        let link_hover = cx.theme().link_hover;
         let body = v_flex()
             .gap_2()
             .text_color(cx.theme().foreground)
@@ -84,16 +82,11 @@ impl Render for AboutDialog {
             )
             .child(tr!("dialog.about.description"))
             .child(
-                div()
-                    .id("about-project-link")
-                    .cursor_pointer()
-                    .text_color(link_color)
+                crate::ui::style::link("about-project-link", PROJECT_URL, cx)
                     .underline()
-                    .hover(move |this| this.text_color(link_hover))
                     .on_click(|_, _, _| {
                         let _ = open::that(PROJECT_URL);
-                    })
-                    .child(PROJECT_URL),
+                    }),
             );
 
         let frame = modal::dialog_frame(

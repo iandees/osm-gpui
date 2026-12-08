@@ -214,7 +214,7 @@ impl Render for FeatureFilterDialog {
                 .text_color(muted),
             );
         if let Some(msg) = self.error.clone() {
-            body = body.child(Label::new(msg).text_color(cx.theme().danger));
+            body = body.child(modal::error_text(msg, cx));
         }
         let footer = modal::footer_row(
             "cancel",

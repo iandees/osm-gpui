@@ -165,11 +165,7 @@ impl Render for DownloadObjectDialog {
                         this.set_relation_members(*checked, cx)
                     })),
             )
-            .children(
-                self.error
-                    .clone()
-                    .map(|e| Label::new(e).text_color(cx.theme().danger)),
-            );
+            .children(self.error.clone().map(|e| modal::error_text(e, cx)));
 
         let footer = modal::footer_buttons(
             Button::new("download-object-cancel")

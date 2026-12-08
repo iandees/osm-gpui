@@ -1133,7 +1133,7 @@ impl Render for UploadDialog {
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_color(cx.theme().danger),
                     )
-                    .child(Label::new(failure.message.clone()).text_color(cx.theme().danger));
+                    .child(modal::error_text(failure.message.clone(), cx));
                 if let Some((done, total)) = self.partial.filter(|&(done, _)| done > 0) {
                     failed = failed.child(
                         Label::new(tr!("dialog.upload.partial", done = done, total = total))
@@ -1184,7 +1184,7 @@ impl Render for UploadDialog {
                     }
                 }
                 if let Some(error) = &failure.resolve_error {
-                    failed = failed.child(Label::new(error.clone()).text_color(cx.theme().danger));
+                    failed = failed.child(modal::error_text(error.clone(), cx));
                 }
                 body = body.child(failed);
             }
