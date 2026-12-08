@@ -410,6 +410,70 @@ pub fn validate_reset(settings: &AppSettings, id: &str) -> Result<(), Rejection>
     }
 }
 
+/// A named set of shortcut changes that can be applied in one step. Applying
+/// one just writes ordinary overrides; nothing about the preset is remembered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keymap {
+    Default,
+    Id,
+    Josm,
+}
+
+/// Shortcuts that differ from the defaults in the iD keymap. Reverse is `v`,
+/// Straighten `s` and Disconnect `d`, as in iD; the keys those displaced
+/// (Arc, Select, Scale) move to letters iD leaves free.
+const ID_KEYMAP: &[(&str, &str)] = &[
+    ("action_reverse", "v"),
+    ("action_straighten", "s"),
+    ("action_separate", "d"),
+    ("mode_arc", "h"),
+    ("mode_select", "k"),
+    ("action_scale", "n"),
+];
+
+/// Shortcuts that differ in the JOSM keymap: Extrude is `e` there, which
+/// moves Extend to the key Extrude vacates.
+const JOSM_KEYMAP: &[(&str, &str)] = &[("mode_extrude", "e"), ("action_extend", "x")];
+
+impl Keymap {
+    pub const ALL: [Keymap; 3] = [Self::Default, Self::Id, Self::Josm];
+
+    pub fn label(self) -> SharedString {
+        match self {
+            Self::Default => crate::tr!("settings.shortcuts.keymap_default"),
+            Self::Id => crate::tr!("settings.shortcuts.keymap_id"),
+            Self::Josm => crate::tr!("settings.shortcuts.keymap_josm"),
+        }
+    }
+
+    /// The overrides that turn the built-in defaults into this keymap.
+    fn changes(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Default => &[],
+            Self::Id => ID_KEYMAP,
+            Self::Josm => JOSM_KEYMAP,
+        }
+    }
+}
+
+/// Switch to `keymap`. With `keep_overrides` the user's existing overrides
+/// stay and the keymap fills in around them (skipping any shortcut they
+/// already rebound and any key they already took); otherwise every override
+/// is replaced by the keymap's own changes.
+pub fn apply_keymap(settings: &mut AppSettings, keymap: Keymap, keep_overrides: bool) {
+    if !keep_overrides {
+        settings.keybindings.clear();
+    }
+    for (id, spec) in keymap.changes() {
+        let taken = settings.keybindings.values().any(|s| s == spec);
+        if !settings.keybindings.contains_key(*id) && !taken {
+            settings
+                .keybindings
+                .insert((*id).to_string(), (*spec).to_string());
+        }
+    }
+}
+
 /// Drop every override, so each shortcut in [`SHORTCUTS`] is back on its
 /// default. The defaults are distinct (see the `no_two_defaults_collide`
 /// test), so no per-shortcut conflict check is needed.
@@ -542,6 +606,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_keymap_is_collision_free_and_valid() {
+        for keymap in Keymap::ALL {
+            let mut s = AppSettings::default();
+            apply_keymap(&mut s, keymap, false);
+            assert_eq!(s.keybindings.len(), keymap.changes().len());
+            let specs = effective_bindings(&s);
+            for (i, (a, sa)) in specs.iter().enumerate() {
+                for (b, sb) in &specs[i + 1..] {
+                    assert_ne!(sa, sb, "{keymap:?}: {a} and {b} share {sa}");
+                }
+                assert!(!is_reserved(sa));
+                if def(a).category.is_bare_key_category() {
+                    assert!(is_bare_key(sa), "{keymap:?}: {a} not bare");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn applying_a_keymap_can_keep_or_replace_overrides() {
+        let mut keep = settings_with(&[("action_reverse", "j"), ("undo", "cmd-alt-z")]);
+        apply_keymap(&mut keep, Keymap::Id, true);
+        assert_eq!(effective_spec(&keep, "action_reverse"), "j");
+        assert_eq!(effective_spec(&keep, "undo"), "cmd-alt-z");
+        assert_eq!(effective_spec(&keep, "mode_arc"), "h");
+
+        let mut replace = settings_with(&[("action_reverse", "j"), ("undo", "cmd-alt-z")]);
+        apply_keymap(&mut replace, Keymap::Id, false);
+        assert_eq!(effective_spec(&replace, "action_reverse"), "v");
+        assert_eq!(effective_spec(&replace, "undo"), "secondary-z");
+
+        apply_keymap(&mut replace, Keymap::Default, false);
+        assert!(replace.keybindings.is_empty());
     }
 
     #[test]

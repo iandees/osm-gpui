@@ -289,6 +289,8 @@ pub struct SettingsWindow {
     focus_handle: FocusHandle,
     entries: Vec<CustomImageryEntry>,
     confirm_delete_index: Option<usize>,
+    /// Keymap awaiting a keep-or-replace answer because overrides exist.
+    pending_keymap: Option<keybindings::Keymap>,
     /// The add/edit dialog while it is open, and the entry it edits (`None`
     /// when adding a new one).
     edit_dialog: Option<(Option<usize>, Entity<CustomImageryDialog>)>,
@@ -397,6 +399,7 @@ impl SettingsWindow {
             focus_handle,
             entries: custom_imagery_store::load(),
             confirm_delete_index: None,
+            pending_keymap: None,
             edit_dialog: None,
 
             app_settings,
@@ -763,6 +766,24 @@ impl SettingsWindow {
         self.commit(|s| {
             s.keybindings.remove(id);
         });
+        cx.emit(SettingsEvent::KeybindingsChanged);
+        cx.notify();
+    }
+
+    /// Apply `keymap`; if the user has overrides, ask what to do with them first.
+    fn choose_keymap(&mut self, keymap: keybindings::Keymap, cx: &mut Context<Self>) {
+        if self.app_settings.keybindings.is_empty() {
+            self.apply_keymap(keymap, false, cx);
+        } else {
+            self.pending_keymap = Some(keymap);
+            cx.notify();
+        }
+    }
+
+    fn apply_keymap(&mut self, keymap: keybindings::Keymap, keep: bool, cx: &mut Context<Self>) {
+        self.pending_keymap = None;
+        self.shortcut_error = None;
+        self.commit(|s| keybindings::apply_keymap(s, keymap, keep));
         cx.emit(SettingsEvent::KeybindingsChanged);
         cx.notify();
     }
@@ -1609,6 +1630,24 @@ impl SettingsWindow {
 
     fn shortcuts_page(&self, view: Entity<Self>, cx: &App) -> SettingPage {
         let mut groups = Vec::new();
+        let keymap_view = view.clone();
+        groups.push(SettingGroup::new().item(SettingItem::render(
+            move |_options, _window, _cx| {
+                let mut row = h_flex().gap_2().items_center();
+                row = row.child(Label::new(tr!("settings.shortcuts.keymap")));
+                for keymap in keybindings::Keymap::ALL {
+                    let v = keymap_view.clone();
+                    row = row.child(
+                        Button::new(SharedString::from(format!("keymap-{keymap:?}")))
+                            .label(keymap.label())
+                            .on_click(move |_ev, _window, cx| {
+                                v.update(cx, |this, cx| this.choose_keymap(keymap, cx));
+                            }),
+                    );
+                }
+                row
+            },
+        )));
         let filter_input = self.shortcut_filter_input.clone();
         let query = filter_input.read(cx).value().trim().to_lowercase();
         groups.push(SettingGroup::new().item(SettingItem::render(
@@ -2212,6 +2251,48 @@ impl Render for SettingsWindow {
             settings
         };
         let edit_dialog = self.edit_dialog.as_ref().map(|(_, dialog)| dialog.clone());
+        let keymap_confirm = self.pending_keymap.map(|keymap| {
+            let footer = div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap_2()
+                .child(
+                    Button::new("keymap-cancel")
+                        .label(tr!("settings.shortcuts.keymap_cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pending_keymap = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("keymap-keep")
+                        .label(tr!("settings.shortcuts.keymap_keep"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.apply_keymap(keymap, true, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("keymap-replace")
+                        .primary()
+                        .label(tr!("settings.shortcuts.keymap_replace"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.apply_keymap(keymap, false, cx)),
+                        ),
+                );
+            let body = div().text_color(cx.theme().foreground).child(tr!(
+                "settings.shortcuts.keymap_confirm",
+                keymap = keymap.label()
+            ));
+            let frame = crate::ui::modal::dialog_frame(
+                cx,
+                px(480.0),
+                tr!("settings.shortcuts.keymap_confirm_title"),
+                body,
+                footer,
+            );
+            crate::ui::modal::scrim(&self.focus_handle, |_, _, _| {}, frame)
+        });
         let theme = cx.theme();
         let card = v_flex()
             .w(px(w))
@@ -2252,8 +2333,12 @@ impl Render for SettingsWindow {
             &self.focus_handle,
             cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
                 if crate::ui::modal::classify_key(ev) == crate::ui::modal::ModalKey::Escape {
-                    // Escape closes the source dialog first, then Settings.
-                    if let Some((_, dialog)) = &this.edit_dialog {
+                    // Escape closes the keymap question, then the source
+                    // dialog, then Settings.
+                    if this.pending_keymap.is_some() {
+                        this.pending_keymap = None;
+                        cx.notify();
+                    } else if let Some((_, dialog)) = &this.edit_dialog {
                         dialog.update(cx, |dialog, cx| dialog.cancel(cx));
                     } else {
                         cx.emit(SettingsEvent::Closed);
@@ -2266,6 +2351,7 @@ impl Render for SettingsWindow {
                 .child(card),
         )
         .children(edit_dialog)
+        .children(keymap_confirm)
     }
 }
 
