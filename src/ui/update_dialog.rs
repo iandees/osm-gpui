@@ -213,7 +213,7 @@ impl Render for UpdateDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(420.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.update.title"),
             body,
             footer,

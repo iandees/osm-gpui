@@ -146,7 +146,7 @@ impl Render for ParallelDialog {
         );
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(380.0),
+            gpui::px(modal::WIDTH_S),
             tr!("dialog.parallel.title"),
             body,
             footer,

@@ -103,7 +103,13 @@ impl Render for SignInDialog {
             cx.listener(|this, _, _w, cx| this.open_settings(cx)),
         );
 
-        let frame = modal::dialog_frame(cx, gpui::px(420.0), self.purpose.title(), body, footer);
+        let frame = modal::dialog_frame(
+            cx,
+            gpui::px(modal::WIDTH_M),
+            self.purpose.title(),
+            body,
+            footer,
+        );
 
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }

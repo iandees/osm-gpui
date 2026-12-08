@@ -133,7 +133,7 @@ impl Render for DateRangeDialog {
         );
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(440.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.date_range.title"),
             body,
             footer,

@@ -163,7 +163,13 @@ impl Render for NewNoteDialog {
         modal::scrim(
             &self.focus_handle,
             cx.listener(Self::on_key_down),
-            modal::dialog_frame(cx, gpui::px(440.0), tr!("notes.new.title"), body, footer),
+            modal::dialog_frame(
+                cx,
+                gpui::px(modal::WIDTH_M),
+                tr!("notes.new.title"),
+                body,
+                footer,
+            ),
         )
     }
 }

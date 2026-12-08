@@ -119,6 +119,13 @@ pub fn top_aligned(scrim: Div) -> Div {
 /// optional footer, sized to `width`. [`dialog_frame`] is the common case (a
 /// footer and nothing else); build one with [`card`] when a dialog needs a
 /// header control, a scrolling body or no footer.
+/// Standard dialog widths. Every dialog picks one of these rather than its own
+/// pixel value: small confirmations and short forms, ordinary forms and
+/// pickers, and wide dialogs with lists, tables or long fields.
+pub const WIDTH_S: f32 = 360.0;
+pub const WIDTH_M: f32 = 440.0;
+pub const WIDTH_L: f32 = 560.0;
+
 pub struct Card {
     width: Pixels,
     title: SharedString,

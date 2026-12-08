@@ -234,7 +234,7 @@ impl Render for FeatureFilterDialog {
                 tr!("dialog.feature_filter.title_edit_built_in", name = name)
             }
         };
-        let frame = modal::dialog_frame(cx, gpui::px(520.0), title, body, footer);
+        let frame = modal::dialog_frame(cx, gpui::px(modal::WIDTH_L), title, body, footer);
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }
 }

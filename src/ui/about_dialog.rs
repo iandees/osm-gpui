@@ -98,7 +98,7 @@ impl Render for AboutDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(360.0),
+            gpui::px(modal::WIDTH_S),
             tr!("dialog.about.title", app = APP_NAME),
             body,
             footer,
