@@ -59,7 +59,7 @@ menu:
     unavailable: "(Bildquellenverzeichnis nicht verfügbar)"
     # Eine empfohlene Bildquelle im Menü.
     best_entry: "★ %{name}"
-    adjust_offset: "Luftbildversatz anpassen"
+    adjust_offset: "Luftbildversatz anpassen …"
     reset_offset: "Luftbildversatz zurücksetzen"
   view:
     title: "Darstellung"
@@ -856,7 +856,7 @@ object_history:
 # `keybindings::SHORTCUTS`. Die IDs selbst sind stabil und nicht übersetzt.
 shortcut:
   open_settings: "Einstellungen …"
-  command_palette: "Befehlspalette"
+  command_palette: "Befehlspalette …"
   quit: "Beenden"
   open_osm_file: "Öffnen …"
   download_osm: "Von OSM herunterladen"

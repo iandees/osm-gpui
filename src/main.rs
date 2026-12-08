@@ -271,9 +271,13 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
     }
 }
 
-/// Key context no element ever has: bindings under it never dispatch, but menus
-/// still read them to show a shortcut.
-const MENU_DISPLAY_ONLY_KEY_CONTEXT: &str = "MenuDisplayOnly";
+/// Key context of an open menu popup. The in-window menu shows a shortcut only
+/// when a binding of the item is reachable from the focused element, which is
+/// the popup itself while the menu is open, so scoping the bare-letter bindings
+/// here puts them in the same right-aligned column as the other shortcuts.
+/// Nothing else is under it, so they never fire while typing into a text input
+/// or on the map; they only act while a menu is open.
+const MENU_DISPLAY_ONLY_KEY_CONTEXT: &str = "PopupMenu";
 
 /// The display-only binding for the bare-key shortcut `id` (`mode_*` /
 /// `action_*`), on the menu action it is shown next to.
