@@ -39,11 +39,13 @@ pub(crate) enum SidePanelSection {
     Todo,
     /// Map Features: the feature filters.
     Features,
+    /// The selection zone (also an open note or extension panels).
+    Selection,
 }
 
 impl SidePanelSection {
     /// How many sections there are.
-    const COUNT: usize = SidePanelSection::Features as usize + 1;
+    const COUNT: usize = SidePanelSection::Selection as usize + 1;
 
     /// Layers, History, Validation and To-do are zones of their own, like
     /// the selection; the rest sit inside the selection zone.
@@ -52,6 +54,7 @@ impl SidePanelSection {
             self,
             SidePanelSection::Layers
                 | SidePanelSection::Features
+                | SidePanelSection::Selection
                 | SidePanelSection::History
                 | SidePanelSection::Validation
                 | SidePanelSection::Todo
@@ -204,6 +207,7 @@ impl MapViewer {
         let open_fields = self.side_panel_open.is_open(SidePanelSection::Fields);
         let open_tags = self.side_panel_open.is_open(SidePanelSection::Tags);
         let open_history = self.side_panel_open.is_open(SidePanelSection::History);
+        let open_selection = self.side_panel_open.is_open(SidePanelSection::Selection);
         // Collapsed, the header says how many steps are in it.
         let steps = self.undo_stack.actions.len();
         let history_steps = (!open_history && steps > 0).then(|| {
@@ -330,133 +334,150 @@ impl MapViewer {
             .child(
                 div()
                     .id("side-panel-middle")
-                    .flex_1()
-                    .min_h(px(0.))
+                    // Collapsed, the zone is just its strip.
+                    .when(open_selection, |this| this.flex_1().min_h(px(0.)))
+                    .when(!open_selection, |this| this.flex_shrink_0())
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .child(self.zone_strip(selection_title, cx))
-                    .children(note_status.map(|status| div().flex_shrink_0().child(status)))
-                    .children(pinned_header.map(|header| {
+                    .child(self.zone_strip(selection_title, open_selection, cx))
+                    .children(
+                        note_status
+                            .filter(|_| open_selection)
+                            .map(|status| div().flex_shrink_0().child(status)),
+                    )
+                    .children(pinned_header.filter(|_| open_selection).map(|header| {
                         div()
                             .flex_shrink_0()
                             .bg(cx.theme().background)
                             .child(header)
                     }))
-                    .child(
-                        div()
-                            // A note and a selection keep separate scroll
-                            // positions.
-                            .id(if note_open {
-                                "side-panel-note-scroll"
-                            } else {
-                                "side-panel-scroll"
-                            })
-                            .flex_1()
-                            .min_h(px(0.))
-                            .overflow_y_scroll()
-                            .bg(cx.theme().background)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_shrink_0()
-                                    // Nothing selected: one friendly message instead
-                                    // of empty Fields and Tags sections.
-                                    .children(scrolled_header)
-                                    .children(note_body)
-                                    .when(
-                                        selected_count == 0 && !note_open && !extensions_shown,
-                                        |group| {
-                                            group.child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .px_4()
-                                                    .py_6()
-                                                    .child(
-                                                        Label::new(tr!("panel.selection.nothing"))
-                                                            .text_color(muted),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(muted_text_size())
-                                                            .text_color(muted)
-                                                            .text_center()
-                                                            .child(tr!(
-                                                                "panel.selection.nothing_hint"
-                                                            )),
-                                                    ),
-                                            )
-                                        },
-                                    )
-                                    .when(selected_count > 0 && !note_open, |group| {
-                                        group
-                                            .when(selected_count > 1, |group| {
+                    .when(open_selection, |zone| {
+                        zone.child(
+                            div()
+                                // A note and a selection keep separate scroll
+                                // positions.
+                                .id(if note_open {
+                                    "side-panel-note-scroll"
+                                } else {
+                                    "side-panel-scroll"
+                                })
+                                .flex_1()
+                                .min_h(px(0.))
+                                .overflow_y_scroll()
+                                .bg(cx.theme().background)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .flex_shrink_0()
+                                        // Nothing selected: one friendly message instead
+                                        // of empty Fields and Tags sections.
+                                        .children(scrolled_header)
+                                        .children(note_body)
+                                        .when(
+                                            selected_count == 0 && !note_open && !extensions_shown,
+                                            |group| {
                                                 group.child(
-                                                    div().px_2().py_1().child(selection_section),
+                                                    div()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .px_4()
+                                                        .py_6()
+                                                        .child(
+                                                            Label::new(tr!(
+                                                                "panel.selection.nothing"
+                                                            ))
+                                                            .text_color(muted),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_size(muted_text_size())
+                                                                .text_color(muted)
+                                                                .text_center()
+                                                                .child(tr!(
+                                                                    "panel.selection.nothing_hint"
+                                                                )),
+                                                        ),
                                                 )
-                                            })
-                                            // A road's Lanes come before its
-                                            // (long) Fields, so they show.
-                                            .children(lanes_section.map(|section| {
-                                                self.collapsible_section(
-                                                    tr!("panel.lanes.title"),
-                                                    SidePanelSection::Lanes,
-                                                    open_lanes,
-                                                    section,
-                                                    cx,
-                                                )
-                                            }))
-                                            .when(selected_count == 1, |group| {
-                                                group.child(self.collapsible_section(
-                                                    tr!("panel.fields.title"),
-                                                    SidePanelSection::Fields,
-                                                    open_fields,
-                                                    fields_section,
+                                            },
+                                        )
+                                        .when(selected_count > 0 && !note_open, |group| {
+                                            group
+                                                .when(selected_count > 1, |group| {
+                                                    group.child(
+                                                        div()
+                                                            .px_2()
+                                                            .py_1()
+                                                            .child(selection_section),
+                                                    )
+                                                })
+                                                // A road's Lanes come before its
+                                                // (long) Fields, so they show.
+                                                .children(lanes_section.map(|section| {
+                                                    self.collapsible_section(
+                                                        tr!("panel.lanes.title"),
+                                                        SidePanelSection::Lanes,
+                                                        open_lanes,
+                                                        section,
+                                                        cx,
+                                                    )
+                                                }))
+                                                .when(selected_count == 1, |group| {
+                                                    group.child(self.collapsible_section(
+                                                        tr!("panel.fields.title"),
+                                                        SidePanelSection::Fields,
+                                                        open_fields,
+                                                        fields_section,
+                                                        cx,
+                                                    ))
+                                                })
+                                                .children(junction_section.map(|section| {
+                                                    self.collapsible_section(
+                                                        tr!("panel.junction.title"),
+                                                        SidePanelSection::Junction,
+                                                        open_junction,
+                                                        section,
+                                                        cx,
+                                                    )
+                                                }))
+                                                .child(self.collapsible_section(
+                                                    tr!("panel.tags.title"),
+                                                    SidePanelSection::Tags,
+                                                    open_tags,
+                                                    tags_section,
                                                     cx,
                                                 ))
-                                            })
-                                            .children(junction_section.map(|section| {
-                                                self.collapsible_section(
-                                                    tr!("panel.junction.title"),
-                                                    SidePanelSection::Junction,
-                                                    open_junction,
-                                                    section,
-                                                    cx,
-                                                )
-                                            }))
-                                            .child(self.collapsible_section(
-                                                tr!("panel.tags.title"),
-                                                SidePanelSection::Tags,
-                                                open_tags,
-                                                tags_section,
-                                                cx,
-                                            ))
-                                            .children(members_section.map(|(count, section)| {
-                                                self.collapsible_section(
-                                                    tr_count!("panel.members.title_count", count),
-                                                    SidePanelSection::Members,
-                                                    open_members,
-                                                    section,
-                                                    cx,
-                                                )
-                                            }))
-                                            .children(relations_section.map(|section| {
-                                                self.collapsible_section(
-                                                    tr!("panel.relations.title"),
-                                                    SidePanelSection::Relations,
-                                                    open_relations,
-                                                    section,
-                                                    cx,
-                                                )
-                                            }))
-                                    })
-                                    .children(extension_panels),
-                            ),
-                    ),
+                                                .children(members_section.map(
+                                                    |(count, section)| {
+                                                        self.collapsible_section(
+                                                            tr_count!(
+                                                                "panel.members.title_count",
+                                                                count
+                                                            ),
+                                                            SidePanelSection::Members,
+                                                            open_members,
+                                                            section,
+                                                            cx,
+                                                        )
+                                                    },
+                                                ))
+                                                .children(relations_section.map(|section| {
+                                                    self.collapsible_section(
+                                                        tr!("panel.relations.title"),
+                                                        SidePanelSection::Relations,
+                                                        open_relations,
+                                                        section,
+                                                        cx,
+                                                    )
+                                                }))
+                                        })
+                                        .children(extension_panels),
+                                ),
+                        )
+                    }),
             )
             // The to-do list, then Validation (only after a run): both only
             // when shown, directly above History.
@@ -1059,19 +1080,40 @@ impl MapViewer {
             .into_any_element()
     }
 
-    /// The title strip of a zone that does not collapse (the selection): the
-    /// same tinted full-width bar as the Layers and History headers, with
-    /// its text lined up with theirs.
-    fn zone_strip(&self, title: impl Into<SharedString>, cx: &mut Context<Self>) -> gpui::Div {
+    /// The collapsible title strip of the selection zone: the same tinted
+    /// full-width bar (chevron + title) as the Layers and History headers.
+    fn zone_strip(
+        &self,
+        title: impl Into<SharedString>,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let section = SidePanelSection::Selection;
         div()
+            .id(("section-header", section as usize))
             .flex()
             .flex_row()
             .items_center()
+            .gap_1()
             .flex_shrink_0()
             .h(px(32.))
-            .pl(px(24.))
-            .pr_2()
+            .px_2()
             .bg(cx.theme().secondary)
+            .hover(|this| this.bg(cx.theme().secondary_hover))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _ev, _window, cx| {
+                this.side_panel_open.toggle(section);
+                cx.notify();
+            }))
+            .child(
+                Icon::new(if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+            )
             .child(
                 Label::new(title)
                     .text_size(muted_text_size())
