@@ -478,6 +478,8 @@ panel:
     multi_add: "+ Add"
     # Shown in a dropdown field with no value set.
     none: "(none)"
+    # Shown beside an unticked checkbox field whose tag is set to "no".
+    check_no: "No"
   tags:
     title: "Tags"
     add: "Add tag"
