@@ -1657,7 +1657,9 @@ impl MapViewer {
                                         }),
                                 );
 
-                            row.group(group_name)
+                            // Full-width rows: square corners, like the zone strips.
+                            row.rounded_none()
+                                .group(group_name)
                                 .gap_2()
                                 .child(eye)
                                 .child(name_label)
