@@ -9,7 +9,7 @@
 #   B  way 6102  a hairpin: (250,500) -> (550,500) -> (300,540)
 #   C  way 6201  a closed fence drawn clockwise, (700,120) .. (850,230)
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/parallel-way.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

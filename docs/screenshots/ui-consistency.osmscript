@@ -9,7 +9,7 @@
 #                                   +187px right of center, same geo offset
 #                                   as select.osmscript's way click
 
-window 1200 800
+window 1260 800
 # Load BEFORE setting the viewport: the first loaded dataset triggers
 # fit_to_osm_data which would otherwise clobber an earlier `viewport` call.
 load_osm docs/screenshots/fixtures/select.osm

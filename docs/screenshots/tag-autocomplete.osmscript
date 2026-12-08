@@ -5,7 +5,7 @@
 # select.osmscript; fixtures/tag-autocomplete.osm extends styles.osm (see
 # side-panel.osmscript for "Add tag" at (960,360) on the untagged way 3005).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/tag-autocomplete.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s
@@ -22,7 +22,7 @@ click 188,553
 wait_idle 2s
 assert_selected way 3005
 panel history expand
-click 990,374
+click 990,407
 wait_idle 2s
 type surf
 wait 400ms
@@ -61,7 +61,7 @@ capture out/tag-autocomplete-06-committed.png
 # A busy node (long Tags list), in a short window. History is collapsed so
 # the Tags rows have room; the key of the last visible row is edited, and
 # the list has to open above it because the window ends just below.
-window 1200 460
+window 1260 460
 viewport 40.7160 -74.0000 18
 panel history collapse
 wait_idle 3s

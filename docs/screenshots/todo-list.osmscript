@@ -4,7 +4,7 @@
 # select.osmscript for the derivation. The clicks below land on building
 # outlines in areas.osm.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/areas.osm
 viewport 40.714147 -74.006000 17
 wait_idle 5s

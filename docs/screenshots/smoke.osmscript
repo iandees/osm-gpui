@@ -1,7 +1,7 @@
 # Exercises every op. Run with:
 #   cargo run -- --script docs/screenshots/smoke.osmscript --window-size 1200x800
 
-window 1200 800
+window 1260 800
 viewport 47.6062 -122.3321 12
 log loading seattle
 wait_idle 10s

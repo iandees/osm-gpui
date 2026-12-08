@@ -1,19 +1,24 @@
 # The relation editor: select a relation from a member's Relations row, see
 # its members highlighted, edit a role, reorder, and undo.
 #
-# Coordinates (window 1200x800, default 280px side panel, map centre at
-# (488, 388), viewport as in relations.osmscript; fixtures/relation-editor.osm
+# Coordinates (window 1260x800, default 340px side panel spanning x 920..1260,
+# so the map is 864 wide with its centre at (488, 388) as it was with the old
+# 1200px window and 280px panel; viewport as in relations.osmscript; fixtures/relation-editor.osm
 # is laid out for it): way 8202 is clicked at (520, 200). The way's preset Fields
 # fill the panel and push the Relations row off screen, so the Fields header
-# (y=210) and then the Tags header (y=243, once Fields has collapsed) are
-# clicked to collapse them; that puts the Relations row ("Bus 7B") at y=306
-# however many preset fields the way has. The collapsed state is kept when the
-# relation is selected, so its Members list is already at a fixed place:
-# member i has its name row centred at y=332+47.5*i and its role line at
-# y=354+47.5*i; the move-down button is at x=1150 and remove at x=1170.
+# (y=277: below the Layers, Map Features and Selection headers, the preset
+# button and the collapsed Lanes row) and then the Tags header (y=310, once
+# Fields has collapsed) are clicked to collapse them; that puts the Relations
+# row ("Bus 7B") at y=373 however many preset fields the way has. The collapsed
+# state is kept when the relation is selected, so its Members list is already
+# at a fixed place: member i has its name row centred at y=399+47.5*i and its
+# role line at y=421+47.5*i; the move-down button is at x=1210 and remove at
+# x=1230 (right-aligned: 50 and 30px from the window's right edge).
+# The y values after the Fields header were derived from the layout, not
+# captured; check them with a run when regenerating.
 # (The `key m a i n` lines type into the role input.)
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/relation-editor.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s
@@ -26,11 +31,11 @@ capture out/relation-editor-02-member-way.png
 
 # Collapse Fields and Tags so the Relations row is at a fixed place, then click
 # it: that selects the relation and highlights its members.
-click 1000,210
+click 1000,277
 wait_idle 1s
-click 1000,243
+click 1000,310
 wait_idle 1s
-click 1000,306
+click 1000,373
 wait_idle 2s
 assert_selected relation 9101
 capture out/relation-editor-03-relation-selected.png
@@ -39,7 +44,7 @@ wait_idle 2s
 capture out/relation-editor-04-members.png
 
 # Edit the second member's role in place: type "main", Enter.
-click 1000,402
+click 1000,469
 wait_idle 2s
 capture out/relation-editor-05-role-editing.png
 key m
@@ -51,7 +56,7 @@ wait_idle 2s
 capture out/relation-editor-06-role-edited.png
 
 # Move the first member down one place.
-click 1150,332
+click 1210,399
 wait_idle 2s
 capture out/relation-editor-07-moved.png
 

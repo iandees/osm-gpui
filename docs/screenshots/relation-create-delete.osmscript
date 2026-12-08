@@ -10,7 +10,7 @@
 # click (340,400); its New Relation row, below Add to Relation…, is centred
 # at y=586 (menu entries depend on the selection, so adjust if it changes).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/relation-editor.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

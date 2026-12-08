@@ -10,7 +10,7 @@
 #   B  turn restriction 9102: from way 8301 along y=400 to the via node 8113 at
 #      (450, 400), to way 8302 going down from it.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/relations.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

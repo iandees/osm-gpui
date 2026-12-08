@@ -6,7 +6,7 @@
 #   OSM_GPUI_TAGINFO_FIXTURE=docs/screenshots/fixtures/taginfo-answers.json \
 #     cargo run -- --script docs/screenshots/tag-autocomplete-related.osmscript
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/tag-autocomplete.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s
@@ -43,7 +43,7 @@ click 188,553
 wait_idle 2s
 assert_selected way 3005
 panel history expand
-click 988,405
+click 988,407
 wait 800ms
 capture out/tag-related-04-untagged-empty-key.png
 

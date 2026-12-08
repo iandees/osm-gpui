@@ -1,17 +1,18 @@
 # Load fixture data and exercise feature selection.
 #
-# Coordinate model: `click X Y` uses window content coords. In a 1200x800
+# Coordinate model: `click X Y` uses window content coords. In a 1260x800
 # window the map area is what's left after the 56px mode panel (left), the
-# 280px side panel (right) and the 24px status bar (bottom): 864x776 with
+# 340px side panel (right) and the 24px status bar (bottom): 864x776 with
 # its origin at window (56, 0). The viewport center is therefore at window
-# (56 + 864/2, 776/2) = (488, 388).
+# (56 + 864/2, 776/2) = (488, 388). (Scripts use 1260 rather than 1200 so the
+# map area, and every coordinate on it, stays as it was with a 280px panel.)
 #
 # Fixture layout at zoom 18, centered on (40.7120, -74.0060):
 #   node 2001  (40.7120, -74.0060)  → window  (488, 388)   # tagged POI (center)
 #   way  3001  1001 → 1002          # diagonal line; click at (675, 388) —
 #                                   # clear of the POI's 8px node tolerance.
 
-window 1200 800
+window 1260 800
 # Load BEFORE setting the viewport: the first loaded dataset triggers
 # fit_to_osm_data which would otherwise clobber an earlier `viewport` call.
 load_osm docs/screenshots/fixtures/select.osm

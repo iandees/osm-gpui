@@ -6,7 +6,7 @@
 # centered on the viewport (40.7120, -74.0060). Its bottom edge is at about
 # window (488, 461).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/closed-way-presets.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

@@ -5,7 +5,7 @@
 #     cargo run --release -- --script docs/screenshots/labels-stress.osmscript
 # The tables to read are labels.paint, labels.placed and labels.place.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/labels-stress.osm
 viewport 40.7128 -74.0060 17
 wait_idle 5s

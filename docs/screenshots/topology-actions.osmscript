@@ -9,7 +9,7 @@
 #   C  ways 4105 + 4106  cross at the shared node 6302 at (640, 200)
 #   D  way 4107          open path, first node (560, 420), last (720, 420)
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/topology-actions.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

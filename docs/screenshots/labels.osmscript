@@ -8,7 +8,7 @@
 # give CPU ms per frame (labels.paint, labels.place) for a warm pan and a
 # cold zoom.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/labels.osm
 viewport 40.7128 -74.0060 16
 wait_idle 5s

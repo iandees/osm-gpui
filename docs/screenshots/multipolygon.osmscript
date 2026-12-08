@@ -13,7 +13,7 @@
 #   D  Broken Wood, relation 7004: the ways 6007 + 6008 never close, so the
 #      relation is invalid and is not filled.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/multipolygon.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

@@ -8,7 +8,7 @@
 #
 # Captures go to out/ (not committed).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/oriented_building.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

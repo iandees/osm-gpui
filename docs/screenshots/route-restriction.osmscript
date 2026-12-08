@@ -12,7 +12,7 @@
 #   Restrictions: no_left_turn via (500, 300), only_straight_on via (700, 300);
 #   their markers sit 11px right and 11px up of the via node.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/route-restriction.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

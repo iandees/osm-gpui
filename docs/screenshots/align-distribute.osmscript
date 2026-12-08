@@ -5,7 +5,7 @@
 # out in window coordinates at zoom 18, centered on (40.7120, -74.0060): six
 # trees at x = 250, 330, 410, 500, 600, 750 and y between 225 and 285.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/align-distribute.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

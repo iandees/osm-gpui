@@ -9,7 +9,7 @@
 #   way  3002 residential       through (388, 538)
 #   node 2001 cafe              at      (448, 328)
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/styles.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

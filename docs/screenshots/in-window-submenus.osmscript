@@ -23,7 +23,7 @@
 # last; and `wait` replaces `wait_idle` there because their tiles never
 # finish loading.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/select.osm
 viewport 40.7120 -74.0060 18
 wait 3s
@@ -115,7 +115,7 @@ wait_idle 2s
 capture out/sub-11-narrow-available.png
 key escape
 wait_idle 2s
-window 1200 800
+window 1260 800
 wait_idle 3s
 
 # 7. Choose entries inside the submenus by click: each adds a layer.

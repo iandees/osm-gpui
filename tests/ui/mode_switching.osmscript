@@ -9,7 +9,7 @@
 #   mode-building: 28,131
 #   mode-extrude:  28,181
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/select.osm
 wait_idle 5s
 assert_mode select

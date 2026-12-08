@@ -5,7 +5,7 @@
 # viewport below: nodes 9001..9008 at x=100..800, y=300; ways 9201..9204 at
 # x=200, y=400/500/600/700.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/preset-icons.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

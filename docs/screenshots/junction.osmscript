@@ -4,6 +4,12 @@
 #
 # Clicks in the side panel are window pixels for this window size and the
 # panel's default width.
+#
+# NOTE: the side-panel clicks below are stale. The panel is now 340px wide
+# (left edge at x=1060 in this window), and the Junction section starts
+# collapsed below Fields (its header is at about y=339 for an untagged node
+# with two layers), so it has to be expanded before its rows can be clicked.
+# Recapture the row positions with a run before regenerating.
 
 window 1400 900
 load_osm docs/screenshots/fixtures/junction.osm
