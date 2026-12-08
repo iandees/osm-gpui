@@ -1988,6 +1988,24 @@ impl MapViewer {
                 };
 
                 let key_for_delete = k.clone();
+                // The remove button sits inside the value's box, at its right
+                // edge, so the box runs the full width like a field's
+                // control. It makes way for the input while the value is
+                // being edited.
+                let editing_value = matches!(editing_field, Some((TagEditField::Value, _)));
+                let remove = (!editing_value).then(|| {
+                    // No danger hover colour: `ButtonVariant::Custom` ignores
+                    // its hover background, and a second `.hover(...)` panics
+                    // in debug builds because `Button::render` already sets
+                    // one.
+                    Button::new(SharedString::from(format!("tag-delete-{k}")))
+                        .icon(IconName::Close)
+                        .ghost()
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _ev, _window, cx| {
+                            this.delete_tag(&key_for_delete, cx);
+                        }))
+                });
                 let row = div()
                     .flex()
                     .flex_row()
@@ -2002,19 +2020,15 @@ impl MapViewer {
                             .bg(cx.theme().muted)
                             .child(key_element),
                     )
-                    .child(editor_box(cx).flex_1().min_w(px(0.)).child(value_cell))
                     .child(
-                        // No danger hover colour: `ButtonVariant::Custom`
-                        // ignores its hover background, and a second
-                        // `.hover(...)` panics in debug builds because
-                        // `Button::render` already sets one.
-                        Button::new(SharedString::from(format!("tag-delete-{k}")))
-                            .icon(IconName::Close)
-                            .ghost()
-                            .xsmall()
-                            .on_click(cx.listener(move |this, _ev, _window, cx| {
-                                this.delete_tag(&key_for_delete, cx);
-                            })),
+                        editor_box(cx)
+                            .flex_1()
+                            .min_w(px(0.))
+                            // The button is 20px in a 22px-high interior, so
+                            // 1px keeps it the same distance from every edge.
+                            .when(!editing_value, |this| this.pr(px(1.)).gap(px(2.)))
+                            .child(value_cell)
+                            .children(remove),
                     );
 
                 rows = rows.child(row);
@@ -2023,8 +2037,7 @@ impl MapViewer {
             if let Some(edit) = adding {
                 // The add row is a real row whose two boxes hold inputs, so
                 // it has exactly the size and position the new tag's row
-                // will have once committed. The spacer stands in for the
-                // remove button (an `xsmall` button is 20px).
+                // will have once committed.
                 rows =
                     rows.child(
                         div()
@@ -2051,8 +2064,7 @@ impl MapViewer {
                                     TagEditField::Value,
                                     cx,
                                 ),
-                            ))
-                            .child(div().w(px(20.)).flex_shrink_0()),
+                            )),
                     );
             }
 
