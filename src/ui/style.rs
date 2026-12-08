@@ -36,7 +36,7 @@ use gpui_component::ActiveTheme as _;
 /// Default width of the right-hand side panel. The live width is
 /// `MapViewer::side_panel_width`, which the user can drag between
 /// [`SIDE_PANEL_MIN_WIDTH`] and [`SIDE_PANEL_MAX_WIDTH`].
-pub const SIDE_PANEL_WIDTH: f32 = 280.0;
+pub const SIDE_PANEL_WIDTH: f32 = 340.0;
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 220.0;
 pub const SIDE_PANEL_MAX_WIDTH: f32 = 560.0;
 

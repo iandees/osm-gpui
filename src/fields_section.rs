@@ -17,9 +17,114 @@ use crate::MapViewer;
 use osm_gpui::tr;
 use osm_gpui::ui::style::muted_text_size;
 
-/// Height of every Fields control (text input, select box, checkbox row), so
-/// the column reads as one rhythm; the Tags table rows are about the same.
-const FIELD_CONTROL_HEIGHT: f32 = 28.0;
+// The selection editor (the Fields and Tags sections) is laid out on one
+// grid: every row is `FIELD_CONTROL_HEIGHT` tall, and `EDITOR_GAP` is the one
+// spacing unit: between rows, between the two columns, and inside every
+// control. All its text is the body size; names differ from values by colour.
+
+/// Height of every row and control (text input, select box, checkbox row,
+/// tag key and value).
+pub(crate) const FIELD_CONTROL_HEIGHT: f32 = 24.0;
+
+/// The editor's spacing unit: the gap between rows and between columns, and
+/// the inset of text inside a control.
+pub(crate) const EDITOR_GAP: f32 = 6.0;
+
+/// Share of a row's width that its left column (a field's name, a tag's key)
+/// takes; the control gets the rest.
+pub(crate) const FIELD_LABEL_SHARE: f32 = 0.36;
+
+/// How far a group's rows are set in from its rule.
+const GROUP_INDENT: f32 = 8.0;
+
+/// The frame every editor control shares: one row tall, bordered like a text
+/// input, its content inset by the spacing unit and centred vertically.
+pub(crate) fn editor_box(cx: &gpui::App) -> gpui::Div {
+    gpui::div()
+        .h(gpui::px(FIELD_CONTROL_HEIGHT))
+        .px(gpui::px(EDITOR_GAP))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(gpui::px(EDITOR_GAP))
+        .border_1()
+        .border_color(cx.theme().input)
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().background)
+}
+
+/// One value of a multi-value field, as a filled chip one row tall; clicking
+/// it removes the value. The caller adds the id, the text and the handler.
+fn value_chip(cx: &gpui::App) -> gpui::Div {
+    gpui::div()
+        .h(gpui::px(FIELD_CONTROL_HEIGHT))
+        .px(gpui::px(EDITOR_GAP))
+        .flex()
+        .flex_row()
+        .items_center()
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().accent)
+        .cursor_pointer()
+}
+
+/// The "+ Add" link after a multi-value field's chips, on their line.
+fn add_value_link(cx: &gpui::App) -> gpui::Div {
+    gpui::div()
+        .h(gpui::px(FIELD_CONTROL_HEIGHT))
+        .flex()
+        .flex_row()
+        .items_center()
+        .cursor_pointer()
+        .child(
+            Label::new(tr!("panel.fields.multi_add"))
+                .text_size(osm_gpui::ui::style::body_text_size())
+                .text_color(cx.theme().muted_foreground),
+        )
+}
+
+/// One field as a single row: its name at the left (cut with an ellipsis if
+/// it does not fit), its control filling the rest. A control taller than one
+/// row (chips, an open dropdown) grows downwards; the label stays on the
+/// first row. `indent` sets the name in (a row of a group); the control
+/// column stays where it is, so every control in the section lines up.
+fn field_row(
+    label: impl Into<gpui::SharedString>,
+    control: impl gpui::IntoElement,
+    indent: bool,
+    cx: &gpui::App,
+) -> gpui::Div {
+    let label: gpui::SharedString = label.into();
+    // The whole name is in the tooltip, for when it is cut short.
+    let full = label.clone();
+    gpui::div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(gpui::px(EDITOR_GAP))
+        .child(
+            gpui::div()
+                .id(gpui::SharedString::from(format!("field-label-{label}")))
+                .w(gpui::relative(FIELD_LABEL_SHARE))
+                .flex_shrink_0()
+                .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                .when(indent, |this| this.pl(gpui::px(GROUP_INDENT)))
+                .flex()
+                .flex_row()
+                .items_center()
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+                })
+                .child(
+                    field_label(label, cx)
+                        .flex_1()
+                        .min_w(gpui::px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis(),
+                ),
+        )
+        .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(control))
+}
 
 /// A text input with a small icon button to its right.
 fn field_with_trailing(
@@ -30,7 +135,7 @@ fn field_with_trailing(
         .flex()
         .flex_row()
         .items_center()
-        .gap_1()
+        .gap(gpui::px(EDITOR_GAP))
         .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(input))
         .child(trailing)
         .into_any_element()
@@ -53,10 +158,10 @@ fn web_url(value: &str) -> Option<String> {
     }
 }
 
-/// A field's name: small muted text above its control.
+/// A field's name: muted text, the same size as the value beside it.
 fn field_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
     gpui::div()
-        .text_size(muted_text_size())
+        .text_size(osm_gpui::ui::style::body_text_size())
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -461,12 +566,14 @@ impl MapViewer {
     }
 
     /// Render a single `Field` with the widget matching its `FieldType`, for
-    /// both the preset's `fields` and promoted `more_fields`.
+    /// both the preset's `fields` and promoted `more_fields`. `indent` marks
+    /// a row of a multi-key group (see [`field_row`]).
     fn render_one_field(
         &mut self,
         field: &osm_gpui::fields::Field,
         tags: &Tags,
         feature: osm_gpui::selection::FeatureRef,
+        indent: bool,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -531,20 +638,27 @@ impl MapViewer {
                         .unwrap_or_default()
                         .into_iter()
                         .filter(|n| *n != current)
-                        .take(5)
+                        // Each is about a row wide at the panel's default
+                        // width, so only the nearest few are offered.
+                        .take(3)
                         .collect()
                 } else {
                     Vec::new()
                 };
                 let chips = (!nearby.is_empty()).then(|| {
                     let field_key = field.key.clone();
-                    gpui::div().flex().flex_row().flex_wrap().gap_1().children(
-                        nearby.into_iter().enumerate().map(|(i, name)| {
+                    gpui::div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(gpui::px(EDITOR_GAP))
+                        .when(indent, |this| this.pl(gpui::px(GROUP_INDENT)))
+                        .children(nearby.into_iter().enumerate().map(|(i, name)| {
                             let (input, field_key, value) =
                                 (input.clone(), field_key.clone(), name.clone());
                             Button::new(("street-suggestion", i))
                                 .label(name)
-                                .xsmall()
+                                .small()
                                 .outline()
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     input.update(cx, |state, cx| {
@@ -559,13 +673,13 @@ impl MapViewer {
                                     );
                                     cx.notify();
                                 }))
-                        }),
-                    )
+                        }))
                 });
                 let label = cat.field_label(field).to_string();
                 let text_input = Input::new(&input)
                     .with_size(gpui_component::Size::Size(body / 0.875))
-                    .h(gpui::px(FIELD_CONTROL_HEIGHT));
+                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                    .px(gpui::px(EDITOR_GAP));
                 // Hours fields get a button that opens the hours editor.
                 let control = if is_opening_hours_key(&field.key) {
                     let (input, field_key, title) =
@@ -574,7 +688,7 @@ impl MapViewer {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap_1()
+                        .gap(gpui::px(EDITOR_GAP))
                         .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(text_input))
                         .child(
                             Button::new(gpui::SharedString::from(format!(
@@ -628,12 +742,13 @@ impl MapViewer {
                 } else {
                     text_input.into_any_element()
                 };
+                // The suggestions go under the whole row, where two fit side
+                // by side, not in the narrower control column.
                 gpui::div()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .child(field_label(label, cx))
-                    .child(control)
+                    .gap(gpui::px(EDITOR_GAP))
+                    .child(field_row(label, control, indent, cx))
                     .children(chips)
                     .into_any_element()
             }
@@ -642,9 +757,9 @@ impl MapViewer {
                 let field_key = field.key.clone();
                 let element_id: gpui::ElementId =
                     gpui::SharedString::from(format!("field-check-{}", field.id)).into();
-                // Same row height as the other controls; the label is body
-                // text like a value (it is the control's own text).
-                gpui::div()
+                // Same row as the other controls: the name in the label
+                // column, the box where a value would be.
+                let control = gpui::div()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -652,8 +767,6 @@ impl MapViewer {
                     .child(
                         gpui_component::checkbox::Checkbox::new(element_id)
                             .checked(current)
-                            .label(cat.field_label(field).to_string())
-                            .text_size(body)
                             .on_click(cx.listener(move |this, checked: &bool, _window, cx| {
                                 let value = if *checked { "yes" } else { "no" };
                                 this.apply_field_values(
@@ -665,7 +778,8 @@ impl MapViewer {
                                 );
                                 cx.notify();
                             })),
-                    )
+                    );
+                field_row(cat.field_label(field).to_string(), control, indent, cx)
                     .into_any_element()
             }
             Widget::Radio => {
@@ -675,36 +789,41 @@ impl MapViewer {
                 let selected_index = options
                     .iter()
                     .position(|opt| Some(&opt.value) == current_value.as_ref());
-                let group_id: gpui::ElementId =
-                    gpui::SharedString::from(format!("field-radio-{}", field.id)).into();
-
-                let group = gpui_component::radio::RadioGroup::horizontal(group_id)
-                    .children(
-                        options
-                            .iter()
-                            .map(|opt| cat.option_label(field, opt).to_string()),
-                    )
-                    .selected_index(selected_index)
-                    .on_click(cx.listener(move |this, index: &usize, _window, cx| {
-                        let Some(opt) = options.get(*index) else {
-                            return;
-                        };
-                        this.apply_field_values(
-                            &feature,
-                            std::collections::HashMap::from([(
-                                field_key.clone(),
-                                opt.value.clone(),
-                            )]),
-                        );
-                        cx.notify();
-                    }));
-
-                gpui::div()
+                // Laid out here rather than by `RadioGroup`, whose wrapped
+                // lines are neither one row tall nor one spacing unit apart.
+                // Each radio is a row tall with body-size text, so a group
+                // that wraps stays on the grid.
+                let control = gpui::div()
+                    .id(gpui::SharedString::from(format!(
+                        "field-radio-{}",
+                        field.id
+                    )))
                     .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx))
-                    .child(group)
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .gap_y(gpui::px(EDITOR_GAP))
+                    .children(options.iter().enumerate().map(|(index, opt)| {
+                        let (field_key, value) = (field_key.clone(), opt.value.clone());
+                        gpui_component::radio::Radio::new(index)
+                            .label(gpui::SharedString::from(cat.option_label(field, opt)))
+                            .checked(selected_index == Some(index))
+                            .small()
+                            .text_size(body)
+                            .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                            .items_center()
+                            .on_click(cx.listener(move |this, _: &bool, _window, cx| {
+                                this.apply_field_values(
+                                    &feature,
+                                    std::collections::HashMap::from([(
+                                        field_key.clone(),
+                                        value.clone(),
+                                    )]),
+                                );
+                                cx.notify();
+                            }))
+                    }));
+                field_row(cat.field_label(field).to_string(), control, indent, cx)
                     .into_any_element()
             }
             Widget::Combo => {
@@ -767,21 +886,11 @@ impl MapViewer {
                     _ => Default::default(),
                 };
                 let focus_for_toggle = focus.clone();
-                let header = gpui::div()
+                // A select box: framed like the text inputs, with a chevron,
+                // so a read-only-looking value reads as a control.
+                let header = editor_box(cx)
                     .id(format!("field-combo-header-{}", field.id))
-                    .flex()
-                    .flex_row()
-                    .items_center()
                     .justify_between()
-                    .gap_1()
-                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
-                    .px_2()
-                    // A select box: bordered like the text inputs, with a
-                    // chevron, so a read-only-looking value reads as a control.
-                    .border_1()
-                    .border_color(cx.theme().input)
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().background)
                     .hover(|el| el.bg(cx.theme().accent))
                     .cursor_pointer()
                     .child(
@@ -830,8 +939,7 @@ impl MapViewer {
                 let mut column = gpui::div()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx))
+                    .gap(gpui::px(EDITOR_GAP))
                     .child(header);
 
                 if is_open {
@@ -958,19 +1066,45 @@ impl MapViewer {
                     );
                 }
 
-                column.into_any_element()
+                field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
             }
             Widget::MultiKey => {
-                // Several keys: one simple row per key under the field's name.
-                let mut column = gpui::div()
+                // Several keys: the field's name as a sub-heading, then one
+                // row per key, set in from a rule so the group reads as one.
+                let heading = gpui::div()
+                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .text_size(body)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(cat.field_label(field).to_string());
+                // The rule is drawn over the rows' left edge (not as a
+                // border, which would push them sideways), and the rows set
+                // only their names in from it.
+                let rule = gpui::div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(gpui::px(2.))
+                    .bg(cx.theme().border);
+                let mut group = gpui::div()
+                    .relative()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(field_label(cat.field_label(field).to_string(), cx));
+                    .gap(gpui::px(EDITOR_GAP));
                 for sub in cat.sub_fields(field, tags) {
-                    column = column.child(self.render_one_field(&sub, tags, feature, window, cx));
+                    group =
+                        group.child(self.render_one_field(&sub, tags, feature, true, window, cx));
                 }
-                column.into_any_element()
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .gap(gpui::px(EDITOR_GAP))
+                    .child(heading)
+                    .child(group.child(rule))
+                    .into_any_element()
             }
             Widget::PrefixMulti => {
                 // `payment:` + `cash` -> payment:cash=yes. Chips for the set
@@ -982,24 +1116,21 @@ impl MapViewer {
                     .collect();
                 let is_open =
                     self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
-                let mut column = gpui::div()
+                let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
+                // The set values and the "add" link share one wrapping line.
+                let chip_row = gpui::div()
                     .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx));
-                column = column.child(gpui::div().flex().flex_row().flex_wrap().gap_1().children(
-                    set.iter().map(|opt| {
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(gpui::px(EDITOR_GAP))
+                    .children(set.iter().map(|opt| {
                         let tag_key = format!("{}{}", field.key, opt.value);
-                        gpui::div()
+                        value_chip(cx)
                             .id(format!("field-prefixmulti-chip-{}", tag_key))
-                            .px_2()
-                            .py_0p5()
-                            .rounded_md()
-                            .bg(cx.theme().accent)
-                            .cursor_pointer()
                             .child(
                                 Label::new(format!("{} ×", cat.option_label(field, opt)))
-                                    .text_size(muted_text_size()),
+                                    .text_size(body),
                             )
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
@@ -1014,32 +1145,27 @@ impl MapViewer {
                                     cx.notify();
                                 }),
                             )
-                    }),
-                ));
+                    }));
                 let field_id_for_toggle = field.id.clone();
                 column = column.child(
-                    gpui::div()
-                        .id(format!("field-prefixmulti-add-{}", field.id))
-                        .cursor_pointer()
-                        .child(
-                            Label::new(tr!("panel.fields.multi_add"))
-                                .text_size(muted_text_size())
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _ev, _window, cx| {
-                                this.fields_panel.fields_open_combo =
-                                    if this.fields_panel.fields_open_combo.as_deref()
-                                        == Some(field_id_for_toggle.as_str())
-                                    {
-                                        None
-                                    } else {
-                                        Some(field_id_for_toggle.clone())
-                                    };
-                                cx.notify();
-                            }),
-                        ),
+                    chip_row.child(
+                        add_value_link(cx)
+                            .id(format!("field-prefixmulti-add-{}", field.id))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _ev, _window, cx| {
+                                    this.fields_panel.fields_open_combo =
+                                        if this.fields_panel.fields_open_combo.as_deref()
+                                            == Some(field_id_for_toggle.as_str())
+                                        {
+                                            None
+                                        } else {
+                                            Some(field_id_for_toggle.clone())
+                                        };
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
                 );
                 if is_open {
                     column = column.child(
@@ -1087,7 +1213,7 @@ impl MapViewer {
                             ),
                     );
                 }
-                column.into_any_element()
+                field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
             }
             Widget::SemiCombo => {
                 let current_values: Vec<String> = tags
@@ -1103,15 +1229,17 @@ impl MapViewer {
                 let is_open =
                     self.fields_panel.fields_open_combo.as_deref() == Some(field.id.as_str());
 
-                let mut column = gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label(cat.field_label(field).to_string(), cx));
+                let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
 
-                // Chips for already-selected values, each removable.
-                let chips = gpui::div().flex().flex_row().flex_wrap().gap_1().children(
-                    current_values.iter().map(|value| {
+                // Chips for already-selected values, each removable; the
+                // "add" link shares their line.
+                let chips = gpui::div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(gpui::px(EDITOR_GAP))
+                    .children(current_values.iter().map(|value| {
                         let field_key = field.key.clone();
                         let value_to_remove = value.clone();
                         let remaining: Vec<String> = current_values
@@ -1125,14 +1253,9 @@ impl MapViewer {
                             .find(|o| &o.value == value)
                             .map(|o| cat.option_label(field, o).to_string())
                             .unwrap_or_else(|| value.clone());
-                        gpui::div()
+                        value_chip(cx)
                             .id(format!("field-multicombo-chip-{}", value))
-                            .px_2()
-                            .py_0p5()
-                            .rounded_md()
-                            .bg(cx.theme().accent)
-                            .cursor_pointer()
-                            .child(Label::new(format!("{} ×", label)).text_size(muted_text_size()))
+                            .child(Label::new(format!("{} ×", label)).text_size(body))
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
                                 cx.listener(move |this, _ev, _window, cx| {
@@ -1146,34 +1269,28 @@ impl MapViewer {
                                     cx.notify();
                                 }),
                             )
-                    }),
-                );
-                column = column.child(chips);
+                    }));
 
                 let field_id_for_toggle = field.id.clone();
                 column = column.child(
-                    gpui::div()
-                        .id(format!("field-multicombo-add-{}", field.id))
-                        .cursor_pointer()
-                        .child(
-                            Label::new(tr!("panel.fields.multi_add"))
-                                .text_size(muted_text_size())
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _ev, _window, cx| {
-                                this.fields_panel.fields_open_combo =
-                                    if this.fields_panel.fields_open_combo.as_deref()
-                                        == Some(field_id_for_toggle.as_str())
-                                    {
-                                        None
-                                    } else {
-                                        Some(field_id_for_toggle.clone())
-                                    };
-                                cx.notify();
-                            }),
-                        ),
+                    chips.child(
+                        add_value_link(cx)
+                            .id(format!("field-multicombo-add-{}", field.id))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _ev, _window, cx| {
+                                    this.fields_panel.fields_open_combo =
+                                        if this.fields_panel.fields_open_combo.as_deref()
+                                            == Some(field_id_for_toggle.as_str())
+                                        {
+                                            None
+                                        } else {
+                                            Some(field_id_for_toggle.clone())
+                                        };
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
                 );
 
                 if is_open {
@@ -1229,7 +1346,7 @@ impl MapViewer {
                     );
                 }
 
-                column.into_any_element()
+                field_row(cat.field_label(field).to_string(), column, indent, cx).into_any_element()
             }
         }
     }
@@ -1287,12 +1404,12 @@ impl MapViewer {
         let field_elements: Vec<gpui::AnyElement> = resolved
             .shown
             .into_iter()
-            .map(|view| self.render_one_field(view.field, &tags, feature, window, cx))
+            .map(|view| self.render_one_field(view.field, &tags, feature, false, window, cx))
             .collect();
         // A field that isn't a text box has nothing to focus.
         self.fields_panel.pending_field_focus = None;
 
-        let mut column = gpui::div().flex().flex_col().gap_3();
+        let mut column = gpui::div().flex().flex_col().gap(gpui::px(EDITOR_GAP));
         column = column.children(field_elements);
 
         let addable = resolved.addable;
