@@ -10,7 +10,7 @@
 # Coordinate model: the viewport center is at window (488, 388) — see
 # select.osmscript for the derivation. Task 900001 sits there.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/areas.osm
 viewport 40.714147 -74.006000 17
 # Extensions load (compile) in the background after the first frame.

@@ -6,7 +6,7 @@
 # centered on (40.7130, -74.0040). See select_area_double_click.osmscript
 # for the window/viewport coordinate derivation.
 
-window 1200 800
+window 1260 800
 load_osm tests/ui/fixtures/nested_closed_ways.osm
 viewport 40.7130 -74.0040 18
 wait_idle 5s

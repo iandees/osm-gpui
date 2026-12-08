@@ -5,7 +5,7 @@
 # skewed building, has its bottom edge at (370, 470). It has 4 distinct nodes,
 # so a copy of it is 5 new objects.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/selection-actions.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

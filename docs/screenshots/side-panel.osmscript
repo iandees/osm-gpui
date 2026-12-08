@@ -3,16 +3,19 @@
 #
 # Coordinate model: the viewport center is at window (488, 388) — see
 # select.osmscript for the derivation; fixtures/styles.osm is described in
-# styles.osmscript. The side panel is the default 280px wide, so it spans
-# window x 920..1200.
+# styles.osmscript. The side panel is the default 340px wide, so in this
+# 1260px window it spans window x 920..1260 (the window is 60px wider than
+# the old 1200 so the map, and its coordinates, did not move).
 #   node 2001 cafe          at      (448, 328)
 #   way  3005 untagged      through (188, 553)
 # Side-panel rows below the preset Fields section move whenever a preset gains
 # or loses a field, so for the untagged way the script collapses Fields first
-# (header y=210). Tags then has its header at y=243, its "(no tags)" / first
-# tag row at y=276 and "Add tag" at y=311 (window coordinates).
+# (header y=243: below the Layers, Map Features and Selection headers and the
+# preset button). Tags then has its header at y=276, its "(no tags)" / first
+# tag row at y=309 and "Add tag" at y=344 (window coordinates; the Fields
+# header was read from a capture, the rest derived from it).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/styles.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s
@@ -28,11 +31,11 @@ capture docs/screenshots/side-panel-01-fields.png
 click 188,553
 wait_idle 2s
 assert_selected way 3005
-# Collapse Fields (header y=210) so the Tags rows sit at fixed positions
-# whatever the preset's fields: Tags header y=243, "Add tag" y=311.
-click 1000,210
+# Collapse Fields (header y=243) so the Tags rows sit at fixed positions
+# whatever the preset's fields: Tags header y=276, "Add tag" y=344.
+click 1000,243
 wait_idle 1s
-click 960,311
+click 960,344
 wait_idle 2s
 
 # Type the key, Enter moves to the value. (The pauses give the app a frame
@@ -56,7 +59,7 @@ wait_idle 2s
 capture docs/screenshots/side-panel-03-tag-added.png
 
 # Clicking a value edits it in place.
-click 1050,276
+click 1050,309
 wait_idle 2s
 capture docs/screenshots/side-panel-04-edit-value.png
 key escape

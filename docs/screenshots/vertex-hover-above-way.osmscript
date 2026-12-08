@@ -1,6 +1,6 @@
 # A hovered vertex of a selected way: the hover circle draws above the way.
 #   cargo run --release -- --script docs/screenshots/vertex-hover-above-way.osmscript
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/snap-behaviour.osm
 viewport 40.7120 -74.0060 19
 wait_idle 5s

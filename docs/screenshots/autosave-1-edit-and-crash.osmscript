@@ -13,7 +13,7 @@
 # Same fixture and coordinates as delete-layer-confirm.osmscript (window
 # 1200x800): way 8301 at (340, 400). Never uploads.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/side-panel-clarity.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

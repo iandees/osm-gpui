@@ -8,7 +8,7 @@
 # Scripted runs never read or write the user's remembered-offsets file.
 # Captures go to out/ (not committed).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/extrude.osm
 viewport 40.7125 -74.0056 19
 wait_idle 10s

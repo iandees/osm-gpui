@@ -4,7 +4,7 @@
 #
 #   cargo run -- --script docs/screenshots/invert-scroll-zoom.osmscript
 
-window 1200 800
+window 1260 800
 wait 3s
 wait_idle 5s
 

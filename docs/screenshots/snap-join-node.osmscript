@@ -5,7 +5,7 @@
 # select.osmscript. fixtures/snap-join-node.osm: a street along y = 388 from
 # x = 208 to 768 with a middle node at x = 488, and a tree at about (376, 290).
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/snap-join-node.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

@@ -4,7 +4,7 @@
 # Viewport (zoom 18, centered on 40.7120, -74.0060): the map center is
 # (488, 388). Pass --language de to see the German labels.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/preset-fields.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

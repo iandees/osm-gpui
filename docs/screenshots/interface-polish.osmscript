@@ -7,7 +7,7 @@
 # SetThemeDark` / `SetThemeLight`; `--theme dark` does the same at startup).
 # Coordinates follow preset-icons.osmscript (window 1200x800).
 
-window 1200 800
+window 1260 800
 wait 3s
 wait_idle 5s
 capture out/interface-polish-light-01-welcome.png

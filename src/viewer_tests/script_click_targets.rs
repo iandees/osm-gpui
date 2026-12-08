@@ -17,7 +17,9 @@ fn screenshot_script_click_targets_hit_their_features() {
         .expect("fixture");
     let data = osm_gpui::osm::OsmParser::parse_str(&xml).unwrap();
     let layer = OsmLayer::new_with_data(LayerId(1), "L".to_string(), Arc::new(data));
-    // The map area of a 1200x800 window, centred as the script does.
+    // The map area of the scripts' 1260x800 window (56px toolbar, 340px side
+    // panel, 24px status bar): 864x776, centred as the script does. Every
+    // script test below uses the same size.
     let viewport = Viewport::new(
         LatLon::new(40.7120, -74.0060),
         18.0,

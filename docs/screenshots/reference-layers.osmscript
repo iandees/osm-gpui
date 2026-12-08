@@ -9,7 +9,7 @@
 #
 # Captures go to out/ (not committed).
 
-window 1200 800
+window 1260 800
 action AddOsmCarto
 load_file docs/screenshots/fixtures/select.osm
 load_file docs/screenshots/fixtures/reference-track.gpx

@@ -4,7 +4,7 @@
 # Viewport (zoom 18, centered on 40.7120, -74.0060): node 1003 is at the
 # window center (488, 388); the way runs 1001 -> 1003 -> 1002.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/object-history.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

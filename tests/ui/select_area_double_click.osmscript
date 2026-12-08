@@ -10,7 +10,7 @@
 # that exact center puts the polygon's interior at window (488, 388), well
 # clear of its outline (roughly ±60px at zoom 18).
 
-window 1200 800
+window 1260 800
 load_osm tests/ui/fixtures/closed_way.osm
 viewport 40.7130 -74.0040 18
 wait_idle 5s

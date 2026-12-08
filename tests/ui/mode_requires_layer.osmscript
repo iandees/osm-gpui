@@ -4,7 +4,7 @@
 #
 # Same button coordinates as mode_switching.osmscript.
 
-window 1200 800
+window 1260 800
 wait_idle 5s
 assert_mode select
 

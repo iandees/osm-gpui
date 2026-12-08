@@ -7,7 +7,7 @@
 # so its right edge is x=828; the x button sits inside the 16px padding at the
 # top right of the card.
 
-window 1200 800
+window 1260 800
 wait 3s
 viewport 40.7128 -74.0060 16
 wait_idle 5s

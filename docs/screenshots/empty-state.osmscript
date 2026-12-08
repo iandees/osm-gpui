@@ -5,7 +5,7 @@
 # The map area is 864x776 with its origin at window (56, 0), so its centre is
 # window (488, 388). The card sits near the bottom centre of the map.
 
-window 1200 800
+window 1260 800
 wait 3s
 wait_idle 5s
 # Default viewport: too large an area for the OSM API, so the card shows

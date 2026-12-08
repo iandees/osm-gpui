@@ -13,7 +13,7 @@
 #                 and incline tags
 #   E  ways 5501 / 5502  a tagged driveway at y=640 and a sparser track at y=700
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/more-selection-actions.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s

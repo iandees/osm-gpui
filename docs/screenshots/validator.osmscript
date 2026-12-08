@@ -6,13 +6,14 @@
 # side panel" button but needs an account; that is covered by unit tests).
 #
 # Coordinates: fixtures/validator.osm is laid out in window coordinates at
-# zoom 18, centered on (40.7120, -74.0060), in a 1200x800 window. The fixture
+# zoom 18, centered on (40.7120, -74.0060), in a 1260x800 window (the 340px
+# side panel leaves the same 864px-wide map the old 1200px window had). The fixture
 # holds deliberate problems in new objects (negative ids), plus old problems
 # in untouched objects that must NOT be reported (an untagged way 5001, an
 # untagged node 5103, a cafe 5104 with stray spaces, and two crossing roads).
 # The script edits node 2002 (a field) so that it counts as modified.
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/validator.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s
@@ -72,12 +73,13 @@ capture out/validator-05-row-clicked.png
 
 # The upload dialog's "Show in side panel" is an explicit request to see the
 # list, so it expands a collapsed section. (The preview never uploads; the
-# button sits at about 719,502 in a 1200x800 window.)
+# button sits at about 749,502 in a 1260x800 window; the dialog is centred on
+# the whole window.)
 panel validation collapse
 assert_panel validation collapsed
 open_upload_dialog_preview
 wait_idle 1s
-click 719,502
+click 749,502
 wait_idle 1s
 assert_dialog none
 assert_panel validation expanded
@@ -90,7 +92,9 @@ wait_idle 2s
 capture out/validator-06-small-window.png
 
 # The close button dismisses the section.
-click 882,289
+# The section's close (x) button, right-aligned in the 900px window; its y is
+# estimated from the layout (not captured with two layers listed): check it.
+click 882,255
 wait_idle 1s
 assert_validation_panel hidden
 capture out/validator-07-closed.png

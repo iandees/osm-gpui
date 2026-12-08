@@ -7,7 +7,7 @@
 #   way 3002 irregular nine-node park                  bottom edge at (710, 300)
 #   way 3003 one-way street (open)                     first segment (640, 640)
 
-window 1200 800
+window 1260 800
 load_osm docs/screenshots/fixtures/selection-actions.osm
 viewport 40.7120 -74.0060 18
 wait_idle 5s
