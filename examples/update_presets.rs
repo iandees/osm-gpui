@@ -702,6 +702,7 @@ fn trim_fields(root: &Value, translations: &HashMap<String, FieldTranslation>) -
             ("prerequisiteTag", "prerequisite_tag"),
             ("stringsCrossReference", "strings_cross_reference"),
             ("universal", "universal"),
+            ("locationSet", "location_set"),
         ] {
             if let Some(v) = entry.get(from) {
                 trimmed.insert(to.to_string(), v.clone());

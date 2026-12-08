@@ -110,8 +110,11 @@ impl<'a> Catalogue<'a> {
         geometry: Geometry,
         tags: &Tags,
         promoted: &HashSet<String>,
+        country: Option<&str>,
     ) -> FeatureFields<'a> {
-        let resolved = self.fields.for_feature(preset, geometry, tags, promoted);
+        let resolved = self
+            .fields
+            .for_feature(preset, geometry, tags, promoted, country);
         let view = |field: &'a Field| FieldView {
             field,
             widget: field.widget(),
@@ -280,6 +283,7 @@ mod tests {
             Geometry::Area,
             &tags(&[("building", "house")]),
             &HashSet::new(),
+            None,
         );
         let shown: Vec<_> = got
             .shown
@@ -306,7 +310,13 @@ mod tests {
         assert_eq!(cat.preset_name(building), "Gebäude");
         let house = cat.preset("building/house").unwrap();
         assert_eq!(cat.preset_name(house), "House");
-        let got = cat.fields_for(building, Geometry::Area, &Tags::new(), &HashSet::new());
+        let got = cat.fields_for(
+            building,
+            Geometry::Area,
+            &Tags::new(),
+            &HashSet::new(),
+            None,
+        );
         let labels: Vec<_> = got.shown.iter().map(|v| v.label).collect();
         assert_eq!(labels, vec!["Name (de)", "Levels"]);
         let surface = fields.get("surface").unwrap();

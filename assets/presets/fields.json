@@ -64,11 +64,11 @@
       }
     ],
     "types": {
-      "access": "All",
-      "motor_vehicle": "Motor Vehicles",
-      "bicycle": "Bicycles",
       "foot": "Foot",
-      "horse": "Horses"
+      "motor_vehicle": "Motor Vehicles",
+      "access": "All",
+      "horse": "Horses",
+      "bicycle": "Bicycles"
     }
   },
   {
@@ -913,7 +913,12 @@
     "id": "bath/sand_bath-JP",
     "key": "bath:sand_bath",
     "field_type": "check",
-    "label": "Sand Bath"
+    "label": "Sand Bath",
+    "location_set": {
+      "include": [
+        "JP"
+      ]
+    }
   },
   {
     "id": "bath/type",
@@ -1031,7 +1036,16 @@
         "value": "yes",
         "label": "Yes"
       }
-    ]
+    ],
+    "location_set": {
+      "exclude": [
+        "BE",
+        "NL"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "bike_ride",
@@ -1781,7 +1795,12 @@
         "value": "EAI",
         "label": "EAI: Hiking in snowy conditions"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "IT"
+      ]
+    }
   },
   {
     "id": "camera/direction",
@@ -3750,7 +3769,19 @@
         "label": "Ladder With Paired Longitudinal Bars",
         "icon": "iD-crossing_markings-ladder_paired"
       }
-    ]
+    ],
+    "location_set": {
+      "exclude": [
+        "BG",
+        "DE",
+        "AT",
+        "CH",
+        "PL"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "crossing/markings-BG",
@@ -3781,7 +3812,12 @@
         "value": "yes",
         "label": "Marked Somehow"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "BG"
+      ]
+    }
   },
   {
     "id": "crossing/markings-DE-AT-CH",
@@ -3817,7 +3853,14 @@
         "label": "Surface Treatment Only",
         "icon": "iD-crossing_markings-surface"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "DE",
+        "AT",
+        "CH"
+      ]
+    }
   },
   {
     "id": "crossing/markings-PL",
@@ -3853,7 +3896,12 @@
         "value": "no",
         "label": "Unmarked"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "PL"
+      ]
+    }
   },
   {
     "id": "crossing/markings_yes",
@@ -3933,7 +3981,19 @@
         "label": "Ladder With Paired Longitudinal Bars",
         "icon": "iD-crossing_markings-ladder_paired"
       }
-    ]
+    ],
+    "location_set": {
+      "exclude": [
+        "BG",
+        "DE",
+        "AT",
+        "CH",
+        "PL"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "crossing/markings_yes-BG",
@@ -3964,7 +4024,12 @@
         "value": "yes",
         "label": "Marked Somehow"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "BG"
+      ]
+    }
   },
   {
     "id": "crossing/markings_yes-DE-AT-CH",
@@ -4000,7 +4065,14 @@
         "label": "Surface Treatment Only",
         "icon": "iD-crossing_markings-surface"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "DE",
+        "AT",
+        "CH"
+      ]
+    }
   },
   {
     "id": "crossing/markings_yes-PL",
@@ -4036,7 +4108,12 @@
         "value": "no",
         "label": "Unmarked"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "PL"
+      ]
+    }
   },
   {
     "id": "crossing_raised",
@@ -4559,7 +4636,13 @@
         "value": "yes",
         "label": "Yes"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "BE",
+        "NL"
+      ]
+    }
   },
   {
     "id": "cycleway",
@@ -4916,7 +4999,14 @@
         "value": "west",
         "label": "Westbound"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "CA",
+        "NZ",
+        "US"
+      ]
+    }
   },
   {
     "id": "direction_clock",
@@ -6024,25 +6114,79 @@
     "id": "drive_through-US",
     "key": "drive_through",
     "field_type": "check",
-    "label": "Drive-Through"
+    "label": "Drive-Through",
+    "location_set": {
+      "include": [
+        "us"
+      ]
+    }
   },
   {
     "id": "drive_through-except-US",
     "key": "drive_through",
     "field_type": "check",
-    "label": "Drive-Through"
+    "label": "Drive-Through",
+    "location_set": {
+      "exclude": [
+        "us"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "drive_through_common_for_atm",
     "key": "drive_through",
     "field_type": "check",
-    "label": "Drive-Through"
+    "label": "Drive-Through",
+    "location_set": {
+      "include": [
+        "ca",
+        "us",
+        "mx",
+        "cr",
+        "ec",
+        "gt",
+        "hn",
+        "ni",
+        "pr",
+        "do",
+        "ve",
+        "au",
+        "nz",
+        "id",
+        "my"
+      ]
+    }
   },
   {
     "id": "drive_through_uncommon_for_atm",
     "key": "drive_through",
     "field_type": "check",
-    "label": "Drive-Through"
+    "label": "Drive-Through",
+    "location_set": {
+      "exclude": [
+        "ca",
+        "us",
+        "mx",
+        "cr",
+        "ec",
+        "gt",
+        "hn",
+        "ni",
+        "pr",
+        "do",
+        "ve",
+        "au",
+        "nz",
+        "id",
+        "my"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "duration",
@@ -6298,7 +6442,12 @@
     "id": "expressway-US",
     "key": "expressway",
     "field_type": "check",
-    "label": "Expressway"
+    "label": "Expressway",
+    "location_set": {
+      "include": [
+        "US"
+      ]
+    }
   },
   {
     "id": "faces",
@@ -6333,7 +6482,12 @@
     "id": "fhrs/id-GB",
     "key": "fhrs:id",
     "field_type": "identifier",
-    "label": "FHRS ID"
+    "label": "FHRS ID",
+    "location_set": {
+      "include": [
+        "gb"
+      ]
+    }
   },
   {
     "id": "fire_hydrant/diameter",
@@ -6793,7 +6947,15 @@
         "value": "adblue:canister",
         "label": "AdBlue / AUS 32 (sold in canisters)"
       }
-    ]
+    ],
+    "location_set": {
+      "exclude": [
+        "RU"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "fuel/fuel_multi-RU",
@@ -6833,7 +6995,12 @@
         "value": "cng",
         "label": "Compressed Natural Gas (CNG)"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "RU"
+      ]
+    }
   },
   {
     "id": "gambling",
@@ -7087,7 +7254,12 @@
     "id": "gnis/feature_id-US",
     "key": "gnis:feature_id",
     "field_type": "identifier",
-    "label": "GNIS Feature ID"
+    "label": "GNIS Feature ID",
+    "location_set": {
+      "include": [
+        "us"
+      ]
+    }
   },
   {
     "id": "government",
@@ -9064,7 +9236,15 @@
     "id": "maxweight",
     "key": "maxweight",
     "field_type": "combo",
-    "label": "Weight Limit"
+    "label": "Weight Limit",
+    "location_set": {
+      "exclude": [
+        "fr"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "maxweight_bridge",
@@ -9074,6 +9254,14 @@
     "prerequisite_tag": {
       "key": "bridge",
       "valueNot": "no"
+    },
+    "location_set": {
+      "exclude": [
+        "fr"
+      ],
+      "include": [
+        "Planet"
+      ]
     }
   },
   {
@@ -9086,7 +9274,12 @@
     "id": "maxweightrating",
     "key": "maxweightrating",
     "field_type": "combo",
-    "label": "Maximum Vehicle Weight Rating"
+    "label": "Maximum Vehicle Weight Rating",
+    "location_set": {
+      "include": [
+        "fr"
+      ]
+    }
   },
   {
     "id": "maxwidth",
@@ -10183,8 +10376,8 @@
       }
     ],
     "types": {
-      "parking:left": "Left side",
-      "parking:right": "Right side"
+      "parking:right": "Right side",
+      "parking:left": "Left side"
     }
   },
   {
@@ -11633,7 +11826,15 @@
         "value": "wall",
         "label": "Mounted in a Wall"
       }
-    ]
+    ],
+    "location_set": {
+      "exclude": [
+        "gb"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "post_box/type-GB",
@@ -11653,7 +11854,12 @@
         "value": "wall",
         "label": "Mounted in a Wall"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "gb"
+      ]
+    }
   },
   {
     "id": "power",
@@ -11944,7 +12150,13 @@
     "id": "real_fire-GB-IE",
     "key": "real_fire",
     "field_type": "check",
-    "label": "Real Fire"
+    "label": "Real Fire",
+    "location_set": {
+      "include": [
+        "gb",
+        "ie"
+      ]
+    }
   },
   {
     "id": "recycling_accepts",
@@ -12046,19 +12258,34 @@
     "key": "ref:EU:EVSE",
     "field_type": "identifier",
     "label": "EVSE identifier (Electrical Vehicle Supply Equipment)",
-    "placeholder": "DE*ABC*E12345ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "placeholder": "DE*ABC*E12345ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "location_set": {
+      "include": [
+        "EU"
+      ]
+    }
   },
   {
     "id": "ref/FR/siret-FR",
     "key": "ref:FR:SIRET",
     "field_type": "identifier",
-    "label": "SIRET Number"
+    "label": "SIRET Number",
+    "location_set": {
+      "include": [
+        "fr"
+      ]
+    }
   },
   {
     "id": "ref/edubase-GB",
     "key": "ref:edubase",
     "field_type": "identifier",
-    "label": "Department for Education Reference"
+    "label": "Department for Education Reference",
+    "location_set": {
+      "include": [
+        "gb"
+      ]
+    }
   },
   {
     "id": "ref/isil",
@@ -12071,19 +12298,87 @@
     "key": "ref:linz:place_id",
     "field_type": "identifier",
     "label": "NZGB Place ID",
-    "universal": true
+    "universal": true,
+    "location_set": {
+      "include": [
+        "nz",
+        "aq"
+      ]
+    }
   },
   {
     "id": "ref/mastr-DE",
     "key": "ref:mastr",
     "field_type": "identifier",
-    "label": "MaStR Number"
+    "label": "MaStR Number",
+    "location_set": {
+      "include": [
+        "DE"
+      ]
+    }
   },
   {
     "id": "ref/vatin",
     "key": "ref:vatin",
     "field_type": "identifier",
-    "label": "VAT ID Number"
+    "label": "VAT ID Number",
+    "location_set": {
+      "exclude": [
+        "ai",
+        "ao",
+        "bm",
+        "bn",
+        "bt",
+        "cu",
+        "dj",
+        "er",
+        "fk",
+        "fm",
+        "gg",
+        "gi",
+        "gs",
+        "hk",
+        "io",
+        "iq",
+        "ki",
+        "km",
+        "kp",
+        "kw",
+        "ky",
+        "lr",
+        "ly",
+        "mh",
+        "mm",
+        "mo",
+        "ms",
+        "mv",
+        "nr",
+        "om",
+        "pn",
+        "pw",
+        "qa",
+        "sb",
+        "sh",
+        "sm",
+        "so",
+        "sr",
+        "ss",
+        "st",
+        "sy",
+        "sz",
+        "tc",
+        "tl",
+        "tv",
+        "us",
+        "va",
+        "vg",
+        "xk",
+        "ye"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "ref_aeroway_gate",
@@ -12724,7 +13019,12 @@
         "value": "no",
         "label": "No"
       }
-    ]
+    ],
+    "location_set": {
+      "include": [
+        "gb"
+      ]
+    }
   },
   {
     "id": "ruins",
@@ -14311,8 +14611,8 @@
       }
     ],
     "types": {
-      "sidewalk:left": "Left Side",
-      "sidewalk:right": "Right Side"
+      "sidewalk:right": "Right Side",
+      "sidewalk:left": "Left Side"
     }
   },
   {
@@ -15062,7 +15362,15 @@
         "value": "minor",
         "label": "Minor Road"
       }
-    ]
+    ],
+    "location_set": {
+      "exclude": [
+        "BG"
+      ],
+      "include": [
+        "Planet"
+      ]
+    }
   },
   {
     "id": "street_cabinet",
@@ -17289,6 +17597,14 @@
     "id": "wood_provided",
     "key": "wood_provided",
     "field_type": "check",
-    "label": "Firewood Provided"
+    "label": "Firewood Provided",
+    "location_set": {
+      "include": [
+        "ch",
+        "dk",
+        "fi",
+        "se"
+      ]
+    }
   }
 ]

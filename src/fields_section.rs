@@ -1567,6 +1567,7 @@ impl MapViewer {
             geometry,
             &tags,
             &self.fields_panel.fields_promoted_more_fields,
+            self.phone_region(&feature).as_deref(),
         );
         // Only a feature with nothing to show *and* nothing to add is empty;
         // universal fields (name, note, ...) are always on offer.
