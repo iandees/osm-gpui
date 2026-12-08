@@ -174,7 +174,7 @@ impl MapViewer {
 
         let card = v_flex()
             .id("welcome-card")
-            .w(px(560.0))
+            .w(px(680.0))
             .p_4()
             .gap_3()
             .bg(cx.theme().popover.opacity(0.96))
