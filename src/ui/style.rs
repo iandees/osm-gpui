@@ -106,6 +106,17 @@ pub fn body_text_size() -> Pixels {
     current_text_scale().body
 }
 
+/// Horizontal padding of a `.small()` button (`px_3`).
+const SMALL_BUTTON_PADDING: f32 = 12.0;
+
+/// Pulls a ghost `.small()` button left by its own padding, so its icon and
+/// text start at the left edge of the rows above it instead of ~12px in. Its
+/// hover fill still reaches that far, so it reads as a button. Use on every
+/// "Add ..." button that stands on its own line under a list of rows.
+pub fn flush_left<B: gpui::Styled>(button: B) -> B {
+    button.ml(px(-SMALL_BUTTON_PADDING))
+}
+
 /// A text link that opens something on the website: link colour, underlined
 /// on hover, inline (so it sits left-aligned with the text around it and
 /// inherits that text's size). The caller adds `.on_click(...)`. Use this for
@@ -170,13 +181,15 @@ pub fn section_header(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
+    // Two deliberate levels, both pinned to the text scale: zone titles
+    // (outer, on the tinted band) at the muted size, section titles (inside
+    // the selection) at the body size.
     let title = if document_level {
-        Label::new(title)
-            .text_size(muted_text_size())
-            .text_color(theme.foreground)
+        Label::new(title).text_size(muted_text_size())
     } else {
-        Label::new(title)
-    };
+        Label::new(title).text_size(body_text_size())
+    }
+    .text_color(theme.foreground);
     let (secondary, secondary_hover, accent) =
         (theme.secondary, theme.secondary_hover, theme.accent);
     div()

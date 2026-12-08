@@ -1599,28 +1599,31 @@ impl MapViewer {
                 .add_field_focus
                 .get_or_insert_with(|| cx.focus_handle());
             column = column.child(
-                gpui::div().flex().flex_row().child(
-                    Button::new("field-add-more-toggle")
-                        .label(tr!("panel.fields.add_field", count = addable.len()))
-                        .icon(if more_open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::Plus
-                        })
-                        .ghost()
-                        .small()
-                        .on_click(cx.listener(move |this, _ev, window, cx| {
-                            this.fields_panel.add_field_query.clear();
-                            this.fields_panel.fields_more_open_for =
-                                if more_open { None } else { Some(feature) };
-                            if more_open {
-                                window.focus(&this.focus_handle, cx);
-                            } else if let Some(h) = this.fields_panel.add_field_focus.clone() {
-                                window.focus(&h, cx);
-                            }
-                            cx.notify();
-                        })),
-                ),
+                gpui::div()
+                    .flex()
+                    .flex_row()
+                    .child(osm_gpui::ui::style::flush_left(
+                        Button::new("field-add-more-toggle")
+                            .label(tr!("panel.fields.add_field", count = addable.len()))
+                            .icon(if more_open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::Plus
+                            })
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(move |this, _ev, window, cx| {
+                                this.fields_panel.add_field_query.clear();
+                                this.fields_panel.fields_more_open_for =
+                                    if more_open { None } else { Some(feature) };
+                                if more_open {
+                                    window.focus(&this.focus_handle, cx);
+                                } else if let Some(h) = this.fields_panel.add_field_focus.clone() {
+                                    window.focus(&h, cx);
+                                }
+                                cx.notify();
+                            })),
+                    )),
             );
             if more_open {
                 let focus = self
