@@ -434,6 +434,9 @@ panel:
     empty: "No layers yet"
     # Badge on the layer that drawing modes write into.
     editing: "editing"
+    editing_tip: "New features are added to this layer"
+    unsaved_tip: "Unsaved edits"
+    more_actions: "Layer actions"
     set_active: "Set as active layer"
     move_up: "Move up"
     move_down: "Move down"

@@ -411,6 +411,9 @@ panel:
     empty: "Noch keine Ebenen"
     # Markierung der Ebene, in die die Zeichenmodi schreiben.
     editing: "aktiv"
+    editing_tip: "Neue Objekte werden zu dieser Ebene hinzugefügt"
+    unsaved_tip: "Ungespeicherte Änderungen"
+    more_actions: "Ebenenaktionen"
     set_active: "Als aktive Ebene festlegen"
     move_up: "Nach oben"
     move_down: "Nach unten"

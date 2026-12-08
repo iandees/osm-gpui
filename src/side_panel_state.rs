@@ -80,6 +80,8 @@ pub(crate) struct TagEditState {
     /// One focus handle per Members row, grouping that row's buttons so the
     /// row can tell whether focus is inside it (grown lazily while rendering).
     pub(crate) member_controls_focus: std::cell::RefCell<Vec<gpui::FocusHandle>>,
+    /// The same for the "⋯" button on each Layers row.
+    pub(crate) layer_row_more_focus: std::cell::RefCell<Vec<gpui::FocusHandle>>,
 }
 
 impl Default for TagEditState {
@@ -92,6 +94,7 @@ impl Default for TagEditState {
             pending_role_edit_open: None,
             members_show_all: false,
             member_controls_focus: std::cell::RefCell::new(Vec::new()),
+            layer_row_more_focus: std::cell::RefCell::new(Vec::new()),
         }
     }
 }
