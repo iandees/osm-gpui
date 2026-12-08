@@ -10,11 +10,12 @@ use gpui_component::{
     ActiveTheme, Icon, IconName, Sizable,
 };
 
+use crate::fields_section::EDITOR_GAP;
 use osm_gpui::layers::LayerId;
 use osm_gpui::tags::Tags;
 use osm_gpui::ui::style::{
-    empty_state, hint, interactive_row, muted_text_size, panel_row, section_header,
-    PANEL_ROW_HEIGHT,
+    body_text_size, empty_state, flush_left, hint, interactive_row, muted_text_size, panel_row,
+    section_header, PANEL_ROW_HEIGHT,
 };
 use osm_gpui::{tr, tr_count};
 
@@ -616,6 +617,12 @@ impl MapViewer {
         let relation = editable.relation(osm_gpui::ids::RelationId(feature.id))?;
         let total = relation.members.len();
         // How members get in: from the feature's side, not from here.
+        // Body size, like the rows it sits under.
+        fn add_hint(cx: &gpui::App) -> gpui::Div {
+            hint(tr!("panel.members.add_hint"), cx)
+                .pt(px(EDITOR_GAP))
+                .text_size(body_text_size())
+        }
         if total == 0 {
             return Some((
                 0,
@@ -623,7 +630,7 @@ impl MapViewer {
                     .flex()
                     .flex_col()
                     .child(empty_state(tr!("panel.members.empty"), cx))
-                    .child(hint(tr!("panel.members.add_hint"), cx).pt_1())
+                    .child(add_hint(cx))
                     .into_any_element(),
             ));
         }
@@ -635,7 +642,7 @@ impl MapViewer {
 
         let sort_relation_id = relation.id;
         let has_missing = self.missing_member_count(layer_id, relation.id) > 0;
-        let sort_row = div().flex().flex_row().child(
+        let sort_row = div().flex().flex_row().child(flush_left(
             Button::new("members-sort")
                 .label(tr!("panel.members.sort"))
                 .tooltip(tr!("panel.members.sort_hint"))
@@ -646,7 +653,7 @@ impl MapViewer {
                     this.sort_relation_members(layer_id, sort_relation_id);
                     cx.notify();
                 })),
-        );
+        ));
 
         let rows = relation
             .members
@@ -669,7 +676,7 @@ impl MapViewer {
                 )
             });
 
-        let mut column = div().flex().flex_col().gap_0p5().child(sort_row);
+        let mut column = div().flex().flex_col().gap(px(EDITOR_GAP)).child(sort_row);
         column = column.child(
             div()
                 .id("members-list")
@@ -681,7 +688,7 @@ impl MapViewer {
         );
         if shown < total {
             column = column.child(
-                div().flex().flex_row().child(
+                div().flex().flex_row().child(flush_left(
                     Button::new("members-show-all")
                         .label(tr!("panel.members.show_all", count = total))
                         .ghost()
@@ -690,10 +697,10 @@ impl MapViewer {
                             this.tag_edit.members_show_all = true;
                             cx.notify();
                         })),
-                ),
+                )),
             );
         }
-        column = column.child(hint(tr!("panel.members.add_hint"), cx).pt_1());
+        column = column.child(add_hint(cx));
         Some((total, column.into_any_element()))
     }
 
@@ -897,7 +904,6 @@ impl MapViewer {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .cursor_text()
-                    .text_size(muted_text_size())
                     .text_color(muted)
                     .on_mouse_down(
                         gpui::MouseButton::Left,
@@ -931,7 +937,6 @@ impl MapViewer {
                         div()
                             .w(px(14.))
                             .flex_shrink_0()
-                            .text_size(muted_text_size())
                             .text_color(muted)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(letter),
@@ -945,9 +950,10 @@ impl MapViewer {
                 div()
                     .flex()
                     .flex_row()
+                    .items_center()
+                    .h(px(PANEL_ROW_HEIGHT))
                     .pl(px(26.))
                     .pr_2()
-                    .pb_1()
                     .child(role_line),
             )
             .into_any_element()
@@ -975,12 +981,12 @@ impl MapViewer {
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .gap_1()
-                .pt_0p5()
-                .children(actions.into_iter().map(|action| {
+                .gap_x_1()
+                .pt(px(EDITOR_GAP))
+                .children(actions.into_iter().enumerate().map(|(n, action)| {
                     let id = action.id;
                     let selector = format!("relation-action-{id}");
-                    Button::new(SharedString::from(selector.clone()))
+                    let button = Button::new(SharedString::from(selector.clone()))
                         .debug_selector(move || selector.clone())
                         .icon(IconName::Plus)
                         .label(action.label())
@@ -989,7 +995,13 @@ impl MapViewer {
                         .disabled(edits_blocked)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.run_selection_action(id, cx);
-                        }))
+                        }));
+                    // Only the first button starts a line at the rows' edge.
+                    if n == 0 {
+                        flush_left(button)
+                    } else {
+                        button
+                    }
                 }))
         });
         Some(
@@ -1036,12 +1048,7 @@ impl MapViewer {
                                     .text_ellipsis()
                                     .child(name),
                             )
-                            .child(
-                                role_text
-                                    .flex_shrink_0()
-                                    .text_size(muted_text_size())
-                                    .text_color(muted),
-                            )
+                            .child(role_text.flex_shrink_0().text_color(muted))
                             // Takes this feature out of that relation. (A
                             // Button swallows the mouse-down, so it doesn't
                             // also select the relation.)
@@ -2153,7 +2160,7 @@ impl MapViewer {
 
         let add_selection = selection.clone();
         list.child(
-            div().flex().flex_row().child(
+            div().flex().flex_row().child(flush_left(
                 Button::new("add-tag")
                     .label(tr!("panel.tags.add"))
                     .icon(IconName::Plus)
@@ -2169,7 +2176,7 @@ impl MapViewer {
                         });
                         cx.notify();
                     })),
-            ),
+            )),
         )
         .into_any_element()
     }

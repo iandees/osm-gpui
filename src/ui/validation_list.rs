@@ -10,7 +10,7 @@ use gpui_component::{
 };
 
 use crate::selection::FeatureRef;
-use crate::ui::style::{interactive_row, muted_text_size, PANEL_ROW_HEIGHT};
+use crate::ui::style::{body_text_size, interactive_row, muted_text_size, PANEL_ROW_HEIGHT};
 use crate::validator::{Entry, Report, Severity};
 use crate::{tr, tr_count};
 
@@ -231,7 +231,7 @@ pub fn findings_rows<V: 'static>(
         list = list.child(
             div().px_2().child(
                 Label::new(tr_count!("validator.more", hidden))
-                    .text_size(muted_text_size())
+                    .text_size(body_text_size())
                     .text_color(theme.muted_foreground),
             ),
         );
