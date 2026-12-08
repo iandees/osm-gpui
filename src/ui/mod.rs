@@ -19,6 +19,7 @@ pub mod object_history_view;
 pub mod opening_hours_dialog;
 pub mod overlays_page;
 pub mod parallel_dialog;
+pub mod picker_list;
 pub mod pmtiles_dialog;
 pub mod preset_picker_dialog;
 pub mod quit_confirm_dialog;

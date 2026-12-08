@@ -7,15 +7,17 @@ use gpui::{
     Window,
 };
 use gpui_component::{
+    button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     label::Label,
-    v_flex, ActiveTheme as _,
+    v_flex, ActiveTheme as _, IconName, Sizable as _,
 };
 
 use crate::catalogue::Catalogue;
 use crate::nsi::NsiEntry;
 use crate::tr;
 use crate::ui::modal;
+use crate::ui::picker_list::{PickerEntry, PickerList};
 use crate::ui::style::muted_text_size;
 
 const MAX_RESULTS: usize = 30;
@@ -41,7 +43,7 @@ pub enum DialogEvent {
 
 pub struct NsiPresetDialog {
     query: Entity<InputState>,
-    selected_index: usize,
+    list: PickerList,
     focus_handle: FocusHandle,
 }
 
@@ -56,7 +58,7 @@ impl NsiPresetDialog {
         query.update(cx, |state, cx| state.focus(window, cx));
         Self {
             query,
-            selected_index: 0,
+            list: PickerList::new(),
             focus_handle,
         }
     }
@@ -74,7 +76,7 @@ impl NsiPresetDialog {
 
     fn submit_selected(&mut self, cx: &mut Context<Self>) {
         let results = self.results(cx);
-        if let Some(entry) = results.get(self.selected_index) {
+        if let Some(entry) = results.get(self.list.selected()) {
             cx.emit(DialogEvent::Submitted(entry.tags.clone()));
         }
     }
@@ -87,8 +89,7 @@ impl NsiPresetDialog {
                 let key = ev.keystroke.key.as_str();
                 if matches!(key, "up" | "down") {
                     let count = self.results(cx).len();
-                    if let Some(i) = modal::move_selection(self.selected_index, count, key) {
-                        self.selected_index = i;
+                    if self.list.handle_key(key, count) {
                         cx.notify();
                     }
                 }
@@ -113,62 +114,61 @@ impl Render for NsiPresetDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let results = self.results(cx);
-        self.selected_index = if results.is_empty() {
-            0
-        } else {
-            self.selected_index.min(results.len() - 1)
-        };
+        self.list.clamp(results.len());
 
         let list: gpui::AnyElement = if !Catalogue::bundled().brands_loaded() {
             Label::new(tr!("dialog.nsi.downloading"))
                 .text_color(muted)
                 .into_any_element()
-        } else if results.is_empty() {
-            Label::new(tr!("dialog.no_matches"))
-                .text_color(muted)
-                .into_any_element()
         } else {
-            let selected_index = self.selected_index;
-            div()
-                .id("nsi-results")
-                .flex()
-                .flex_col()
-                .h(gpui::px(240.0))
-                .overflow_y_scroll()
-                .children(results.iter().enumerate().map(|(i, entry)| {
+            let entries = results
+                .iter()
+                .map(|entry| {
                     let tags = entry.tags.clone();
-                    let is_selected = i == selected_index;
-                    div()
-                        .id(("nsi-result", i))
-                        .flex()
-                        .flex_col()
-                        .px_2()
-                        .py_1()
-                        .cursor_pointer()
-                        .when(is_selected, |el| el.bg(cx.theme().accent))
-                        .hover(|el| el.bg(cx.theme().accent))
-                        .child(Label::new(entry.display_name.clone()))
-                        .child(
-                            Label::new(format_tag_preview(entry))
-                                .text_size(muted_text_size())
-                                .text_color(muted),
-                        )
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _ev, _, cx| {
-                                cx.emit(DialogEvent::Submitted(tags.clone()));
-                                let _ = this;
-                            }),
-                        )
-                }))
-                .into_any_element()
+                    PickerEntry::row(
+                        v_flex()
+                            .child(Label::new(entry.display_name.clone()))
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(muted_text_size())
+                                    .text_color(muted)
+                                    .child(format_tag_preview(entry)),
+                            ),
+                        cx.listener(move |_, _ev, _, cx| {
+                            cx.emit(DialogEvent::Submitted(tags.clone()))
+                        }),
+                    )
+                })
+                .collect();
+            self.list.render("nsi-results", entries, cx)
         };
 
-        let body = v_flex().gap_3().child(Input::new(&self.query)).child(list);
+        let body = v_flex()
+            .w_full()
+            .gap_3()
+            .child(Input::new(&self.query).w_full())
+            .child(list);
 
-        let frame = modal::card(cx, gpui::px(420.0), tr!("dialog.nsi.title"), body).build();
+        let frame = modal::card(cx, gpui::px(420.0), tr!("dialog.nsi.title"), body)
+            .header_end(
+                Button::new("nsi-close")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Close)
+                    .tooltip(tr!("dialog.close"))
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+            )
+            .build();
 
-        modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
+        modal::top_aligned(modal::scrim_dismissing(
+            &self.focus_handle,
+            cx.listener(Self::on_key_down),
+            cx.listener(|this, _, _, cx| this.cancel(cx)),
+            frame,
+        ))
     }
 }
 

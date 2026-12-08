@@ -18,6 +18,7 @@ use crate::preset_recents::{self, Section};
 use crate::presets::{Geometry, Preset};
 use crate::tr;
 use crate::ui::modal;
+use crate::ui::picker_list::{PickerEntry, PickerList};
 use crate::ui::style::muted_text_size;
 
 const MAX_RESULTS: usize = 30;
@@ -96,7 +97,7 @@ pub struct PresetPickerDialog {
     /// Ids of the presets to offer first, best first: for a vertex, the
     /// ones its parent ways expect (`Catalogue::expected_vertex_ids`).
     suggested: Vec<String>,
-    selected_index: usize,
+    list: PickerList,
     focus_handle: FocusHandle,
 }
 
@@ -118,7 +119,7 @@ impl PresetPickerDialog {
             query,
             geometries,
             suggested,
-            selected_index: 0,
+            list: PickerList::new(),
             focus_handle,
         }
     }
@@ -155,7 +156,7 @@ impl PresetPickerDialog {
 
     fn submit_selected(&mut self, cx: &mut Context<Self>) {
         let results = self.results(cx);
-        if let Some(row) = results.get(self.selected_index) {
+        if let Some(row) = results.get(self.list.selected()) {
             cx.emit(row.submitted());
         }
     }
@@ -168,8 +169,7 @@ impl PresetPickerDialog {
                 let key = ev.keystroke.key.as_str();
                 if matches!(key, "up" | "down") {
                     let count = self.results(cx).len();
-                    if let Some(i) = modal::move_selection(self.selected_index, count, key) {
-                        self.selected_index = i;
+                    if self.list.handle_key(key, count) {
                         cx.notify();
                     }
                 }
@@ -194,120 +194,76 @@ impl Render for PresetPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let results = self.results(cx);
-        self.selected_index = if results.is_empty() {
-            0
-        } else {
-            self.selected_index.min(results.len() - 1)
-        };
+        self.list.clamp(results.len());
 
-        let list: gpui::AnyElement = if results.is_empty() {
-            Label::new(tr!("dialog.no_matches"))
-                .text_color(muted)
-                .into_any_element()
-        } else {
-            let selected_index = self.selected_index;
-            // Rows without an icon of their own show the first (best)
-            // geometry's generic icon.
-            let fallback_geometry = self.geometries.first().copied().unwrap_or(Geometry::Point);
-            div()
-                .id("preset-picker-results")
+        // Rows without an icon of their own show the first (best)
+        // geometry's generic icon.
+        let fallback_geometry = self.geometries.first().copied().unwrap_or(Geometry::Point);
+        let mut entries: Vec<PickerEntry> = Vec::new();
+        for (i, row) in results.iter().enumerate() {
+            // A heading (not selectable, not a row) starts each group.
+            if row.section.is_some() && (i == 0 || results[i - 1].section != row.section) {
+                entries.push(PickerEntry::Heading(match row.section {
+                    Some(Section::Suggested) => tr!("dialog.preset_picker.suggested"),
+                    Some(Section::Recent) => tr!("dialog.preset_picker.recent"),
+                    _ => tr!("dialog.preset_picker.common"),
+                }));
+            }
+            let icon = icon_for_preset(row.icon.as_deref(), fallback_geometry);
+            let (click_tags, click_geometry, click_id) =
+                (row.tags.clone(), row.geometry.clone(), row.id.clone());
+            let content = div()
                 .flex()
-                .flex_col()
-                .h(gpui::px(240.0))
-                .overflow_y_scroll()
-                .children(results.iter().enumerate().flat_map(|(i, row)| {
-                    let mut items: Vec<gpui::AnyElement> = Vec::new();
-                    // A heading (not selectable, not a row) starts each group.
-                    if row.section.is_some() && (i == 0 || results[i - 1].section != row.section) {
-                        let label = match row.section {
-                            Some(Section::Suggested) => tr!("dialog.preset_picker.suggested"),
-                            Some(Section::Recent) => tr!("dialog.preset_picker.recent"),
-                            _ => tr!("dialog.preset_picker.common"),
-                        };
-                        items.push(
+                .flex_row()
+                .items_center()
+                .gap_2()
+                // The icon slot is reserved even without an icon so names
+                // line up down the list.
+                .child(
+                    div()
+                        .size(gpui::px(ROW_ICON_SIZE))
+                        .flex_shrink_0()
+                        .children(icon.map(|path| {
+                            crate::presets::icon_element(
+                                path,
+                                ROW_ICON_SIZE,
+                                cx.theme().foreground,
+                                cx.theme().is_dark(),
+                            )
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(gpui::px(0.))
+                        .overflow_hidden()
+                        .child(Label::new(row.name.clone()))
+                        // One line, ellipsised: a wrapping preview makes the
+                        // search input collapse.
+                        .child(
                             div()
-                                .id(("preset-picker-heading", i))
-                                .px_2()
-                                .pt_2()
-                                .pb_1()
-                                .child(
-                                    Label::new(label)
-                                        .text_size(muted_text_size())
-                                        .text_color(muted)
-                                        .font_weight(gpui::FontWeight::BOLD),
-                                )
-                                .into_any_element(),
-                        );
-                    }
-                    items.push({
-                        let name = &row.name;
-                        let tags = &row.tags;
-                        let is_selected = i == selected_index;
-                        let icon = icon_for_preset(row.icon.as_deref(), fallback_geometry);
-                        let (click_tags, click_geometry, click_id) =
-                            (row.tags.clone(), row.geometry.clone(), row.id.clone());
-                        div()
-                            .id(("preset-picker-result", i))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .cursor_pointer()
-                            .when(is_selected, |el| el.bg(cx.theme().accent))
-                            .hover(|el| el.bg(cx.theme().accent))
-                            // The icon slot is reserved even without an
-                            // icon so names line up down the list.
-                            .child(
-                                div()
-                                    .size(gpui::px(ROW_ICON_SIZE))
-                                    .flex_shrink_0()
-                                    .children(icon.map(|path| {
-                                        crate::presets::icon_element(
-                                            path,
-                                            ROW_ICON_SIZE,
-                                            cx.theme().foreground,
-                                            cx.theme().is_dark(),
-                                        )
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w(gpui::px(0.))
-                                    .overflow_hidden()
-                                    .child(Label::new(name.clone()))
-                                    // One line, ellipsised: a wrapping preview
-                                    // makes the search input collapse.
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(muted_text_size())
-                                            .text_color(muted)
-                                            .child(format_tag_preview(tags)),
-                                    ),
-                            )
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |_this, _ev, _, cx| {
-                                    cx.emit(DialogEvent::Submitted {
-                                        tags: click_tags.clone(),
-                                        geometry: click_geometry.clone(),
-                                        preset_id: click_id.clone(),
-                                    });
-                                }),
-                            )
-                            .into_any_element()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(muted_text_size())
+                                .text_color(muted)
+                                .child(format_tag_preview(&row.tags)),
+                        ),
+                );
+            entries.push(PickerEntry::row(
+                content,
+                cx.listener(move |_this, _ev, _, cx| {
+                    cx.emit(DialogEvent::Submitted {
+                        tags: click_tags.clone(),
+                        geometry: click_geometry.clone(),
+                        preset_id: click_id.clone(),
                     });
-                    items
-                }))
-                .into_any_element()
-        };
+                }),
+            ));
+        }
+        let list = self.list.render("preset-picker-results", entries, cx);
 
         // Explicit full widths: without them the input shrinks to its
         // sibling's intrinsic width (e.g. the short "no matches" label).
@@ -323,7 +279,7 @@ impl Render for PresetPickerDialog {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Close)
-                    .tooltip(tr!("dialog.preset_picker.close"))
+                    .tooltip(tr!("dialog.close"))
                     .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
             )
             .build();
