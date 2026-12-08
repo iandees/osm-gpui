@@ -19,9 +19,7 @@ use gpui_component::{
 use crate::auth::{self, StoredToken};
 use crate::custom_imagery_store::{self, CustomImageryEntry};
 use crate::keybindings::{self, ShortcutCategory, SHORTCUTS};
-use crate::settings_store::{
-    self, ApiServerChoice, AppSettings, Keymap, TextSizePreset, ThemePreference,
-};
+use crate::settings_store::{self, ApiServerChoice, AppSettings, TextSizePreset, ThemePreference};
 use crate::ui::custom_imagery_dialog::{CustomImageryDialog, DialogEvent};
 use crate::ui::modal::field_row;
 use crate::{tr, tr_count};
@@ -291,6 +289,8 @@ pub struct SettingsWindow {
     focus_handle: FocusHandle,
     entries: Vec<CustomImageryEntry>,
     confirm_delete_index: Option<usize>,
+    /// Keymap awaiting a keep-or-replace answer because overrides exist.
+    pending_keymap: Option<keybindings::Keymap>,
     /// The add/edit dialog while it is open, and the entry it edits (`None`
     /// when adding a new one).
     edit_dialog: Option<(Option<usize>, Entity<CustomImageryDialog>)>,
@@ -399,6 +399,7 @@ impl SettingsWindow {
             focus_handle,
             entries: custom_imagery_store::load(),
             confirm_delete_index: None,
+            pending_keymap: None,
             edit_dialog: None,
 
             app_settings,
@@ -769,8 +770,20 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn set_keymap(&mut self, keymap: Keymap, cx: &mut Context<Self>) {
-        self.commit(|s| s.keymap = keymap);
+    /// Apply `keymap`; if the user has overrides, ask what to do with them first.
+    fn choose_keymap(&mut self, keymap: keybindings::Keymap, cx: &mut Context<Self>) {
+        if self.app_settings.keybindings.is_empty() {
+            self.apply_keymap(keymap, false, cx);
+        } else {
+            self.pending_keymap = Some(keymap);
+            cx.notify();
+        }
+    }
+
+    fn apply_keymap(&mut self, keymap: keybindings::Keymap, keep: bool, cx: &mut Context<Self>) {
+        self.pending_keymap = None;
+        self.shortcut_error = None;
+        self.commit(|s| keybindings::apply_keymap(s, keymap, keep));
         cx.emit(SettingsEvent::KeybindingsChanged);
         cx.notify();
     }
@@ -1612,33 +1625,72 @@ impl SettingsWindow {
 
     fn shortcuts_page(&self, view: Entity<Self>, cx: &App) -> SettingPage {
         let mut groups = Vec::new();
-        let keymap_get_view = view.clone();
-        let keymap_set_view = view.clone();
-        groups.push(
-            SettingGroup::new().item(
-                SettingItem::new(
-                    tr!("settings.shortcuts.keymap"),
-                    SettingField::dropdown(
-                        Keymap::ALL
-                            .into_iter()
-                            .map(|k| (k.as_key().into(), k.label()))
-                            .collect(),
-                        move |cx: &App| {
-                            SharedString::from(
-                                keymap_get_view.read(cx).app_settings.keymap.as_key(),
+        let pending = self.pending_keymap;
+        let keymap_view = view.clone();
+        groups.push(SettingGroup::new().item(SettingItem::render(
+            move |_options, _window, _cx| {
+                let mut col = v_flex().gap_2();
+                if let Some(keymap) = pending {
+                    let (keep_view, replace_view, cancel_view) = (
+                        keymap_view.clone(),
+                        keymap_view.clone(),
+                        keymap_view.clone(),
+                    );
+                    col = col.child(Label::new(tr!(
+                        "settings.shortcuts.keymap_confirm",
+                        keymap = keymap.label()
+                    )));
+                    col = col.child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("keymap-keep")
+                                    .label(tr!("settings.shortcuts.keymap_keep"))
+                                    .on_click(move |_ev, _window, cx| {
+                                        keep_view.update(cx, |this, cx| {
+                                            this.apply_keymap(keymap, true, cx)
+                                        });
+                                    }),
                             )
-                        },
-                        move |val: SharedString, cx: &mut App| {
-                            let Some(keymap) = Keymap::from_key(&val) else {
-                                return;
-                            };
-                            keymap_set_view.update(cx, |this, cx| this.set_keymap(keymap, cx));
-                        },
-                    ),
-                )
-                .description(tr!("settings.shortcuts.keymap_description")),
-            ),
-        );
+                            .child(
+                                Button::new("keymap-replace")
+                                    .label(tr!("settings.shortcuts.keymap_replace"))
+                                    .on_click(move |_ev, _window, cx| {
+                                        replace_view.update(cx, |this, cx| {
+                                            this.apply_keymap(keymap, false, cx)
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("keymap-cancel")
+                                    .ghost()
+                                    .label(tr!("settings.shortcuts.keymap_cancel"))
+                                    .on_click(move |_ev, _window, cx| {
+                                        cancel_view.update(cx, |this, cx| {
+                                            this.pending_keymap = None;
+                                            cx.notify();
+                                        });
+                                    }),
+                            ),
+                    );
+                } else {
+                    let mut row = h_flex().gap_2().items_center();
+                    row = row.child(Label::new(tr!("settings.shortcuts.keymap")));
+                    for keymap in keybindings::Keymap::ALL {
+                        let v = keymap_view.clone();
+                        row = row.child(
+                            Button::new(SharedString::from(format!("keymap-{keymap:?}")))
+                                .label(keymap.label())
+                                .on_click(move |_ev, _window, cx| {
+                                    v.update(cx, |this, cx| this.choose_keymap(keymap, cx));
+                                }),
+                        );
+                    }
+                    col = col.child(row);
+                }
+                col
+            },
+        )));
         let filter_input = self.shortcut_filter_input.clone();
         let query = filter_input.read(cx).value().trim().to_lowercase();
         groups.push(SettingGroup::new().item(SettingItem::render(

@@ -8,7 +8,7 @@
 //!   in the map canvas's `on_key_down` handler instead: an unmodified-letter
 //!   `KeyBinding` would fire even while a text input has focus.
 
-use crate::settings_store::{AppSettings, Keymap};
+use crate::settings_store::AppSettings;
 use gpui::SharedString;
 
 /// Grouping used to organize the Settings > Keyboard Shortcuts page.
@@ -320,44 +320,14 @@ pub fn def(id: &str) -> &'static ShortcutDef {
         .unwrap_or_else(|| panic!("unknown shortcut id: {id}"))
 }
 
-/// Shortcuts whose bare key differs from [`SHORTCUTS`]'s default in the iD
-/// keymap. Reverse is `v`, Straighten `s` and Disconnect `d`, as in iD; the
-/// keys those displaced (Arc, Select, Scale) move to letters iD leaves free.
-const ID_KEYMAP: &[(&str, &str)] = &[
-    ("action_reverse", "v"),
-    ("action_straighten", "s"),
-    ("action_separate", "d"),
-    ("mode_arc", "h"),
-    ("mode_select", "k"),
-    ("action_scale", "n"),
-];
-
-/// Shortcuts that differ in the JOSM keymap: Extrude is `e` there, which
-/// moves Extend to the key Extrude vacates.
-const JOSM_KEYMAP: &[(&str, &str)] = &[("mode_extrude", "e"), ("action_extend", "x")];
-
-/// The keystroke spec `id` has under `keymap`, ignoring user overrides.
-pub fn keymap_spec(keymap: Keymap, id: &str) -> &'static str {
-    let table = match keymap {
-        Keymap::Default => &[][..],
-        Keymap::Id => ID_KEYMAP,
-        Keymap::Josm => JOSM_KEYMAP,
-    };
-    table
-        .iter()
-        .find(|(k, _)| *k == id)
-        .map(|(_, spec)| *spec)
-        .unwrap_or_else(|| def(id).default_spec)
-}
-
 /// The effective keystroke spec for `id`: the user's override if present in
-/// `settings.keybindings`, else the selected keymap's binding.
+/// `settings.keybindings`, else the built-in default.
 pub fn effective_spec(settings: &AppSettings, id: &str) -> String {
     settings
         .keybindings
         .get(id)
         .cloned()
-        .unwrap_or_else(|| keymap_spec(settings.keymap, id).to_string())
+        .unwrap_or_else(|| def(id).default_spec.to_string())
 }
 
 /// All shortcuts' effective `(id, spec)` pairs, in `SHORTCUTS` order.
@@ -434,9 +404,73 @@ pub fn validate(settings: &AppSettings, id: &str, spec: &str) -> Result<(), Reje
 /// Whether `id`'s override can be dropped. Its default may since have been
 /// taken by another shortcut's rebind, which would leave two on one spec.
 pub fn validate_reset(settings: &AppSettings, id: &str) -> Result<(), Rejection> {
-    match conflict(settings, id, keymap_spec(settings.keymap, id)) {
+    match conflict(settings, id, def(id).default_spec) {
         Some(other) => Err(Rejection::InUse(other)),
         None => Ok(()),
+    }
+}
+
+/// A named set of shortcut changes that can be applied in one step. Applying
+/// one just writes ordinary overrides; nothing about the preset is remembered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keymap {
+    Default,
+    Id,
+    Josm,
+}
+
+/// Shortcuts that differ from the defaults in the iD keymap. Reverse is `v`,
+/// Straighten `s` and Disconnect `d`, as in iD; the keys those displaced
+/// (Arc, Select, Scale) move to letters iD leaves free.
+const ID_KEYMAP: &[(&str, &str)] = &[
+    ("action_reverse", "v"),
+    ("action_straighten", "s"),
+    ("action_separate", "d"),
+    ("mode_arc", "h"),
+    ("mode_select", "k"),
+    ("action_scale", "n"),
+];
+
+/// Shortcuts that differ in the JOSM keymap: Extrude is `e` there, which
+/// moves Extend to the key Extrude vacates.
+const JOSM_KEYMAP: &[(&str, &str)] = &[("mode_extrude", "e"), ("action_extend", "x")];
+
+impl Keymap {
+    pub const ALL: [Keymap; 3] = [Self::Default, Self::Id, Self::Josm];
+
+    pub fn label(self) -> SharedString {
+        match self {
+            Self::Default => crate::tr!("settings.shortcuts.keymap_default"),
+            Self::Id => crate::tr!("settings.shortcuts.keymap_id"),
+            Self::Josm => crate::tr!("settings.shortcuts.keymap_josm"),
+        }
+    }
+
+    /// The overrides that turn the built-in defaults into this keymap.
+    fn changes(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Default => &[],
+            Self::Id => ID_KEYMAP,
+            Self::Josm => JOSM_KEYMAP,
+        }
+    }
+}
+
+/// Switch to `keymap`. With `keep_overrides` the user's existing overrides
+/// stay and the keymap fills in around them (skipping any shortcut they
+/// already rebound and any key they already took); otherwise every override
+/// is replaced by the keymap's own changes.
+pub fn apply_keymap(settings: &mut AppSettings, keymap: Keymap, keep_overrides: bool) {
+    if !keep_overrides {
+        settings.keybindings.clear();
+    }
+    for (id, spec) in keymap.changes() {
+        let taken = settings.keybindings.values().any(|s| s == spec);
+        if !settings.keybindings.contains_key(*id) && !taken {
+            settings
+                .keybindings
+                .insert((*id).to_string(), (*spec).to_string());
+        }
     }
 }
 
@@ -577,36 +611,37 @@ mod tests {
     #[test]
     fn every_keymap_is_collision_free_and_valid() {
         for keymap in Keymap::ALL {
-            let specs: Vec<_> = SHORTCUTS
-                .iter()
-                .map(|d| (d.id, keymap_spec(keymap, d.id)))
-                .collect();
+            let mut s = AppSettings::default();
+            apply_keymap(&mut s, keymap, false);
+            assert_eq!(s.keybindings.len(), keymap.changes().len());
+            let specs = effective_bindings(&s);
             for (i, (a, sa)) in specs.iter().enumerate() {
                 for (b, sb) in &specs[i + 1..] {
                     assert_ne!(sa, sb, "{keymap:?}: {a} and {b} share {sa}");
                 }
-            }
-            for d in SHORTCUTS {
-                let spec = keymap_spec(keymap, d.id);
-                assert!(!is_reserved(spec), "{keymap:?}: {} is reserved", d.id);
-                if d.category.is_bare_key_category() {
-                    assert!(is_bare_key(spec), "{keymap:?}: {} not bare", d.id);
+                assert!(!is_reserved(sa));
+                if def(a).category.is_bare_key_category() {
+                    assert!(is_bare_key(sa), "{keymap:?}: {a} not bare");
                 }
             }
         }
     }
 
     #[test]
-    fn keymap_changes_defaults_and_overrides_win() {
-        let mut s = AppSettings::default();
-        assert_eq!(effective_spec(&s, "action_reverse"), "r");
-        s.keymap = Keymap::Id;
-        assert_eq!(effective_spec(&s, "action_reverse"), "v");
-        assert_eq!(effective_spec(&s, "mode_arc"), "h");
-        s.keybindings.insert("action_reverse".into(), "j".into());
-        assert_eq!(effective_spec(&s, "action_reverse"), "j");
-        s.keymap = Keymap::Josm;
-        assert_eq!(effective_spec(&s, "mode_extrude"), "e");
+    fn applying_a_keymap_can_keep_or_replace_overrides() {
+        let mut keep = settings_with(&[("action_reverse", "j"), ("undo", "cmd-alt-z")]);
+        apply_keymap(&mut keep, Keymap::Id, true);
+        assert_eq!(effective_spec(&keep, "action_reverse"), "j");
+        assert_eq!(effective_spec(&keep, "undo"), "cmd-alt-z");
+        assert_eq!(effective_spec(&keep, "mode_arc"), "h");
+
+        let mut replace = settings_with(&[("action_reverse", "j"), ("undo", "cmd-alt-z")]);
+        apply_keymap(&mut replace, Keymap::Id, false);
+        assert_eq!(effective_spec(&replace, "action_reverse"), "v");
+        assert_eq!(effective_spec(&replace, "undo"), "secondary-z");
+
+        apply_keymap(&mut replace, Keymap::Default, false);
+        assert!(replace.keybindings.is_empty());
     }
 
     #[test]
