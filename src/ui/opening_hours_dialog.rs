@@ -443,7 +443,7 @@ impl Render for OpeningHoursDialog {
                     Label::new(value)
                 }
             }
-            Err(message) => Label::new(message.clone()).text_color(cx.theme().danger),
+            Err(message) => modal::error_text(message.clone(), cx),
         };
         body = body.child(
             v_flex()
@@ -471,7 +471,7 @@ impl Render for OpeningHoursDialog {
             )
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
         );
-        let frame = modal::card(cx, px(520.0), self.title.clone(), body)
+        let frame = modal::card(cx, px(modal::WIDTH_L), self.title.clone(), body)
             .footer(footer)
             .scroll_body("oh-body", px(560.0))
             .build();

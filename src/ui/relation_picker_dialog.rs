@@ -136,7 +136,7 @@ impl Render for RelationPickerDialog {
 
         let frame = modal::card(
             cx,
-            gpui::px(420.0),
+            gpui::px(modal::WIDTH_M),
             tr!("dialog.relation_picker.title"),
             body,
         )

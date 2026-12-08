@@ -5,12 +5,12 @@
 
 use gpui::{div, prelude::*, px, Context, SharedString};
 use gpui_component::{
-    button::Button, h_flex, label::Label, tooltip::Tooltip, v_flex, ActiveTheme as _, Icon,
-    IconName, Sizable as _,
+    button::Button, label::Label, tooltip::Tooltip, v_flex, ActiveTheme as _, Icon, IconName,
+    Sizable as _,
 };
 
 use crate::selection::FeatureRef;
-use crate::ui::style::{interactive_row, muted_text_size, PANEL_ROW_HEIGHT};
+use crate::ui::style::{body_text_size, interactive_row, muted_text_size, PANEL_ROW_HEIGHT};
 use crate::validator::{Entry, Report, Severity};
 use crate::{tr, tr_count};
 
@@ -72,92 +72,166 @@ pub fn rows_shown(total: usize) -> (usize, usize) {
     (shown, total - shown)
 }
 
-/// The rows of the findings in `report`, as a column. `highlighted` is the
-/// index of the row to mark as the current one. `on_select(view, index, cx)`
-/// is called when row `index` (into `report.entries`) is clicked, and
-/// `on_fix` when the Fix button of a row that has a fix is.
+/// Findings that share a rule and message, drawn under one header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    /// Identifies the group across re-runs (for its collapsed state).
+    pub key: String,
+    pub severity: Severity,
+    pub message: String,
+    /// Indices into `Report::entries`.
+    pub indices: Vec<usize>,
+}
+
+/// The findings of `report` grouped by check and message, in order of first
+/// appearance (so errors come before warnings, as in the report).
+pub fn group_findings(report: &Report) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for (index, entry) in report.entries.iter().enumerate() {
+        let key = format!("{}|{}", entry.finding.check.id(), entry.finding.message);
+        match groups.iter_mut().find(|g| g.key == key) {
+            Some(g) => g.indices.push(index),
+            None => groups.push(Group {
+                key,
+                severity: entry.finding.severity,
+                message: entry.finding.message.clone(),
+                indices: vec![index],
+            }),
+        }
+    }
+    groups
+}
+
+/// The findings in `report` grouped by rule, as a column: a collapsible header
+/// per group (message and count), then one line of objects per finding.
+/// `highlighted` is the index of the row to mark as the current one.
+/// `collapsed` holds the keys of the groups whose rows are hidden.
+/// `on_select(view, index, cx)` is called when row `index` (into
+/// `report.entries`) is clicked, `on_fix` when the Fix button of a row that
+/// has a fix is, and `on_toggle(view, key, cx)` when a header is.
+#[allow(clippy::too_many_arguments)]
 pub fn findings_rows<V: 'static>(
     report: &Report,
     id: &'static str,
     highlighted: Option<usize>,
+    collapsed: &std::collections::HashSet<String>,
     cx: &mut Context<V>,
     on_select: fn(&mut V, usize, &mut Context<V>),
     on_fix: fn(&mut V, usize, &mut Context<V>),
+    on_toggle: fn(&mut V, &str, &mut Context<V>),
 ) -> gpui::Div {
     let theme = cx.theme().clone();
-    let (shown, hidden) = rows_shown(report.entries.len());
+    let mut budget = MAX_ROWS;
+    let mut hidden = 0usize;
     let mut list = v_flex().gap_px();
-    for (index, entry) in report.entries.iter().take(shown).enumerate() {
+    for (group_index, group) in group_findings(report).into_iter().enumerate() {
         // The shape differs as well as the colour: a cross in a circle for
         // an error, a triangle for a warning.
-        let (icon, color, severity) = match entry.finding.severity {
-            Severity::Error => (
-                IconName::CircleX,
-                theme.danger,
-                tr!("validator.severity.error"),
-            ),
-            Severity::Warning => (
-                IconName::TriangleAlert,
-                theme.warning,
-                tr!("validator.severity.warning"),
-            ),
+        let (icon, color) = match group.severity {
+            Severity::Error => (IconName::CircleX, theme.danger),
+            Severity::Warning => (IconName::TriangleAlert, theme.warning),
         };
-        let full: SharedString =
-            format!("{severity}: {}\n{}", entry.finding.message, entry.label).into();
-        let fix_button = entry.finding.fix.as_ref().map(|fix| {
-            Button::new((id, index + 1_000_000))
-                .label(tr!("validator.fix.button"))
-                .outline()
-                .xsmall()
-                .tooltip(fix.label.clone())
-                .on_click(cx.listener(move |this, _, _window, cx| {
-                    cx.stop_propagation();
-                    on_fix(this, index, cx);
-                }))
-        });
-        let row = interactive_row((id, index), highlighted == Some(index), cx)
+        let is_collapsed = collapsed.contains(&group.key);
+        let key = group.key.clone();
+        let header = interactive_row((id, 2_000_000 + group_index), false, cx)
             .h_auto()
             .min_h(px(PANEL_ROW_HEIGHT))
-            .items_start()
+            .items_center()
             .py_1()
-            .gap_2()
+            .gap_1()
+            // A tinted band, so headers stand apart from the finding rows.
+            // (lighter than the section header above, so they don't clash).
+            .bg(theme.secondary.opacity(0.5))
+            .when(group_index > 0, |h| h.mt_1())
+            // Full-width bands, square-cornered.
+            .rounded_none()
+            .child(
+                Icon::new(if is_collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .xsmall()
+                .flex_shrink_0()
+                .text_color(theme.muted_foreground),
+            )
             .child(
                 div()
                     .flex_shrink_0()
-                    .pt(px(2.0))
                     .child(Icon::new(icon).xsmall().text_color(color)),
             )
             .child(
-                v_flex()
+                div()
                     .flex_1()
                     .min_w_0()
-                    // The message wraps (two lines at most); the object label
-                    // is one muted line, cut with an ellipsis. The whole text
-                    // is in the tooltip.
-                    .child(
-                        div()
-                            .line_clamp(2)
-                            .text_color(theme.foreground)
-                            .child(entry.finding.message.clone()),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(muted_text_size())
-                            .text_color(theme.muted_foreground)
-                            .child(entry.label.clone()),
-                    ),
+                    .line_clamp(2)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(group.message.clone()),
             )
-            .children(fix_button.map(|b| div().flex_shrink_0().child(b)))
-            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-            .on_click(cx.listener(move |this, _, _window, cx| on_select(this, index, cx)));
-        list = list.child(row);
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .min_w(px(24.0))
+                    .text_right()
+                    .text_size(muted_text_size())
+                    .text_color(theme.muted_foreground)
+                    .child(group.indices.len().to_string()),
+            )
+            .on_click(cx.listener(move |this, _, _window, cx| on_toggle(this, &key, cx)));
+        list = list.child(header);
+        if is_collapsed {
+            continue;
+        }
+        for &index in &group.indices {
+            if budget == 0 {
+                hidden += 1;
+                continue;
+            }
+            budget -= 1;
+            let entry = &report.entries[index];
+            let full: SharedString = format!("{}\n{}", entry.finding.message, entry.label).into();
+            let fix_button = entry.finding.fix.as_ref().map(|fix| {
+                Button::new((id, index + 1_000_000))
+                    .label(tr!("validator.fix.button"))
+                    .outline()
+                    .xsmall()
+                    .tooltip(fix.label.clone())
+                    .on_click(cx.listener(move |this, _, _window, cx| {
+                        cx.stop_propagation();
+                        on_fix(this, index, cx);
+                    }))
+            });
+            let row = interactive_row((id, index), highlighted == Some(index), cx)
+                .h_auto()
+                .min_h(px(PANEL_ROW_HEIGHT))
+                .items_center()
+                .rounded_none()
+                .py_1()
+                // Indented under the header's message, plain regular text.
+                .pl_9()
+                .pr_2()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(muted_text_size())
+                        .text_color(theme.muted_foreground)
+                        .child(entry.label.clone()),
+                )
+                .children(fix_button.map(|b| div().flex_shrink_0().child(b)))
+                .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, _window, cx| on_select(this, index, cx)));
+            list = list.child(row);
+        }
     }
     if hidden > 0 {
         list = list.child(
             div().px_2().child(
                 Label::new(tr_count!("validator.more", hidden))
-                    .text_size(muted_text_size())
+                    .text_size(body_text_size())
                     .text_color(theme.muted_foreground),
             ),
         );
@@ -167,11 +241,7 @@ pub fn findings_rows<V: 'static>(
 
 /// A one-line note in the panel's style (the "no problems" message).
 pub fn note_row<V: 'static>(text: SharedString, cx: &mut Context<V>) -> gpui::Div {
-    h_flex().px_2().py_1().child(
-        Label::new(text)
-            .text_size(muted_text_size())
-            .text_color(cx.theme().muted_foreground),
-    )
+    crate::ui::style::empty_state(text, cx)
 }
 
 #[cfg(test)]
@@ -214,6 +284,17 @@ mod tests {
         assert_eq!(summary_text(&report(0, 1)), "1 warning");
         assert_eq!(summary_text(&report(0, 4)), "4 warnings");
         assert_eq!(summary_text(&report(2, 1)), "2 errors, 1 warning");
+    }
+
+    #[test]
+    fn findings_group_by_rule_in_report_order() {
+        let groups = group_findings(&report(2, 3));
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].severity, Severity::Error);
+        assert_eq!(groups[0].indices, vec![0, 1]);
+        assert_eq!(groups[1].severity, Severity::Warning);
+        assert_eq!(groups[1].indices, vec![2, 3, 4]);
+        assert!(group_findings(&Report::default()).is_empty());
     }
 
     #[test]

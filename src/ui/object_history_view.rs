@@ -111,7 +111,6 @@ pub fn changeset_text(label: &str, changeset: i64) -> String {
 /// tooltip.
 pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let (link_color, link_hover) = (cx.theme().link, cx.theme().link_hover);
     let mut units: Vec<AnyElement> = vec![div()
         .child(tr!(
             "object_history.last_edit.version",
@@ -122,16 +121,12 @@ pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> An
         Some(user) => {
             let url = web_user_url(web_base, user);
             let full = SharedString::from(user.clone());
-            div()
-                .id("last-edit-user")
+            crate::ui::style::link("last-edit-user", full.clone(), cx)
                 .max_w(px(LAST_EDIT_USER_MAX_WIDTH))
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .cursor_pointer()
-                .text_color(link_color)
-                .hover(move |this| this.text_color(link_hover).underline())
                 .tooltip({
                     let full = full.clone();
                     move |window, cx| Tooltip::new(full.clone()).build(window, cx)
@@ -547,7 +542,7 @@ impl Render for ObjectHistoryView {
                     .ghost()
                     .xsmall()
                     .icon(Icon::new(IconName::Close))
-                    .tooltip(tr!("object_history.close"))
+                    .tooltip(tr!("dialog.close"))
                     .on_click(cx.listener(|this, _, _, cx| this.press_close(cx))),
             );
 

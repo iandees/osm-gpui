@@ -22,7 +22,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     label::Label,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, IconName, Sizable as _,
 };
 use osm_gpui::coordinates::{GeoBounds, LatLon};
 use osm_gpui::extensions::manifest::CommandDef;
@@ -34,7 +34,7 @@ use osm_gpui::layers::extension_layer::{ExtensionLayer, MarkerStore};
 use osm_gpui::layers::LayerId;
 use osm_gpui::selection::FeatureKind;
 use osm_gpui::tr;
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::{muted_text_size, section_header};
 
 use crate::MapViewer;
 
@@ -958,11 +958,10 @@ impl MapViewer {
     /// panel's middle zone.
     pub(crate) fn render_extension_panels(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme();
-        let (muted, border, foreground, hover, link) = (
+        let (muted, border, foreground, link) = (
             theme.muted_foreground,
             theme.border,
             theme.foreground,
-            theme.accent,
             theme.link,
         );
         let mut sections = Vec::new();
@@ -971,57 +970,44 @@ impl MapViewer {
             let name = self.extension_name(&open.extension);
             let expanded = open.expanded;
 
-            let header = div()
-                .id(("extension-panel-header", index))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .px_3()
-                .h(px(32.))
-                .cursor_pointer()
-                .hover(move |this| this.bg(hover))
-                .child(
-                    Icon::new(if expanded {
-                        IconName::ChevronDown
+            let header = section_header(
+                ("extension-panel-header", index),
+                open.panel.title.clone(),
+                expanded,
+                false,
+                cx,
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(muted_text_size())
+                    .text_color(muted)
+                    .child(if busy {
+                        tr!("extensions.panel.working")
                     } else {
-                        IconName::ChevronRight
-                    })
+                        SharedString::from(name)
+                    }),
+            )
+            .child(
+                Button::new(("extension-close-panel", index))
+                    .ghost()
                     .xsmall()
-                    .text_color(muted),
-                )
-                .child(Label::new(open.panel.title.clone()).font_weight(gpui::FontWeight::SEMIBOLD))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(if busy {
-                            tr!("extensions.panel.working")
-                        } else {
-                            SharedString::from(name)
-                        }),
-                )
-                .child(
-                    Button::new(("extension-close-panel", index))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Close)
-                        .tooltip(tr!("extensions.panel.close"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.close_extension_panel(index, cx);
-                            cx.notify();
-                        })),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(p) = this.extensions.panels.get_mut(index) {
-                        p.expanded = !p.expanded;
-                    }
-                    cx.notify();
-                }));
+                    .icon(IconName::Close)
+                    .tooltip(tr!("dialog.close"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.close_extension_panel(index, cx);
+                        cx.notify();
+                    })),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(p) = this.extensions.panels.get_mut(index) {
+                    p.expanded = !p.expanded;
+                }
+                cx.notify();
+            }));
 
             let mut body = v_flex()
                 .flex_shrink_0()

@@ -209,7 +209,7 @@ impl Render for RemoteConsentDialog {
 
         let frame = modal::dialog_frame(
             cx,
-            gpui::px(520.0),
+            gpui::px(modal::WIDTH_L),
             tr!("dialog.remote_consent.title"),
             body,
             footer,
