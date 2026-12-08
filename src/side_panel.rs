@@ -4,7 +4,6 @@
 use gpui::{div, prelude::*, px, Context, MouseDownEvent, SharedString};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
-    description_list::{DescriptionItem, DescriptionList},
     input::Input,
     label::Label,
     menu::ContextMenuExt,
@@ -767,8 +766,14 @@ impl MapViewer {
                         } else {
                             SharedString::from(role.clone())
                         };
-                        self.inline_input_cell(&edit.input, sizing, Self::cancel_role_edit, cx)
-                            .into_any_element()
+                        self.inline_input_cell(
+                            &edit.input,
+                            sizing,
+                            Self::cancel_role_edit,
+                            false,
+                            cx,
+                        )
+                        .into_any_element()
                     }
                     None => {
                         let text = if role.is_empty() {
@@ -1738,7 +1743,7 @@ impl MapViewer {
         // handlers they would walk the panel's tab order (landing on the
         // row's delete button) instead of moving between key and value.
         let cell = self
-            .inline_input_cell(input, sizing_text, Self::cancel_tag_inline_edit, cx)
+            .inline_input_cell(input, sizing_text, Self::cancel_tag_inline_edit, true, cx)
             .on_action(cx.listener(move |this, _: &IndentInline, window, cx| {
                 this.tag_input_tab(target, true, window, cx);
             }))
@@ -1754,14 +1759,19 @@ impl MapViewer {
         input: &gpui::Entity<gpui_component::input::InputState>,
         sizing_text: impl Into<SharedString>,
         cancel: fn(&mut Self, &mut gpui::Window, &mut Context<Self>),
+        boxed: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         use gpui_component::Size;
 
-        // `Size::Size(s)` renders input text at `s * 0.875` with 8px of
-        // horizontal padding; pick `s` so the text matches the body size.
+        // Inside an `editor_box` the input fills the box, up to its border.
+        let box_inner = px(crate::fields_section::FIELD_CONTROL_HEIGHT - 2.0);
+
+        // `Size::Size(s)` renders input text at `s * 0.875`; pick `s` so the
+        // text matches the body size. The padding is the editor's own inset,
+        // so the text does not move when a cell becomes an input.
         let body = osm_gpui::ui::style::current_text_scale().body;
-        let input_padding = px(8.0);
+        let input_padding = px(crate::fields_section::EDITOR_GAP);
         let ring = gpui::BoxShadow {
             color: cx.theme().ring,
             offset: gpui::point(px(0.), px(0.)),
@@ -1775,6 +1785,9 @@ impl MapViewer {
             .relative()
             .flex_1()
             .min_w(px(0.))
+            .when(boxed, |this| {
+                this.h(box_inner).flex().flex_row().items_center()
+            })
             .on_key_down(
                 cx.listener(move |this, ev: &gpui::KeyDownEvent, window, cx| {
                     if ev.keystroke.key == "escape" {
@@ -1790,7 +1803,7 @@ impl MapViewer {
                     .top_0()
                     .bottom_0()
                     .left(-input_padding)
-                    .right_0()
+                    .right(if boxed { -input_padding } else { px(0.) })
                     .rounded_sm()
                     .bg(cx.theme().background)
                     .shadow(vec![ring])
@@ -1798,7 +1811,8 @@ impl MapViewer {
                         Input::new(input)
                             .with_size(Size::Size(body / 0.875))
                             .appearance(false)
-                            .h_full(),
+                            .h_full()
+                            .px(input_padding),
                     ),
             )
     }
@@ -1860,12 +1874,18 @@ impl MapViewer {
             .as_ref()
             .filter(|edit| edit.ctx.is_add);
 
-        // Keys get about a third of the panel, within sensible bounds.
-        let key_width = px((self.side_panel_width * 0.34).clamp(90.0, 190.0));
+        // The same grid as the Fields section: rows one control tall, the
+        // key in the label column, one spacing unit everywhere.
+        use crate::fields_section::{editor_box, EDITOR_GAP, FIELD_LABEL_SHARE};
+        let gap = px(EDITOR_GAP);
+        let tooltip_of = |text: &str| {
+            let full = SharedString::from(text.to_string());
+            move |window: &mut gpui::Window, cx: &mut gpui::App| {
+                gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+            }
+        };
 
-        use gpui_component::Size;
-
-        let mut list = div().flex().flex_col().gap_2();
+        let mut list = div().flex().flex_col().gap(gap);
 
         if aggregated.is_empty() && adding.is_none() {
             list = list.child(
@@ -1876,13 +1896,7 @@ impl MapViewer {
                     .child(tr!("panel.tags.empty")),
             );
         } else {
-            let mut description_list = DescriptionList::new()
-                .columns(1)
-                .label_width(key_width)
-                .bordered(true)
-                // Small cells keep the rows about as tall as the Fields
-                // controls.
-                .with_size(Size::Small);
+            let mut rows = div().flex().flex_col().gap(gap);
 
             for (k, v) in aggregated.into_iter() {
                 // `None` when the selection disagrees on the value.
@@ -1924,23 +1938,16 @@ impl MapViewer {
                         .into_any_element(),
                     _ => div()
                         .id(SharedString::from(format!("tag-key-{k}")))
+                        .flex_1()
+                        .min_w(px(0.))
                         .cursor_text()
-                        // The key is what the eye looks for: full contrast,
-                        // one line. The smaller size fits most keys; a longer
-                        // one is cut with an ellipsis (not wrapped mid-word)
-                        // and shown whole in the tooltip.
-                        .text_color(cx.theme().foreground)
-                        .text_size(osm_gpui::ui::style::muted_text_size())
+                        // One line: a key too long for its box is cut with an
+                        // ellipsis (not wrapped mid-word) and shown whole in
+                        // the tooltip.
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .tooltip({
-                            let full = SharedString::from(k.clone());
-                            move |window, cx| {
-                                gpui_component::tooltip::Tooltip::new(full.clone())
-                                    .build(window, cx)
-                            }
-                        })
+                        .tooltip(tooltip_of(&k))
                         .child(k.clone())
                         .on_mouse_down(
                             gpui::MouseButton::Left,
@@ -1960,11 +1967,14 @@ impl MapViewer {
                     _ => div()
                         .id(SharedString::from(format!("tag-value-{k}")))
                         .flex_1()
-                        // Flex items default to min-width = content width,
-                        // which makes long unbroken values overflow instead
-                        // of wrapping.
                         .min_w(px(0.))
                         .cursor_text()
+                        // One line, like the key; the whole value is in the
+                        // tooltip and in the input the cell turns into.
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .tooltip(tooltip_of(&value_text))
                         .child(value_text.clone())
                         .on_mouse_down(
                             gpui::MouseButton::Left,
@@ -1978,14 +1988,21 @@ impl MapViewer {
                 };
 
                 let key_for_delete = k.clone();
-                let value_element = div()
+                let row = div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
-                    .gap_1()
-                    .w_full()
-                    .child(value_cell)
+                    .gap(gap)
+                    .child(
+                        // The key's box is tinted, so the two columns read
+                        // apart at a glance.
+                        editor_box(cx)
+                            .w(gpui::relative(FIELD_LABEL_SHARE))
+                            .flex_shrink_0()
+                            .bg(cx.theme().muted)
+                            .child(key_element),
+                    )
+                    .child(editor_box(cx).flex_1().min_w(px(0.)).child(value_cell))
                     .child(
                         // No danger hover colour: `ButtonVariant::Custom`
                         // ignores its hover background, and a second
@@ -1998,48 +2015,48 @@ impl MapViewer {
                             .on_click(cx.listener(move |this, _ev, _window, cx| {
                                 this.delete_tag(&key_for_delete, cx);
                             })),
-                    )
-                    .into_any_element();
+                    );
 
-                description_list = description_list.child(
-                    DescriptionItem::new(key_element)
-                        .value(value_element)
-                        .span(1),
-                );
+                rows = rows.child(row);
             }
 
             if let Some(edit) = adding {
-                // The add row is a real table row whose two cells are
-                // inputs, so it has exactly the size and position the new
-                // tag's row will have once committed.
-                description_list = description_list.child(
-                    DescriptionItem::new(
-                        self.tag_input_cell(
-                            &edit.key,
-                            tr!("panel.tags.key_placeholder"),
-                            TagEditField::Key,
-                            cx,
-                        )
-                        .into_any_element(),
-                    )
-                    .value(
+                // The add row is a real row whose two boxes hold inputs, so
+                // it has exactly the size and position the new tag's row
+                // will have once committed. The spacer stands in for the
+                // remove button (an `xsmall` button is 20px).
+                rows =
+                    rows.child(
                         div()
                             .flex()
                             .flex_row()
-                            .w_full()
-                            .child(self.tag_input_cell(
-                                &edit.value,
-                                tr!("panel.tags.value_placeholder"),
-                                TagEditField::Value,
-                                cx,
+                            .items_center()
+                            .gap(gap)
+                            .child(
+                                editor_box(cx)
+                                    .w(gpui::relative(FIELD_LABEL_SHARE))
+                                    .flex_shrink_0()
+                                    .bg(cx.theme().muted)
+                                    .child(self.tag_input_cell(
+                                        &edit.key,
+                                        tr!("panel.tags.key_placeholder"),
+                                        TagEditField::Key,
+                                        cx,
+                                    )),
+                            )
+                            .child(editor_box(cx).flex_1().min_w(px(0.)).child(
+                                self.tag_input_cell(
+                                    &edit.value,
+                                    tr!("panel.tags.value_placeholder"),
+                                    TagEditField::Value,
+                                    cx,
+                                ),
                             ))
-                            .into_any_element(),
-                    )
-                    .span(1),
-                );
+                            .child(div().w(px(20.)).flex_shrink_0()),
+                    );
             }
 
-            list = list.child(description_list);
+            list = list.child(rows);
         }
 
         if adding.is_some() {
