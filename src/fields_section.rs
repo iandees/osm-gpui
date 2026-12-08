@@ -126,18 +126,82 @@ fn field_row(
         .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(control))
 }
 
-/// A text input with a small icon button to its right.
-fn field_with_trailing(
-    input: impl gpui::IntoElement,
-    trailing: impl gpui::IntoElement,
+/// A text field's control: the shared `editor_box` frame around a borderless
+/// input, with an optional icon button inside it at the right edge, so the
+/// frame spans the whole control column. The frame shows a focus ring while
+/// the input is focused. The placeholder is drawn here, lighter than the
+/// theme's label grey (the input would use that grey, which reads as data).
+/// While the input is not focused, hovering it shows its whole value.
+fn text_control(
+    id: &str,
+    input: &gpui::Entity<InputState>,
+    placeholder: &str,
+    trailing: Option<gpui::AnyElement>,
+    window: &gpui::Window,
+    cx: &gpui::App,
 ) -> gpui::AnyElement {
-    gpui::div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(gpui::px(EDITOR_GAP))
-        .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(input))
-        .child(trailing)
+    use gpui::Focusable as _;
+    let body = osm_gpui::ui::style::current_text_scale().body;
+    let state = input.read(cx);
+    let value = state.value().to_string();
+    let focused = state.focus_handle(cx).is_focused(window);
+    let ring = gpui::BoxShadow {
+        color: cx.theme().ring,
+        offset: gpui::point(gpui::px(0.), gpui::px(0.)),
+        blur_radius: gpui::px(0.),
+        spread_radius: gpui::px(1.5),
+        inset: true,
+    };
+    let has_trailing = trailing.is_some();
+    let tooltip_text: gpui::SharedString = value.clone().into();
+    let show_tooltip = !value.is_empty() && !focused;
+    editor_box(cx)
+        .px(gpui::px(0.))
+        // The button is 20px in a 22px-high interior, so 1px keeps it the
+        // same distance from every edge (as in a Tags row).
+        .when(has_trailing, |this| this.pr(gpui::px(1.)).gap(gpui::px(2.)))
+        .when(focused, |this| this.shadow(vec![ring]))
+        .child(
+            gpui::div()
+                .id(gpui::SharedString::from(format!("field-text-{id}")))
+                .relative()
+                .flex_1()
+                .min_w(gpui::px(0.))
+                .h_full()
+                .when(show_tooltip, |this| {
+                    this.tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tooltip_text.clone())
+                            .build(window, cx)
+                    })
+                })
+                .child(
+                    Input::new(input)
+                        .with_size(gpui_component::Size::Size(body / 0.875))
+                        .appearance(false)
+                        .h_full()
+                        .px(gpui::px(EDITOR_GAP)),
+                )
+                .when(value.is_empty() && !placeholder.is_empty(), |this| {
+                    this.child(
+                        gpui::div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(gpui::px(EDITOR_GAP))
+                            .right(gpui::px(EDITOR_GAP))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(body)
+                            .text_color(cx.theme().muted_foreground.opacity(0.6))
+                            .child(placeholder.to_string()),
+                    )
+                }),
+        )
+        .children(trailing)
         .into_any_element()
 }
 
@@ -424,7 +488,7 @@ impl MapViewer {
             )))
             .icon(IconName::Calendar)
             .ghost()
-            .small()
+            .xsmall()
             .tooltip(tr!("dialog.field.pick_date")),
         )
         .content(move |_, _, _| {
@@ -509,7 +573,7 @@ impl MapViewer {
             }
         }
         ColorPicker::new(&picker)
-            .small()
+            .xsmall()
             .anchor(gpui::Anchor::TopRight)
             .into_any_element()
     }
@@ -533,6 +597,7 @@ impl MapViewer {
             return existing.clone();
         }
         let placeholder = placeholder.unwrap_or("").to_string();
+        let current_value_is_empty = current_value.is_empty();
         let current_value = current_value.to_string();
         let entity = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder(placeholder);
@@ -545,9 +610,17 @@ impl MapViewer {
         self.fields_panel
             .fields_text_subscribed
             .insert(field_id.to_string());
+        // The placeholder shows only while empty; redraw when that flips.
+        let was_empty = std::cell::Cell::new(current_value_is_empty);
         cx.subscribe(
             &entity,
             move |this: &mut Self, entity, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let empty = entity.read(cx).value().is_empty();
+                    if was_empty.replace(empty) != empty {
+                        cx.notify();
+                    }
+                }
                 let should_commit = matches!(event, InputEvent::Blur)
                     || matches!(event, InputEvent::PressEnter { .. });
                 if !should_commit {
@@ -588,7 +661,8 @@ impl MapViewer {
                 let input = self.text_field_input(
                     &field.id,
                     &current,
-                    cat.field_placeholder(field),
+                    // Drawn by `text_control`, in a lighter colour.
+                    None,
                     feature,
                     field.key.clone(),
                     window,
@@ -676,43 +750,32 @@ impl MapViewer {
                         }))
                 });
                 let label = cat.field_label(field).to_string();
-                let text_input = Input::new(&input)
-                    .with_size(gpui_component::Size::Size(body / 0.875))
-                    .h(gpui::px(FIELD_CONTROL_HEIGHT))
-                    .px(gpui::px(EDITOR_GAP));
-                // Hours fields get a button that opens the hours editor.
-                let control = if is_opening_hours_key(&field.key) {
+                // The buttons sit inside the control's frame, at its right.
+                let trailing: Option<gpui::AnyElement> = if is_opening_hours_key(&field.key) {
+                    // Hours fields get a button that opens the hours editor.
                     let (input, field_key, title) =
                         (input.clone(), field.key.clone(), label.clone());
-                    gpui::div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(gpui::px(EDITOR_GAP))
-                        .child(gpui::div().flex_1().min_w(gpui::px(0.)).child(text_input))
-                        .child(
-                            Button::new(gpui::SharedString::from(format!(
-                                "field-hours-edit-{}",
-                                field.id
-                            )))
-                            .icon(IconName::Calendar)
-                            .ghost()
-                            .small()
-                            .tooltip(tr!("dialog.opening_hours.open"))
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.open_opening_hours_dialog(
-                                        feature,
-                                        field_key.clone(),
-                                        title.clone(),
-                                        input.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                },
-                            )),
-                        )
-                        .into_any_element()
+                    Some(
+                        Button::new(gpui::SharedString::from(format!(
+                            "field-hours-edit-{}",
+                            field.id
+                        )))
+                        .icon(IconName::Calendar)
+                        .ghost()
+                        .xsmall()
+                        .tooltip(tr!("dialog.opening_hours.open"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_opening_hours_dialog(
+                                feature,
+                                field_key.clone(),
+                                title.clone(),
+                                input.clone(),
+                                window,
+                                cx,
+                            );
+                        }))
+                        .into_any_element(),
+                    )
                 } else if field.field_type == osm_gpui::fields::FieldType::Url {
                     // URL fields get a button that opens the value in the
                     // default browser.
@@ -723,25 +786,31 @@ impl MapViewer {
                     )))
                     .icon(IconName::ExternalLink)
                     .ghost()
-                    .small()
+                    .xsmall()
                     .tooltip(tr!("dialog.field.open_url"))
                     .on_click(move |_, _, cx| {
                         if let Some(url) = web_url(input.read(cx).value().as_ref()) {
                             let _ = open::that(url);
                         }
                     });
-                    field_with_trailing(text_input, trailing)
+                    Some(trailing.into_any_element())
                 } else if field.field_type == osm_gpui::fields::FieldType::Colour
                     || osm_gpui::colour::is_colour_key(&field.key)
                 {
-                    let trailing = self.colour_picker_button(field, &current, feature, window, cx);
-                    field_with_trailing(text_input, trailing)
+                    Some(self.colour_picker_button(field, &current, feature, window, cx))
                 } else if field.field_type == osm_gpui::fields::FieldType::Date {
-                    let trailing = self.date_picker_button(field, &current, feature, window, cx);
-                    field_with_trailing(text_input, trailing)
+                    Some(self.date_picker_button(field, &current, feature, window, cx))
                 } else {
-                    text_input.into_any_element()
+                    None
                 };
+                let control = text_control(
+                    &field.id,
+                    &input,
+                    cat.field_placeholder(field).unwrap_or(""),
+                    trailing,
+                    window,
+                    cx,
+                );
                 // The suggestions go under the whole row, where two fit side
                 // by side, not in the narrower control column.
                 gpui::div()
