@@ -19,7 +19,9 @@ use gpui_component::{
 use crate::auth::{self, StoredToken};
 use crate::custom_imagery_store::{self, CustomImageryEntry};
 use crate::keybindings::{self, ShortcutCategory, SHORTCUTS};
-use crate::settings_store::{self, ApiServerChoice, AppSettings, TextSizePreset, ThemePreference};
+use crate::settings_store::{
+    self, ApiServerChoice, AppSettings, Keymap, TextSizePreset, ThemePreference,
+};
 use crate::ui::custom_imagery_dialog::{CustomImageryDialog, DialogEvent};
 use crate::ui::modal::field_row;
 use crate::{tr, tr_count};
@@ -763,6 +765,12 @@ impl SettingsWindow {
         self.commit(|s| {
             s.keybindings.remove(id);
         });
+        cx.emit(SettingsEvent::KeybindingsChanged);
+        cx.notify();
+    }
+
+    fn set_keymap(&mut self, keymap: Keymap, cx: &mut Context<Self>) {
+        self.commit(|s| s.keymap = keymap);
         cx.emit(SettingsEvent::KeybindingsChanged);
         cx.notify();
     }
@@ -1604,6 +1612,33 @@ impl SettingsWindow {
 
     fn shortcuts_page(&self, view: Entity<Self>, cx: &App) -> SettingPage {
         let mut groups = Vec::new();
+        let keymap_get_view = view.clone();
+        let keymap_set_view = view.clone();
+        groups.push(
+            SettingGroup::new().item(
+                SettingItem::new(
+                    tr!("settings.shortcuts.keymap"),
+                    SettingField::dropdown(
+                        Keymap::ALL
+                            .into_iter()
+                            .map(|k| (k.as_key().into(), k.label()))
+                            .collect(),
+                        move |cx: &App| {
+                            SharedString::from(
+                                keymap_get_view.read(cx).app_settings.keymap.as_key(),
+                            )
+                        },
+                        move |val: SharedString, cx: &mut App| {
+                            let Some(keymap) = Keymap::from_key(&val) else {
+                                return;
+                            };
+                            keymap_set_view.update(cx, |this, cx| this.set_keymap(keymap, cx));
+                        },
+                    ),
+                )
+                .description(tr!("settings.shortcuts.keymap_description")),
+            ),
+        );
         let filter_input = self.shortcut_filter_input.clone();
         let query = filter_input.read(cx).value().trim().to_lowercase();
         groups.push(SettingGroup::new().item(SettingItem::render(

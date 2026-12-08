@@ -65,6 +65,42 @@ impl TextSizePreset {
     }
 }
 
+/// Which set of default keyboard shortcuts is in effect. Per-shortcut
+/// overrides in `AppSettings.keybindings` apply on top of the chosen keymap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Keymap {
+    #[default]
+    Default,
+    /// Bare-key shortcuts that match iD's where iD has an equivalent.
+    Id,
+    /// Bare-key shortcuts that match JOSM's where JOSM has an equivalent.
+    Josm,
+}
+
+impl Keymap {
+    pub const ALL: [Keymap; 3] = [Self::Default, Self::Id, Self::Josm];
+
+    pub fn label(self) -> gpui::SharedString {
+        match self {
+            Self::Default => crate::tr!("settings.shortcuts.keymap_default"),
+            Self::Id => crate::tr!("settings.shortcuts.keymap_id"),
+            Self::Josm => crate::tr!("settings.shortcuts.keymap_josm"),
+        }
+    }
+
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Id => "id",
+            Self::Josm => "josm",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.as_key() == key)
+    }
+}
+
 /// Colour appearance preference: follow the OS, or force light or dark.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
@@ -123,6 +159,9 @@ pub struct AppSettings {
     /// keystroke spec (e.g. `"cmd-o"`). Sparse, so later default changes still
     /// reach users who never overrode a shortcut.
     pub keybindings: HashMap<String, String>,
+    /// Which keymap supplies the defaults that `keybindings` overrides sit on.
+    #[serde(deserialize_with = "persist::lenient")]
+    pub keymap: Keymap,
     /// Width of the main window's side panel in pixels, if the user has
     /// resized it; `None` means the default width.
     pub side_panel_width: Option<f32>,
@@ -311,6 +350,7 @@ impl Default for AppSettings {
             text_size_preset: TextSizePreset::default(),
             cache_budget_mb: default_cache_budget_mb(),
             keybindings: HashMap::new(),
+            keymap: Keymap::default(),
             side_panel_width: None,
             language: None,
             recent_presets: Vec::new(),
@@ -849,6 +889,7 @@ mod tests {
             text_size_preset: TextSizePreset::Large,
             cache_budget_mb: 500,
             keybindings: HashMap::new(),
+            keymap: Keymap::Id,
             side_panel_width: Some(340.0),
             language: Some("en".into()),
             recent_presets: vec!["building".into(), "natural/tree".into()],
@@ -1151,6 +1192,7 @@ mod tests {
             text_size_preset: TextSizePreset::default(),
             cache_budget_mb: default_cache_budget_mb(),
             keybindings,
+            keymap: Keymap::default(),
             side_panel_width: None,
             language: None,
             recent_presets: Vec::new(),
