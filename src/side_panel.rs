@@ -615,7 +615,6 @@ impl MapViewer {
         let editable = self.layer_manager.find_layer(layer_id)?.as_editable()?;
         let relation = editable.relation(osm_gpui::ids::RelationId(feature.id))?;
         let total = relation.members.len();
-        let muted = cx.theme().muted_foreground;
         // How members get in: from the feature's side, not from here.
         if total == 0 {
             return Some((
