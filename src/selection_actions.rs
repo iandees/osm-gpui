@@ -272,8 +272,7 @@ pub(crate) enum ContextGroup {
     Clipboard,
     Relations,
     Todo,
-    /// Rarely used; lives in a "More" submenu.
-    More,
+    /// Purge and Delete, set apart at the end.
     Delete,
 }
 
@@ -295,7 +294,7 @@ impl SelectionAction {
             | "paste_tags" => ContextGroup::Clipboard,
             "add_to_relation" | "new_relation" | "create_multipolygon" => ContextGroup::Relations,
             "todo_add" | "todo_done" => ContextGroup::Todo,
-            "purge" | "extract" => ContextGroup::More,
+            "purge" => ContextGroup::Delete,
             _ => ContextGroup::Structure,
         }
     }

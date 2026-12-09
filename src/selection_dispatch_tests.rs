@@ -91,8 +91,8 @@ fn the_context_menu_groups_actions_into_blocks() {
     assert_eq!(group("paste_tags"), Clipboard);
     assert_eq!(group("add_to_relation"), Relations);
     assert_eq!(group("todo_add"), Todo);
-    assert_eq!(group("purge"), More);
-    assert_eq!(group("extract"), More);
+    assert_eq!(group("extract"), Structure);
+    assert_eq!(group("purge"), Delete);
     assert_eq!(group("delete"), Delete);
 }
 

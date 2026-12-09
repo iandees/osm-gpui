@@ -1023,8 +1023,6 @@ action:
       other: "%{count} Wege geteilt"
     error:
       restriction_via: "Teilen nicht möglich: Es lässt sich nicht bestimmen, welcher Teil von Weg %{way} zur Abbiegebeschränkung %{relation} gehört"
-  more:
-    label: "Mehr"
   split_here:
     label: "Weg hier teilen"
     hint: "Einen offenen Weg mit der rechten Maustaste anklicken, um ihn dort zu teilen"

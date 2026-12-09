@@ -1056,8 +1056,6 @@ action:
       other: "Split %{count} ways"
     error:
       restriction_via: "Can't split: can't tell which part of way %{way} belongs in turn restriction %{relation}"
-  more:
-    label: "More"
   split_here:
     label: "Split Way Here"
     hint: "Right-click an open way to split it there"
