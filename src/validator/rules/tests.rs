@@ -541,6 +541,55 @@ fn self_tests_run_and_report_failures() {
     assert!(!failed[0].expect_match);
 }
 
+/// Differences from JOSM found by running its own rule files' self-tests
+/// (issue #471).
+#[test]
+fn josm_semantics_area_matches_open_ways_too() {
+    let set = parse(
+        "t",
+        r#"area[landuse] { throwWarning: "a"; assertMatch: "way landuse=x"; }"#,
+    );
+    assert!(set.self_test().iter().all(|r| r.passed));
+}
+
+#[test]
+fn josm_semantics_regex_key_with_negated_value_regex() {
+    // True when no tag has a matching key and a matching value.
+    let set = parse(
+        "t",
+        r#"
+        way[/^oneway:(bicycle|bus)$/!~/^no$/] {
+            throwWarning: "x";
+            assertMatch: "way highway=primary";
+            assertMatch: "way oneway:bus=yes";
+            assertNoMatch: "way oneway:bus=no";
+            assertNoMatch: "way oneway:bus=no oneway:bicycle=yes";
+        }
+        "#,
+    );
+    assert!(set.skipped.is_empty(), "{:?}", set.skipped);
+    let results = set.self_test();
+    assert_eq!(results.len(), 4);
+    assert!(results.iter().all(|r| r.passed));
+}
+
+#[test]
+fn josm_semantics_tag_regex_uniq_list_join_list() {
+    let set = parse(
+        "t",
+        r#"
+        way[join_list("", uniq_list(tag_regex("^placement:.*$")))==transition] {
+            throwWarning: "x";
+            assertMatch: "way placement:forward=transition placement:both_ways=transition";
+            assertNoMatch: "way placement:forward=transition placement:backward=left";
+            assertNoMatch: "way highway=primary";
+        }
+        "#,
+    );
+    assert!(set.skipped.is_empty(), "{:?}", set.skipped);
+    assert!(set.self_test().iter().all(|r| r.passed));
+}
+
 #[test]
 fn builtin_findings_and_imported_ones_share_one_report_order() {
     let src = r#"node[amenity] { throwError: "imported error"; }"#;
