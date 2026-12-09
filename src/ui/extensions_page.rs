@@ -344,12 +344,8 @@ impl ExtensionsPage {
                 }
                 Element::Link((label, url)) => {
                     let url = url.clone();
-                    div()
-                        .id(("ext-settings-link", key))
-                        .text_color(theme.link)
+                    style::link(("ext-settings-link", key), label.clone(), cx)
                         .underline()
-                        .cursor_pointer()
-                        .child(SharedString::from(label.clone()))
                         .on_click(move |_, _, _| {
                             if url.starts_with("https://") || url.starts_with("http://") {
                                 let _ = open::that(&url);

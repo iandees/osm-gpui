@@ -667,11 +667,10 @@ impl MapViewer {
                 .child(div().text_color(warn).flex_shrink_0().child("⚠"))
                 .child(div().flex_1().min_w(px(0.)).child(issue.message.clone()))
         });
-        let listed = j.listed.iter().map(|r| {
-            div()
-                .text_size(muted_text_size())
-                .child(format!("r{} {} ({})", r.relation.0, r.value, r.note))
-        });
+        let listed = j
+            .listed
+            .iter()
+            .map(|r| hint(format!("r{} {} ({})", r.relation.0, r.value, r.note), cx));
 
         Some(
             div()
