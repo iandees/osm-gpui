@@ -5047,30 +5047,39 @@ impl MapViewer {
         // One existing object: its server history can be shown.
         let history_item = self.object_history_unavailable().is_none();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            use selection_actions::ContextGroup;
             menu = menu.action_context(focus).min_w(px(190.0));
-            for (i, action) in actions.iter().enumerate() {
-                // Keep the destructive action apart from the edits.
-                if i > 0 && action.destructive {
-                    menu = menu.separator();
-                }
+            // One block per group, in group order; the table order holds
+            // within a block.
+            let mut sorted = actions.clone();
+            sorted.sort_by_key(|a| a.context_group());
+            let mut previous: Option<ContextGroup> = None;
+            let item = |action: &'static selection_actions::SelectionAction| {
                 let label = action.label();
                 let shortcut = action.shortcut_label(&settings);
-                menu =
-                    menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            gpui_component::h_flex()
-                                .w_full()
-                                .gap_6()
-                                .justify_between()
-                                .child(label.clone())
-                                .children(shortcut.clone().map(|s| {
-                                    div().text_color(cx.theme().muted_foreground).child(s)
-                                }))
-                        })
-                        .action(Box::new(RunSelectionAction {
-                            id: action.id.into(),
-                        })),
-                    );
+                PopupMenuItem::element(move |_, cx| {
+                    gpui_component::h_flex()
+                        .w_full()
+                        .gap_6()
+                        .justify_between()
+                        .child(label.clone())
+                        .children(
+                            shortcut
+                                .clone()
+                                .map(|s| div().text_color(cx.theme().muted_foreground).child(s)),
+                        )
+                })
+                .action(Box::new(RunSelectionAction {
+                    id: action.id.into(),
+                }))
+            };
+            for action in sorted {
+                let group = action.context_group();
+                if previous.is_some_and(|p| p != group) {
+                    menu = menu.separator();
+                }
+                previous = Some(group);
+                menu = menu.item(item(action));
             }
             if split_here {
                 let label = tr!("action.split_here.label");
