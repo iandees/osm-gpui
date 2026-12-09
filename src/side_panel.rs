@@ -1978,11 +1978,32 @@ impl MapViewer {
                 // `None` when the selection disagrees on the value.
                 let single_value = match &v {
                     osm_gpui::selection::TagValue::Single(s) => Some(s.clone()),
-                    osm_gpui::selection::TagValue::Multiple(_) => None,
+                    osm_gpui::selection::TagValue::Multiple { .. } => None,
                 };
+                // Hover text for a mixed row: the distinct values present.
+                let mut value_tooltip = None;
                 let value_text = match v {
                     osm_gpui::selection::TagValue::Single(s) => s,
-                    osm_gpui::selection::TagValue::Multiple(n) => format!("<{} values>", n),
+                    ref multiple @ osm_gpui::selection::TagValue::Multiple {
+                        ref values,
+                        missing,
+                        total,
+                    } => {
+                        value_tooltip = Some(values.join(", "));
+                        if values.len() == 1 && missing > 0 {
+                            // One shared value, but not every feature has it.
+                            tr_count!(
+                                "panel.tags.set_on_some",
+                                total,
+                                set = total - missing,
+                                total = total
+                            )
+                            .to_string()
+                        } else {
+                            tr_count!("panel.tags.multiple_values", multiple.distinct_states())
+                                .to_string()
+                        }
+                    }
                 };
                 let editing_field = editing
                     .filter(|edit| edit.ctx.original_key == k)
@@ -2050,7 +2071,7 @@ impl MapViewer {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .tooltip(tooltip_of(&value_text))
+                        .tooltip(tooltip_of(value_tooltip.as_deref().unwrap_or(&value_text)))
                         .child(value_text.clone())
                         .on_mouse_down(
                             gpui::MouseButton::Left,

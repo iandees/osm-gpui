@@ -464,6 +464,12 @@ panel:
     title: "Tags"
     add: "Tag hinzufügen"
     empty: "Keine Tags"
+    multiple_values:
+      one: "<%{count} Wert>"
+      other: "<%{count} Werte>"
+    set_on_some:
+      one: "<bei %{set} von %{total} gesetzt>"
+      other: "<bei %{set} von %{total} gesetzt>"
     # Mehr als `%{limit}` Objekte ausgewählt: ihre Tags werden nicht zusammengeführt.
     too_many:
       one: "%{count} Objekt ausgewählt: zu viele, um gemeinsame Tags anzuzeigen (Grenze %{limit})"

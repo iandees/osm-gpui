@@ -270,13 +270,32 @@ pub fn apply_click_selection(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TagValue {
     Single(String),
-    Multiple(usize),
+    Multiple {
+        /// The distinct values present, sorted.
+        values: Vec<String>,
+        /// How many of the features lack the key.
+        missing: usize,
+        /// How many features were aggregated.
+        total: usize,
+    },
+}
+
+impl TagValue {
+    /// The number of distinct states, counting "key absent" as one.
+    pub fn distinct_states(&self) -> usize {
+        match self {
+            TagValue::Single(_) => 1,
+            TagValue::Multiple {
+                values, missing, ..
+            } => values.len() + usize::from(*missing > 0),
+        }
+    }
 }
 
 /// Aggregate tags across features, sorted by key over the union of keys. A
 /// key is `Single(value)` only if every feature has it with that value;
-/// otherwise `Multiple(n)`, where a feature lacking the key counts as one of
-/// the `n` distinct states.
+/// otherwise `Multiple`, listing the distinct values and how many features
+/// lack the key (so "set on 1 of 2" is distinguishable from "2 values").
 pub fn aggregate_tags(per_feature: &[Tags]) -> Vec<(String, TagValue)> {
     use std::collections::BTreeSet;
 
@@ -300,7 +319,12 @@ pub fn aggregate_tags(per_feature: &[Tags]) -> Vec<(String, TagValue)> {
                     None => unreachable!("key came from the union of features' present tags"),
                 }
             } else {
-                TagValue::Multiple(states.len())
+                let missing = per_feature.iter().filter(|t| t.get(&k).is_none()).count();
+                TagValue::Multiple {
+                    values: states.into_iter().flatten().collect(),
+                    missing,
+                    total: per_feature.len(),
+                }
             };
             (k, value)
         })
@@ -577,7 +601,17 @@ mod tests {
             Tags::from([("name", "Main St")]), // duplicate value
         ];
         let result = aggregate_tags(&per_feature);
-        assert_eq!(result, vec![("name".to_string(), TagValue::Multiple(2))]);
+        assert_eq!(
+            result,
+            vec![(
+                "name".to_string(),
+                TagValue::Multiple {
+                    values: vec!["Elm St".into(), "Main St".into()],
+                    missing: 0,
+                    total: 3
+                }
+            )]
+        );
     }
 
     #[test]
@@ -587,7 +621,17 @@ mod tests {
             Tags::new(), // no tags at all on this feature
         ];
         let result = aggregate_tags(&per_feature);
-        assert_eq!(result, vec![("name".to_string(), TagValue::Multiple(2))]);
+        assert_eq!(
+            result,
+            vec![(
+                "name".to_string(),
+                TagValue::Multiple {
+                    values: vec!["Main St".into()],
+                    missing: 1,
+                    total: 2
+                }
+            )]
+        );
     }
 
     #[test]
@@ -602,7 +646,14 @@ mod tests {
         let result = aggregate_tags(&per_feature);
         assert_eq!(
             result,
-            vec![("building".to_string(), TagValue::Multiple(2))]
+            vec![(
+                "building".to_string(),
+                TagValue::Multiple {
+                    values: vec!["yes".into()],
+                    missing: 1,
+                    total: 2
+                }
+            )]
         );
     }
 
@@ -621,7 +672,14 @@ mod tests {
                     TagValue::Single("residential".to_string())
                 ),
                 // Present on the first feature but absent on the second.
-                ("surface".to_string(), TagValue::Multiple(2)),
+                (
+                    "surface".to_string(),
+                    TagValue::Multiple {
+                        values: vec!["paved".into()],
+                        missing: 1,
+                        total: 2
+                    }
+                ),
             ]
         );
     }

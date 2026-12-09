@@ -488,6 +488,13 @@ panel:
     title: "Tags"
     add: "Add tag"
     empty: "No tags"
+    # Placeholder in a tag's value box when the selected features disagree.
+    multiple_values:
+      one: "<%{count} value>"
+      other: "<%{count} values>"
+    set_on_some:
+      one: "<set on %{set} of %{total}>"
+      other: "<set on %{set} of %{total}>"
     # More than `%{limit}` features selected: their tags are not combined.
     too_many:
       one: "%{count} feature selected: too many to show combined tags (limit %{limit})"
