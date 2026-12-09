@@ -3,8 +3,8 @@
 //! `remote_control::consent`). Shows the request exactly: the command, the
 //! web page it came from, and the file, address, data or tags it names.
 //!
-//! Escape denies. Enter does nothing: an approval is always a deliberate
-//! click, never a stray key.
+//! Escape and Enter both deny: an approval is always a deliberate click,
+//! never a stray key.
 
 use gpui::{
     div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Window,
@@ -107,7 +107,7 @@ impl RemoteConsentDialog {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if modal::classify_key(ev) == modal::ModalKey::Escape {
+        if modal::is_dismiss_key(modal::classify_key(ev)) {
             self.answer(Answer::Deny, cx);
         }
     }
@@ -165,27 +165,19 @@ impl Render for RemoteConsentDialog {
                 cx,
             ));
 
-        let footer = div()
-            .flex()
-            .flex_row()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("remote-consent-always")
-                    .label(tr!("dialog.remote_consent.allow_always"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.answer(Answer::AllowAlways, cx))),
-            )
-            .child(
-                Button::new("remote-consent-once")
-                    .label(tr!("dialog.remote_consent.allow_once"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.answer(Answer::AllowOnce, cx))),
-            )
-            .child(
-                Button::new("remote-consent-deny")
-                    .primary()
-                    .label(tr!("dialog.remote_consent.deny"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.answer(Answer::Deny, cx))),
-            );
+        let footer = modal::footer_group([
+            Button::new("remote-consent-deny")
+                .primary()
+                .label(tr!("dialog.remote_consent.deny"))
+                .on_click(cx.listener(|this, _, _w, cx| this.answer(Answer::Deny, cx))),
+            Button::new("remote-consent-once")
+                .label(tr!("dialog.remote_consent.allow_once"))
+                .on_click(cx.listener(|this, _, _w, cx| this.answer(Answer::AllowOnce, cx))),
+            Button::new("remote-consent-always")
+                .danger()
+                .label(tr!("dialog.remote_consent.allow_always"))
+                .on_click(cx.listener(|this, _, _w, cx| this.answer(Answer::AllowAlways, cx))),
+        ]);
 
         let frame = modal::dialog_frame(
             cx,

@@ -288,13 +288,53 @@ pub fn footer_row(
 /// The footer row around two buttons the caller built itself (for a button
 /// that is sometimes disabled).
 pub fn footer_buttons(cancel: Button, confirm: Button) -> Div {
+    footer_group([cancel, confirm])
+}
+
+/// The footer row around any number of buttons, right-aligned in the order
+/// given. Dialogs with more than two choices (or one) use this directly.
+///
+/// The shared dialog rule: the safe choice (Cancel, Deny) comes first, on the
+/// left; the choices that proceed follow it.
+pub fn footer_group(buttons: impl IntoIterator<Item = Button>) -> Div {
     div()
         .flex()
         .flex_row()
         .justify_end()
         .gap_2()
-        .child(cancel)
-        .child(confirm)
+        .children(buttons)
+}
+
+/// The footer of a dialog that confirms something destructive or hard to
+/// undo (deleting a layer, overriding a protection, granting access).
+///
+/// The safe "Cancel" is first and the *primary* button; the proceeding action
+/// is a `danger` button after it. Pair it with [`is_dismiss_key`] so Enter and
+/// Escape both pick the safe choice, and the destructive one needs a click.
+pub fn destructive_footer_row(
+    cancel_id: impl Into<ElementId>,
+    cancel_label: impl Into<SharedString>,
+    on_cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    confirm_id: impl Into<ElementId>,
+    confirm_label: impl Into<SharedString>,
+    on_confirm: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    footer_buttons(
+        Button::new(cancel_id)
+            .primary()
+            .label(cancel_label)
+            .on_click(on_cancel),
+        Button::new(confirm_id)
+            .danger()
+            .label(confirm_label)
+            .on_click(on_confirm),
+    )
+}
+
+/// Whether `key` should take the safe choice in a destructive dialog: both
+/// Escape and Enter do, since the safe button is the primary one.
+pub fn is_dismiss_key(key: ModalKey) -> bool {
+    matches!(key, ModalKey::Escape | ModalKey::Enter)
 }
 
 /// A labeled input row: a small muted label above the input widget. Shared
@@ -352,6 +392,13 @@ pub fn classify_key(ev: &KeyDownEvent) -> ModalKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enter_and_escape_both_take_the_safe_choice() {
+        assert!(is_dismiss_key(ModalKey::Escape));
+        assert!(is_dismiss_key(ModalKey::Enter));
+        assert!(!is_dismiss_key(ModalKey::Other));
+    }
 
     #[test]
     fn selection_moves_within_the_list() {
