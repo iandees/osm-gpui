@@ -33,10 +33,10 @@ use osm_gpui::ui::tag_edit::TagEditField;
 use crate::MapViewer;
 
 /// Most suggestions in the list (it scrolls beyond what fits).
-const LIST_LIMIT: usize = 30;
-const ROW_HEIGHT: f32 = 24.0;
-const MAX_LIST_HEIGHT: f32 = 220.0;
-const LIST_WIDTH: f32 = 260.0;
+pub(crate) const LIST_LIMIT: usize = 30;
+pub(crate) const ROW_HEIGHT: f32 = 24.0;
+pub(crate) const MAX_LIST_HEIGHT: f32 = 220.0;
+pub(crate) const LIST_WIDTH: f32 = 260.0;
 /// Space the cell's input is inset from its sizing box (see
 /// `MapViewer::inline_input_cell`).
 const INPUT_INSET: f32 = 8.0;
