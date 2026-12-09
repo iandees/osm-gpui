@@ -35,13 +35,6 @@ pub(crate) const EDITOR_GAP: f32 = 6.0;
 /// takes; the control gets the rest.
 pub(crate) const FIELD_LABEL_SHARE: f32 = 0.36;
 
-/// Most street names the autocomplete list shows at once.
-const STREET_SUGGESTION_LIMIT: usize = 6;
-
-/// Narrowest the street autocomplete list gets, so a half-width address cell
-/// does not cut the names short.
-const STREET_LIST_MIN_WIDTH: f32 = 200.0;
-
 /// How far a group's rows are set in from its rule.
 const GROUP_INDENT: f32 = 8.0;
 
@@ -881,7 +874,7 @@ impl MapViewer {
             .unwrap_or_default()
             .into_iter()
             .filter(|n| n.to_lowercase().contains(&needle) && *n != typed)
-            .take(STREET_SUGGESTION_LIMIT)
+            .take(crate::tag_suggest_ui::LIST_LIMIT)
             .collect();
         if names.is_empty() {
             return None;
@@ -894,8 +887,8 @@ impl MapViewer {
             let (input, key, value) = (input.clone(), key.clone(), name.clone());
             gpui::div()
                 .id(("street-suggestion", i))
-                .h(gpui::px(FIELD_CONTROL_HEIGHT))
-                .px(gpui::px(EDITOR_GAP))
+                .h(gpui::px(crate::tag_suggest_ui::ROW_HEIGHT))
+                .px_2()
                 .flex()
                 .flex_row()
                 .items_center()
@@ -903,7 +896,6 @@ impl MapViewer {
                 .cursor_pointer()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .text_ellipsis()
                 .text_color(fg)
                 .hover(|row| row.bg(accent))
                 .child(name)
@@ -927,12 +919,15 @@ impl MapViewer {
             )))
             // Clicks land on the list, not on the map or panel behind it.
             .occlude()
-            .min_w(gpui::px(STREET_LIST_MIN_WIDTH))
+            // Sized and styled like the Tags panel's value autocomplete.
+            .w(gpui::px(crate::tag_suggest_ui::LIST_WIDTH))
+            .max_h(gpui::px(crate::tag_suggest_ui::MAX_LIST_HEIGHT))
+            .overflow_y_scroll()
             .py_1()
             .bg(bg)
             .border_1()
             .border_color(border)
-            .rounded(cx.theme().radius)
+            .rounded_md()
             .shadow_md()
             .flex()
             .flex_col()
