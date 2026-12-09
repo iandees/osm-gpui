@@ -187,11 +187,7 @@ impl crate::ui::modal::ModalDialog for PresetPickerDialog {
     }
 }
 
-impl Focusable for PresetPickerDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(PresetPickerDialog);
 
 impl Render for PresetPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

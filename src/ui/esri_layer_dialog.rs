@@ -379,11 +379,7 @@ impl crate::ui::modal::ModalDialog for EsriLayerDialog {
     }
 }
 
-impl Focusable for EsriLayerDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(EsriLayerDialog);
 
 impl Render for EsriLayerDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

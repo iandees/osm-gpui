@@ -341,11 +341,11 @@ impl MapViewer {
             .map(|(_, d)| d.name)
             .collect();
         let dialog = cx.new(|cx| FeatureFilterDialog::new(mode, taken, initial, window, cx));
-        cx.subscribe(&dialog, |this, _entity, event: &DialogEvent, cx| {
-            this.dialogs.feature_filter_dialog = None;
-            match event {
-                DialogEvent::Cancelled => cx.notify(),
-                DialogEvent::Submitted { mode, def } => {
+        self.open_dialog(
+            |d| &mut d.feature_filter_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| {
+                if let DialogEvent::Submitted { mode, def } = event {
                     let def = def.clone();
                     match mode.clone() {
                         DialogMode::Add => this.add_custom_feature_filter(def, cx),
@@ -356,11 +356,10 @@ impl MapViewer {
                             .update_feature_filters(|s| s.edit_built_in(&key, &def.selector), cx),
                     }
                 }
-            }
-        })
-        .detach();
-        self.dialogs.feature_filter_dialog = Some(dialog);
-        cx.notify();
+                true
+            },
+            cx,
+        );
     }
 
     /// Show dated features only from `from` to `to` (both empty: all dates).
@@ -376,19 +375,18 @@ impl MapViewer {
         let saved = settings_store::snapshot().feature_filters;
         let dialog =
             cx.new(|cx| DateRangeDialog::new(&saved.date_from, &saved.date_to, window, cx));
-        cx.subscribe(&dialog, |this, _entity, event: &DateRangeEvent, cx| {
-            this.dialogs.date_range_dialog = None;
-            match event {
-                DateRangeEvent::Cancelled => cx.notify(),
-                DateRangeEvent::Submitted { from, to } => {
+        self.open_dialog(
+            |d| &mut d.date_range_dialog,
+            dialog,
+            |this, _entity, event: &DateRangeEvent, cx| {
+                if let DateRangeEvent::Submitted { from, to } = event {
                     let (from, to) = (from.clone(), to.clone());
                     this.set_feature_date_range(&from, &to, cx);
                 }
-            }
-        })
-        .detach();
-        self.dialogs.date_range_dialog = Some(dialog);
-        cx.notify();
+                true
+            },
+            cx,
+        );
     }
 
     /// How many features the filters hide, across the data layers.

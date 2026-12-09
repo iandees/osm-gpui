@@ -73,18 +73,17 @@ impl MapViewer {
             return;
         }
         let dialog = cx.new(|cx| PmtilesDialog::new(window, cx));
-        cx.subscribe(&dialog, |this, _entity, event: &DialogEvent, cx| {
-            this.dialogs.pmtiles_dialog = None;
-            match event {
-                DialogEvent::Cancelled => cx.notify(),
-                DialogEvent::Submitted { source, name } => {
-                    this.add_pmtiles(source.clone(), name.clone(), cx)
+        self.open_dialog(
+            |d| &mut d.pmtiles_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| {
+                if let DialogEvent::Submitted { source, name } = event {
+                    this.add_pmtiles(source.clone(), name.clone(), cx);
                 }
-            }
-        })
-        .detach();
-        self.dialogs.pmtiles_dialog = Some(dialog);
-        cx.notify();
+                true
+            },
+            cx,
+        );
     }
 
     /// Open the archive in the background and, once it is read, show it as a

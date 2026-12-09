@@ -157,21 +157,19 @@ impl MapViewer {
             }
         };
         let dialog = cx.new(|cx| LayerProtectionDialog::new(title, message, confirm, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, _entity, event: &DialogEvent, cx| {
-                this.dialogs.layer_protection_dialog = None;
+        self.dialogs.active_protection = Some(prompt);
+        self.open_dialog(
+            |d| &mut d.layer_protection_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, _cx| {
                 let prompt = this.dialogs.active_protection.take();
                 if let (DialogEvent::Confirmed, Some(prompt)) = (event, prompt) {
                     this.lift_protection(&prompt);
                 }
-                cx.notify();
+                true
             },
-        )
-        .detach();
-        self.dialogs.active_protection = Some(prompt);
-        self.dialogs.layer_protection_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// The user confirmed: lift what stood in the way of `prompt`.

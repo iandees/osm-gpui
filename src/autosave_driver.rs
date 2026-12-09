@@ -569,28 +569,29 @@ impl MapViewer {
         if !notices.is_empty() {
             dialog.update(cx, |dialog, cx| dialog.set_upload_notices(notices, cx));
         }
-        cx.subscribe(&dialog, |this, _entity, event: &DialogEvent, cx| {
-            this.dialogs.restore_dialog = None;
-            let sessions = this
-                .autosave
-                .as_mut()
-                .and_then(|state| {
-                    state.offer_shown = false;
-                    state.offer.take()
-                })
-                .unwrap_or_default();
-            match event {
-                // Keep the files; they are offered again at the next start.
-                // Dropping the sessions releases their locks.
-                DialogEvent::Later => drop(sessions),
-                DialogEvent::Discard => this.discard_autosaved(sessions, cx),
-                DialogEvent::Restore => this.restore_autosaved(sessions, cx),
-            }
-            cx.notify();
-        })
-        .detach();
-        self.dialogs.restore_dialog = Some(dialog);
-        cx.notify();
+        self.open_dialog(
+            |d| &mut d.restore_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| {
+                let sessions = this
+                    .autosave
+                    .as_mut()
+                    .and_then(|state| {
+                        state.offer_shown = false;
+                        state.offer.take()
+                    })
+                    .unwrap_or_default();
+                match event {
+                    // Keep the files; they are offered again at the next start.
+                    // Dropping the sessions releases their locks.
+                    DialogEvent::Later => drop(sessions),
+                    DialogEvent::Discard => this.discard_autosaved(sessions, cx),
+                    DialogEvent::Restore => this.restore_autosaved(sessions, cx),
+                }
+                true
+            },
+            cx,
+        );
     }
 
     fn discard_autosaved(&mut self, sessions: Vec<CrashedSession>, cx: &mut Context<Self>) {

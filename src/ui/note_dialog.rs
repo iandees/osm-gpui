@@ -110,11 +110,7 @@ impl crate::ui::modal::ModalDialog for NewNoteDialog {
     }
 }
 
-impl Focusable for NewNoteDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(NewNoteDialog);
 
 impl Render for NewNoteDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

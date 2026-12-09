@@ -77,11 +77,7 @@ impl crate::ui::modal::ModalDialog for PmtilesDialog {
     }
 }
 
-impl Focusable for PmtilesDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(PmtilesDialog);
 
 impl Render for PmtilesDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

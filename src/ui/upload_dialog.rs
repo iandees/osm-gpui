@@ -797,11 +797,7 @@ impl crate::ui::modal::ModalDialog for UploadDialog {
     }
 }
 
-impl Focusable for UploadDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(UploadDialog);
 
 impl UploadDialog {
     /// The validator's verdict: nothing when it did not check, a discreet line when it found no
