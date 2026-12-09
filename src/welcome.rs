@@ -13,7 +13,7 @@ use osm_gpui::coordinates::GeoBounds;
 use osm_gpui::imagery;
 use osm_gpui::layers::{tile_layer::TileLayer, LayerManager};
 use osm_gpui::tr;
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::hint;
 
 use crate::{GoToPlace, MapViewer, OpenOsmFile};
 
@@ -164,12 +164,7 @@ impl MapViewer {
                 .items_center()
                 .gap_2()
                 .child(button)
-                .child(
-                    div()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(text),
-                )
+                .child(hint(text, cx))
         };
 
         let card = v_flex()

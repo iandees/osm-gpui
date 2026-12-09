@@ -23,7 +23,7 @@ use osm_gpui::coordinates::LatLon;
 use osm_gpui::imagery_offset::{self, ImageryOffset, Nudge, OffsetSession};
 use osm_gpui::layers::{LayerId, LayerKind};
 use osm_gpui::tr;
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::hint;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -534,12 +534,7 @@ impl MapViewer {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(tr!("imagery_offset.title")),
                     )
-                    .child(
-                        div()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(layer_name),
-                    ),
+                    .child(hint(layer_name, cx)),
             )
             .child(
                 div()
@@ -553,13 +548,7 @@ impl MapViewer {
                     .child(field(tr!("imagery_offset.east"), &adjust.east))
                     .child(field(tr!("imagery_offset.north"), &adjust.north)),
             )
-            .child(
-                div()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .line_height(gpui::relative(1.4))
-                    .child(tr!("imagery_offset.hint")),
-            )
+            .child(hint(tr!("imagery_offset.hint"), cx).line_height(gpui::relative(1.4)))
             .child(
                 h_flex()
                     .gap_2()

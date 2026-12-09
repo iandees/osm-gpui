@@ -23,7 +23,7 @@ use gpui_component::{
 use crate::map_overlay::{self, Coloring, Editor, OverlayFile, SimpleOverlay};
 use crate::tr;
 use crate::ui::modal::field_row;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::{self, muted_text_size};
 
 pub enum OverlaysPageEvent {
     /// An overlay file was saved or removed: the app loads the folder again.
@@ -327,11 +327,7 @@ impl OverlaysPage {
                     .gap_2()
                     .items_center()
                     .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(
-                        Label::new(file.file_name())
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    )
+                    .child(style::hint(file.file_name(), cx))
                     .child(
                         Button::new(("overlay-edit", index))
                             .small()
@@ -369,11 +365,7 @@ impl OverlaysPage {
     fn render_editor(&self, editing: &Editing, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
-        let help = |key: &str| {
-            Label::new(crate::i18n::tr_dynamic(key))
-                .text_size(muted_text_size())
-                .text_color(muted)
-        };
+        let help = |key: &str| style::hint(crate::i18n::tr_dynamic(key), cx);
         let title = if editing.path.is_some() {
             tr!("settings.overlays.edit_title")
         } else {
@@ -481,8 +473,6 @@ impl OverlaysPage {
 
 impl Render for OverlaysPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
         let files: Vec<OverlayFile> = std::mem::take(&mut self.files);
         let rows: Vec<gpui::AnyElement> = files
             .iter()
@@ -493,17 +483,12 @@ impl Render for OverlaysPage {
         let editing = self.editing.take();
         let editor = editing.as_ref().map(|e| self.render_editor(e, cx));
         self.editing = editing;
-        let mut col = v_flex().w_full().gap_3().child(
-            Label::new(tr!("settings.overlays.intro"))
-                .text_size(muted_text_size())
-                .text_color(muted),
-        );
+        let mut col = v_flex()
+            .w_full()
+            .gap_3()
+            .child(style::hint(tr!("settings.overlays.intro"), cx));
         col = if rows.is_empty() {
-            col.child(
-                Label::new(tr!("settings.overlays.none"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            col.child(style::hint(tr!("settings.overlays.none"), cx))
         } else {
             col.child(v_flex().gap_2().children(rows))
         };

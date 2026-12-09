@@ -11,7 +11,6 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     input::InputState,
-    label::Label,
     v_flex, ActiveTheme as _, Disableable as _,
 };
 
@@ -19,7 +18,7 @@ use crate::object_download::parse_objects;
 use crate::remote_control::ObjRef;
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::hint;
 
 pub enum DialogEvent {
     /// The objects to download, and whether relations come with their
@@ -145,11 +144,7 @@ impl Render for DownloadObjectDialog {
         let can_download = !self.busy && !self.text(cx).trim().is_empty();
         let body = v_flex()
             .gap_3()
-            .child(
-                Label::new(tr!("download_object.hint"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(hint(tr!("download_object.hint"), cx))
             .child(modal::field_row(
                 tr!("download_object.field"),
                 &self.input,

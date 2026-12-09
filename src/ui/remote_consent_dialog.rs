@@ -18,7 +18,7 @@ use gpui_component::{
 use crate::remote_control::consent::{Answer, DetailKind, Permission, PromptInfo};
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style;
 
 pub enum DialogEvent {
     /// The user answered (or pressed Escape, which denies).
@@ -133,16 +133,10 @@ impl Focusable for RemoteConsentDialog {
 impl Render for RemoteConsentDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fg = cx.theme().foreground;
-        let muted = cx.theme().muted_foreground;
         let row = |label: SharedString, value: String| {
             v_flex()
                 .gap_0p5()
-                .child(
-                    div()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(label),
-                )
+                .child(style::hint(label, cx))
                 .child(div().text_color(fg).child(value))
         };
 
@@ -172,18 +166,11 @@ impl Render for RemoteConsentDialog {
             .collect::<Vec<_>>()
             .join("; ");
         body = body
-            .child(
-                div()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .child(tr!("dialog.remote_consent.warning")),
-            )
-            .child(
-                div()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .child(tr!("dialog.remote_consent.always_hint", kinds = kinds)),
-            );
+            .child(style::hint(tr!("dialog.remote_consent.warning"), cx))
+            .child(style::hint(
+                tr!("dialog.remote_consent.always_hint", kinds = kinds),
+                cx,
+            ));
 
         let footer = div()
             .flex()

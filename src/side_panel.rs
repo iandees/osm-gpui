@@ -223,13 +223,10 @@ impl MapViewer {
         // Collapsed, the header says how many steps are in it.
         let steps = self.undo_stack.actions.len();
         let history_steps = (!open_history && steps > 0).then(|| {
-            div()
+            hint(tr_count!("panel.history.steps", steps), cx)
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(muted_text_size())
-                .text_color(cx.theme().muted_foreground)
-                .child(tr_count!("panel.history.steps", steps))
                 .into_any_element()
         });
 
@@ -359,11 +356,8 @@ impl MapViewer {
                                                                 .text_color(muted),
                                                         )
                                                         .child(
-                                                            div()
-                                                                .text_size(muted_text_size())
-                                                                .text_color(muted)
-                                                                .text_center()
-                                                                .child(empty_hint.clone()),
+                                                            hint(empty_hint.clone(), cx)
+                                                                .text_center(),
                                                         ),
                                                 )
                                             },
@@ -1409,12 +1403,7 @@ impl MapViewer {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .child(
-                        div()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(detail),
-                    ),
+                    .child(hint(detail, cx)),
             )
             .when_some(change_type, |row, enabled| {
                 row.child(
@@ -1797,12 +1786,9 @@ impl MapViewer {
             }))
             .when(is_active, |this| {
                 this.child(
-                    div()
+                    hint(tr!("panel.layers.editing"), cx)
                         .id(("layer-editing", index))
                         .flex_shrink_0()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(tr!("panel.layers.editing"))
                         .tooltip(|window, cx| {
                             gpui_component::tooltip::Tooltip::new(tr!("panel.layers.editing_tip"))
                                 .build(window, cx)

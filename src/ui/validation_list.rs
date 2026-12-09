@@ -10,7 +10,7 @@ use gpui_component::{
 };
 
 use crate::selection::FeatureRef;
-use crate::ui::style::{body_text_size, interactive_row, muted_text_size, PANEL_ROW_HEIGHT};
+use crate::ui::style::{body_text_size, hint, interactive_row, PANEL_ROW_HEIGHT};
 use crate::validator::{Entry, Report, Severity};
 use crate::{tr, tr_count};
 
@@ -170,13 +170,10 @@ pub fn findings_rows<V: 'static>(
                     .child(group.message.clone()),
             )
             .child(
-                div()
+                hint(group.indices.len().to_string(), cx)
                     .flex_shrink_0()
                     .min_w(px(24.0))
-                    .text_right()
-                    .text_size(muted_text_size())
-                    .text_color(theme.muted_foreground)
-                    .child(group.indices.len().to_string()),
+                    .text_right(),
             )
             .on_click(cx.listener(move |this, _, _window, cx| on_toggle(this, &key, cx)));
         list = list.child(header);
@@ -212,15 +209,7 @@ pub fn findings_rows<V: 'static>(
                 .pl_9()
                 .pr_2()
                 .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(muted_text_size())
-                        .text_color(theme.muted_foreground)
-                        .child(entry.label.clone()),
-                )
+                .child(hint(entry.label.clone(), cx).flex_1().min_w_0().truncate())
                 .children(fix_button.map(|b| div().flex_shrink_0().child(b)))
                 .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, _window, cx| on_select(this, index, cx)));

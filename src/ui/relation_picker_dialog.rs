@@ -8,13 +8,13 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     label::Label,
-    v_flex, ActiveTheme as _, IconName, Sizable as _,
+    v_flex, IconName, Sizable as _,
 };
 
 use crate::relations::{matching_choices, RelationChoice};
 use crate::ui::modal;
 use crate::ui::picker_list::{PickerEntry, PickerList};
-use crate::ui::style::muted_text_size;
+use crate::ui::style::hint;
 use crate::{tr, tr_count};
 
 pub enum DialogEvent {
@@ -99,7 +99,6 @@ impl Focusable for RelationPickerDialog {
 
 impl Render for RelationPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let text = self.query.read(cx).value().to_string();
         let results: Vec<RelationChoice> = matching_choices(&self.choices, &text)
             .into_iter()
@@ -117,11 +116,9 @@ impl Render for RelationPickerDialog {
                     members = tr_count!("dialog.relation_picker.members", choice.member_count)
                 );
                 PickerEntry::row(
-                    v_flex().child(Label::new(choice.name.clone())).child(
-                        Label::new(detail)
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    ),
+                    v_flex()
+                        .child(Label::new(choice.name.clone()))
+                        .child(hint(detail, cx)),
                     cx.listener(move |_, _ev, _, cx| cx.emit(DialogEvent::Submitted(id))),
                 )
             })

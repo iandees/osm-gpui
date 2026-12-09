@@ -25,7 +25,7 @@ use crate::imagery::esri::{
 };
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style;
 
 pub enum DialogEvent {
     Submitted(CustomImageryEntry),
@@ -264,11 +264,7 @@ impl EsriLayerDialog {
                 .cursor_pointer()
                 .hover(|el| el.bg(cx.theme().accent))
                 .child(Label::new(title))
-                .child(
-                    Label::new(detail)
-                        .text_size(muted_text_size())
-                        .text_color(muted),
-                )
+                .child(style::hint(detail, cx))
         };
         let folders = d.folders.iter().enumerate().map(|(i, f)| {
             let loc = Location::Directory {
@@ -301,7 +297,6 @@ impl EsriLayerDialog {
     }
 
     fn render_service(&self, loaded: &LoadedService, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let muted = cx.theme().muted_foreground;
         let info = &loaded.info;
         let source = esri::tile_source(
             &loaded.service,
@@ -323,11 +318,7 @@ impl EsriLayerDialog {
             ServiceKind::MapServer => tr!("dialog.esri.map_service"),
             ServiceKind::ImageServer => tr!("dialog.esri.image_service"),
         };
-        let small = |text: SharedString| {
-            Label::new(text)
-                .text_size(muted_text_size())
-                .text_color(muted)
-        };
+        let small = |text: SharedString| style::hint(text, cx);
         let mut body = v_flex()
             .gap_2()
             .child(Label::new(loaded.service.path.clone()))
@@ -438,11 +429,7 @@ impl Render for EsriLayerDialog {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        Label::new(tr!("dialog.esri.url"))
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    )
+                    .child(style::hint(tr!("dialog.esri.url"), cx))
                     .child(address),
             )
             .child(

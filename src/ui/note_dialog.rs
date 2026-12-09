@@ -9,14 +9,13 @@ use gpui::{
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
-    label::Label,
-    v_flex, ActiveTheme as _, Disableable as _,
+    v_flex, Disableable as _,
 };
 
 use crate::coordinates::LatLon;
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style;
 
 pub enum DialogEvent {
     /// The text to create the note with.
@@ -123,20 +122,14 @@ impl Focusable for NewNoteDialog {
 
 impl Render for NewNoteDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let can_create = !self.busy && !self.text(cx).trim().is_empty();
         let body = v_flex()
             .gap_2()
-            .child(
-                Label::new(tr!("notes.new.hint"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
-            .child(
-                Label::new(format!("{:.5}, {:.5}", self.at.lat, self.at.lon))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(style::hint(tr!("notes.new.hint"), cx))
+            .child(style::hint(
+                format!("{:.5}, {:.5}", self.at.lat, self.at.lon),
+                cx,
+            ))
             .child(Input::new(&self.input).disabled(self.busy))
             .children(self.error.clone().map(|e| modal::error_text(e, cx)));
 

@@ -29,7 +29,6 @@ use osm_gpui::script::{NoteCheck, NoteOp};
 use osm_gpui::settings_store;
 use osm_gpui::ui::note_dialog::{DialogEvent, NewNoteDialog};
 use osm_gpui::ui::sign_in_dialog::SignInPurpose;
-use osm_gpui::ui::style::muted_text_size;
 use osm_gpui::{tr, tr_count};
 
 use crate::{script_harness, EditMode, MapViewer};
@@ -627,13 +626,7 @@ impl MapViewer {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(foreground),
             )
-            .child(
-                div().flex_1().child(
-                    Label::new(when)
-                        .text_size(muted_text_size())
-                        .text_color(muted),
-                ),
-            )
+            .child(div().flex_1().child(osm_gpui::ui::style::hint(when, cx)))
             .child(
                 Button::new("note-close-panel")
                     .ghost()
@@ -674,11 +667,7 @@ impl MapViewer {
                                 .text_color(foreground),
                         )
                         .child(Label::new(c.action.label()).text_color(muted))
-                        .child(
-                            Label::new(when)
-                                .text_size(muted_text_size())
-                                .text_color(muted),
-                        ),
+                        .child(osm_gpui::ui::style::hint(when, cx)),
                 )
                 .when(!c.text.trim().is_empty(), |el| {
                     el.child(
@@ -737,11 +726,9 @@ impl MapViewer {
                                 let _ = this.note_panel_action(PanelAction::Reopen, window, cx);
                             }))
                     })
-                    .children(busy.then(|| {
-                        Label::new(tr!("notes.panel.working"))
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                    })),
+                    .children(
+                        busy.then(|| osm_gpui::ui::style::hint(tr!("notes.panel.working"), cx)),
+                    ),
             );
 
         Some((

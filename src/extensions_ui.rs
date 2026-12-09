@@ -34,7 +34,7 @@ use osm_gpui::layers::extension_layer::{ExtensionLayer, MarkerStore};
 use osm_gpui::layers::LayerId;
 use osm_gpui::selection::FeatureKind;
 use osm_gpui::tr;
-use osm_gpui::ui::style::{muted_text_size, section_header};
+use osm_gpui::ui::style::{hint, muted_text_size, section_header};
 
 use crate::MapViewer;
 
@@ -978,17 +978,17 @@ impl MapViewer {
                 cx,
             )
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .child(if busy {
+                hint(
+                    if busy {
                         tr!("extensions.panel.working")
                     } else {
                         SharedString::from(name)
-                    }),
+                    },
+                    cx,
+                )
+                .flex_1()
+                .min_w_0()
+                .truncate(),
             )
             .child(
                 Button::new(("extension-close-panel", index))
@@ -1029,11 +1029,9 @@ impl MapViewer {
                         .text_color(foreground)
                         .child(SharedString::from(text.clone()))
                         .into_any_element(),
-                    Element::Muted(text) => div()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(SharedString::from(text.clone()))
-                        .into_any_element(),
+                    Element::Muted(text) => {
+                        hint(SharedString::from(text.clone()), cx).into_any_element()
+                    }
                     Element::Property((label, value)) => div()
                         .flex()
                         .flex_row()
@@ -1076,12 +1074,8 @@ impl MapViewer {
                         }))
                         .into_any_element(),
                     Element::Input(input) => {
-                        let label = (!input.label.is_empty()).then(|| {
-                            div()
-                                .text_size(muted_text_size())
-                                .text_color(muted)
-                                .child(SharedString::from(input.label.clone()))
-                        });
+                        let label = (!input.label.is_empty())
+                            .then(|| hint(SharedString::from(input.label.clone()), cx));
                         match open.inputs.get(&input.id) {
                             Some(state) => v_flex()
                                 .gap_1()
@@ -1139,11 +1133,7 @@ impl MapViewer {
                                 SharedString::from(p.alt.clone())
                             })
                             .into_any_element(),
-                        _ => div()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(tr!("image_viewer.loading"))
-                            .into_any_element(),
+                        _ => hint(tr!("image_viewer.loading"), cx).into_any_element(),
                     },
                 };
                 body = body.child(row);

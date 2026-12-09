@@ -6,14 +6,13 @@ use gpui::{
 };
 use gpui_component::{
     input::{InputEvent, InputState},
-    label::Label,
     v_flex, ActiveTheme as _,
 };
 
 use crate::terrace;
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style;
 
 pub enum DialogEvent {
     /// The number of parts to cut each area into.
@@ -94,11 +93,7 @@ impl Render for TerraceDialog {
                 &self.parts,
                 muted,
             ))
-            .child(
-                Label::new(tr!("dialog.terrace.parts_hint"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            );
+            .child(style::hint(tr!("dialog.terrace.parts_hint"), cx));
         if let Some(message) = self.error.clone() {
             body = body.child(div().child(modal::error_text(message, cx)));
         }

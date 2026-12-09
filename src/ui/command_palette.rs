@@ -40,7 +40,7 @@ use crate::geocode::Place;
 use crate::preset_translations::PresetTranslations;
 use crate::presets::{Geometry, PresetIndex};
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style;
 use crate::{tr, tr_count};
 
 /// Most rows drawn at once; typing narrows the list well below this.
@@ -818,11 +818,10 @@ impl Render for CommandPalette {
                                     .child(Label::new(self.row_label(row)).text_color(text_color)),
                             ),
                     )
-                    .children(self.row_hint(row).map(|s| {
-                        div()
-                            .flex_none()
-                            .child(Label::new(s).text_size(muted_text_size()).text_color(muted))
-                    }))
+                    .children(
+                        self.row_hint(row)
+                            .map(|s| div().flex_none().child(style::hint(s, cx))),
+                    )
                     .on_click(cx.listener(move |this, _, _w, cx| this.run_at(position, cx)))
             });
 
@@ -835,11 +834,7 @@ impl Render for CommandPalette {
             div()
                 .px_2()
                 .py_1()
-                .child(
-                    Label::new(empty)
-                        .text_size(muted_text_size())
-                        .text_color(muted),
-                )
+                .child(style::hint(empty, cx))
                 .into_any_element()
         } else {
             div()
@@ -858,13 +853,7 @@ impl Render for CommandPalette {
         } else {
             None
         };
-        let footer = footer_text.map(|text| {
-            div().px_2().child(
-                Label::new(text)
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
-        });
+        let footer = footer_text.map(|text| div().px_2().child(style::hint(text, cx)));
 
         let body = v_flex()
             .w(px(modal::WIDTH_L - 32.0))

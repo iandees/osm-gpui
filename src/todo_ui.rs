@@ -13,13 +13,12 @@
 use gpui::{actions, div, prelude::*, px, Context, SharedString, Window};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
-    label::Label,
     ActiveTheme as _, Disableable as _, IconName, Sizable as _,
 };
 
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::todo::TodoList;
-use osm_gpui::ui::style::{interactive_row, muted_text_size, PANEL_ROW_HEIGHT};
+use osm_gpui::ui::style::{hint, interactive_row, PANEL_ROW_HEIGHT};
 use osm_gpui::ui::validation_list::note_row;
 use osm_gpui::{tr, tr_count};
 
@@ -211,11 +210,9 @@ impl MapViewer {
             .justify_between()
             .gap_1()
             .child(
-                div().min_w_0().truncate().child(
-                    Label::new(tr_count!("todo.count", count))
-                        .text_size(muted_text_size())
-                        .text_color(theme.muted_foreground),
-                ),
+                hint(tr_count!("todo.count", count), cx)
+                    .min_w_0()
+                    .truncate(),
             )
             .child(
                 div()

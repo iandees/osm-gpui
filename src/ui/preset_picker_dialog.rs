@@ -19,7 +19,7 @@ use crate::presets::{Geometry, Preset};
 use crate::tr;
 use crate::ui::modal;
 use crate::ui::picker_list::{PickerEntry, PickerList};
-use crate::ui::style::muted_text_size;
+use crate::ui::style::hint;
 
 const MAX_RESULTS: usize = 30;
 const PREVIEW_TAG_COUNT: usize = 3;
@@ -192,7 +192,6 @@ impl Focusable for PresetPickerDialog {
 
 impl Render for PresetPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let results = self.results(cx);
         self.list.clamp(results.len());
 
@@ -243,13 +242,10 @@ impl Render for PresetPickerDialog {
                         // One line, ellipsised: a wrapping preview makes the
                         // search input collapse.
                         .child(
-                            div()
+                            hint(format_tag_preview(&row.tags), cx)
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_size(muted_text_size())
-                                .text_color(muted)
-                                .child(format_tag_preview(&row.tags)),
+                                .text_ellipsis(),
                         ),
                 );
             entries.push(PickerEntry::row(
