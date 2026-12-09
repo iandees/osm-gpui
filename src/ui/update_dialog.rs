@@ -5,8 +5,7 @@
 //! An in-window modal like `about_dialog.rs`.
 
 use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    SharedString, Window,
+    div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Window,
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
@@ -129,13 +128,7 @@ pub fn progress_text(done: u64, total: Option<u64>) -> String {
     }
 }
 
-impl modal::ModalDialog for UpdateDialog {}
-
-impl Focusable for UpdateDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(UpdateDialog);
 
 impl Render for UpdateDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

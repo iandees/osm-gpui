@@ -33,6 +33,30 @@ pub trait ModalDialog: gpui::Focusable {
     }
 }
 
+/// The boilerplate impls of a dialog whose own `focus_handle` field is the
+/// handle that holds focus: [`Focusable`](gpui::Focusable) and a default
+/// [`ModalDialog`]. Dialogs that focus a text field instead keep their own
+/// `ModalDialog` impl and use `focusable_dialog!(Type)` only.
+#[macro_export]
+macro_rules! modal_dialog {
+    ($dialog:ty) => {
+        $crate::focusable_dialog!($dialog);
+        impl $crate::ui::modal::ModalDialog for $dialog {}
+    };
+}
+
+/// Just the [`Focusable`](gpui::Focusable) impl of [`modal_dialog!`].
+#[macro_export]
+macro_rules! focusable_dialog {
+    ($dialog:ty) => {
+        impl ::gpui::Focusable for $dialog {
+            fn focus_handle(&self, _cx: &::gpui::App) -> ::gpui::FocusHandle {
+                self.focus_handle.clone()
+            }
+        }
+    };
+}
+
 /// What the host needs of one open dialog: the handle that contains every
 /// control of it, the one to focus when none of them is focused, and the view
 /// to mount.

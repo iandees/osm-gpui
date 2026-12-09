@@ -2,9 +2,7 @@
 //! project link. GPUI has no standard About panel, and a second native window
 //! is avoided, so this is an in-window modal like `quit_confirm_dialog.rs`.
 
-use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
-};
+use gpui::{div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     v_flex, ActiveTheme as _,
@@ -50,13 +48,7 @@ impl AboutDialog {
     }
 }
 
-impl modal::ModalDialog for AboutDialog {}
-
-impl Focusable for AboutDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(AboutDialog);
 
 impl Render for AboutDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
