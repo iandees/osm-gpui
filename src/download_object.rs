@@ -55,45 +55,47 @@ impl MapViewer {
         answer: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.dialogs.pending_download_object_text = answer;
-        self.dialogs.pending_download_object_dialog = true;
+        self.dialogs
+            .request(crate::dialogs::PendingOpen::DownloadObject(answer));
         cx.notify();
     }
 
-    pub(crate) fn check_for_pending_download_object_dialog(
+    pub(crate) fn open_download_object_dialog(
         &mut self,
+        answer: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !std::mem::take(&mut self.dialogs.pending_download_object_dialog)
-            || self.dialogs.download_object_dialog.is_some()
-        {
+        if self.dialogs.download_object_dialog.is_some() {
             return;
         }
         let dialog = cx.new(|cx| DownloadObjectDialog::new(window, cx));
-        let answer = self.dialogs.pending_download_object_text.take();
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, entity, event: &DialogEvent, cx| match event {
-                DialogEvent::Cancelled => {
-                    this.dialogs.download_object_dialog = None;
-                    cx.notify();
-                }
+        self.open_dialog(
+            |d| &mut d.download_object_dialog,
+            dialog.clone(),
+            |this, entity, event: &DialogEvent, cx| match event {
+                DialogEvent::Cancelled => true,
                 DialogEvent::Submit {
                     objects,
                     relation_members,
-                } => this.start_download_objects(objects.clone(), *relation_members, entity, cx),
+                } => {
+                    this.start_download_objects(
+                        objects.clone(),
+                        *relation_members,
+                        entity.clone(),
+                        cx,
+                    );
+                    false
+                }
             },
-        )
-        .detach();
-        self.dialogs.download_object_dialog = Some(dialog.clone());
+            cx,
+        );
         if let Some(text) = answer {
             dialog.update(cx, |d, cx| {
                 d.set_text(&text, window, cx);
                 d.press_download(cx);
             });
         }
-        cx.notify();
     }
 
     /// Fetch `objects` (in the background) and put them on the map. The
@@ -269,7 +271,7 @@ mod tests {
                 viewer.update(cx, |view, cx| {
                     view.http = injected;
                     view.request_download_object_dialog(Some(text), cx);
-                    view.check_for_pending_download_object_dialog(window, cx);
+                    view.open_pending_dialogs(window, cx);
                 })
             })
             .unwrap();

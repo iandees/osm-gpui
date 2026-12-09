@@ -4,8 +4,7 @@
 //! in-window modal like `about_dialog.rs`; no second native window.
 
 use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    SharedString, Window,
+    div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Window,
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
@@ -61,13 +60,7 @@ impl NoticeDialog {
     }
 }
 
-impl crate::ui::modal::ModalDialog for NoticeDialog {}
-
-impl Focusable for NoticeDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(NoticeDialog);
 
 impl Render for NoticeDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

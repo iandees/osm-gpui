@@ -2579,13 +2579,13 @@ impl MapViewer {
                 // comes back through `add_selection_to_relation` or
                 // `create_parallel_ways`.
                 selection_actions::Dialog::RelationPicker => {
-                    self.dialogs.pending_relation_picker = true
+                    self.dialogs.request(dialogs::PendingOpen::RelationPicker)
                 }
                 selection_actions::Dialog::ParallelOffset => {
-                    self.dialogs.pending_parallel_dialog = true
+                    self.dialogs.request(dialogs::PendingOpen::Parallel)
                 }
                 selection_actions::Dialog::TerraceParts => {
-                    self.dialogs.pending_terrace_dialog = true
+                    self.dialogs.request(dialogs::PendingOpen::Terrace)
                 }
             },
             selection_actions::Run::Todo(op) => match op {
@@ -2875,15 +2875,53 @@ impl MapViewer {
         }
     }
 
-    /// Open the "Add to Relation" picker if the action asked for it, listing
-    /// the relations of the active layer. Called from `Render::render`, as the
-    /// dialog needs the window.
-    fn check_for_pending_relation_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Open `dialog` in `slot` and wire its events: `on_event` handles each
+    /// one and returns whether the dialog is done, which clears the slot.
+    fn open_dialog<D, E>(
+        &mut self,
+        slot: fn(&mut dialogs::Dialogs) -> &mut Option<Entity<D>>,
+        dialog: Entity<D>,
+        on_event: impl Fn(&mut Self, &Entity<D>, &E, &mut Context<Self>) -> bool + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        D: gpui::EventEmitter<E> + 'static,
+        E: 'static,
+    {
+        cx.subscribe(&dialog, move |this: &mut Self, entity, event: &E, cx| {
+            if on_event(this, &entity, event, cx) {
+                *slot(&mut this.dialogs) = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        *slot(&mut self.dialogs) = Some(dialog);
+        cx.notify();
+    }
+
+    /// Open every dialog asked for since the last frame. Called from
+    /// `Render::render`, as the dialogs need the window.
+    fn open_pending_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use dialogs::PendingOpen;
+        for open in std::mem::take(&mut self.dialogs.pending_opens) {
+            match open {
+                PendingOpen::RelationPicker => self.open_relation_picker(window, cx),
+                PendingOpen::Parallel => self.open_parallel_dialog(window, cx),
+                PendingOpen::Terrace => self.open_terrace_dialog(window, cx),
+                PendingOpen::Revert(answer) => self.open_revert_dialog(answer, window, cx),
+                PendingOpen::DownloadObject(answer) => {
+                    self.open_download_object_dialog(answer, window, cx)
+                }
+                PendingOpen::Notice(title, message) => self.open_notice(title, message, window, cx),
+            }
+        }
+    }
+
+    /// Open the "Add to Relation" picker, listing the relations of the
+    /// active layer.
+    fn open_relation_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use osm_gpui::ui::relation_picker_dialog::{DialogEvent, RelationPickerDialog};
 
-        if !std::mem::take(&mut self.dialogs.pending_relation_picker)
-            || self.dialogs.relation_picker_dialog.is_some()
-        {
+        if self.dialogs.relation_picker_dialog.is_some() {
             return;
         }
         let Some(editable) = self
@@ -2900,63 +2938,47 @@ impl MapViewer {
             .collect();
         let choices = osm_gpui::relations::relation_choices(&relations);
         let dialog = cx.new(|cx| RelationPickerDialog::new(choices, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, _entity, event: &DialogEvent, cx| {
-                match event {
-                    DialogEvent::Cancelled => {}
-                    DialogEvent::Submitted(relation_id) => {
-                        this.add_selection_to_relation(*relation_id);
-                    }
+        self.open_dialog(
+            |d| &mut d.relation_picker_dialog,
+            dialog,
+            |this, _, event: &DialogEvent, _| {
+                if let DialogEvent::Submitted(relation_id) = event {
+                    this.add_selection_to_relation(*relation_id);
                 }
-                this.dialogs.relation_picker_dialog = None;
-                cx.notify();
+                true
             },
-        )
-        .detach();
-        self.dialogs.relation_picker_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
-    /// Open the "Create Parallel Way" dialog if the action asked for it.
-    /// Called from `Render::render`, as the dialog needs the window.
-    fn check_for_pending_parallel_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Open the "Create Parallel Way" dialog.
+    fn open_parallel_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use osm_gpui::ui::parallel_dialog::{DialogEvent, ParallelDialog};
 
-        if !std::mem::take(&mut self.dialogs.pending_parallel_dialog)
-            || self.dialogs.parallel_dialog.is_some()
-        {
+        if self.dialogs.parallel_dialog.is_some() {
             return;
         }
         let initial = self.dialogs.parallel_params;
         let dialog = cx.new(|cx| ParallelDialog::new(initial, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, _entity, event: &DialogEvent, cx| {
-                match event {
-                    DialogEvent::Cancelled => {}
-                    DialogEvent::Submitted(params) => {
-                        this.dialogs.parallel_params = *params;
-                        this.create_parallel_ways(*params);
-                    }
+        self.open_dialog(
+            |d| &mut d.parallel_dialog,
+            dialog,
+            |this, _, event: &DialogEvent, _| {
+                if let DialogEvent::Submitted(params) = event {
+                    this.dialogs.parallel_params = *params;
+                    this.create_parallel_ways(*params);
                 }
-                this.dialogs.parallel_dialog = None;
-                cx.notify();
+                true
             },
-        )
-        .detach();
-        self.dialogs.parallel_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
-    /// Open the "Terrace" dialog if the action asked for it. Called from
-    /// `Render::render`, as the dialog needs the window.
-    fn check_for_pending_terrace_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Open the "Terrace" dialog.
+    fn open_terrace_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use osm_gpui::ui::terrace_dialog::{DialogEvent, TerraceDialog};
 
-        if !std::mem::take(&mut self.dialogs.pending_terrace_dialog)
-            || self.dialogs.terrace_dialog.is_some()
-        {
+        if self.dialogs.terrace_dialog.is_some() {
             return;
         }
         let initial = match self.dialogs.terrace_parts {
@@ -2964,23 +2986,18 @@ impl MapViewer {
             parts => parts,
         };
         let dialog = cx.new(|cx| TerraceDialog::new(initial, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, _entity, event: &DialogEvent, cx| {
-                match event {
-                    DialogEvent::Cancelled => {}
-                    DialogEvent::Submitted(parts) => {
-                        this.dialogs.terrace_parts = *parts;
-                        this.create_terrace(*parts);
-                    }
+        self.open_dialog(
+            |d| &mut d.terrace_dialog,
+            dialog,
+            |this, _, event: &DialogEvent, _| {
+                if let DialogEvent::Submitted(parts) = event {
+                    this.dialogs.terrace_parts = *parts;
+                    this.create_terrace(*parts);
                 }
-                this.dialogs.terrace_dialog = None;
-                cx.notify();
+                true
             },
-        )
-        .detach();
-        self.dialogs.terrace_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Cut the selected four-cornered areas into `parts` parts as one undo
@@ -7214,61 +7231,65 @@ impl MapViewer {
             },
             _ => answer,
         };
-        self.dialogs.pending_revert_text = answer;
-        self.dialogs.pending_revert_dialog = true;
+        self.dialogs.request(dialogs::PendingOpen::Revert(answer));
         cx.notify();
     }
 
-    fn check_for_pending_revert_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_revert_dialog(
+        &mut self,
+        answer: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use osm_gpui::ui::revert_changeset_dialog::{DialogEvent, RevertChangesetDialog};
 
-        if !std::mem::take(&mut self.dialogs.pending_revert_dialog)
-            || self.dialogs.revert_dialog.is_some()
-        {
+        if self.dialogs.revert_dialog.is_some() {
             return;
         }
         let dialog = cx.new(|cx| RevertChangesetDialog::new(window, cx));
-        let answer = self.dialogs.pending_revert_text.take();
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, entity, event: &DialogEvent, cx| match event {
-                DialogEvent::Cancelled => {
-                    this.dialogs.revert_dialog = None;
-                    cx.notify();
+        self.open_dialog(
+            |d| &mut d.revert_dialog,
+            dialog.clone(),
+            |this, entity, event: &DialogEvent, cx| match event {
+                DialogEvent::Cancelled => true,
+                DialogEvent::Submit(id) => {
+                    this.start_revert(*id, entity.clone(), cx);
+                    false
                 }
-                DialogEvent::Submit(id) => this.start_revert(*id, entity, cx),
             },
-        )
-        .detach();
-        self.dialogs.revert_dialog = Some(dialog.clone());
+            cx,
+        );
         if let Some(text) = answer {
             dialog.update(cx, |d, cx| {
                 d.set_text(&text, window, cx);
                 d.press_revert(cx);
             });
         }
-        cx.notify();
     }
 
-    fn check_for_pending_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_notice(
+        &mut self,
+        title: String,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::notice_dialog::{DialogEvent, NoticeDialog};
+
         if self.dialogs.notice_dialog.is_some() {
+            // One notice at a time; try again next frame.
+            self.dialogs
+                .pending_opens
+                .push(dialogs::PendingOpen::Notice(title, message));
             return;
         }
-        let Some((title, message)) = self.dialogs.pending_notice.take() else {
-            return;
-        };
-        let dialog =
-            cx.new(|cx| osm_gpui::ui::notice_dialog::NoticeDialog::new(title, message, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, _entity, _event: &osm_gpui::ui::notice_dialog::DialogEvent, cx| {
-                this.dialogs.notice_dialog = None;
-                cx.notify();
-            },
-        )
-        .detach();
-        self.dialogs.notice_dialog = Some(dialog);
-        cx.notify();
+        let dialog = cx.new(|cx| NoticeDialog::new(title, message, window, cx));
+        self.open_dialog(
+            |d| &mut d.notice_dialog,
+            dialog,
+            |_, _, _: &DialogEvent, _| true,
+            cx,
+        );
     }
 
     /// Fetch changeset `id` and what it needs (in the background), then make
@@ -7424,7 +7445,10 @@ impl MapViewer {
             tr!("revert.notice_intro"),
             report.skipped_text(15)
         );
-        self.dialogs.pending_notice = Some((tr!("revert.notice_title").to_string(), message));
+        self.dialogs.request(dialogs::PendingOpen::Notice(
+            tr!("revert.notice_title").to_string(),
+            message,
+        ));
     }
 
     /// Put a finished download on the map without stalling the UI. Merging
@@ -7650,12 +7674,7 @@ impl MapViewer {
         // applied directly to `self` by menu handlers and task completions.
         self.check_for_pending_tag_edit(window, cx);
         self.check_for_pending_role_edit(window, cx);
-        self.check_for_pending_relation_picker(window, cx);
-        self.check_for_pending_parallel_dialog(window, cx);
-        self.check_for_pending_terrace_dialog(window, cx);
-        self.check_for_pending_revert_dialog(window, cx);
-        self.check_for_pending_download_object_dialog(window, cx);
-        self.check_for_pending_notice(window, cx);
+        self.open_pending_dialogs(window, cx);
         self.sync_remote_consent(window, cx);
         self.check_for_pending_protection(window, cx);
         self.check_for_pending_restore(window, cx);

@@ -305,10 +305,12 @@ fn parallel_way_asks_first_then_is_one_undo_step_and_redoable(cx: &mut TestAppCo
             select(view, Way, &[100]);
             // Running the action only asks for the offset.
             view.run_selection_action("parallel", cx);
-            assert!(view.dialogs.pending_parallel_dialog);
+            assert!(view
+                .dialogs
+                .is_pending(&crate::dialogs::PendingOpen::Parallel));
             assert!(view.undo_stack.actions.is_empty());
             assert_eq!(pending(view), (0, 0, 0));
-            view.dialogs.pending_parallel_dialog = false;
+            view.dialogs.pending_opens.clear();
 
             view.create_parallel_ways(osm_gpui::parallel::ParallelParams::default());
             assert_eq!(view.undo_stack.actions.len(), 1);
@@ -342,7 +344,7 @@ fn parallel_way_is_refused_during_an_upload(cx: &mut TestAppContext) {
                 TransferPhase::OpeningChangeset,
             ));
             view.run_selection_action("parallel", cx);
-            assert!(!view.dialogs.pending_parallel_dialog);
+            assert!(view.dialogs.pending_opens.is_empty());
             view.create_parallel_ways(osm_gpui::parallel::ParallelParams::default());
             assert!(view.undo_stack.actions.is_empty());
             assert_eq!(pending(view), (0, 0, 0));

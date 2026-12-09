@@ -7,8 +7,7 @@
 //! click, never a stray key.
 
 use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    SharedString, Window,
+    div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Window,
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
@@ -122,13 +121,7 @@ impl RemoteConsentDialog {
     }
 }
 
-impl modal::ModalDialog for RemoteConsentDialog {}
-
-impl Focusable for RemoteConsentDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(RemoteConsentDialog);
 
 impl Render for RemoteConsentDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
