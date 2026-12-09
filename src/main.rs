@@ -8615,6 +8615,7 @@ fn init_persisted_stores(cli_language: Option<&str>, cx: &mut App) {
     // The validator rule files the user added (never in a scripted run).
     if !script_harness::script_mode() {
         osm_gpui::validator::rule_store::init();
+        osm_gpui::josm_preset_store::init();
     }
     // Remembered imagery offsets. Scripted runs neither read nor write the
     // user's file: their offsets live for the run only.

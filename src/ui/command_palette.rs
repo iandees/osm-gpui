@@ -572,7 +572,14 @@ impl CommandPalette {
                 Some(n) => tr_count!("dialog.find.matches", *n),
                 None => tr!("dialog.palette.kind.find"),
             }),
-            Row::Preset { .. } => Some(tr!("dialog.palette.kind.preset")),
+            // A preset from an imported JOSM file says which file.
+            Row::Preset { id, .. } => Some(
+                crate::presets::preset_index()
+                    .get(id)
+                    .and_then(|p| p.source.clone())
+                    .map(SharedString::from)
+                    .unwrap_or_else(|| tr!("dialog.palette.kind.preset")),
+            ),
             Row::Place(_) => Some(tr!("dialog.palette.kind.place")),
             Row::SearchPlaces { .. } => self.options.place_service.clone(),
         }

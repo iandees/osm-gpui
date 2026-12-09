@@ -48,6 +48,8 @@ pub mod imagery;
 pub mod imagery_offset;
 pub mod improve_way;
 pub mod interaction;
+pub mod josm_preset_store;
+pub mod josm_presets;
 pub mod junction;
 pub mod keybindings;
 pub mod lane_cases;

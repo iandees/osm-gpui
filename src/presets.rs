@@ -7,7 +7,7 @@ use crate::preset_translations::{active, PresetTranslations};
 use crate::selection::FeatureKind;
 use crate::tags::Tags;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 const PRESETS_JSON: &str = include_str!("../assets/presets/presets.json");
 const AREA_KEYS_JSON: &str = include_str!("../assets/presets/area_keys.json");
@@ -23,13 +23,32 @@ pub const ICON_ASSET_DIR: &str = "preset-icons/";
 static PRESET_INDEX: OnceLock<PresetIndex> = OnceLock::new();
 static AREA_KEYS: OnceLock<AreaKeys> = OnceLock::new();
 
-/// The vendored preset index, parsed once on first access.
-pub fn preset_index() -> &'static PresetIndex {
+/// The vendored iD preset index, parsed once on first access.
+fn base_preset_index() -> &'static PresetIndex {
     PRESET_INDEX.get_or_init(|| {
         PresetIndex::from_json(PRESETS_JSON)
             .expect("vendored assets/presets/presets.json must parse")
     })
 }
+
+/// The preset index in use: the vendored iD presets, plus the presets of the
+/// JOSM preset files the user imported (see [`set_imported`]).
+pub fn preset_index() -> &'static PresetIndex {
+    let merged = *IMPORTED_INDEX.read().unwrap_or_else(|e| e.into_inner());
+    merged.unwrap_or_else(base_preset_index)
+}
+
+/// The vendored index with `imported` added, or the vendored index alone when
+/// there are none. Each call that adds presets leaks the index it builds (the
+/// accessor hands out `&'static`); imports change rarely, so the cost is a
+/// few megabytes per change.
+pub fn set_imported(imported: Vec<Preset>) {
+    let merged = (!imported.is_empty())
+        .then(|| &*Box::leak(Box::new(base_preset_index().with_extra(imported))));
+    *IMPORTED_INDEX.write().unwrap_or_else(|e| e.into_inner()) = merged;
+}
+
+static IMPORTED_INDEX: RwLock<Option<&'static PresetIndex>> = RwLock::new(None);
 
 /// The vendored area-key table, parsed once on first access.
 pub fn area_keys() -> &'static AreaKeys {
@@ -105,6 +124,10 @@ pub struct Preset {
     /// Not inherited from a parent preset.
     #[serde(skip)]
     pub expected_vertices: Vec<String>,
+    /// For a preset imported from a user's JOSM preset file: the file's name,
+    /// shown beside the preset. `None` for the vendored iD presets.
+    #[serde(skip)]
+    pub source: Option<String>,
 }
 
 /// A preset as the vendored file spells it, before its field lists are
@@ -294,6 +317,7 @@ impl Preset {
 }
 
 /// A parsed, in-memory collection of vendored `Preset`s.
+#[derive(Clone)]
 pub struct PresetIndex {
     presets: Vec<Preset>,
     /// The schema's `@templates/...` presets: field-list building blocks that
@@ -350,6 +374,21 @@ impl PresetIndex {
         })
     }
 
+    /// A copy of this index with `extra` presets added after the existing
+    /// ones. An id already present keeps its existing preset, so the
+    /// vendored presets are never replaced.
+    pub fn with_extra(&self, extra: Vec<Preset>) -> Self {
+        let mut out = self.clone();
+        // `by_id` positions run over `presets` then `templates`; appending
+        // presets shifts the templates, so rebuild it.
+        out.presets.extend(extra);
+        out.by_id.clear();
+        for (at, preset) in out.presets.iter().chain(&out.templates).enumerate() {
+            out.by_id.entry(preset.id.clone()).or_insert(at);
+        }
+        out
+    }
+
     pub fn len(&self) -> usize {
         self.presets.len()
     }
@@ -375,6 +414,8 @@ impl PresetIndex {
         self.presets
             .iter()
             .filter(|p| p.geometry.contains(&geometry))
+            // An imported preset with no tag to match would match anything.
+            .filter(|p| p.source.is_none() || !p.tags.is_empty())
             .filter_map(|p| {
                 let mut score = 0.0f32;
                 for (key, value) in &p.tags {
@@ -1856,6 +1897,7 @@ mod tests {
             fields: Vec::new(),
             more_fields: Vec::new(),
             expected_vertices: Vec::new(),
+            source: None,
         }
     }
 
