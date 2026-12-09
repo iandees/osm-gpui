@@ -1495,16 +1495,37 @@ impl MapViewer {
                         };
                         let row_feat = *feat;
                         let described = self.describe_selected_feature(feat);
-                        let row_text = match &described {
-                            Some((name, _)) => tr!(
-                                "panel.selection.row_named",
-                                name = name,
-                                kind = kind_label,
-                                id = feat.id
+                        // Same rule as the single-selection header: the
+                        // feature's name (then ref, then preset) leads, with
+                        // "<preset> · <kind> <id>" as muted detail.
+                        let own_name = self
+                            .layer_manager
+                            .find_layer(feat.layer_id)
+                            .and_then(|layer| layer.as_editable())
+                            .and_then(|editable| editable.feature_tags(feat))
+                            .and_then(|tags| {
+                                ["name", "ref"].iter().find_map(|key| {
+                                    tags.get(key)
+                                        .filter(|v| !v.trim().is_empty())
+                                        .map(str::to_string)
+                                })
+                            });
+                        let plain = tr!("panel.selection.row", kind = kind_label, id = feat.id);
+                        let (row_title, row_detail, icon_path) = match (described, own_name) {
+                            (Some((preset, path)), Some(name)) => (
+                                name,
+                                tr!(
+                                    "panel.selection.row_named",
+                                    name = preset,
+                                    kind = kind_label,
+                                    id = feat.id
+                                ),
+                                path,
                             ),
-                            None => tr!("panel.selection.row", kind = kind_label, id = feat.id),
+                            (Some((preset, path)), None) => (preset, plain, path),
+                            (None, Some(name)) => (name, plain, None),
+                            (None, None) => (plain.to_string(), SharedString::default(), None),
                         };
-                        let icon_path = described.and_then(|(_, path)| path);
 
                         let mut row = interactive_row(("selection-row", i), false, cx)
                             .text_color(cx.theme().foreground);
@@ -1522,7 +1543,29 @@ impl MapViewer {
                             }),
                         ));
 
-                        row.child(row_text).on_mouse_down(
+                        let muted = cx.theme().muted_foreground;
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .max_w_2_3()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(row_title),
+                        )
+                        .when(!row_detail.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_color(muted)
+                                    .child(row_detail),
+                            )
+                        })
+                        .on_mouse_down(
                             gpui::MouseButton::Left,
                             cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
                                 this.selected = vec![row_feat];
