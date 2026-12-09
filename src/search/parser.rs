@@ -464,10 +464,26 @@ impl Parser {
                     s: right.to_string(),
                     quoted: false,
                 });
-                Ok(Expr::Tag {
+                let split = Expr::Tag {
                     key: key_pat(&key),
                     value: contains_test(&value),
-                })
+                };
+                // `ref:xyz` is also a whole key (`ref:xyz`, `addr:street`):
+                // an unquoted word with a colon matches either reading.
+                // Quote the word (`"ref:xyz"`) to match the key only, or
+                // the key and value separately (`"ref:xyz":value`).
+                if value.quoted || value.s.is_empty() || has_wildcard(&key) || has_wildcard(&value)
+                {
+                    Ok(split)
+                } else {
+                    Ok(Expr::Or(vec![
+                        split,
+                        Expr::Tag {
+                            key: Pat::Exact(word.to_lowercase()),
+                            value: ValueTest::Present,
+                        },
+                    ]))
+                }
             }
         }
     }
