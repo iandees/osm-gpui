@@ -1141,9 +1141,10 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         let dialog = cx.new(|cx| RemoteConsentDialog::new(id, info, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, entity, event: &DialogEvent, cx| {
+        self.open_dialog(
+            |d| &mut d.remote_consent_dialog,
+            dialog,
+            |_this, entity, event: &DialogEvent, cx| {
                 let DialogEvent::Answered(answer) = event;
                 let (id, permissions) = {
                     let d = entity.read(cx);
@@ -1159,13 +1160,10 @@ impl MapViewer {
                     }
                     asked.answer(id, *answer);
                 }
-                this.dialogs.remote_consent_dialog = None;
-                cx.notify();
+                true
             },
-        )
-        .detach();
-        self.dialogs.remote_consent_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// The `ShowRemoteConsentPreview` action (scripts): the dialog with an

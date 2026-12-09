@@ -148,31 +148,30 @@ impl MapViewer {
             None => (UpdateStatus::Checking, true),
         };
         let dialog = cx.new(|cx| UpdateDialog::new(status, window, cx));
-        cx.subscribe(&dialog, Self::on_update_dialog_event).detach();
-        self.dialogs.update_dialog = Some(dialog);
+        self.open_dialog(
+            |d| &mut d.update_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| this.on_update_dialog_event(event, cx),
+            cx,
+        );
         if check {
             self.run_update_check(false, cx);
         }
         cx.notify();
     }
 
-    fn on_update_dialog_event(
-        &mut self,
-        _dialog: gpui::Entity<UpdateDialog>,
-        event: &DialogEvent,
-        cx: &mut Context<Self>,
-    ) {
+    /// Handle one event of the update dialog; whether it is done (closed).
+    fn on_update_dialog_event(&mut self, event: &DialogEvent, cx: &mut Context<Self>) -> bool {
         match event {
             DialogEvent::Closed => {
                 if let Some(t) = &self.app_update.transfer {
                     // Unpacking and swapping cannot be abandoned half way.
                     if t.installing.load(Ordering::Relaxed) {
-                        return;
+                        return false;
                     }
                     t.cancel.store(true, Ordering::Relaxed);
                 }
-                self.dialogs.update_dialog = None;
-                cx.notify();
+                return true;
             }
             DialogEvent::Install => {
                 if self.has_unsaved_layers() {
@@ -197,6 +196,7 @@ impl MapViewer {
                 self.run_update_check(false, cx);
             }
         }
+        false
     }
 
     /// Download the known release, install it, start it and quit.

@@ -1635,26 +1635,22 @@ impl MapViewer {
         let dialog = cx.new(|cx| {
             osm_gpui::ui::delete_layer_dialog::DeleteLayerDialog::new(id, name, pending, window, cx)
         });
-        cx.subscribe(
-            &dialog,
+        self.open_dialog(
+            |d| &mut d.delete_layer_dialog,
+            dialog,
             |this, _entity, event: &osm_gpui::ui::delete_layer_dialog::DialogEvent, cx| {
                 use osm_gpui::ui::delete_layer_dialog::DialogEvent;
-                this.dialogs.delete_layer_dialog = None;
-                match event {
-                    DialogEvent::Cancelled => cx.notify(),
-                    DialogEvent::Confirmed(id) => {
-                        // An upload may have started while the dialog was
-                        // open; the guard applies here as well.
-                        if !this.edits_blocked(cx) {
-                            this.delete_layer_now(*id, cx);
-                        }
+                if let DialogEvent::Confirmed(id) = event {
+                    // An upload may have started while the dialog was
+                    // open; the guard applies here as well.
+                    if !this.edits_blocked(cx) {
+                        this.delete_layer_now(*id, cx);
                     }
                 }
+                true
             },
-        )
-        .detach();
-        self.dialogs.delete_layer_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Drop everything that refers to the just-removed layer `id`: its undo
@@ -6018,14 +6014,15 @@ impl MapViewer {
             dialog.set_recent_comments(settings.recent_comments, cx);
             dialog.set_preview(preview, cx);
         });
-        cx.subscribe(
-            &dialog,
+        self.open_dialog(
+            |d| &mut d.upload_dialog,
+            dialog,
             |this, _entity, event: &osm_gpui::ui::upload_dialog::DialogEvent, cx| {
                 use osm_gpui::ui::upload_dialog::DialogEvent;
                 match event {
                     DialogEvent::Cancelled => {
                         this.close_upload_dialog_keeping_draft(cx);
-                        cx.notify();
+                        true
                     }
                     DialogEvent::Upload {
                         comment,
@@ -6035,21 +6032,25 @@ impl MapViewer {
                         // The dialog stays open to show the upload's stage;
                         // `start_upload` closes it on success.
                         this.start_upload(comment.clone(), source.clone(), tags.clone(), cx);
+                        false
                     }
                     DialogEvent::ShowInSidePanel => {
                         this.close_upload_dialog_keeping_draft(cx);
                         this.show_validation_expanded(cx);
+                        true
                     }
-                    DialogEvent::SelectInFlight => this.select_in_flight(cx),
+                    DialogEvent::SelectInFlight => {
+                        this.select_in_flight(cx);
+                        false
+                    }
                     DialogEvent::Conflict { action, conflict } => {
                         this.handle_conflict_action(*action, conflict.clone(), cx);
+                        false
                     }
                 }
             },
-        )
-        .detach();
-        self.dialogs.upload_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Report why the upload can't go ahead (see `limits::check_upload`) in
@@ -6145,23 +6146,24 @@ impl MapViewer {
         let view = cx.new(|cx| SettingsWindow::new(page, window, cx));
         let extensions = self.new_extensions_page(window, cx);
         view.update(cx, |s, cx| s.set_extensions_page(extensions, cx));
-        cx.subscribe(&view, |this, _entity, event: &SettingsEvent, cx| {
-            match event {
-                SettingsEvent::Closed => {
-                    this.dialogs.settings = None;
-                    this.extensions_page_closed();
+        self.open_dialog(
+            |d| &mut d.settings,
+            view,
+            |this, _entity, event: &SettingsEvent, cx| {
+                let closed = matches!(event, SettingsEvent::Closed);
+                match event {
+                    SettingsEvent::Closed => this.extensions_page_closed(),
+                    SettingsEvent::KeybindingsChanged => {
+                        cx.defer(crate::menu::apply_keybindings_change);
+                    }
+                    SettingsEvent::MapStyleChanged => this.apply_map_style(cx),
+                    SettingsEvent::OverlaysChanged => this.reload_overlays(cx),
                 }
-                SettingsEvent::KeybindingsChanged => {
-                    cx.defer(crate::menu::apply_keybindings_change);
-                }
-                SettingsEvent::MapStyleChanged => this.apply_map_style(cx),
-                SettingsEvent::OverlaysChanged => this.reload_overlays(cx),
-            }
-            cx.notify();
-        })
-        .detach();
-        self.dialogs.settings = Some(view);
-        cx.notify();
+                cx.notify();
+                closed
+            },
+            cx,
+        );
     }
 
     /// Run the full upload sequence (create changeset -> build+upload
