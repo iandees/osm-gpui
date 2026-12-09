@@ -415,7 +415,14 @@ actions!(osm_gpui, [ShowRemoteConsentPreview]);
 
 // Opens Settings on its Editing page (where the Remote Control switches are),
 // for scripts; the menu item opens the first page.
-actions!(osm_gpui, [OpenSettingsEditing, OpenSettingsShortcuts]);
+actions!(
+    osm_gpui,
+    [
+        OpenSettingsEditing,
+        OpenSettingsShortcuts,
+        OpenSettingsPresets
+    ]
+);
 
 /// Action to protect the layer at `index` as a request of a web page would
 /// (locked, do not upload), so scripts can look at the protection.
@@ -7892,6 +7899,15 @@ impl MapViewer {
                 |this, _: &OpenSettingsShortcuts, window: &mut Window, cx: &mut Context<Self>| {
                     this.open_settings(
                         Some(osm_gpui::ui::settings_window::SettingsPage::Shortcuts),
+                        window,
+                        cx,
+                    );
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &OpenSettingsPresets, window: &mut Window, cx: &mut Context<Self>| {
+                    this.open_settings(
+                        Some(osm_gpui::ui::settings_window::SettingsPage::Presets),
                         window,
                         cx,
                     );
