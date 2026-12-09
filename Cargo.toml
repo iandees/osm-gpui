@@ -58,8 +58,8 @@ osmpbf = "0.3"
 rayon = "1.10"
 bzip2 = "0.6"
 # Extensions: WebAssembly components run in wasmtime (see `src/extensions`).
-wasmtime = { version = "50", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
-wasmtime-wasi = { version = "50", default-features = false, features = ["p2"] }
+wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 toml = "1"
 # Offline tag suggestions. Matt's (watmildon) curated tag data and its reader; the
 # tag is a weekly data release. To update: bump this tag and refresh
@@ -137,3 +137,8 @@ debug = 0
 inherits = "release"
 debug = "line-tables-only"
 strip = "none"
+
+# xattr 0.2.3 (via gpui -> http_client -> async-tar) fails to build on Linux with
+# libc >= 0.2.191, which dropped ENOATTR there. Remove once async-tar/xattr are updated upstream.
+[patch.crates-io]
+xattr = { path = "patches/xattr" }
