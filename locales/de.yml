@@ -1409,6 +1409,7 @@ dialog:
     places_searching: "Orte werden gesucht …"
     places_none: "Keine Orte gefunden"
     search_places: "Orte suchen nach „%{query}“"
+    wiki: "OSM-Wiki-Seite für %{tag} öffnen"
     place_title: "Gehe zu Ort"
     place_placeholder: "Nach einem Ort suchen …"
     place_hint: "Ortsnamen oder Koordinaten eingeben, dann Enter drücken"
@@ -1417,6 +1418,7 @@ dialog:
       find: "Suchen"
       preset: "Vorlage"
       place: "Ort"
+      wiki: "Wiki"
   find:
     title: "Suchen"
     placeholder: "Tags, Typen und Zustände suchen, z. B. amenity=cafe"

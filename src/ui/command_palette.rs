@@ -121,6 +121,10 @@ pub enum PaletteEvent {
     SearchPlaces {
         query: String,
     },
+    /// Open the OSM wiki page at `url`.
+    OpenWiki {
+        url: String,
+    },
     /// Apply or add the preset `id`.
     Preset {
         id: String,
@@ -241,6 +245,20 @@ pub fn looks_like_tag_query(query: &str) -> bool {
             .any(|w| w == "OR" || w == "|" || w == "NOT")
 }
 
+/// The key and value (`None` for `*`) of a plain `key=value` query, for the
+/// wiki row. Anything fancier (quotes, grouping, spaces) is not a tag name.
+pub fn parse_wiki_tag(query: &str) -> Option<(String, Option<String>)> {
+    let (key, value) = query.trim().split_once('=')?;
+    let plain = |s: &str| {
+        !s.is_empty()
+            && !s.contains(|c: char| c.is_whitespace() || matches!(c, '=' | '~' | '"' | '(' | ')'))
+    };
+    if !plain(key) || !plain(value) {
+        return None;
+    }
+    Some((key.to_string(), (value != "*").then(|| value.to_string())))
+}
+
 /// One row of the list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
@@ -257,6 +275,12 @@ pub enum Row {
     Preset {
         id: String,
         name: SharedString,
+    },
+    /// Open the OSM wiki page of the tag (or key, when `value` is `None`)
+    /// the query names.
+    Wiki {
+        key: String,
+        value: Option<String>,
     },
     /// Look the text up as a place: nothing is sent until this is picked.
     SearchPlaces {
@@ -327,6 +351,11 @@ pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
         _ => (None, None),
     };
     rows.extend(lead_find);
+    if src.options.find && position.is_none() {
+        if let Some((key, value)) = parse_wiki_tag(q) {
+            rows.push(Row::Wiki { key, value });
+        }
+    }
 
     // Commands and presets, merged by score (commands first at a tie).
     let mut ranked: Vec<(i32, usize, Row)> = commands
@@ -552,6 +581,13 @@ impl CommandPalette {
             Row::SearchPlaces { query } => {
                 tr!("dialog.palette.search_places", query = query.clone())
             }
+            Row::Wiki { key, value } => tr!(
+                "dialog.palette.wiki",
+                tag = match value {
+                    Some(v) => format!("{key}={v}"),
+                    None => key.clone(),
+                }
+            ),
             Row::Place(i) => self
                 .places
                 .as_ref()
@@ -574,6 +610,7 @@ impl CommandPalette {
             }),
             Row::Preset { .. } => Some(tr!("dialog.palette.kind.preset")),
             Row::Place(_) => Some(tr!("dialog.palette.kind.place")),
+            Row::Wiki { .. } => Some(tr!("dialog.palette.kind.wiki")),
             Row::SearchPlaces { .. } => self.options.place_service.clone(),
         }
     }
@@ -661,6 +698,9 @@ impl CommandPalette {
                     mode: scope.mode,
                 }
             }
+            Row::Wiki { key, value } => PaletteEvent::OpenWiki {
+                url: crate::tag_links::wiki_url(key, value.as_deref()),
+            },
             Row::SearchPlaces { query } => {
                 let query = query.clone();
                 self.places_query = query.clone();
@@ -1050,6 +1090,25 @@ mod tests {
         assert!(!f
             .rows("residential", None)
             .contains(&preset("highway/residential", "Residential Road")));
+    }
+
+    #[test]
+    fn plain_tag_queries_offer_a_wiki_row() {
+        assert_eq!(
+            parse_wiki_tag("highway=residential"),
+            Some(("highway".into(), Some("residential".into())))
+        );
+        assert_eq!(parse_wiki_tag("highway=*"), Some(("highway".into(), None)));
+        assert_eq!(parse_wiki_tag("highway="), None);
+        assert_eq!(parse_wiki_tag("highway"), None);
+        assert_eq!(parse_wiki_tag("\"a b\"=c"), None);
+        assert_eq!(parse_wiki_tag("a=b OR c=d"), None);
+        let f = Fixture::new();
+        let rows = f.rows("highway=residential", None);
+        assert!(rows.contains(&Row::Wiki {
+            key: "highway".into(),
+            value: Some("residential".into())
+        }));
     }
 
     #[test]
