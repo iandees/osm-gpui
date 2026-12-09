@@ -4,7 +4,7 @@
 
 use crate::tr;
 use crate::ui::modal;
-use gpui::{prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window};
+use gpui::{prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
 use gpui_component::{label::Label, v_flex, ActiveTheme as _};
 
 /// Whether an upload attempt must be intercepted with the sign-in prompt,
@@ -81,13 +81,7 @@ impl SignInDialog {
     }
 }
 
-impl crate::ui::modal::ModalDialog for SignInDialog {}
-
-impl Focusable for SignInDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(SignInDialog);
 
 impl Render for SignInDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

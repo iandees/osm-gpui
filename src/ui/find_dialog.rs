@@ -355,11 +355,7 @@ impl modal::ModalDialog for FindDialog {
     }
 }
 
-impl Focusable for FindDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(FindDialog);
 
 impl Render for FindDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

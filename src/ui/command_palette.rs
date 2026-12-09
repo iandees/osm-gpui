@@ -759,11 +759,7 @@ impl modal::ModalDialog for CommandPalette {
     }
 }
 
-impl Focusable for CommandPalette {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(CommandPalette);
 
 impl Render for CommandPalette {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

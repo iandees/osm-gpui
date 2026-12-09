@@ -132,11 +132,7 @@ impl crate::ui::modal::ModalDialog for DownloadObjectDialog {
     }
 }
 
-impl Focusable for DownloadObjectDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(DownloadObjectDialog);
 
 impl Render for DownloadObjectDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

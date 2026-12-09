@@ -90,11 +90,7 @@ impl crate::ui::modal::ModalDialog for ParallelDialog {
     }
 }
 
-impl Focusable for ParallelDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(ParallelDialog);
 
 impl Render for ParallelDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

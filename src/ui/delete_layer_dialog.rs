@@ -5,9 +5,7 @@
 //! Unlike the quit dialog, Cancel is the default: Enter and Escape both
 //! cancel, and the destructive button only fires on a click.
 
-use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
-};
+use gpui::{div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     ActiveTheme as _,
@@ -87,13 +85,7 @@ impl DeleteLayerDialog {
     }
 }
 
-impl crate::ui::modal::ModalDialog for DeleteLayerDialog {}
-
-impl Focusable for DeleteLayerDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(DeleteLayerDialog);
 
 impl Render for DeleteLayerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

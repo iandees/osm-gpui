@@ -110,11 +110,7 @@ impl crate::ui::modal::ModalDialog for RevertChangesetDialog {
     }
 }
 
-impl Focusable for RevertChangesetDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(RevertChangesetDialog);
 
 impl Render for RevertChangesetDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

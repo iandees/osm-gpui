@@ -3,9 +3,7 @@
 //! An `.occlude()`'d full-window scrim (`modal::scrim`) behind a centered
 //! card, so clicks on the scrim don't pass through to whatever is underneath.
 
-use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
-};
+use gpui::{div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
 use gpui_component::ActiveTheme as _;
 
 use crate::tr;
@@ -48,13 +46,7 @@ impl QuitConfirmDialog {
     }
 }
 
-impl crate::ui::modal::ModalDialog for QuitConfirmDialog {}
-
-impl Focusable for QuitConfirmDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(QuitConfirmDialog);
 
 impl Render for QuitConfirmDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

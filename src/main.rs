@@ -3584,34 +3584,30 @@ impl MapViewer {
         let mode = self.find_mode;
         let dialog =
             cx.new(|cx| osm_gpui::ui::find_dialog::FindDialog::new(mode, history, window, cx));
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, entity, event: &osm_gpui::ui::find_dialog::DialogEvent, cx| {
+        self.open_dialog(
+            |d| &mut d.find_dialog,
+            dialog,
+            |this, entity, event: &osm_gpui::ui::find_dialog::DialogEvent, cx| {
                 use osm_gpui::ui::find_dialog::DialogEvent;
                 match event {
-                    DialogEvent::Cancelled => {
-                        this.dialogs.find_dialog = None;
-                        cx.notify();
-                    }
+                    DialogEvent::Cancelled => true,
                     DialogEvent::Preview { query, mode } => {
                         if let Some(count) = this.find_match_count(query, *mode) {
                             entity.update(cx, |dialog, cx| dialog.set_count(query, count, cx));
                         }
+                        false
                     }
                     DialogEvent::Submitted { query, mode } => {
-                        this.dialogs.find_dialog = None;
                         this.find_mode = *mode;
                         this.find_history.push(query);
                         // The dialog parsed it already; an error cannot happen.
                         let _ = this.apply_find(query, *mode);
-                        cx.notify();
+                        true
                     }
                 }
             },
-        )
-        .detach();
-        self.dialogs.find_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     fn on_delete_selection(&mut self, _: &DeleteSelection, _: &mut Window, cx: &mut Context<Self>) {
@@ -3920,26 +3916,18 @@ impl MapViewer {
         let target = self.selected[0];
 
         let dialog = cx.new(|cx| osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx));
-        cx.subscribe(
-            &dialog,
-            move |this: &mut Self, _entity, event: &osm_gpui::ui::nsi_dialog::DialogEvent, cx| {
+        self.open_dialog(
+            |d| &mut d.nsi_dialog,
+            dialog,
+            move |this, _entity, event: &osm_gpui::ui::nsi_dialog::DialogEvent, _cx| {
                 use osm_gpui::ui::nsi_dialog::DialogEvent;
-                match event {
-                    DialogEvent::Cancelled => {
-                        this.dialogs.nsi_dialog = None;
-                        cx.notify();
-                    }
-                    DialogEvent::Submitted(preset_tags) => {
-                        this.apply_nsi_preset(&target, preset_tags.clone());
-                        this.dialogs.nsi_dialog = None;
-                        cx.notify();
-                    }
+                if let DialogEvent::Submitted(preset_tags) = event {
+                    this.apply_nsi_preset(&target, preset_tags.clone());
                 }
+                true
             },
-        )
-        .detach();
-        self.dialogs.nsi_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Handle the `AddTag` action (Alt-A, as in JOSM): start a new tag row
@@ -3999,37 +3987,28 @@ impl MapViewer {
                 geometries, suggested, window, cx,
             )
         });
-        cx.subscribe(
-            &dialog,
-            move |this: &mut Self,
-                  _entity,
-                  event: &osm_gpui::ui::preset_picker_dialog::DialogEvent,
-                  cx| {
+        self.open_dialog(
+            |d| &mut d.preset_picker_dialog,
+            dialog,
+            move |this, _entity, event: &osm_gpui::ui::preset_picker_dialog::DialogEvent, _cx| {
                 use osm_gpui::ui::preset_picker_dialog::DialogEvent;
-                match event {
-                    DialogEvent::Cancelled => {
-                        this.dialogs.preset_picker_dialog = None;
-                        cx.notify();
-                    }
-                    DialogEvent::Submitted {
-                        tags,
-                        geometry,
+                if let DialogEvent::Submitted {
+                    tags,
+                    geometry,
+                    preset_id,
+                } = event
+                {
+                    this.apply_preset(&target, tags, geometry, Some(preset_id.as_str()));
+                    osm_gpui::preset_recents::record(
+                        &mut osm_gpui::preset_recents::SettingsRecents,
                         preset_id,
-                    } => {
-                        this.apply_preset(&target, tags, geometry, Some(preset_id.as_str()));
-                        osm_gpui::preset_recents::record(
-                            &mut osm_gpui::preset_recents::SettingsRecents,
-                            preset_id,
-                            osm_gpui::preset_recents::now_secs(),
-                        );
-                        this.dialogs.preset_picker_dialog = None;
-                        cx.notify();
-                    }
+                        osm_gpui::preset_recents::now_secs(),
+                    );
                 }
+                true
             },
-        )
-        .detach();
-        self.dialogs.preset_picker_dialog = Some(dialog);
+            cx,
+        );
         cx.notify();
     }
 
@@ -5149,23 +5128,24 @@ impl MapViewer {
             return;
         };
         let dialog = cx.new(|cx| SplitWayDialog::new(window, cx));
-        cx.subscribe(&dialog, move |this, _entity, event: &DialogEvent, cx| {
-            this.dialogs.split_way_dialog = None;
-            if let DialogEvent::Chosen(part) = event {
-                // An upload may have started while the dialog was open.
-                if !this.edits_blocked(cx) {
-                    let keep = match part {
-                        KeepPart::First => selection_actions::KeepHistory::First,
-                        KeepPart::Second => selection_actions::KeepHistory::Second,
-                    };
-                    this.split_way_now(target, keep);
+        self.open_dialog(
+            |d| &mut d.split_way_dialog,
+            dialog,
+            move |this, _entity, event: &DialogEvent, cx| {
+                if let DialogEvent::Chosen(part) = event {
+                    // An upload may have started while the dialog was open.
+                    if !this.edits_blocked(cx) {
+                        let keep = match part {
+                            KeepPart::First => selection_actions::KeepHistory::First,
+                            KeepPart::Second => selection_actions::KeepHistory::Second,
+                        };
+                        this.split_way_now(target, keep);
+                    }
                 }
-            }
-            cx.notify();
-        })
-        .detach();
-        self.dialogs.split_way_dialog = Some(dialog);
-        cx.notify();
+                true
+            },
+            cx,
+        );
     }
 
     /// Carry out the split chosen in the dialog, as one undo step.
@@ -5626,25 +5606,18 @@ impl MapViewer {
         }
         let dialog =
             cx.new(|cx| osm_gpui::ui::custom_imagery_dialog::CustomImageryDialog::new(window, cx));
-        cx.subscribe(
-            &dialog,
+        self.open_dialog(
+            |d| &mut d.custom_imagery_dialog,
+            dialog,
             |this, _entity, event: &osm_gpui::ui::custom_imagery_dialog::DialogEvent, cx| {
                 use osm_gpui::ui::custom_imagery_dialog::DialogEvent;
-                match event {
-                    DialogEvent::Cancelled => {
-                        this.dialogs.custom_imagery_dialog = None;
-                        cx.notify();
-                    }
-                    DialogEvent::Submitted(entry) => {
-                        this.dialogs.custom_imagery_dialog = None;
-                        this.add_custom_imagery(entry.clone(), cx);
-                    }
+                if let DialogEvent::Submitted(entry) = event {
+                    this.add_custom_imagery(entry.clone(), cx);
                 }
+                true
             },
-        )
-        .detach();
-        self.dialogs.custom_imagery_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Save a new custom imagery source, show it as a layer, and have the
@@ -5686,16 +5659,17 @@ impl MapViewer {
         }
         let http = self.http.clone();
         let dialog = cx.new(|cx| EsriLayerDialog::new(http, window, cx));
-        cx.subscribe(&dialog, |this, _entity, event: &DialogEvent, cx| {
-            this.dialogs.esri_layer_dialog = None;
-            match event {
-                DialogEvent::Cancelled => cx.notify(),
-                DialogEvent::Submitted(entry) => this.add_custom_imagery(entry.clone(), cx),
-            }
-        })
-        .detach();
-        self.dialogs.esri_layer_dialog = Some(dialog);
-        cx.notify();
+        self.open_dialog(
+            |d| &mut d.esri_layer_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| {
+                if let DialogEvent::Submitted(entry) = event {
+                    this.add_custom_imagery(entry.clone(), cx);
+                }
+                true
+            },
+            cx,
+        );
     }
 
     /// Handle the `Quit` action. Registered as a window-scoped `.on_action` listener, not through
@@ -5738,25 +5712,18 @@ impl MapViewer {
         }
         let dialog =
             cx.new(|cx| osm_gpui::ui::quit_confirm_dialog::QuitConfirmDialog::new(window, cx));
-        cx.subscribe(
-            &dialog,
-            |this, _entity, event: &osm_gpui::ui::quit_confirm_dialog::DialogEvent, cx| {
+        self.open_dialog(
+            |d| &mut d.quit_confirm_dialog,
+            dialog,
+            |_this, _entity, event: &osm_gpui::ui::quit_confirm_dialog::DialogEvent, cx| {
                 use osm_gpui::ui::quit_confirm_dialog::DialogEvent;
-                match event {
-                    DialogEvent::Cancelled => {
-                        this.dialogs.quit_confirm_dialog = None;
-                        cx.notify();
-                    }
-                    DialogEvent::ConfirmQuit => {
-                        this.dialogs.quit_confirm_dialog = None;
-                        cx.quit();
-                    }
+                if matches!(event, DialogEvent::ConfirmQuit) {
+                    cx.quit();
                 }
+                true
             },
-        )
-        .detach();
-        self.dialogs.quit_confirm_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Handle the app menu's "About" item. Window-scoped (like `on_quit`)
@@ -5766,16 +5733,12 @@ impl MapViewer {
             return;
         }
         let dialog = cx.new(|cx| osm_gpui::ui::about_dialog::AboutDialog::new(window, cx));
-        cx.subscribe(
-            &dialog,
-            |this, _entity, _event: &osm_gpui::ui::about_dialog::DialogEvent, cx| {
-                this.dialogs.about_dialog = None;
-                cx.notify();
-            },
-        )
-        .detach();
-        self.dialogs.about_dialog = Some(dialog);
-        cx.notify();
+        self.open_dialog(
+            |d| &mut d.about_dialog,
+            dialog,
+            |_this, _entity, _event: &osm_gpui::ui::about_dialog::DialogEvent, _cx| true,
+            cx,
+        );
     }
 
     /// Open the upload-review dialog, if one isn't already open — either
@@ -6129,16 +6092,12 @@ impl MapViewer {
                 cx,
             )
         });
-        cx.subscribe(
-            &dialog,
-            |this: &mut Self, _entity, _event: &osm_gpui::ui::notice_dialog::DialogEvent, cx| {
-                this.dialogs.notice_dialog = None;
-                cx.notify();
-            },
-        )
-        .detach();
-        self.dialogs.notice_dialog = Some(dialog);
-        cx.notify();
+        self.open_dialog(
+            |d| &mut d.notice_dialog,
+            dialog,
+            |_this, _entity, _event: &osm_gpui::ui::notice_dialog::DialogEvent, _cx| true,
+            cx,
+        );
     }
 
     /// Show the sign-in prompt, worded for `purpose` (upload or notes).
@@ -6153,21 +6112,19 @@ impl MapViewer {
     ) {
         let dialog =
             cx.new(|cx| osm_gpui::ui::sign_in_dialog::SignInDialog::new(purpose, window, cx));
-        cx.subscribe(
-            &dialog,
-            move |this, _entity, event: &osm_gpui::ui::sign_in_dialog::DialogEvent, cx| {
+        self.open_dialog(
+            |d| &mut d.sign_in_dialog,
+            dialog,
+            |_this, _entity, event: &osm_gpui::ui::sign_in_dialog::DialogEvent, cx| {
                 use osm_gpui::ui::sign_in_dialog::DialogEvent;
-                this.dialogs.sign_in_dialog = None;
                 if matches!(event, DialogEvent::OpenSettings) {
                     // Deferred so the window is opened outside this entity update.
                     cx.defer(move |cx| crate::menu::open_settings_page(None, cx));
                 }
-                cx.notify();
+                true
             },
-        )
-        .detach();
-        self.dialogs.sign_in_dialog = Some(dialog);
-        cx.notify();
+            cx,
+        );
     }
 
     /// Open Settings inside the window on `page` (the first when `None`),

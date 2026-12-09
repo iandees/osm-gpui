@@ -180,11 +180,7 @@ impl crate::ui::modal::ModalDialog for FeatureFilterDialog {
     }
 }
 
-impl Focusable for FeatureFilterDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(FeatureFilterDialog);
 
 impl Render for FeatureFilterDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

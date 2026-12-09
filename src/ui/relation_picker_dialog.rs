@@ -91,11 +91,7 @@ impl crate::ui::modal::ModalDialog for RelationPickerDialog {
     }
 }
 
-impl Focusable for RelationPickerDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(RelationPickerDialog);
 
 impl Render for RelationPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

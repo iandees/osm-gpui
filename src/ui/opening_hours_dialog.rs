@@ -357,11 +357,7 @@ impl crate::ui::modal::ModalDialog for OpeningHoursDialog {
     }
 }
 
-impl Focusable for OpeningHoursDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(OpeningHoursDialog);
 
 impl Render for OpeningHoursDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

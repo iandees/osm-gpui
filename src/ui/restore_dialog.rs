@@ -6,9 +6,7 @@
 //! means "ask me next time" and leaves the files where they are. Discarding
 //! has to be chosen with its own button.
 
-use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
-};
+use gpui::{div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     v_flex, ActiveTheme as _,
@@ -267,13 +265,7 @@ impl RestoreDialog {
     }
 }
 
-impl crate::ui::modal::ModalDialog for RestoreDialog {}
-
-impl Focusable for RestoreDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(RestoreDialog);
 
 impl Render for RestoreDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

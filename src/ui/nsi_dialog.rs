@@ -103,11 +103,7 @@ impl crate::ui::modal::ModalDialog for NsiPresetDialog {
     }
 }
 
-impl Focusable for NsiPresetDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::focusable_dialog!(NsiPresetDialog);
 
 impl Render for NsiPresetDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
