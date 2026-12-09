@@ -21,6 +21,38 @@ pub fn error_text(text: impl Into<SharedString>, cx: &App) -> Label {
     Label::new(text.into()).text_color(cx.theme().danger)
 }
 
+/// The "working…" / error state shared by dialogs that submit to the network:
+/// busy while a request runs (cancel is ignored), and an error line when it
+/// fails or the input is rejected.
+#[derive(Default)]
+pub struct BusyState {
+    busy: bool,
+    error: Option<SharedString>,
+}
+
+impl BusyState {
+    pub fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    pub fn error(&self) -> Option<&SharedString> {
+        self.error.as_ref()
+    }
+
+    /// A request started: busy, and any earlier error is cleared.
+    pub fn begin(&mut self) {
+        self.busy = true;
+        self.error = None;
+    }
+
+    /// The request failed (or the input was rejected): show why, stop being
+    /// busy.
+    pub fn fail(&mut self, message: SharedString) {
+        self.busy = false;
+        self.error = Some(message);
+    }
+}
+
 /// A modal dialog the host (`MapViewer::render`) keeps focused while it is
 /// open. Something can take focus back before the next frame (the in-window
 /// menu bar restores focus to its previous holder), so the host calls
