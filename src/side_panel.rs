@@ -330,6 +330,9 @@ impl MapViewer {
                                 .flex_1()
                                 .min_h(px(0.))
                                 .overflow_y_scroll()
+                                .when(!note_open, |d| {
+                                    d.track_scroll(&self.tag_edit.tag_suggest.panel_scroll)
+                                })
                                 .bg(cx.theme().background)
                                 .child(
                                     div()

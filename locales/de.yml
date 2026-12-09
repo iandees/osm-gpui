@@ -481,6 +481,7 @@ panel:
       one: "%{count} Objekt ausgewählt: zu viele, um gemeinsame Tags anzuzeigen (Grenze %{limit})"
       other: "%{count} Objekte ausgewählt: zu viele, um gemeinsame Tags anzuzeigen (Grenze %{limit})"
     key_placeholder: "Schlüssel"
+    suggest_count_hint: "Wie oft dies verwendet wird (in den geladenen Daten oder, laut Taginfo, in ganz OpenStreetMap)"
     value_placeholder: "Wert"
     # Right-click menu on a tag's key or value. `%{key}` is the key, `%{tag}`
     # is `key=value`.

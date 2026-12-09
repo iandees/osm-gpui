@@ -506,6 +506,7 @@ panel:
       one: "%{count} feature selected: too many to show combined tags (limit %{limit})"
       other: "%{count} features selected: too many to show combined tags (limit %{limit})"
     key_placeholder: "key"
+    suggest_count_hint: "How many times this is used (in your loaded data or, from taginfo, across OpenStreetMap)"
     value_placeholder: "value"
     # Right-click menu on a tag's key or value. `%{key}` is the key, `%{tag}`
     # is `key=value`.

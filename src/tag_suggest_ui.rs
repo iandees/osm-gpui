@@ -26,6 +26,7 @@ use osm_gpui::tag_suggest::{
     NEARBY_ROAD_RADIUS_M,
 };
 use osm_gpui::taginfo::{self, Lookup, ObjectType, TaginfoItem, TaginfoState, Target};
+use osm_gpui::tr;
 use osm_gpui::ui::style::{hint, muted_text_size};
 use osm_gpui::ui::tag_edit::TagEditField;
 
@@ -77,6 +78,9 @@ pub(crate) struct TagSuggestState {
     /// The window height when the dropdown was last placed, so it can be
     /// placed again when a late taginfo answer changes the list's length.
     viewport_height: Pixels,
+    /// The scroll position of the side panel's selection editor, so a new
+    /// tag row can be scrolled into view.
+    pub(crate) panel_scroll: ScrollHandle,
 }
 
 impl TagSuggestState {
@@ -86,6 +90,7 @@ impl TagSuggestState {
             taginfo: TaginfoState::new(),
             anchors: [Rc::new(Cell::new(None)), Rc::new(Cell::new(None))],
             viewport_height: px(0.0),
+            panel_scroll: ScrollHandle::new(),
         }
     }
 
@@ -409,6 +414,40 @@ impl MapViewer {
     fn place_dropdown(&mut self, window: &Window) {
         self.tag_edit.tag_suggest.viewport_height = window.viewport_size().height;
         self.replace_dropdown();
+    }
+
+    /// Scroll the side panel so the input for `target` is fully visible.
+    /// Returns whether the scroll position changed.
+    pub(crate) fn scroll_tag_input_into_view(&mut self, target: TagEditField) -> bool {
+        let Some(bounds) = self.tag_edit.tag_suggest.anchor(target).get() else {
+            return false;
+        };
+        let handle = &self.tag_edit.tag_suggest.panel_scroll;
+        let view = handle.bounds();
+        if view.size.height <= px(0.0) {
+            return false;
+        }
+        let margin = px(8.0);
+        let mut offset = handle.offset();
+        if bounds.bottom() > view.bottom() - margin {
+            offset.y -= bounds.bottom() - (view.bottom() - margin);
+        } else if bounds.top() < view.top() + margin {
+            offset.y += (view.top() + margin) - bounds.top();
+        } else {
+            return false;
+        }
+        handle.set_offset(offset);
+        true
+    }
+
+    /// Whether the input for `target` is inside the side panel's visible
+    /// scroll area (true when that is not known).
+    fn tag_input_visible(&self, target: TagEditField) -> bool {
+        let Some(bounds) = self.tag_edit.tag_suggest.anchor(target).get() else {
+            return true;
+        };
+        let view = self.tag_edit.tag_suggest.panel_scroll.bounds();
+        view.size.height <= px(0.0) || view.intersects(&bounds)
     }
 
     /// `place_dropdown` for the window height it last saw.
@@ -768,7 +807,7 @@ impl MapViewer {
     fn suggest_dropdown(&self, target: TagEditField, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edit = self.tag_edit.tag_inline_edit.as_ref()?;
         let dd = &edit.suggest;
-        if !dd.is_open_for(target) {
+        if !dd.is_open_for(target) || !self.tag_input_visible(target) {
             return None;
         }
         let theme = cx.theme();
@@ -824,7 +863,18 @@ impl MapViewer {
                         .text_color(muted)
                         .children(label),
                 )
-                .child(hint(count, cx).flex_shrink_0())
+                .child(
+                    div()
+                        .id(("tag-suggest-count", i))
+                        .flex_shrink_0()
+                        .child(hint(count, cx))
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(tr!(
+                                "panel.tags.suggest_count_hint"
+                            ))
+                            .build(window, cx)
+                        }),
+                )
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _ev, window, cx| {
