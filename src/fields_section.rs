@@ -35,6 +35,13 @@ pub(crate) const EDITOR_GAP: f32 = 6.0;
 /// takes; the control gets the rest.
 pub(crate) const FIELD_LABEL_SHARE: f32 = 0.36;
 
+/// Most street names the autocomplete list shows at once.
+const STREET_SUGGESTION_LIMIT: usize = 6;
+
+/// Narrowest the street autocomplete list gets, so a half-width address cell
+/// does not cut the names short.
+const STREET_LIST_MIN_WIDTH: f32 = 200.0;
+
 /// How far a group's rows are set in from its rule.
 const GROUP_INDENT: f32 = 8.0;
 
@@ -681,7 +688,7 @@ impl MapViewer {
     ) -> gpui::AnyElement {
         use osm_gpui::fields::Widget;
         match effective_widget(field) {
-            Widget::Text => self.render_text_field(field, tags, feature, indent, None, window, cx),
+            Widget::Text => self.render_text_field(field, tags, feature, indent, false, window, cx),
             Widget::Check => self.render_check_field(field, tags, feature, indent, cx),
             Widget::Radio => self.render_radio_field(field, tags, feature, indent, cx),
             Widget::Combo => self.render_combo_field(field, tags, feature, indent, cx),
@@ -694,8 +701,8 @@ impl MapViewer {
         }
     }
 
-    /// A single-line text box, with the chips and pickers some field types add.
-    /// `bare` drops the name column and shows the name as the placeholder, for
+    /// A single-line text box, with the pickers some field types add.
+    /// `is_bare` drops the name column and shows the name as the placeholder, for
     /// a cell of the address grid.
     #[allow(clippy::too_many_arguments)]
     fn render_text_field(
@@ -704,7 +711,7 @@ impl MapViewer {
         tags: &Tags,
         feature: osm_gpui::selection::FeatureRef,
         indent: bool,
-        bare: Option<&mut Vec<gpui::AnyElement>>,
+        is_bare: bool,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -752,54 +759,14 @@ impl MapViewer {
                 )
                 .detach();
             }
-            // Roads near the feature, offered as one-click street names.
-            let nearby: Vec<String> = if field.key == "addr:street" {
-                self.layer_manager
-                    .find_layer(feature.layer_id)
-                    .and_then(|l| l.as_editable())
-                    .map(|e| {
-                        e.nearby_road_names(&feature, osm_gpui::tag_suggest::NEARBY_ROAD_RADIUS_M)
-                    })
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|n| *n != current)
-                    // Each is about a row wide at the panel's default
-                    // width, so only the nearest few are offered.
-                    .take(3)
-                    .collect()
+            // Roads near the feature, offered as autocomplete for a street
+            // name: a list under the box while it has focus, narrowed to
+            // what is typed.
+            let dropdown = if field.key == "addr:street" {
+                self.street_suggestions(field, &input, feature, window, cx)
             } else {
-                Vec::new()
+                None
             };
-            let chips = (!nearby.is_empty()).then(|| {
-                let field_key = field.key.clone();
-                gpui::div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(gpui::px(EDITOR_GAP))
-                    .when(indent, |this| this.pl(gpui::px(GROUP_INDENT)))
-                    .children(nearby.into_iter().enumerate().map(|(i, name)| {
-                        let (input, field_key, value) =
-                            (input.clone(), field_key.clone(), name.clone());
-                        Button::new(("street-suggestion", i))
-                            .label(name)
-                            .small()
-                            .outline()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                input.update(cx, |state, cx| {
-                                    state.set_value(value.clone(), window, cx)
-                                });
-                                this.apply_field_values(
-                                    &feature,
-                                    std::collections::HashMap::from([(
-                                        field_key.clone(),
-                                        value.clone(),
-                                    )]),
-                                );
-                                cx.notify();
-                            }))
-                    }))
-            });
             let label = cat.field_label(field).to_string();
             // The buttons sit inside the control's frame, at its right.
             let trailing: Option<gpui::AnyElement> = if is_opening_hours_key(&field.key) {
@@ -853,7 +820,6 @@ impl MapViewer {
             } else {
                 None
             };
-            let is_bare = bare.is_some();
             let control = text_control(
                 &field.id,
                 &input,
@@ -866,28 +832,128 @@ impl MapViewer {
                 window,
                 cx,
             );
-            // The suggestions go under the whole row, where two fit side
-            // by side, not in the narrower control column. In the address
-            // grid the caller places them under the grid row.
-            let chips = match bare {
-                Some(sink) => {
-                    sink.extend(chips.map(|c| c.into_any_element()));
-                    None
-                }
-                None => chips,
-            };
-            gpui::div()
-                .flex()
-                .flex_col()
-                .gap(gpui::px(EDITOR_GAP))
-                .child(if is_bare {
-                    gpui::div().child(control)
-                } else {
-                    field_row(label, control, indent, cx)
-                })
-                .children(chips)
-                .into_any_element()
+            // The list hangs off the control, so it floats over what is
+            // below and never moves the form.
+            let control = gpui::div().relative().child(control).children(dropdown);
+            if is_bare {
+                control.into_any_element()
+            } else {
+                field_row(label, control, indent, cx).into_any_element()
+            }
         }
+    }
+
+    /// The autocomplete list for a street-name box: roads near `feature`
+    /// that contain what is typed, shown while the box has focus. Clicking
+    /// one fills and commits it.
+    fn street_suggestions(
+        &mut self,
+        field: &osm_gpui::fields::Field,
+        input: &gpui::Entity<InputState>,
+        feature: osm_gpui::selection::FeatureRef,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use gpui::Focusable as _;
+        // Typing narrows the list, so a change redraws it.
+        if self
+            .fields_panel
+            .fields_text_subscribed
+            .insert(format!("{}#street-suggest", field.id))
+        {
+            cx.subscribe(input, |_: &mut Self, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change | InputEvent::Focus) {
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+        if !input.read(cx).focus_handle(cx).is_focused(window) {
+            return None;
+        }
+        let typed = input.read(cx).value().to_string();
+        let needle = typed.trim().to_lowercase();
+        let names: Vec<String> = self
+            .layer_manager
+            .find_layer(feature.layer_id)
+            .and_then(|l| l.as_editable())
+            .map(|e| e.nearby_road_names(&feature, osm_gpui::tag_suggest::NEARBY_ROAD_RADIUS_M))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| n.to_lowercase().contains(&needle) && *n != typed)
+            .take(STREET_SUGGESTION_LIMIT)
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (fg, accent, border, bg) =
+            (theme.foreground, theme.accent, theme.border, theme.popover);
+        let key = field.key.clone();
+        let rows = names.into_iter().enumerate().map(|(i, name)| {
+            let (input, key, value) = (input.clone(), key.clone(), name.clone());
+            gpui::div()
+                .id(("street-suggestion", i))
+                .h(gpui::px(FIELD_CONTROL_HEIGHT))
+                .px(gpui::px(EDITOR_GAP))
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_shrink_0()
+                .cursor_pointer()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_color(fg)
+                .hover(|row| row.bg(accent))
+                .child(name)
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        input.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
+                        this.apply_field_values(
+                            &feature,
+                            std::collections::HashMap::from([(key.clone(), value.clone())]),
+                        );
+                        cx.notify();
+                        cx.stop_propagation();
+                    }),
+                )
+        });
+        let list = gpui::div()
+            .id(gpui::SharedString::from(format!(
+                "street-suggest-{}",
+                field.id
+            )))
+            // Clicks land on the list, not on the map or panel behind it.
+            .occlude()
+            .min_w(gpui::px(STREET_LIST_MIN_WIDTH))
+            .py_1()
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .rounded(cx.theme().radius)
+            .shadow_md()
+            .flex()
+            .flex_col()
+            .children(rows);
+        Some(
+            gpui::div()
+                .absolute()
+                .top_full()
+                .left_0()
+                .right_0()
+                .child(
+                    gpui::deferred(
+                        gpui::anchored()
+                            .anchor(gpui::Anchor::TopLeft)
+                            .snap_to_window_with_margin(gpui::px(8.))
+                            .child(list),
+                    )
+                    .with_priority(2),
+                )
+                .into_any_element(),
+        )
     }
 
     /// A yes/no checkbox.
@@ -1382,20 +1448,12 @@ impl MapViewer {
                         .flex_row()
                         .items_start()
                         .gap(gpui::px(EDITOR_GAP));
-                    let mut suggestions = Vec::new();
                     for sub in &subs[i..end] {
-                        let cell = self.render_text_field(
-                            sub,
-                            tags,
-                            feature,
-                            false,
-                            Some(&mut suggestions),
-                            window,
-                            cx,
-                        );
+                        let cell =
+                            self.render_text_field(sub, tags, feature, false, true, window, cx);
                         line = line.child(gpui::div().flex_1().min_w(gpui::px(0.)).child(cell));
                     }
-                    group = group.child(line).children(suggestions);
+                    group = group.child(line);
                     i = end;
                 }
             } else {
