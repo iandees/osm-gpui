@@ -2081,7 +2081,24 @@ impl MapViewer {
                     .await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.tag_edit.tag_inline_edit.is_some() {
-                        this.refresh_tag_suggestions(first, window, cx);
+                        // Bring the new row into view first, so the list
+                        // is placed beside the input where it will be.
+                        if this.scroll_tag_input_into_view(first) {
+                            cx.notify();
+                            cx.spawn_in(window, async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_millis(50))
+                                    .await;
+                                let _ = this.update_in(cx, |this, window, cx| {
+                                    if this.tag_edit.tag_inline_edit.is_some() {
+                                        this.refresh_tag_suggestions(first, window, cx);
+                                    }
+                                });
+                            })
+                            .detach();
+                        } else {
+                            this.refresh_tag_suggestions(first, window, cx);
+                        }
                     }
                 });
             })
