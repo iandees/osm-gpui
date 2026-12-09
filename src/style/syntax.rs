@@ -219,6 +219,9 @@ pub const FUNCTIONS: &[&str] = &[
     "eval",
     "regexp_test",
     "regexp_match",
+    "tag_regex",
+    "uniq_list",
+    "join_list",
     "length",
     "upper",
     "lower",
@@ -254,6 +257,12 @@ pub fn tag_test(key: &KeyMatch, op: &Op, tags: &Tags) -> bool {
         KeyMatch::Exact(k) => op_matches(op, tags.get(k), tags),
         // `[!/re/]`: no key matches.
         KeyMatch::Regex(re) if matches!(op, Op::Absent) => !tags.keys().any(|k| re.is_match(k)),
+        // `[/k/!~/v/]` is the negation of `[/k/=~/v/]` (as in JOSM): no tag
+        // has a matching key and a matching value.
+        KeyMatch::Regex(re) if matches!(op, Op::NotRe(_)) => {
+            let Op::NotRe(vre) = op else { unreachable!() };
+            !tags.iter().any(|(k, v)| re.is_match(k) && vre.is_match(v))
+        }
         KeyMatch::Regex(re) => tags
             .iter()
             .any(|(k, v)| re.is_match(k) && op_matches(op, Some(v), tags)),
@@ -1038,9 +1047,11 @@ pub fn parse_test(content: &str) -> Res<Test> {
             )
         }
     };
-    if matches!(key, KeyMatch::Regex(_)) && !matches!(op, Op::Eq(_) | Op::Re(_) | Op::Present) {
+    if matches!(key, KeyMatch::Regex(_))
+        && !matches!(op, Op::Eq(_) | Op::Re(_) | Op::NotRe(_) | Op::Present)
+    {
         return Err(SelErr::unsupported(
-            "a regular-expression key only works with =, =~ or no operator",
+            "a regular-expression key only works with =, =~, !~ or no operator",
         ));
     }
     Ok(Test::Tag(key, op))

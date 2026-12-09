@@ -84,6 +84,14 @@ fn report(name: &str, text: &str, selftest: bool) {
         let results = set.self_test();
         total = results.len();
         ok = results.iter().filter(|r| r.passed).count();
+        for r in results.iter().filter(|r| !r.passed) {
+            eprintln!(
+                "    FAILED line {}: {} {:?}",
+                r.line,
+                if r.expect_match { "match" } else { "no match" },
+                r.description
+            );
+        }
     }
     eprintln!(
         "{name}: {} rules kept, {} skipped, self-tests {ok}/{total}; parse {parsed:?}, all {:?}, peak heap {} KB (was {} KB)",
