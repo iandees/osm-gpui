@@ -1469,6 +1469,7 @@ dialog:
     places_searching: "Searching places…"
     places_none: "No places found"
     search_places: "Search places for “%{query}”"
+    wiki: "Open OSM wiki page for %{tag}"
     # View > Go to Place…: the palette searching only for places.
     place_title: "Go to Place"
     place_placeholder: "Search for a place…"
@@ -1478,6 +1479,7 @@ dialog:
       find: "Find"
       preset: "Preset"
       place: "Place"
+      wiki: "Wiki"
   find:
     title: "Find"
     placeholder: "Search tags, types and states, e.g. amenity=cafe"

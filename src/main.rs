@@ -3264,6 +3264,15 @@ impl MapViewer {
                             this.set_status(e.to_string());
                         }
                     }
+                    PaletteEvent::OpenWiki { url } => {
+                        if let Err(e) = open::that(url) {
+                            this.set_status(tr!(
+                                "extensions.open_url_failed",
+                                url = url.clone(),
+                                detail = e.to_string()
+                            ));
+                        }
+                    }
                     PaletteEvent::Preset { id, mode } => this.palette_preset(id, *mode, cx),
                     PaletteEvent::QueryChanged { .. }
                     | PaletteEvent::SearchPlaces { .. }
