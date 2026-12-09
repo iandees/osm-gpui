@@ -8,14 +8,13 @@ use gpui::{
 use gpui_component::{
     checkbox::Checkbox,
     input::{InputEvent, InputState},
-    label::Label,
     v_flex, ActiveTheme as _,
 };
 
 use crate::parallel::{self, ParallelParams};
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::hint;
 
 pub enum DialogEvent {
     Submitted(ParallelParams),
@@ -107,11 +106,7 @@ impl Render for ParallelDialog {
                 &self.offset,
                 muted,
             ))
-            .child(
-                Label::new(tr!("dialog.parallel.offset_hint"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(hint(tr!("dialog.parallel.offset_hint"), cx))
             .child(
                 Checkbox::new("parallel-copy-tags")
                     .checked(self.copy_tags)

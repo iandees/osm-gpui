@@ -26,7 +26,7 @@ use osm_gpui::tag_suggest::{
     NEARBY_ROAD_RADIUS_M,
 };
 use osm_gpui::taginfo::{self, Lookup, ObjectType, TaginfoItem, TaginfoState, Target};
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::{hint, muted_text_size};
 use osm_gpui::ui::tag_edit::TagEditField;
 
 use crate::MapViewer;
@@ -824,13 +824,7 @@ impl MapViewer {
                         .text_color(muted)
                         .children(label),
                 )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(count),
-                )
+                .child(hint(count, cx).flex_shrink_0())
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _ev, window, cx| {

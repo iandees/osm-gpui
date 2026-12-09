@@ -17,7 +17,7 @@ use osm_gpui::layers::{EditableLayer, LayerId};
 use osm_gpui::map_lanes::{lane_tint, BIKE_TINT, KERB_STRIP};
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::tags::Tags;
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::{hint, muted_text_size};
 use osm_gpui::{tr, tr_count};
 
 use crate::road_paint::{
@@ -718,12 +718,7 @@ impl MapViewer {
                     .child("→")
                     .child(to_badge)
                     .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                    .child(
-                        div()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(tr_count!("panel.lanes.count", d.count)),
-                    )
+                    .child(hint(tr_count!("panel.lanes.count", d.count), cx))
                     .child(small_button(("lanes-remove", k), "−", false).on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {

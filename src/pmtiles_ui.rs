@@ -15,7 +15,7 @@ use gpui_component::{
     label::Label,
     v_flex, ActiveTheme as _, IconName, Sizable as _,
 };
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::{hint, muted_text_size};
 
 use osm_gpui::layers::vector_tile_layer::{
     needed_tiles, tile_zoom, VectorFeatureInfo, VectorTileLayer, VectorTileStore,
@@ -224,14 +224,7 @@ impl MapViewer {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(
-                        div()
-                            .w(px(110.0))
-                            .flex_shrink_0()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(k.clone()),
-                    )
+                    .child(hint(k.clone(), cx).w(px(110.0)).flex_shrink_0())
                     .child(
                         div()
                             .flex_1()

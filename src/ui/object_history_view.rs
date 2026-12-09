@@ -30,7 +30,7 @@ use crate::object_history::{
 };
 use crate::selection::FeatureKind;
 use crate::ui::restore_dialog::age_phrase;
-use crate::ui::style::{body_text_size, muted_text_size};
+use crate::ui::style::{body_text_size, hint, muted_text_size};
 use crate::{tr, tr_count};
 
 pub enum ViewEvent {
@@ -382,7 +382,7 @@ impl ObjectHistoryView {
                     .child(tr!("object_history.deleted")),
             );
         }
-        title = title.child(div().text_size(size).text_color(muted).child(when));
+        title = title.child(hint(when, cx));
 
         let mut who = h_flex()
             .flex_wrap()
@@ -437,7 +437,6 @@ impl ObjectHistoryView {
 
     fn list(&mut self, history: &ObjectHistory, now: i64, cx: &mut Context<Self>) -> AnyElement {
         let border = cx.theme().border;
-        let muted = cx.theme().muted_foreground;
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut version_rows = 0usize;
         let mut hidden = 0usize;
@@ -464,12 +463,9 @@ impl ObjectHistoryView {
                         None => continue,
                     }
                 }
-                HistoryEntry::Redacted { from, to } => div()
+                HistoryEntry::Redacted { from, to } => hint(redacted_text(*from, *to), cx)
                     .pb_2()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
                     .italic()
-                    .child(redacted_text(*from, *to))
                     .into_any_element(),
             };
             rows.push(

@@ -23,7 +23,7 @@ use osm_gpui::map_overlay::{self, Coloring, Editor, Overlay, Side};
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::tags::Tags;
 use osm_gpui::tr;
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::{hint, muted_text_size};
 
 use crate::MapViewer;
 
@@ -438,13 +438,7 @@ impl MapViewer {
             .when(current, |d| d.bg(color(rgb).opacity(0.18)))
             .hover(|d| d.bg(theme.accent))
             .cursor_pointer()
-            .child(
-                div()
-                    .w(px(16.0))
-                    .text_size(muted_text_size())
-                    .text_color(theme.muted_foreground)
-                    .child(key.to_string()),
-            )
+            .child(hint(key.to_string(), cx).w(px(16.0)))
             .child(div().size(px(10.0)).rounded_full().bg(color(rgb)))
             .child(div().child(label))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
@@ -459,16 +453,8 @@ impl MapViewer {
             } else {
                 (sides.right, 5, tr!("overlay.side.right"), "overlay-right")
             };
-            let muted = cx.theme().muted_foreground;
-            v_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .child(heading),
-                )
-                .children(Side::ALL.into_iter().enumerate().map(|(i, side)| {
+            v_flex().gap_1().child(hint(heading, cx)).children(
+                Side::ALL.into_iter().enumerate().map(|(i, side)| {
                     self.overlay_button(
                         (id, i),
                         first_key + i,
@@ -480,19 +466,15 @@ impl MapViewer {
                         cx,
                         move |this, cx| this.overlay_set_side(left, side, cx),
                     )
-                }))
+                }),
+            )
         };
         let left = column(true, cx);
         let right = column(false, cx);
         v_flex()
             .gap_1()
             .child(h_flex().gap_3().items_start().child(left).child(right))
-            .child(
-                div()
-                    .text_size(muted_text_size())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(tr!("overlay.side.hint")),
-            )
+            .child(hint(tr!("overlay.side.hint"), cx))
             .into_any_element()
     }
 
@@ -615,12 +597,7 @@ impl MapViewer {
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .child(overlay.name.get()),
                                     )
-                                    .child(
-                                        div()
-                                            .text_size(muted_text_size())
-                                            .text_color(theme.muted_foreground)
-                                            .child(title),
-                                    ),
+                                    .child(hint(title, cx)),
                             )
                             .child(body),
                     ),

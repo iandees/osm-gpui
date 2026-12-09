@@ -18,7 +18,7 @@ use gpui_component::{
 use crate::opening_hours::{self, Rule, Schedule, TimeRange, DAY_CODES};
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::{self, muted_text_size};
 
 pub enum DialogEvent {
     /// The new tag value (empty: remove the tag).
@@ -366,11 +366,6 @@ impl Focusable for OpeningHoursDialog {
 impl Render for OpeningHoursDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let section_label = |text: SharedString| {
-            Label::new(text)
-                .text_size(muted_text_size())
-                .text_color(muted)
-        };
 
         let mut body = v_flex().gap_3();
         if self.unsupported {
@@ -384,7 +379,7 @@ impl Render for OpeningHoursDialog {
         // Paste-and-convert.
         let mut paste = v_flex()
             .gap_1()
-            .child(section_label(tr!("dialog.opening_hours.paste_label")))
+            .child(style::hint(tr!("dialog.opening_hours.paste_label"), cx))
             .child(Input::new(&self.paste))
             .child(
                 h_flex().child(
@@ -407,7 +402,7 @@ impl Render for OpeningHoursDialog {
 
         // Day groups.
         body = body
-            .child(section_label(tr!("dialog.opening_hours.groups_label")))
+            .child(style::hint(tr!("dialog.opening_hours.groups_label"), cx))
             .children((0..self.groups.len()).map(|g| self.render_group(g, cx).into_any_element()))
             .child(
                 h_flex().child(
@@ -448,7 +443,7 @@ impl Render for OpeningHoursDialog {
         body = body.child(
             v_flex()
                 .gap_1()
-                .child(section_label(tr!("dialog.opening_hours.result")))
+                .child(style::hint(tr!("dialog.opening_hours.result"), cx))
                 .child(
                     div()
                         .px_2()

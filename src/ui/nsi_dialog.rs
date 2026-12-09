@@ -3,8 +3,7 @@
 
 use crate::tags::Tags;
 use gpui::{
-    div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    Window,
+    prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
@@ -18,7 +17,7 @@ use crate::nsi::NsiEntry;
 use crate::tr;
 use crate::ui::modal;
 use crate::ui::picker_list::{PickerEntry, PickerList};
-use crate::ui::style::muted_text_size;
+use crate::ui::style::hint;
 
 const MAX_RESULTS: usize = 30;
 const PREVIEW_TAG_COUNT: usize = 3;
@@ -129,13 +128,10 @@ impl Render for NsiPresetDialog {
                         v_flex()
                             .child(Label::new(entry.display_name.clone()))
                             .child(
-                                div()
+                                hint(format_tag_preview(entry), cx)
                                     .overflow_hidden()
                                     .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(muted_text_size())
-                                    .text_color(muted)
-                                    .child(format_tag_preview(entry)),
+                                    .text_ellipsis(),
                             ),
                         cx.listener(move |_, _ev, _, cx| {
                             cx.emit(DialogEvent::Submitted(tags.clone()))

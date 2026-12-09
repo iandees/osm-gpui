@@ -23,7 +23,7 @@ use osm_gpui::osm::OsmRelation;
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::tags::Tags;
 use osm_gpui::tr;
-use osm_gpui::ui::style::{interactive_row, muted_text_size};
+use osm_gpui::ui::style::{hint, interactive_row, muted_text_size};
 
 use crate::MapViewer;
 
@@ -481,12 +481,7 @@ impl MapViewer {
     ) -> Option<gpui::AnyElement> {
         let (layer_id, j) = self.selected_junction()?;
         let theme = cx.theme();
-        let (muted, ground, fg, warn): (Hsla, Hsla, Hsla, Hsla) = (
-            theme.muted_foreground,
-            theme.muted,
-            theme.foreground,
-            theme.warning,
-        );
+        let (ground, fg, warn): (Hsla, Hsla, Hsla) = (theme.muted, theme.foreground, theme.warning);
 
         let from = match self.junction_from {
             Some((node, arm)) if node == j.node && arm < j.arms.len() => Some(arm),
@@ -631,12 +626,9 @@ impl MapViewer {
                         j.arms[m.to].label
                     )))
                     .child({
-                        let label = div()
+                        let label = hint(text, cx)
                             .id(("junction-move-relation", i))
-                            .flex_shrink_0()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(text);
+                            .flex_shrink_0();
                         match relation {
                             Some(rel) => label
                                 .cursor_pointer()
@@ -658,11 +650,11 @@ impl MapViewer {
                 .flex()
                 .flex_col()
                 .child(
-                    div()
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .pt_1()
-                        .child(tr!("panel.junction.from", arm = j.arms[f].label.clone())),
+                    hint(
+                        tr!("panel.junction.from", arm = j.arms[f].label.clone()),
+                        cx,
+                    )
+                    .pt_1(),
                 )
                 .children(rows)
         });
@@ -695,33 +687,22 @@ impl MapViewer {
                         .flex_col()
                         .gap_1()
                         .px_3()
-                        .child(
-                            div()
-                                .text_size(muted_text_size())
-                                .text_color(muted)
-                                .child(tr!("panel.junction.hint")),
-                        )
+                        .child(hint(tr!("panel.junction.hint"), cx))
                         .children(movements)
                         .when(!j.listed.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .pt_1()
-                                    .text_size(muted_text_size())
-                                    .text_color(muted)
-                                    .child(tr!("panel.junction.via_way")),
-                            )
-                            .children(listed)
+                            d.child(hint(tr!("panel.junction.via_way"), cx).pt_1())
+                                .children(listed)
                         })
                         .child(
-                            div()
-                                .pt_1()
-                                .text_size(muted_text_size())
-                                .text_color(muted)
-                                .child(if j.issues.is_empty() {
+                            hint(
+                                if j.issues.is_empty() {
                                     tr!("panel.junction.no_issues")
                                 } else {
                                     tr!("panel.junction.issues")
-                                }),
+                                },
+                                cx,
+                            )
+                            .pt_1(),
                         )
                         .children(issue_rows),
                 )

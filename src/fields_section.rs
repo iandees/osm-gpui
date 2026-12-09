@@ -16,7 +16,7 @@ use crate::side_panel_state::OptionDescriptions;
 use crate::MapViewer;
 use osm_gpui::tr;
 use osm_gpui::ui::modal::{classify_key, ModalKey};
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::hint;
 
 // The selection editor (the Fields and Tags sections) is laid out on one
 // grid: every row is `FIELD_CONTROL_HEIGHT` tall, and `EDITOR_GAP` is the one
@@ -295,12 +295,7 @@ fn combo_option_row(
         .min_w(gpui::px(0.))
         .child(Label::new(label));
     if let Some(desc) = description {
-        text = text.child(
-            gpui::div()
-                .text_size(muted_text_size())
-                .text_color(cx.theme().muted_foreground)
-                .child(desc),
-        );
+        text = text.child(hint(desc, cx));
     }
     gpui::div()
         .flex()

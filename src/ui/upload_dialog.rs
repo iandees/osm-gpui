@@ -21,7 +21,7 @@ use crate::changeset_tags::{
 use crate::osm_upload::{ConflictKind, UploadConflict};
 use crate::transfer::TransferHandle;
 use crate::ui::modal::{self, ModalKey};
-use crate::ui::style::muted_text_size;
+use crate::ui::style::{self, muted_text_size};
 use crate::ui::validation_list::summary_text;
 use crate::validator::Report;
 use crate::{tr, tr_count};
@@ -807,16 +807,12 @@ impl UploadDialog {
     /// The validator's verdict: nothing when it did not check, a discreet line when it found no
     /// problems, otherwise the counts and a button that opens the list in the side panel.
     fn render_validation(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let muted = cx.theme().muted_foreground;
         let report = &self.validation;
         if !report.checked_changes {
             return div().into_any_element();
         }
         if report.is_empty() {
-            return Label::new(summary_text(report))
-                .text_size(muted_text_size())
-                .text_color(muted)
-                .into_any_element();
+            return style::hint(summary_text(report), cx).into_any_element();
         }
         let theme = cx.theme().clone();
         let (headline_color, note) = if report.has_errors() {
@@ -847,11 +843,7 @@ impl UploadDialog {
                             })),
                     ),
             )
-            .child(
-                Label::new(note)
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(style::hint(note, cx))
             .into_any_element()
     }
 }
@@ -873,13 +865,14 @@ impl UploadDialog {
             )
         } else if count >= MAX_VALUE_CHARS - 40 {
             Some(
-                Label::new(tr!(
-                    "dialog.upload.chars_used",
-                    count = count,
-                    max = MAX_VALUE_CHARS
-                ))
-                .text_size(muted_text_size())
-                .text_color(cx.theme().muted_foreground)
+                style::hint(
+                    tr!(
+                        "dialog.upload.chars_used",
+                        count = count,
+                        max = MAX_VALUE_CHARS
+                    ),
+                    cx,
+                )
                 .into_any_element(),
             )
         } else {
@@ -914,11 +907,7 @@ impl UploadDialog {
         }
         let mut column = v_flex()
             .gap_1()
-            .child(
-                Label::new(tr!("dialog.upload.comment_label"))
-                    .text_size(muted_text_size())
-                    .text_color(theme.muted_foreground),
-            )
+            .child(style::hint(tr!("dialog.upload.comment_label"), cx))
             .child(field_row);
         if self.recent_open {
             let mut list = v_flex()
@@ -961,7 +950,6 @@ impl UploadDialog {
     /// Sources (with quick-add buttons), the imagery that will be recorded
     /// and the review request: what goes beyond the comment.
     fn render_extras(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let theme = cx.theme().clone();
         let source_text = self.source.read(cx).value().to_string();
 
         let mut chips = div().flex().flex_row().flex_wrap().gap_1();
@@ -979,11 +967,7 @@ impl UploadDialog {
         }
         let mut column = v_flex()
             .gap_1()
-            .child(
-                Label::new(tr!("dialog.upload.source_label"))
-                    .text_size(muted_text_size())
-                    .text_color(theme.muted_foreground),
-            )
+            .child(style::hint(tr!("dialog.upload.source_label"), cx))
             .child(Input::new(&self.source))
             .child(chips);
         if let Some(note) = self.length_note(&source_text, cx) {
@@ -1016,15 +1000,12 @@ impl UploadDialog {
                     .justify_between()
                     .gap_2()
                     .child(
-                        div()
+                        style::hint(text, cx)
                             .flex_1()
                             .min_w(gpui::px(0.0))
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(muted_text_size())
-                            .text_color(theme.muted_foreground)
-                            .child(text),
+                            .text_ellipsis(),
                     )
                     .child(
                         Button::new("upload-imagery-toggle")
@@ -1073,11 +1054,7 @@ impl Render for UploadDialog {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        Label::new(tr!("dialog.upload.pending_changes"))
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    )
+                    .child(style::hint(tr!("dialog.upload.pending_changes"), cx))
                     .child(summary_list),
             )
             .child(self.render_comment(cx))
@@ -1106,11 +1083,7 @@ impl Render for UploadDialog {
                 }
                 body = body.child(self.render_validation(cx));
                 if self.preview {
-                    body = body.child(
-                        Label::new(tr!("dialog.upload.preview_note"))
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    );
+                    body = body.child(style::hint(tr!("dialog.upload.preview_note"), cx));
                 }
             }
             UploadState::InFlight(handle) => {
@@ -1141,11 +1114,7 @@ impl Render for UploadDialog {
                     );
                 }
                 if unknown {
-                    failed = failed.child(
-                        Label::new(tr!("dialog.upload.unknown_hint"))
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    );
+                    failed = failed.child(style::hint(tr!("dialog.upload.unknown_hint"), cx));
                     if self.in_flight > 0 {
                         failed = failed.child(
                             Button::new("upload-select-in-flight")
@@ -1159,11 +1128,7 @@ impl Render for UploadDialog {
                 }
                 if let Some(view) = &failure.conflict {
                     if let Some(hint) = view.hint() {
-                        failed = failed.child(
-                            Label::new(hint)
-                                .text_size(muted_text_size())
-                                .text_color(muted),
-                        );
+                        failed = failed.child(style::hint(hint, cx));
                     }
                     let actions = view.actions();
                     if !actions.is_empty() {

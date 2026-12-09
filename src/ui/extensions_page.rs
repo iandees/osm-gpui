@@ -21,7 +21,7 @@ use gpui_component::{
 
 use crate::extensions::runtime::{ButtonStyle, Element, Panel};
 use crate::tr;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::{self, muted_text_size};
 
 /// One extension, installed or offered (or both).
 #[derive(Debug, Clone, Default)]
@@ -280,11 +280,9 @@ impl ExtensionsPage {
                     .text_color(theme.foreground)
                     .child(SharedString::from(t.clone()))
                     .into_any_element(),
-                Element::Muted(t) => div()
-                    .text_size(muted_text_size())
-                    .text_color(theme.muted_foreground)
-                    .child(SharedString::from(t.clone()))
-                    .into_any_element(),
+                Element::Muted(t) => {
+                    style::hint(SharedString::from(t.clone()), cx).into_any_element()
+                }
                 Element::Property((label, value)) => div()
                     .flex()
                     .flex_row()
@@ -339,12 +337,7 @@ impl ExtensionsPage {
                     v_flex()
                         .gap_1()
                         .when(!input.label.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .text_size(muted_text_size())
-                                    .text_color(theme.muted_foreground)
-                                    .child(SharedString::from(input.label.clone())),
-                            )
+                            el.child(style::hint(SharedString::from(input.label.clone()), cx))
                         })
                         .child(Input::new(&state))
                         .into_any_element()
@@ -366,11 +359,9 @@ impl ExtensionsPage {
                 }
                 Element::Divider => div().h(px(1.0)).bg(theme.border).into_any_element(),
                 // Settings show no pictures; say what it is.
-                Element::Picture(p) => div()
-                    .text_size(muted_text_size())
-                    .text_color(theme.muted_foreground)
-                    .child(SharedString::from(p.alt.clone()))
-                    .into_any_element(),
+                Element::Picture(p) => {
+                    style::hint(SharedString::from(p.alt.clone()), cx).into_any_element()
+                }
             };
             out = out.child(element);
         }
@@ -486,10 +477,7 @@ impl ExtensionsPage {
                         .on_click(cx.listener(move |this, _, _, cx| this.ask_install(&id, cx)))
                         .into_any_element()
                 } else {
-                    Label::new(tr!("dialog.extensions.incompatible"))
-                        .text_size(muted_text_size())
-                        .text_color(muted)
-                        .into_any_element()
+                    style::hint(tr!("dialog.extensions.incompatible"), cx).into_any_element()
                 });
             }
             Tab::Available => {}
@@ -532,11 +520,7 @@ impl ExtensionsPage {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(foreground),
             )
-            .child(
-                Label::new(version)
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(style::hint(version, cx))
             .child(badges);
 
         let mut block = v_flex()
@@ -565,11 +549,10 @@ impl ExtensionsPage {
                                 )
                             })
                             .when(!row.authors.is_empty(), |el| {
-                                el.child(
-                                    div().text_size(muted_text_size()).text_color(muted).child(
-                                        tr!("dialog.extensions.by", authors = row.authors.clone()),
-                                    ),
-                                )
+                                el.child(style::hint(
+                                    tr!("dialog.extensions.by", authors = row.authors.clone()),
+                                    cx,
+                                ))
                             }),
                     )
                     .child(actions.flex_shrink_0()),
@@ -594,12 +577,7 @@ impl ExtensionsPage {
                     block = block.child(section);
                 }
                 None if row.enabled => {
-                    block = block.child(
-                        div()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(tr!("dialog.extensions.no_settings")),
-                    );
+                    block = block.child(style::hint(tr!("dialog.extensions.no_settings"), cx));
                 }
                 None => {}
             }
@@ -648,11 +626,7 @@ impl ExtensionsPage {
                 );
         }
         if row.busy {
-            block = block.child(
-                Label::new(tr!("dialog.extensions.working"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            );
+            block = block.child(style::hint(tr!("dialog.extensions.working"), cx));
         }
         if let Some(e) = &row.error {
             block = block.child(

@@ -27,7 +27,7 @@ use osm_gpui::georeference::{self, Corners};
 use osm_gpui::layers::image_overlay::{ImageOverlayLayer, Quality};
 use osm_gpui::layers::{LayerId, LayerKind, MapLayer as _};
 use osm_gpui::tr;
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::hint;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -524,12 +524,7 @@ impl MapViewer {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(tr!("photo_overlay.title")),
                     )
-                    .child(
-                        div()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(layer.name().to_string()),
-                    ),
+                    .child(hint(layer.name().to_string(), cx)),
             )
             .child(
                 h_flex()
@@ -552,13 +547,7 @@ impl MapViewer {
                             })),
                     ),
             )
-            .child(
-                div()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .line_height(gpui::relative(1.4))
-                    .child(tr!("photo_overlay.hint")),
-            )
+            .child(hint(tr!("photo_overlay.hint"), cx).line_height(gpui::relative(1.4)))
             .child(
                 h_flex()
                     .gap_2()

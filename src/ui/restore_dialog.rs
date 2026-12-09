@@ -16,7 +16,7 @@ use gpui_component::{
 
 use crate::autosave::{InFlight, UploadMarker};
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::{self, muted_text_size};
 use crate::{tr, tr_count};
 
 pub enum DialogEvent {
@@ -344,12 +344,7 @@ impl Render for RestoreDialog {
                     .child(tr!("dialog.restore.intro")),
             )
             .child(list)
-            .child(
-                div()
-                    .text_size(muted_text_size())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(tr!("dialog.restore.footnote")),
-            );
+            .child(style::hint(tr!("dialog.restore.footnote"), cx));
 
         let frame = modal::dialog_frame(
             cx,
