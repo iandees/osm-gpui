@@ -18,20 +18,36 @@ use crate::preset_translations::PresetTranslations;
 use crate::presets::{Geometry, Preset};
 use crate::tags::Tags;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 const FIELDS_JSON: &str = include_str!("../assets/presets/fields.json");
 
 static FIELD_INDEX: OnceLock<FieldIndex> = OnceLock::new();
+static IMPORTED_INDEX: RwLock<Option<&'static FieldIndex>> = RwLock::new(None);
 
 /// The vendored field index, with the app's own fields added (see
 /// [`FieldIndex::with_app_fields`]), parsed once on first access.
-pub fn field_index() -> &'static FieldIndex {
+fn base_field_index() -> &'static FieldIndex {
     FIELD_INDEX.get_or_init(|| {
         FieldIndex::from_json(FIELDS_JSON)
             .expect("vendored assets/presets/fields.json must parse")
             .with_app_fields()
     })
+}
+
+/// The field index in use: the vendored fields plus those of the user's
+/// imported JOSM preset files (see [`set_imported`]).
+pub fn field_index() -> &'static FieldIndex {
+    let merged = *IMPORTED_INDEX.read().unwrap_or_else(|e| e.into_inner());
+    merged.unwrap_or_else(base_field_index)
+}
+
+/// Add `imported` fields to the vendored ones (none: back to the vendored
+/// alone). Leaks the index it builds, like [`crate::presets::set_imported`].
+pub fn set_imported(imported: Vec<Field>) {
+    let merged = (!imported.is_empty())
+        .then(|| &*Box::leak(Box::new(base_field_index().with_extra(imported))));
+    *IMPORTED_INDEX.write().unwrap_or_else(|e| e.into_inner()) = merged;
 }
 
 /// Fields the iD schema lacks, added after `start_date`: the end date and
@@ -478,6 +494,7 @@ impl Field {
 
 /// A parsed, in-memory collection of vendored `Field`s, keyed by id, with all
 /// cross-references between them resolved.
+#[derive(Clone)]
 pub struct FieldIndex {
     fields: HashMap<String, Field>,
     /// Ids in vendored order.
@@ -540,6 +557,24 @@ impl FieldIndex {
             at_universal += 1;
         }
         self
+    }
+
+    /// A copy with `extra` fields added at the end. They are never
+    /// `universal` and never replace a field already there.
+    pub fn with_extra(&self, extra: Vec<Field>) -> Self {
+        let mut out = self.clone();
+        for mut field in extra {
+            if out.fields.contains_key(&field.id) {
+                continue;
+            }
+            field.universal = false;
+            if field.strings_id.is_empty() {
+                field.strings_id = field.id.clone();
+            }
+            out.order.push(field.id.clone());
+            out.fields.insert(field.id.clone(), field);
+        }
+        out
     }
 
     pub fn get(&self, id: &str) -> Option<&Field> {

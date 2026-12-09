@@ -415,7 +415,14 @@ actions!(osm_gpui, [ShowRemoteConsentPreview]);
 
 // Opens Settings on its Editing page (where the Remote Control switches are),
 // for scripts; the menu item opens the first page.
-actions!(osm_gpui, [OpenSettingsEditing, OpenSettingsShortcuts]);
+actions!(
+    osm_gpui,
+    [
+        OpenSettingsEditing,
+        OpenSettingsShortcuts,
+        OpenSettingsPresets
+    ]
+);
 
 /// Action to protect the layer at `index` as a request of a web page would
 /// (locked, do not upload), so scripts can look at the protection.
@@ -7934,6 +7941,15 @@ impl MapViewer {
                     );
                 },
             ))
+            .on_action(cx.listener(
+                |this, _: &OpenSettingsPresets, window: &mut Window, cx: &mut Context<Self>| {
+                    this.open_settings(
+                        Some(osm_gpui::ui::settings_window::SettingsPage::Presets),
+                        window,
+                        cx,
+                    );
+                },
+            ))
             .on_action(cx.listener(Self::on_adjust_imagery_offset))
             .on_action(cx.listener(Self::on_adjust_layer_imagery_offset))
             .on_action(cx.listener(Self::on_set_gps_trace_style))
@@ -8652,6 +8668,7 @@ fn init_persisted_stores(cli_language: Option<&str>, cx: &mut App) {
     // The validator rule files the user added (never in a scripted run).
     if !script_harness::script_mode() {
         osm_gpui::validator::rule_store::init();
+        osm_gpui::josm_preset_store::init();
     }
     // Remembered imagery offsets. Scripted runs neither read nor write the
     // user's file: their offsets live for the run only.
