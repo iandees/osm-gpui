@@ -26,7 +26,7 @@ Every way is tagged `fixture:case=<id>`; a node at the top of each square names 
 As of this writing:
 
 - Drawn: bike lanes and tracks from `cycleway`, `cycleway:both/left/right` (M01–M04, M13, M15, M18), with `:oneway`, `:lane=advisory` and the old `opposite*` values; bus lanes from `psv:lanes` and `bus:lanes` (M08, M09, M12, M16); HOV lanes from `hov:lanes` (M10); lanes closed to cars (M11); and bike lanes tagged per lane (M14). Side bike lanes are 1.5 m outside the traffic lanes, and tracks are 2 m beyond a 0.6 m kerb strip. Coloured lanes stop where the markings and edge lines do at a junction.
-- Not drawn: parking (`parking:*`, M05–M07, M17). The lane model reads it (`LaneConfig::parking_left/right`), but `map_lanes` doesn't draw it.
+- Parking (`parking:both/left/right` with `:orientation`, M05–M07, M17) is drawn as a bay outside the traffic lanes and outside a bike lane (inside a track), with stall ticks. Bays are 2 m deep for parallel (also the default), 4 m diagonal and 5 m perpendicular. `no` and `separate` are not drawn. Bays stop at junctions and tapers like the other coloured lanes.
 - Assumed: right-hand traffic when working out which way an untagged side's bike lane runs.
 
 ## Changing the cases
