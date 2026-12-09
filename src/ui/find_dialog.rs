@@ -365,26 +365,23 @@ impl Render for FindDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
 
-        let modes =
-            div()
-                .flex()
-                .flex_row()
-                .gap_1()
-                .children(SearchMode::ALL.iter().enumerate().map(|(i, mode)| {
-                    let mode = *mode;
-                    let selected = mode == self.mode;
-                    let button = Button::new(("find-mode", i))
-                        .small()
-                        .compact()
-                        .label(mode_label(mode))
-                        .selected(selected)
-                        .on_click(cx.listener(move |this, _, _w, cx| this.set_mode(mode, cx)));
-                    if selected {
-                        button.primary()
-                    } else {
-                        button.outline()
-                    }
-                }));
+        let modes = div().flex().flex_row().flex_wrap().gap_1().children(
+            SearchMode::ALL.iter().enumerate().map(|(i, mode)| {
+                let mode = *mode;
+                let selected = mode == self.mode;
+                let button = Button::new(("find-mode", i))
+                    .small()
+                    .compact()
+                    .label(mode_label(mode))
+                    .selected(selected)
+                    .on_click(cx.listener(move |this, _, _w, cx| this.set_mode(mode, cx)));
+                if selected {
+                    button.primary()
+                } else {
+                    button.outline()
+                }
+            }),
+        );
 
         let status_color = match self.preview {
             Preview::Error(_) => cx.theme().danger,
@@ -474,11 +471,12 @@ impl Render for FindDialog {
                 )
         });
 
-        // A fixed width (the frame's 680 less the body's padding): the body
-        // slot sizes to its content, which squeezes the input to nothing
-        // when the rows around it are narrow or the syntax help is open.
+        // A fixed width (the frame's width less its border and the body's
+        // padding): the body slot sizes to its content, which squeezes the
+        // input to nothing when the rows around it are narrow or the syntax
+        // help is open.
         let body = v_flex()
-            .w(gpui::px(644.0))
+            .w(gpui::px(modal::WIDTH_L - 34.0))
             .gap_3()
             .child(div().w_full().child(Input::new(&self.query).w_full()))
             .child(modes)

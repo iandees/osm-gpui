@@ -15,6 +15,8 @@
 //! | `key=` , `-key=*` | tag `key` is absent |
 //! | `key~pattern` | value contains `pattern` (`*` wildcard) |
 //! | `key:value` | value of `key` contains `value` |
+//! | `ref:xyz` | key `ref` contains `xyz`, or the key `ref:xyz` is present |
+//! | `"ref:xyz"`, `"ref:xyz"=v` | the quoted key as written (any text containing it / exact value) |
 //! | `word` | any key or value contains `word` |
 //! | `"two words"` | quoted key, value or word |
 //! | `a b`, `a OR b`, `a \| b`, `-a`, `NOT a`, `( )` | boolean logic (AND binds tighter than OR) |

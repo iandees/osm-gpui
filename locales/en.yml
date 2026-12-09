@@ -174,7 +174,7 @@ transfer:
 # The panel over the map while adjusting an imagery layer's offset. Values
 # are ground metres east and north, with two decimals.
 imagery_offset:
-  title: "Adjust imagery offset"
+  title: "Adjust Imagery Offset"
   value: "E %{east} m, N %{north} m"
   east: "East"
   north: "North"
@@ -187,7 +187,7 @@ imagery_offset:
 
 # Laying a photo or scanned map over the map and stretching it to fit.
 photo_overlay:
-  title: "Place photo on the map"
+  title: "Place Photo on the Map"
   hint: "Drag the corner handles until the photo lines up with the map. Hold Shift to keep its shape (scale and rotate only). Drag inside to move it. Esc cancels."
   opacity: "Opacity"
   less: "−"
@@ -474,7 +474,7 @@ panel:
   fields:
     title: "Fields"
     change_type: "Change feature type…"
-    no_preset: "No matched preset."
+    no_preset: "No matched preset"
     no_fields: "This feature type has no editable fields."
     add_field: "Add field (%{count})"
     add_field_type_hint: "Type to filter fields…"
@@ -487,7 +487,7 @@ panel:
   tags:
     title: "Tags"
     add: "Add tag"
-    empty: "(no tags)"
+    empty: "No tags"
     # Placeholder in a tag's value box when the selected features disagree.
     multiple_values:
       one: "<%{count} value>"
@@ -556,15 +556,15 @@ panel:
   relations:
     title: "Relations"
     no_role: "(no role)"
-    remove: "Remove from this relation"
-    download_missing: "Download Missing Members"
+    remove: "Remove from relation"
+    download_missing: "Download missing members"
     # A member that is in the relation but not in the loaded data.
     not_downloaded: "%{kind} %{id} (not downloaded)"
   members:
     title_count:
       one: "Members (%{count})"
       other: "Members (%{count})"
-    empty: "(no members)"
+    empty: "No members"
     # Placeholder in the role input.
     role: "role"
     sort: "Sort members"
@@ -576,7 +576,7 @@ panel:
     add_hint: "To add a member, select the feature and click Add to Relation… in its Relations section."
   history:
     title: "Edit History"
-    empty: "No actions yet."
+    empty: "No actions yet"
     steps:
       one: "%{count} step"
       other: "%{count} steps"
@@ -1220,11 +1220,11 @@ layer_protection:
     remote: "a web page's request asked for it to be protected"
     historic: "it shows an old version of an object, for reference"
   edit:
-    title: "Edit a locked layer?"
+    title: "Edit a Locked Layer?"
     message: "The layer \"%{layer}\" is locked: %{reason}. Edit it anyway? The layer is unlocked if you confirm."
     confirm: "Unlock and edit"
   upload:
-    title: "Upload a protected layer?"
+    title: "Upload a Protected Layer?"
     message: "These layers are marked do not upload: %{layers}. Uploading sends their changes to OpenStreetMap. Allow uploading them?"
     confirm: "Allow upload"
 
@@ -1293,10 +1293,10 @@ dialog:
     failed: "Upload failed"
     # Title when the pending changes break a server size limit (the body is
     # one of `limits.upload.*`).
-    refused_title: "Can't upload yet"
+    refused_title: "Can't Upload Yet"
     retry: "Try again"
     # After an upload the server may have applied (the body names the changeset).
-    unknown_title: "Upload may have gone through"
+    unknown_title: "Upload May Have Gone Through"
     unknown_hint: "Check your recent changesets on the OpenStreetMap website first. Upload again only if these changes are not there."
     retry_after_check: "I've checked, upload again"
     # More changes than one changeset holds: `%{count}` changesets will be used.
@@ -1325,7 +1325,7 @@ dialog:
   notice:
     ok: "OK"
   remote_consent:
-    title: "Allow this request?"
+    title: "Allow This Request?"
     intro: "A web page or program on this computer sent a Remote Control request to this editor:"
     from: "Sent by"
     from_unknown: "Unknown (the request named no web page)"
@@ -1343,9 +1343,9 @@ dialog:
     allow_once: "Allow once"
     allow_always: "Always allow"
   sign_in:
-    title: "Sign in to upload"
+    title: "Sign In to Upload"
     body: "You need to sign in to an OpenStreetMap account to upload changes. Open Settings to sign in."
-    notes_title: "Sign in to work with notes"
+    notes_title: "Sign In to Work with Notes"
     notes_body: "You need to sign in to OpenStreetMap to create, comment on, close or reopen notes. If you signed in before notes were supported, sign in again to grant the extra permission. Open Settings to sign in."
     open_settings: "Open Settings"
   about:
@@ -1476,6 +1476,7 @@ dialog:
     places_searching: "Searching places…"
     places_none: "No places found"
     search_places: "Search places for “%{query}”"
+    wiki: "Open OSM wiki page for %{tag}"
     # View > Go to Place…: the palette searching only for places.
     place_title: "Go to Place"
     place_placeholder: "Search for a place…"
@@ -1485,6 +1486,7 @@ dialog:
       find: "Find"
       preset: "Preset"
       place: "Place"
+      wiki: "Wiki"
   find:
     title: "Find"
     placeholder: "Search tags, types and states, e.g. amenity=cafe"
@@ -2040,7 +2042,7 @@ revert:
     refused: "%{kind} %{id}: %{detail}"
 extensions:
   street_imagery_moved:
-    title: "Street-level photos are extensions now"
+    title: "Street-Level Photos Are Extensions Now"
     body: "Mapillary, Fotoshi and Panoramax photos are no longer built in. Install the ones you use from Extensions > Manage Extensions…. A saved Mapillary access token or Fotoshi API key does not carry over: enter it again in the extension (Extensions > Mapillary > Access Token…, Extensions > Fotoshi > API Key and Lookup…)."
   updates_available: "Extension updates available: %{count}. See Extensions > Manage Extensions…"
   load_failed: "An extension failed to load: %{detail}"

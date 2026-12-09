@@ -450,7 +450,7 @@ panel:
   fields:
     title: "Felder"
     change_type: "Objekttyp ändern …"
-    no_preset: "Keine passende Vorlage."
+    no_preset: "Keine passende Vorlage"
     no_fields: "Dieser Objekttyp hat keine bearbeitbaren Felder."
     add_field: "Feld hinzufügen (%{count})"
     add_field_type_hint: "Tippen zum Filtern …"
@@ -463,7 +463,7 @@ panel:
   tags:
     title: "Tags"
     add: "Tag hinzufügen"
-    empty: "(keine Tags)"
+    empty: "Keine Tags"
     multiple_values:
       one: "<%{count} Wert>"
       other: "<%{count} Werte>"
@@ -523,7 +523,7 @@ panel:
   relations:
     title: "Relationen"
     no_role: "(keine Rolle)"
-    remove: "Aus dieser Relation entfernen"
+    remove: "Aus Relation entfernen"
     download_missing: "Fehlende Mitglieder herunterladen"
     # Ein Mitglied der Relation, das nicht in den geladenen Daten liegt.
     not_downloaded: "%{kind} %{id} (nicht heruntergeladen)"
@@ -531,7 +531,7 @@ panel:
     title_count:
       one: "Mitglieder (%{count})"
       other: "Mitglieder (%{count})"
-    empty: "(keine Mitglieder)"
+    empty: "Keine Mitglieder"
     # Platzhalter im Rolleneingabefeld.
     role: "Rolle"
     sort: "Mitglieder sortieren"
@@ -543,7 +543,7 @@ panel:
     add_hint: "Um ein Mitglied hinzuzufügen, das Objekt auswählen und in seinem Abschnitt „Relationen“ auf „Zu Relation hinzufügen …“ klicken."
   history:
     title: "Bearbeitungsverlauf"
-    empty: "Noch keine Aktionen."
+    empty: "Noch keine Aktionen"
     steps:
       one: "%{count} Schritt"
       other: "%{count} Schritte"
@@ -1415,6 +1415,7 @@ dialog:
     places_searching: "Orte werden gesucht …"
     places_none: "Keine Orte gefunden"
     search_places: "Orte suchen nach „%{query}“"
+    wiki: "OSM-Wiki-Seite für %{tag} öffnen"
     place_title: "Gehe zu Ort"
     place_placeholder: "Nach einem Ort suchen …"
     place_hint: "Ortsnamen oder Koordinaten eingeben, dann Enter drücken"
@@ -1423,6 +1424,7 @@ dialog:
       find: "Suchen"
       preset: "Vorlage"
       place: "Ort"
+      wiki: "Wiki"
   find:
     title: "Suchen"
     placeholder: "Tags, Typen und Zustände suchen, z. B. amenity=cafe"

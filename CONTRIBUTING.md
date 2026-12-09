@@ -135,6 +135,13 @@ Interface strings live in `locales/<tag>.yml`, one file per language named by it
 
 When you add a new user-visible string in code, add it to both `locales/en.yml` and `locales/de.yml`; a test requires the two to have the same keys. Machine-drafted German is fine, but say so in the PR.
 
+English wording and capitalisation follow one rule:
+
+- **Title Case** for menu items, shortcut names and dialog titles (`Add Tag`, `Delete Layer`, `Sign In to Upload`).
+- **Sentence case** for side-panel text, buttons and status messages (`Add tag`, `Download missing members`).
+- **Empty states** are a short sentence-case phrase with no parentheses and no trailing period (`No tags`, `No layers yet`).
+- Use one wording for one action everywhere (e.g. `Remove from relation`).
+
 ### Presets
 
 Preset names and field labels come from the iD tagging schema and are translated separately, in `assets/presets/translations/<locale>.json`. These files are generated from the upstream translations rather than edited by hand. To add a locale:
