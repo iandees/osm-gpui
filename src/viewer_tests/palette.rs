@@ -1,7 +1,7 @@
 //! The command palette's non-command rows: positions, tag queries and
 //! presets, picked through the real palette and handled by the map viewer.
 
-use super::{active, select_features, setup, tags_of, CENTER_LAT, CENTER_LON};
+use super::{active, select_features, setup, status, tags_of, CENTER_LAT, CENTER_LON};
 use crate::{GoToPlace, MapViewer, ShowCommandPalette};
 use gpui::TestAppContext;
 use osm_gpui::coordinates::LatLon;
@@ -134,6 +134,72 @@ fn with_one_feature_selected_a_preset_changes_it(cx: &mut TestAppContext) {
     window
         .update(cx, |view, _window, _cx| {
             assert!(tags_of(view, Way, 10).contains(&("highway".into(), "residential".into())));
+        })
+        .unwrap();
+}
+
+/// Hide the Map Features filters keyed `keys`, and show the others.
+fn hide_filters(view: &mut MapViewer, keys: &[&str]) {
+    let hidden: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    view.layer_manager.set_feature_filters(std::sync::Arc::new(
+        osm_gpui::feature_filters::FeatureFilterSet::new(&[], &hidden),
+    ));
+}
+
+#[gpui::test]
+fn a_preset_a_hidden_filter_would_claim_is_refused(cx: &mut TestAppContext) {
+    let window = setup(cx);
+    let residential = |r: &Row| matches!(r, Row::Preset { id, .. } if id == "highway/residential");
+    window
+        .update(cx, |view, _window, _cx| {
+            let layer = active(view);
+            select_features(view, layer, &[(Way, 10)]);
+            hide_filters(view, &["traffic_roads"]);
+        })
+        .unwrap();
+    pick(cx, window, "residential road", residential);
+    window
+        .update(cx, |view, _window, _cx| {
+            assert!(tags_of(view, Way, 10).is_empty(), "nothing is applied");
+            let said = status(view).unwrap_or_default();
+            assert!(
+                said.contains("Traffic roads"),
+                "the filter is named: {said}"
+            );
+            // A hidden filter the type does not belong to is no obstacle.
+            hide_filters(view, &["paths"]);
+        })
+        .unwrap();
+    pick(cx, window, "residential road", residential);
+    window
+        .update(cx, |view, _window, _cx| {
+            assert!(tags_of(view, Way, 10).contains(&("highway".into(), "residential".into())));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn with_points_hidden_a_preset_adds_no_point(cx: &mut TestAppContext) {
+    let window = setup(cx);
+    let steps = window
+        .update(cx, |view, _window, _cx| {
+            view.set_selection(Vec::new());
+            hide_filters(view, &["points"]);
+            view.undo_stack.actions.len()
+        })
+        .unwrap();
+    pick(
+        cx,
+        window,
+        "bench",
+        |r| matches!(r, Row::Preset { id, .. } if id == "amenity/bench"),
+    );
+    window
+        .update(cx, |view, _window, _cx| {
+            assert!(view.selected.is_empty(), "no point is added or selected");
+            assert_eq!(view.undo_stack.actions.len(), steps, "no undo step");
+            let said = status(view).unwrap_or_default();
+            assert!(said.contains("Points"), "the filter is named: {said}");
         })
         .unwrap();
 }

@@ -903,6 +903,24 @@ fn tag_changes_over(
     changes
 }
 
+/// `existing` with `changes` applied, where `changes` are tag edits as
+/// [`preset_switch_changes`] returns them: the tags the feature has after
+/// the switch.
+pub fn apply_tag_changes(existing: &Tags, changes: &[(String, Option<String>)]) -> Tags {
+    let mut out = existing.clone();
+    for (key, value) in changes {
+        match value {
+            Some(value) => {
+                out.insert(key.clone(), value.clone());
+            }
+            None => {
+                out.remove(key);
+            }
+        }
+    }
+    out
+}
+
 /// Classify a feature's geometry for preset matching: a node not referenced
 /// by any way is a `Point`; a node referenced by at least one way is a
 /// `Vertex`; a way is classified by [`way_geometry`]; a relation is always
@@ -1901,21 +1919,6 @@ mod tests {
         }
     }
 
-    fn apply_changes(existing: &Tags, changes: &[(String, Option<String>)]) -> Tags {
-        let mut out = existing.clone();
-        for (k, v) in changes {
-            match v {
-                Some(v) => {
-                    out.insert(k.clone(), v.clone());
-                }
-                None => {
-                    out.remove(k);
-                }
-            }
-        }
-        out
-    }
-
     #[test]
     fn switching_preset_removes_the_old_presets_tags() {
         let keys = area_keys();
@@ -1928,7 +1931,7 @@ mod tests {
         ]);
         let changes = preset_switch_changes(Some(&cafe), &bakery, &existing, false, keys);
         assert_eq!(
-            apply_changes(&existing, &changes),
+            apply_tag_changes(&existing, &changes),
             t(&[("shop", "bakery"), ("name", "Joe"), ("addr:street", "Main")])
         );
     }
@@ -1959,13 +1962,13 @@ mod tests {
         let existing = t(&[("building", "retail"), ("name", "X")]);
         let changes = preset_switch_changes(Some(&any_building), &shop, &existing, false, keys);
         assert_eq!(
-            apply_changes(&existing, &changes),
+            apply_tag_changes(&existing, &changes),
             t(&[("shop", "yes"), ("name", "X")])
         );
         // The new preset sets the key itself: it is overwritten, not removed.
         let changes = preset_switch_changes(Some(&any_building), &house, &existing, false, keys);
         assert_eq!(
-            apply_changes(&existing, &changes),
+            apply_tag_changes(&existing, &changes),
             t(&[("building", "house"), ("name", "X")])
         );
     }
@@ -1980,7 +1983,7 @@ mod tests {
         let existing = t(&[("a", "b"), ("legacy", "1"), ("keep", "me")]);
         let changes = preset_switch_changes(Some(&old), &new, &existing, false, keys);
         assert_eq!(
-            apply_changes(&existing, &changes),
+            apply_tag_changes(&existing, &changes),
             t(&[("c", "d"), ("extra", "1"), ("keep", "me")])
         );
     }
@@ -1996,8 +1999,22 @@ mod tests {
             preset_tag_changes(&bakery.tags, &bakery.geometry, &existing, false, keys)
         );
         assert_eq!(
-            apply_changes(&existing, &changes),
+            apply_tag_changes(&existing, &changes),
             t(&[("amenity", "cafe"), ("shop", "bakery"), ("name", "Joe")])
+        );
+    }
+
+    #[test]
+    fn applying_tag_changes_sets_and_removes_keys() {
+        let existing = t(&[("a", "1"), ("b", "2")]);
+        let changes = vec![
+            ("a".to_string(), Some("3".to_string())),
+            ("b".to_string(), None),
+            ("c".to_string(), Some("4".to_string())),
+        ];
+        assert_eq!(
+            apply_tag_changes(&existing, &changes),
+            t(&[("a", "3"), ("c", "4")])
         );
     }
 

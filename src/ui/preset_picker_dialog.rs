@@ -14,8 +14,9 @@ use gpui_component::{
 };
 
 use crate::catalogue::Catalogue;
+use crate::feature_filters::{FeatureFilterSet, FilterRole};
 use crate::preset_recents::{self, Section};
-use crate::presets::{Geometry, Preset};
+use crate::presets::{AreaKeys, Geometry, Preset};
 use crate::tr;
 use crate::ui::modal;
 use crate::ui::picker_list::{PickerEntry, PickerList};
@@ -44,6 +45,41 @@ pub fn format_tag_preview(tags: &Tags) -> String {
         .join(", ")
 }
 
+/// What the picker knows about the feature being changed, to tell which
+/// presets would move it into a hidden Map Features filter. Given only while
+/// a filter is hidden.
+#[derive(Debug, Clone)]
+pub struct HiddenTypes {
+    /// The filters in use.
+    pub filters: std::sync::Arc<FeatureFilterSet>,
+    /// Their display names, aligned with `filters.filters()`.
+    pub names: Vec<gpui::SharedString>,
+    /// How the filters classify the feature (`OsmLayer::filter_role`).
+    pub role: FilterRole,
+    /// The feature's tags now.
+    pub existing: Tags,
+}
+
+/// Index into `check.filters` of the hidden filter that switching the
+/// feature from `old` (the preset it matches now, if any) to `new` would
+/// move it into; `None` when the switch leaves it shown, or in the hidden
+/// filter it is in already. Judges the tags the switch leaves on the feature
+/// (as `MapViewer::apply_preset` writes them), not the preset's own.
+pub fn hidden_filter_after(
+    check: &HiddenTypes,
+    old: Option<&Preset>,
+    new: &Preset,
+    area_keys: &AreaKeys,
+) -> Option<usize> {
+    let closed = matches!(check.role, FilterRole::Way { closed: true, .. });
+    let changes =
+        crate::presets::preset_switch_changes(old, new, &check.existing, closed, area_keys);
+    let after = crate::presets::apply_tag_changes(&check.existing, &changes);
+    check
+        .filters
+        .hidden_by_retag(&check.role, &check.existing, &after)
+}
+
 pub enum DialogEvent {
     /// The chosen preset's tags and the geometries it applies to (the
     /// caller needs the latter to keep a closed way's `area=yes` right).
@@ -68,10 +104,17 @@ struct PickerRow {
     section: Option<Section>,
     /// The imported JOSM preset file this preset came from, if any.
     source: Option<String>,
+    /// Name of the hidden filter that keeps this row from being chosen.
+    blocked: Option<gpui::SharedString>,
 }
 
 impl PickerRow {
-    fn from_preset(p: &Preset, catalogue: &Catalogue, section: Option<Section>) -> Self {
+    fn from_preset(
+        p: &Preset,
+        catalogue: &Catalogue,
+        section: Option<Section>,
+        blocked: Option<gpui::SharedString>,
+    ) -> Self {
         Self {
             id: p.id.clone(),
             name: catalogue.preset_name(p).to_string(),
@@ -80,6 +123,7 @@ impl PickerRow {
             icon: p.icon.clone(),
             section,
             source: p.source.clone(),
+            blocked,
         }
     }
 
@@ -100,6 +144,11 @@ pub struct PresetPickerDialog {
     /// Ids of the presets to offer first, best first: for a vertex, the
     /// ones its parent ways expect (`Catalogue::expected_vertex_ids`).
     suggested: Vec<String>,
+    /// Set while a Map Features filter is hidden: what is needed to tell
+    /// which presets would move the feature into one.
+    hidden_types: Option<HiddenTypes>,
+    /// The preset the feature matches now, whose tags a switch strips.
+    current: Option<&'static Preset>,
     list: PickerList,
     focus_handle: FocusHandle,
 }
@@ -122,9 +171,31 @@ impl PresetPickerDialog {
             query,
             geometries,
             suggested,
+            hidden_types: None,
+            current: None,
             list: PickerList::new(),
             focus_handle,
         }
+    }
+
+    /// Disable the presets that would move the feature into a hidden Map
+    /// Features filter (see [`hidden_filter_after`]).
+    pub fn with_hidden_types(mut self, check: HiddenTypes) -> Self {
+        let index = crate::presets::preset_index();
+        self.current = self
+            .geometries
+            .iter()
+            .find_map(|g| index.match_feature(&check.existing, *g));
+        self.hidden_types = Some(check);
+        self
+    }
+
+    /// Name of the hidden filter that choosing `preset` would move the
+    /// feature into, if any.
+    fn blocked_by(&self, preset: &Preset) -> Option<gpui::SharedString> {
+        let check = self.hidden_types.as_ref()?;
+        let filter = hidden_filter_after(check, self.current, preset, crate::presets::area_keys())?;
+        Some(check.names.get(filter).cloned().unwrap_or_default())
     }
 
     /// Current search results for whatever's typed in the query box, cloned
@@ -143,13 +214,15 @@ impl PresetPickerDialog {
                 .default_presets(&suggested, &frequent, &recents.ids, &self.geometries)
                 .into_iter()
                 .take(MAX_RESULTS)
-                .map(|(section, p)| PickerRow::from_preset(p, &catalogue, Some(section)))
+                .map(|(section, p)| {
+                    PickerRow::from_preset(p, &catalogue, Some(section), self.blocked_by(p))
+                })
                 .collect();
         }
         catalogue
             .search_presets(&text, &self.geometries, &suggested, &frequent, MAX_RESULTS)
             .into_iter()
-            .map(|p| PickerRow::from_preset(p, &catalogue, None))
+            .map(|p| PickerRow::from_preset(p, &catalogue, None, self.blocked_by(p)))
             .collect()
     }
 
@@ -159,7 +232,10 @@ impl PresetPickerDialog {
 
     fn submit_selected(&mut self, cx: &mut Context<Self>) {
         let results = self.results(cx);
-        if let Some(row) = results.get(self.list.selected()) {
+        let picked = results
+            .get(self.list.selected())
+            .filter(|row| row.blocked.is_none());
+        if let Some(row) = picked {
             cx.emit(row.submitted());
         }
     }
@@ -191,6 +267,7 @@ crate::focusable_dialog!(PresetPickerDialog);
 
 impl Render for PresetPickerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
         let results = self.results(cx);
         self.list.clamp(results.len());
 
@@ -208,9 +285,28 @@ impl Render for PresetPickerDialog {
                 }));
             }
             let icon = icon_for_preset(row.icon.as_deref(), fallback_geometry);
-            let (click_tags, click_geometry, click_id) =
-                (row.tags.clone(), row.geometry.clone(), row.id.clone());
+            let blocked = row.blocked.is_some();
+            // A blocked row names the filter that hides the type on its
+            // second line, where the other rows preview their tags; its
+            // tooltip has the full sentence.
+            let (second_line, tip) = match &row.blocked {
+                Some(filter) => (
+                    tr!("dialog.preset_picker.hidden_type", filter = filter),
+                    Some(tr!("dialog.preset_picker.hidden_type_tip", filter = filter)),
+                ),
+                None => (
+                    match &row.source {
+                        Some(source) => {
+                            format!("{} · {source}", format_tag_preview(&row.tags)).into()
+                        }
+                        None => format_tag_preview(&row.tags).into(),
+                    },
+                    None,
+                ),
+            };
             let content = div()
+                .id(("preset-picker-row", i))
+                .debug_selector(move || format!("preset-picker-row-{i}"))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -221,6 +317,7 @@ impl Render for PresetPickerDialog {
                     div()
                         .size(gpui::px(ROW_ICON_SIZE))
                         .flex_shrink_0()
+                        .when(blocked, |slot| slot.opacity(0.5))
                         .children(icon.map(|path| {
                             crate::presets::icon_element(
                                 path,
@@ -237,24 +334,27 @@ impl Render for PresetPickerDialog {
                         .flex_1()
                         .min_w(gpui::px(0.))
                         .overflow_hidden()
-                        .child(Label::new(row.name.clone()))
+                        .child(Label::new(row.name.clone()).when(blocked, |l| l.text_color(muted)))
                         // One line, ellipsised: a wrapping preview makes the
                         // search input collapse.
                         .child(
-                            hint(
-                                match &row.source {
-                                    Some(source) => {
-                                        format!("{} · {source}", format_tag_preview(&row.tags))
-                                    }
-                                    None => format_tag_preview(&row.tags),
-                                },
-                                cx,
-                            )
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis(),
+                            hint(second_line, cx)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis(),
                         ),
-                );
+                )
+                .when_some(tip, |el, tip| {
+                    el.tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                });
+            if blocked {
+                entries.push(PickerEntry::disabled_row(content));
+                continue;
+            }
+            let (click_tags, click_geometry, click_id) =
+                (row.tags.clone(), row.geometry.clone(), row.id.clone());
             entries.push(PickerEntry::row(
                 content,
                 cx.listener(move |_this, _ev, _, cx| {
@@ -326,6 +426,109 @@ mod tests {
     #[test]
     fn preview_empty_tags_is_empty_string() {
         assert_eq!(format_tag_preview(&tags(&[])), "");
+    }
+
+    fn way(closed: bool) -> FilterRole {
+        FilterRole::Way {
+            closed,
+            area_relation: None,
+        }
+    }
+
+    /// A feature in `role` tagged `existing` while the default filters keyed
+    /// `hidden` are hidden. The filters are named by their keys.
+    fn feature(hidden: &[&str], role: FilterRole, existing: &[(&str, &str)]) -> HiddenTypes {
+        let hidden: Vec<String> = hidden.iter().map(|k| k.to_string()).collect();
+        let filters = std::sync::Arc::new(FeatureFilterSet::new(&[], &hidden));
+        let names = filters
+            .filters()
+            .iter()
+            .map(|f| f.key.clone().into())
+            .collect();
+        HiddenTypes {
+            filters,
+            names,
+            role,
+            existing: tags(existing),
+        }
+    }
+
+    /// Key of the hidden filter that keeps the bundled preset `new` from
+    /// being chosen for a feature matching the bundled preset `old`.
+    fn blocked(check: &HiddenTypes, old: Option<&str>, new: &str) -> Option<String> {
+        let index = crate::presets::preset_index();
+        let preset = |id: &str| index.get(id).unwrap_or_else(|| panic!("no preset {id}"));
+        hidden_filter_after(
+            check,
+            old.map(preset),
+            preset(new),
+            crate::presets::area_keys(),
+        )
+        .map(|i| check.names[i].to_string())
+    }
+
+    #[test]
+    fn a_building_type_is_blocked_while_buildings_are_hidden() {
+        let drawn = feature(&["buildings"], way(true), &[]);
+        assert_eq!(
+            blocked(&drawn, None, "building").as_deref(),
+            Some("buildings")
+        );
+        assert_eq!(
+            blocked(&drawn, None, "building/house").as_deref(),
+            Some("buildings")
+        );
+        assert_eq!(blocked(&drawn, None, "leisure/park"), None);
+    }
+
+    #[test]
+    fn the_tags_left_on_the_feature_are_judged_not_the_presets() {
+        // The switch strips the building tag, so the park is all that is
+        // left.
+        let building = feature(
+            &["landuse"],
+            way(true),
+            &[("building", "yes"), ("name", "X")],
+        );
+        assert_eq!(
+            blocked(&building, Some("building"), "leisure/park").as_deref(),
+            Some("landuse")
+        );
+
+        // A cafe in a building is still a building as a restaurant...
+        let cafe = feature(
+            &["landuse"],
+            way(true),
+            &[("building", "yes"), ("amenity", "cafe")],
+        );
+        assert_eq!(
+            blocked(&cafe, Some("amenity/cafe"), "amenity/restaurant"),
+            None
+        );
+        // ...while a bare outline becomes an area the land use filter takes.
+        let drawn = feature(&["landuse"], way(true), &[]);
+        assert_eq!(
+            blocked(&drawn, None, "amenity/restaurant").as_deref(),
+            Some("landuse")
+        );
+    }
+
+    #[test]
+    fn a_type_in_the_filter_the_feature_is_already_in_stays_available() {
+        let building = feature(&["buildings"], way(true), &[("building", "yes")]);
+        assert_eq!(blocked(&building, Some("building"), "building/house"), None);
+        assert_eq!(blocked(&building, Some("building"), "building"), None);
+    }
+
+    #[test]
+    fn a_vertex_is_never_blocked() {
+        let vertex = feature(&["points"], FilterRole::Unfiltered, &[]);
+        assert_eq!(blocked(&vertex, None, "amenity/bench"), None);
+        let lone = feature(&["points"], FilterRole::LoneNode, &[]);
+        assert_eq!(
+            blocked(&lone, None, "amenity/bench").as_deref(),
+            Some("points")
+        );
     }
 
     #[gpui::test]

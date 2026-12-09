@@ -131,6 +131,32 @@ fn display_name(filter: &osm_gpui::feature_filters::FeatureFilter) -> String {
     }
 }
 
+/// The display names of `filters`, aligned with `filters.filters()`.
+fn filter_names(filters: &FeatureFilterSet) -> Vec<gpui::SharedString> {
+    filters
+        .filters()
+        .iter()
+        .map(|f| display_name(f).into())
+        .collect()
+}
+
+/// The display name of the hidden filter that switching from `old` to `new`
+/// would move `check`'s feature into, if any (see
+/// `preset_picker_dialog::hidden_filter_after`).
+fn named_hidden_filter(
+    check: &osm_gpui::ui::preset_picker_dialog::HiddenTypes,
+    old: Option<&osm_gpui::presets::Preset>,
+    new: &osm_gpui::presets::Preset,
+) -> Option<gpui::SharedString> {
+    let filter = osm_gpui::ui::preset_picker_dialog::hidden_filter_after(
+        check,
+        old,
+        new,
+        osm_gpui::presets::area_keys(),
+    )?;
+    Some(check.names.get(filter).cloned().unwrap_or_default())
+}
+
 impl MapViewer {
     /// Change the saved filter choices with `f`, then use them everywhere. A
     /// selected feature the filters now hide is deselected.
@@ -176,6 +202,79 @@ impl MapViewer {
             }
         });
         cx.notify();
+    }
+
+    /// `target` as the feature filters see it, for the Change Feature Type
+    /// picker; `None` when no filter is hidden (nothing to grey out) or no OSM
+    /// layer holds the feature.
+    pub(crate) fn hidden_types_for(
+        &self,
+        target: &osm_gpui::selection::FeatureRef,
+    ) -> Option<osm_gpui::ui::preset_picker_dialog::HiddenTypes> {
+        let filters = self.layer_manager.feature_filters().clone();
+        if !filters.any_hidden() {
+            return None;
+        }
+        let layer = self.layer_manager.find_layer(target.layer_id)?;
+        let role = layer.as_osm()?.filter_role(target)?;
+        let existing = layer.as_editable()?.feature_tags(target)?;
+        Some(osm_gpui::ui::preset_picker_dialog::HiddenTypes {
+            names: filter_names(&filters),
+            filters,
+            role,
+            existing,
+        })
+    }
+
+    /// Name of the hidden filter that changing `target` to `preset` would
+    /// move it into, if any: what the Change Feature Type picker greys a row
+    /// out for, asked for a type chosen elsewhere (the command palette).
+    pub(crate) fn hidden_filter_for_type(
+        &self,
+        target: &osm_gpui::selection::FeatureRef,
+        preset: &osm_gpui::presets::Preset,
+    ) -> Option<gpui::SharedString> {
+        let check = self.hidden_types_for(target)?;
+        let editable = self
+            .layer_manager
+            .find_layer(target.layer_id)?
+            .as_editable()?;
+        // The preset the feature matches now, found as `apply_preset` does.
+        let index = osm_gpui::presets::preset_index();
+        let old = editable
+            .feature_geometry_candidates(target, osm_gpui::presets::area_keys())
+            .into_iter()
+            .find_map(|g| index.match_feature(&check.existing, g));
+        named_hidden_filter(&check, old, preset)
+    }
+
+    /// Name of the hidden filter a new point of type `preset` would belong
+    /// to, if any.
+    pub(crate) fn hidden_filter_for_new_point(
+        &self,
+        preset: &osm_gpui::presets::Preset,
+    ) -> Option<gpui::SharedString> {
+        let filters = self.layer_manager.feature_filters().clone();
+        if !filters.any_hidden() {
+            return None;
+        }
+        let check = osm_gpui::ui::preset_picker_dialog::HiddenTypes {
+            names: filter_names(&filters),
+            filters,
+            role: osm_gpui::feature_filters::FilterRole::LoneNode,
+            existing: osm_gpui::tags::Tags::default(),
+        };
+        named_hidden_filter(&check, None, preset)
+    }
+
+    /// Refuse a feature type that `filter`, hidden in Map Features, would
+    /// claim: true, with the status message saying so, when there is one.
+    pub(crate) fn refuse_hidden_type(&mut self, filter: Option<gpui::SharedString>) -> bool {
+        let Some(filter) = filter else {
+            return false;
+        };
+        self.set_status(tr!("dialog.preset_picker.hidden_type_tip", filter = filter));
+        true
     }
 
     /// Hide the filter `key` if shown, show it if hidden.

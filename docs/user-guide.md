@@ -204,7 +204,7 @@ Presets come from the [iD tagging schema](https://github.com/openstreetmap/id-ta
 
 To change what a feature is:
 
-- **Edit > Change Feature Type…** (or **Change feature type…** in the Fields section) opens a searchable list of presets. Recently used presets are shown first. Presets you use often (five or more times lately) move ahead of the others, in the list and in search results. Choosing one rewrites the tags for the new type.
+- **Edit > Change Feature Type…** (or **Change feature type…** in the Fields section) opens a searchable list of presets. Recently used presets are shown first. Presets you use often (five or more times lately) move ahead of the others, in the list and in search results. Choosing one rewrites the tags for the new type. A type that would put the feature into a kind of feature you have hidden in the **Map Features** panel (a building type while **Buildings** is hidden, say) is greyed out and cannot be chosen; show that kind there first, so that what is already mapped is visible.
 - **Edit > Apply NSI Preset…** applies a [Name Suggestion Index](https://nsi.guide/) brand, such as a particular chain, adding the brand's tags in one step.
 
 Some fields have helpers. The opening hours field has an editor that can convert pasted text from a website ("Monday – Friday: 9 AM – 5 PM") into the OSM format; check the result before applying. Address fields suggest nearby street names.
