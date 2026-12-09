@@ -51,7 +51,7 @@ impl SplitWayDialog {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if let modal::ModalKey::Escape = modal::classify_key(ev) {
+        if modal::is_dismiss_key(modal::classify_key(ev)) {
             self.press_cancel(cx);
         }
     }
@@ -61,28 +61,20 @@ crate::modal_dialog!(SplitWayDialog);
 
 impl Render for SplitWayDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let footer = div()
-            .flex()
-            .flex_row()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("split-way-cancel")
-                    .label(tr!("dialog.cancel"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.press_cancel(cx))),
-            )
-            .child(
-                Button::new("split-way-first")
-                    .primary()
-                    .label(tr!("dialog.split_way.first"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.press_keep(KeepPart::First, cx))),
-            )
-            .child(
-                Button::new("split-way-second")
-                    .primary()
-                    .label(tr!("dialog.split_way.second"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.press_keep(KeepPart::Second, cx))),
-            );
+        // Neither part is a better default, so neither is primary; Cancel is
+        // the safe choice and Enter takes it, like the other dialogs.
+        let footer = modal::footer_group([
+            Button::new("split-way-cancel")
+                .primary()
+                .label(tr!("dialog.cancel"))
+                .on_click(cx.listener(|this, _, _w, cx| this.press_cancel(cx))),
+            Button::new("split-way-first")
+                .label(tr!("dialog.split_way.first"))
+                .on_click(cx.listener(|this, _, _w, cx| this.press_keep(KeepPart::First, cx))),
+            Button::new("split-way-second")
+                .label(tr!("dialog.split_way.second"))
+                .on_click(cx.listener(|this, _, _w, cx| this.press_keep(KeepPart::Second, cx))),
+        ]);
 
         let body = div()
             .text_color(cx.theme().foreground)
