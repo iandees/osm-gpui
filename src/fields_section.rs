@@ -681,7 +681,7 @@ impl MapViewer {
     ) -> gpui::AnyElement {
         use osm_gpui::fields::Widget;
         match effective_widget(field) {
-            Widget::Text => self.render_text_field(field, tags, feature, indent, window, cx),
+            Widget::Text => self.render_text_field(field, tags, feature, indent, None, window, cx),
             Widget::Check => self.render_check_field(field, tags, feature, indent, cx),
             Widget::Radio => self.render_radio_field(field, tags, feature, indent, cx),
             Widget::Combo => self.render_combo_field(field, tags, feature, indent, cx),
@@ -695,12 +695,16 @@ impl MapViewer {
     }
 
     /// A single-line text box, with the chips and pickers some field types add.
+    /// `bare` drops the name column and shows the name as the placeholder, for
+    /// a cell of the address grid.
+    #[allow(clippy::too_many_arguments)]
     fn render_text_field(
         &mut self,
         field: &osm_gpui::fields::Field,
         tags: &Tags,
         feature: osm_gpui::selection::FeatureRef,
         indent: bool,
+        bare: Option<&mut Vec<gpui::AnyElement>>,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -849,21 +853,38 @@ impl MapViewer {
             } else {
                 None
             };
+            let is_bare = bare.is_some();
             let control = text_control(
                 &field.id,
                 &input,
-                cat.field_placeholder(field).unwrap_or(""),
+                if is_bare {
+                    &label
+                } else {
+                    cat.field_placeholder(field).unwrap_or("")
+                },
                 trailing,
                 window,
                 cx,
             );
             // The suggestions go under the whole row, where two fit side
-            // by side, not in the narrower control column.
+            // by side, not in the narrower control column. In the address
+            // grid the caller places them under the grid row.
+            let chips = match bare {
+                Some(sink) => {
+                    sink.extend(chips.map(|c| c.into_any_element()));
+                    None
+                }
+                None => chips,
+            };
             gpui::div()
                 .flex()
                 .flex_col()
                 .gap(gpui::px(EDITOR_GAP))
-                .child(field_row(label, control, indent, cx))
+                .child(if is_bare {
+                    gpui::div().child(control)
+                } else {
+                    field_row(label, control, indent, cx)
+                })
                 .children(chips)
                 .into_any_element()
         }
@@ -1340,8 +1361,48 @@ impl MapViewer {
                 .flex()
                 .flex_col()
                 .gap(gpui::px(EDITOR_GAP));
-            for sub in cat.sub_fields(field, tags) {
-                group = group.child(self.render_one_field(&sub, tags, feature, true, window, cx));
+            let subs = cat.sub_fields(field, tags);
+            if field.field_type == osm_gpui::fields::FieldType::Address {
+                // Postal order on a compact grid: housenumber + street on
+                // one row, city + state + postcode on the next, with each
+                // name as its box's placeholder.
+                let mut i = 0;
+                while i < subs.len() {
+                    let row = osm_gpui::fields::address_grid_row(&subs[i].key);
+                    let mut end = i + 1;
+                    if row.is_some() {
+                        while end < subs.len()
+                            && osm_gpui::fields::address_grid_row(&subs[end].key) == row
+                        {
+                            end += 1;
+                        }
+                    }
+                    let mut line = gpui::div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .gap(gpui::px(EDITOR_GAP));
+                    let mut suggestions = Vec::new();
+                    for sub in &subs[i..end] {
+                        let cell = self.render_text_field(
+                            sub,
+                            tags,
+                            feature,
+                            false,
+                            Some(&mut suggestions),
+                            window,
+                            cx,
+                        );
+                        line = line.child(gpui::div().flex_1().min_w(gpui::px(0.)).child(cell));
+                    }
+                    group = group.child(line).children(suggestions);
+                    i = end;
+                }
+            } else {
+                for sub in subs {
+                    group =
+                        group.child(self.render_one_field(&sub, tags, feature, true, window, cx));
+                }
             }
             gpui::div()
                 .flex()

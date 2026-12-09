@@ -299,6 +299,33 @@ const COMMON_ADDRESS_KEYS: &[&str] = &[
     "addr:postcode",
 ];
 
+/// Postal order of the address keys: housenumber and street, then city, state
+/// and postcode. Any other `addr:*` key follows, in the schema's order.
+const ADDRESS_POSTAL_ORDER: &[&str] = &[
+    "addr:housenumber",
+    "addr:street",
+    "addr:city",
+    "addr:state",
+    "addr:postcode",
+];
+
+fn address_key_rank(key: &str) -> usize {
+    ADDRESS_POSTAL_ORDER
+        .iter()
+        .position(|k| *k == key)
+        .unwrap_or(ADDRESS_POSTAL_ORDER.len())
+}
+
+/// The grid row an address key shares with its neighbours: housenumber +
+/// street, then city + state + postcode. Any other key sits alone (`None`).
+pub fn address_grid_row(key: &str) -> Option<usize> {
+    match address_key_rank(key) {
+        0 | 1 => Some(0),
+        2..=4 => Some(1),
+        _ => None,
+    }
+}
+
 impl Field {
     /// The tag keys this field reads and writes.
     pub fn all_keys(&self) -> Vec<&str> {
@@ -382,10 +409,13 @@ impl Field {
     /// `access` a select per key, `address` a text input per common `addr:*` key).
     pub fn sub_fields(&self, tags: &Tags, translations: Option<&PresetTranslations>) -> Vec<Field> {
         let keys: Vec<&String> = if self.field_type == FieldType::Address {
-            self.keys
+            let mut keys: Vec<&String> = self
+                .keys
                 .iter()
                 .filter(|k| COMMON_ADDRESS_KEYS.contains(&k.as_str()) || tags.contains_key(k))
-                .collect()
+                .collect();
+            keys.sort_by_key(|k| address_key_rank(k));
+            keys
         } else {
             self.keys.iter().collect()
         };
@@ -1170,6 +1200,44 @@ mod tests {
         assert_eq!(bare.widget(), Widget::Text);
         // Only `restrictions` has nothing to edit.
         assert!(!index.get("restrictions").unwrap().is_editable());
+    }
+
+    #[test]
+    fn address_sub_fields_follow_postal_order() {
+        let address = Field {
+            id: "address".into(),
+            field_type: FieldType::Address,
+            keys: [
+                "addr:city",
+                "addr:housenumber",
+                "addr:postcode",
+                "addr:state",
+                "addr:street",
+                "addr:unit",
+            ]
+            .map(String::from)
+            .to_vec(),
+            ..Field::default()
+        };
+        let keys: Vec<String> = address
+            .sub_fields(&tags(&[("addr:state", "MN"), ("addr:unit", "2")]), None)
+            .into_iter()
+            .map(|f| f.key)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "addr:housenumber",
+                "addr:street",
+                "addr:city",
+                "addr:state",
+                "addr:postcode",
+                "addr:unit"
+            ]
+        );
+        assert_eq!(address_grid_row("addr:street"), Some(0));
+        assert_eq!(address_grid_row("addr:postcode"), Some(1));
+        assert_eq!(address_grid_row("addr:unit"), None);
     }
 
     #[test]
