@@ -170,6 +170,18 @@ fn quoting() {
 }
 
 #[test]
+fn colon_separated_keys() {
+    // Unquoted: the key `addr:housenumber`, or `addr` containing `housenumber`.
+    assert_eq!(run("addr:housenumber"), vec![(Node, 6)]);
+    // Quoted: the key (or any text) as written.
+    assert_eq!(run(r#""addr:housenumber""#), vec![(Node, 6)]);
+    assert_eq!(run(r#""addr:housenumber"="12""#), vec![(Node, 6)]);
+    assert_eq!(run(r#""addr:housenumber":12"#), vec![(Node, 6)]);
+    assert_eq!(run(r#"-"addr:housenumber" "Müller""#), vec![]);
+    assert!(run(r#""addr:street""#).is_empty());
+}
+
+#[test]
 fn unicode_matching() {
     assert_eq!(run("name=müller*"), vec![(Node, 6)]);
     assert_eq!(run("MÜLLER"), vec![(Node, 6)]);
