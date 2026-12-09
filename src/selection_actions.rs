@@ -259,6 +259,47 @@ pub(crate) enum MenuSlot {
     None,
 }
 
+/// The block of the context menu an action is listed in. Blocks are shown
+/// in this order, with a separator between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ContextGroup {
+    /// Square, Circularize, Straighten, Simplify, Reverse, Align, Distribute.
+    Shape,
+    /// Rotate, Scale, Create Parallel Way, Terrace.
+    Transform,
+    /// Join, Split, Merge, Extend and the other connectivity edits.
+    Structure,
+    Clipboard,
+    Relations,
+    Todo,
+    /// Purge and Delete, set apart at the end.
+    Delete,
+}
+
+impl SelectionAction {
+    /// Where the context menu lists this action.
+    pub(crate) fn context_group(&self) -> ContextGroup {
+        if self.destructive {
+            return ContextGroup::Delete;
+        }
+        match self.id {
+            "square" | "circularize" | "straighten" | "simplify" | "reverse" | "align"
+            | "distribute" => ContextGroup::Shape,
+            "rotate" | "scale" | "parallel" | "terrace" => ContextGroup::Transform,
+            "copy_features"
+            | "paste_features"
+            | "paste_features_source"
+            | "duplicate_features"
+            | "copy_tags"
+            | "paste_tags" => ContextGroup::Clipboard,
+            "add_to_relation" | "new_relation" | "create_multipolygon" => ContextGroup::Relations,
+            "todo_add" | "todo_done" => ContextGroup::Todo,
+            "purge" => ContextGroup::Delete,
+            _ => ContextGroup::Structure,
+        }
+    }
+}
+
 /// How `MapViewer::run_selection_action` carries an action out.
 #[derive(Clone, Copy)]
 pub(crate) enum Run {

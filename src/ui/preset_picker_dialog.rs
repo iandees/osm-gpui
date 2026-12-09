@@ -66,6 +66,8 @@ struct PickerRow {
     geometry: Vec<Geometry>,
     icon: Option<String>,
     section: Option<Section>,
+    /// The imported JOSM preset file this preset came from, if any.
+    source: Option<String>,
 }
 
 impl PickerRow {
@@ -77,6 +79,7 @@ impl PickerRow {
             geometry: p.geometry.clone(),
             icon: p.icon.clone(),
             section,
+            source: p.source.clone(),
         }
     }
 
@@ -238,10 +241,18 @@ impl Render for PresetPickerDialog {
                         // One line, ellipsised: a wrapping preview makes the
                         // search input collapse.
                         .child(
-                            hint(format_tag_preview(&row.tags), cx)
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis(),
+                            hint(
+                                match &row.source {
+                                    Some(source) => {
+                                        format!("{} · {source}", format_tag_preview(&row.tags))
+                                    }
+                                    None => format_tag_preview(&row.tags),
+                                },
+                                cx,
+                            )
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis(),
                         ),
                 );
             entries.push(PickerEntry::row(

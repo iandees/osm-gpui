@@ -6,10 +6,7 @@
 //! cancel, and the destructive button only fires on a click.
 
 use gpui::{div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
-use gpui_component::{
-    button::{Button, ButtonVariants as _},
-    ActiveTheme as _,
-};
+use gpui_component::ActiveTheme as _;
 
 use crate::layers::LayerId;
 use crate::ui::modal;
@@ -78,9 +75,8 @@ impl DeleteLayerDialog {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        match modal::classify_key(ev) {
-            modal::ModalKey::Escape | modal::ModalKey::Enter => self.press_cancel(cx),
-            modal::ModalKey::Other => {}
+        if modal::is_dismiss_key(modal::classify_key(ev)) {
+            self.press_cancel(cx);
         }
     }
 }
@@ -89,23 +85,14 @@ crate::modal_dialog!(DeleteLayerDialog);
 
 impl Render for DeleteLayerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let footer = div()
-            .flex()
-            .flex_row()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("delete-layer-cancel")
-                    .primary()
-                    .label(tr!("dialog.cancel"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.press_cancel(cx))),
-            )
-            .child(
-                Button::new("delete-layer-confirm")
-                    .danger()
-                    .label(tr!("dialog.delete_layer.confirm"))
-                    .on_click(cx.listener(|this, _, _w, cx| this.press_confirm(cx))),
-            );
+        let footer = modal::destructive_footer_row(
+            "delete-layer-cancel",
+            tr!("dialog.cancel"),
+            cx.listener(|this, _, _w, cx| this.press_cancel(cx)),
+            "delete-layer-confirm",
+            tr!("dialog.delete_layer.confirm"),
+            cx.listener(|this, _, _w, cx| this.press_confirm(cx)),
+        );
 
         let body = div()
             .text_color(cx.theme().foreground)

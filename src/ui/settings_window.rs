@@ -204,10 +204,12 @@ pub enum SettingsPage {
     Extensions,
     /// Imported validator rule files (JOSM MapCSS).
     Validation,
+    /// Imported JOSM tagging preset files.
+    Presets,
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 8] = [
+    pub const ALL: [SettingsPage; 9] = [
         Self::Account,
         Self::Appearance,
         Self::Editing,
@@ -216,6 +218,7 @@ impl SettingsPage {
         Self::Shortcuts,
         Self::Extensions,
         Self::Validation,
+        Self::Presets,
     ];
 
     /// Position of this page in the window's page list.
@@ -236,6 +239,7 @@ impl SettingsPage {
             Self::Shortcuts => "settings.shortcuts.title",
             Self::Extensions => "settings.extensions.title",
             Self::Validation => "settings.validation.title",
+            Self::Presets => "settings.presets.title",
         }
     }
 
@@ -280,6 +284,8 @@ pub struct SettingsWindow {
     extensions: Option<Entity<crate::ui::extensions_page::ExtensionsPage>>,
     /// The Validation page's content.
     validation_rules: Entity<crate::ui::validation_rules_page::ValidationRulesPage>,
+    /// The Presets page's content.
+    josm_presets: Entity<crate::ui::josm_presets_page::JosmPresetsPage>,
     /// The Overlays page's content.
     overlays: Entity<crate::ui::overlays_page::OverlaysPage>,
     /// Used for sign-in and for fetching a custom map style; the window is
@@ -380,6 +386,8 @@ impl SettingsWindow {
 
         let validation_rules =
             cx.new(|cx| crate::ui::validation_rules_page::ValidationRulesPage::new(window, cx));
+        let josm_presets =
+            cx.new(|cx| crate::ui::josm_presets_page::JosmPresetsPage::new(window, cx));
         let overlays = cx.new(|cx| crate::ui::overlays_page::OverlaysPage::new(window, cx));
         cx.subscribe(
             &overlays,
@@ -393,6 +401,7 @@ impl SettingsWindow {
         Self {
             extensions: None,
             validation_rules,
+            josm_presets,
             overlays,
             http: crate::http::default_client(),
             page: PageSelection::new(start_page),
@@ -939,6 +948,14 @@ impl SettingsWindow {
                     .icon(Icon::new(IconName::CircleCheck))
                     .group(SettingGroup::new().item(SettingItem::render({
                         let page = self.validation_rules.clone();
+                        move |_options, _window, _cx| {
+                            div().w_full().child(page.clone()).into_any_element()
+                        }
+                    }))),
+                SettingsPage::Presets => SettingPage::new(SettingsPage::Presets.title())
+                    .icon(Icon::new(IconName::Folder))
+                    .group(SettingGroup::new().item(SettingItem::render({
+                        let page = self.josm_presets.clone();
                         move |_options, _window, _cx| {
                             div().w_full().child(page.clone()).into_any_element()
                         }

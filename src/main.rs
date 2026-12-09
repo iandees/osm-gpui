@@ -415,7 +415,14 @@ actions!(osm_gpui, [ShowRemoteConsentPreview]);
 
 // Opens Settings on its Editing page (where the Remote Control switches are),
 // for scripts; the menu item opens the first page.
-actions!(osm_gpui, [OpenSettingsEditing, OpenSettingsShortcuts]);
+actions!(
+    osm_gpui,
+    [
+        OpenSettingsEditing,
+        OpenSettingsShortcuts,
+        OpenSettingsPresets
+    ]
+);
 
 /// Action to protect the layer at `index` as a request of a web page would
 /// (locked, do not upload), so scripts can look at the protection.
@@ -2077,7 +2084,24 @@ impl MapViewer {
                     .await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.tag_edit.tag_inline_edit.is_some() {
-                        this.refresh_tag_suggestions(first, window, cx);
+                        // Bring the new row into view first, so the list
+                        // is placed beside the input where it will be.
+                        if this.scroll_tag_input_into_view(first) {
+                            cx.notify();
+                            cx.spawn_in(window, async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_millis(50))
+                                    .await;
+                                let _ = this.update_in(cx, |this, window, cx| {
+                                    if this.tag_edit.tag_inline_edit.is_some() {
+                                        this.refresh_tag_suggestions(first, window, cx);
+                                    }
+                                });
+                            })
+                            .detach();
+                        } else {
+                            this.refresh_tag_suggestions(first, window, cx);
+                        }
                     }
                 });
             })
@@ -5022,30 +5046,39 @@ impl MapViewer {
         // One existing object: its server history can be shown.
         let history_item = self.object_history_unavailable().is_none();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            use selection_actions::ContextGroup;
             menu = menu.action_context(focus).min_w(px(190.0));
-            for (i, action) in actions.iter().enumerate() {
-                // Keep the destructive action apart from the edits.
-                if i > 0 && action.destructive {
-                    menu = menu.separator();
-                }
+            // One block per group, in group order; the table order holds
+            // within a block.
+            let mut sorted = actions.clone();
+            sorted.sort_by_key(|a| a.context_group());
+            let mut previous: Option<ContextGroup> = None;
+            let item = |action: &'static selection_actions::SelectionAction| {
                 let label = action.label();
                 let shortcut = action.shortcut_label(&settings);
-                menu =
-                    menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            gpui_component::h_flex()
-                                .w_full()
-                                .gap_6()
-                                .justify_between()
-                                .child(label.clone())
-                                .children(shortcut.clone().map(|s| {
-                                    div().text_color(cx.theme().muted_foreground).child(s)
-                                }))
-                        })
-                        .action(Box::new(RunSelectionAction {
-                            id: action.id.into(),
-                        })),
-                    );
+                PopupMenuItem::element(move |_, cx| {
+                    gpui_component::h_flex()
+                        .w_full()
+                        .gap_6()
+                        .justify_between()
+                        .child(label.clone())
+                        .children(
+                            shortcut
+                                .clone()
+                                .map(|s| div().text_color(cx.theme().muted_foreground).child(s)),
+                        )
+                })
+                .action(Box::new(RunSelectionAction {
+                    id: action.id.into(),
+                }))
+            };
+            for action in sorted {
+                let group = action.context_group();
+                if previous.is_some_and(|p| p != group) {
+                    menu = menu.separator();
+                }
+                previous = Some(group);
+                menu = menu.item(item(action));
             }
             if split_here {
                 let label = tr!("action.split_here.label");
@@ -7884,6 +7917,15 @@ impl MapViewer {
                     );
                 },
             ))
+            .on_action(cx.listener(
+                |this, _: &OpenSettingsPresets, window: &mut Window, cx: &mut Context<Self>| {
+                    this.open_settings(
+                        Some(osm_gpui::ui::settings_window::SettingsPage::Presets),
+                        window,
+                        cx,
+                    );
+                },
+            ))
             .on_action(cx.listener(Self::on_adjust_imagery_offset))
             .on_action(cx.listener(Self::on_adjust_layer_imagery_offset))
             .on_action(cx.listener(Self::on_set_gps_trace_style))
@@ -8602,6 +8644,7 @@ fn init_persisted_stores(cli_language: Option<&str>, cx: &mut App) {
     // The validator rule files the user added (never in a scripted run).
     if !script_harness::script_mode() {
         osm_gpui::validator::rule_store::init();
+        osm_gpui::josm_preset_store::init();
     }
     // Remembered imagery offsets. Scripted runs neither read nor write the
     // user's file: their offsets live for the run only.

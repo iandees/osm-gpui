@@ -10,7 +10,10 @@
 use gpui::{Pixels, Point, Window};
 
 use crate::ids::NodeId;
-use crate::lanes::{Arrow, Category, CycleDir, CycleKind, CycleSide, DirLanes, Group, LaneConfig};
+use crate::lanes::{
+    parking_is_physical, Arrow, Category, CycleDir, CycleKind, CycleSide, DirLanes, Group,
+    LaneConfig, ParkingSide,
+};
 use crate::road_paint::{
     bike_glyph_on, lane_glyph_on, lane_glyph_sized_on, Canvas, WindowCanvas, ARROW, ASPHALT,
     CENTRE_LINE, LANE_LINE, V,
@@ -48,9 +51,21 @@ pub const KERB_STRIP_M: f32 = 0.6;
 pub const BIKE_TINT: u32 = 0x4E9B63;
 pub const KERB_STRIP: u32 = 0xB9BDB2;
 
+/// Depth of a parking bay on the ground, by orientation, in metres.
+pub const PARKING_PARALLEL_M: f32 = 2.0;
+pub const PARKING_DIAGONAL_M: f32 = 4.0;
+pub const PARKING_PERPENDICULAR_M: f32 = 5.0;
+/// Spacing of the stall ticks along a bay, in metres.
+const STALL_M: f32 = 5.5;
+
+/// Fill of a parking bay: asphalt a shade lighter than the traffic lanes.
+pub const PARKING_TINT: u32 = 0x6B7279;
+
 /// What a [`Band`] across the road is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BandKind {
+    /// A side's parking bay (`parking:<side>`), by orientation.
+    Parking(ParkingShape),
     /// A lane of the band's group; `bike` when its per-lane tags make it a
     /// cycle lane (drawn narrower, behind a solid line).
     Lane { bike: bool },
@@ -60,7 +75,41 @@ pub enum BandKind {
     Kerb,
 }
 
+/// How cars stand in a parking bay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParkingShape {
+    Parallel,
+    Diagonal,
+    Perpendicular,
+}
+
+impl ParkingShape {
+    pub fn depth_m(self) -> f32 {
+        match self {
+            ParkingShape::Parallel => PARKING_PARALLEL_M,
+            ParkingShape::Diagonal => PARKING_DIAGONAL_M,
+            ParkingShape::Perpendicular => PARKING_PERPENDICULAR_M,
+        }
+    }
+}
+
+/// The bay a side's parking tags draw, if vehicles stand beside the road.
+fn parking_shape(p: &ParkingSide) -> Option<ParkingShape> {
+    if !parking_is_physical(&p.kind) {
+        return None;
+    }
+    Some(match p.orientation.as_str() {
+        "diagonal" => ParkingShape::Diagonal,
+        "perpendicular" => ParkingShape::Perpendicular,
+        _ => ParkingShape::Parallel,
+    })
+}
+
 impl BandKind {
+    fn is_parking(self) -> bool {
+        matches!(self, BandKind::Parking(_))
+    }
+
     fn is_bike(self) -> bool {
         matches!(self, BandKind::Lane { bike: true } | BandKind::Cycle(_))
     }
@@ -89,7 +138,10 @@ pub fn is_bike_lane(d: &DirLanes, lane: usize) -> bool {
 }
 
 /// The bands a side's cycleway adds outside the lanes, innermost first.
-fn cycle_stack(side: Option<CycleSide>) -> Vec<Band> {
+///
+/// Parking goes outside a cycle lane (cars stand at the kerb) but inside a
+/// track, which is set back behind them.
+fn cycle_stack(side: Option<CycleSide>, parking: &ParkingSide) -> Vec<Band> {
     let band = |kind, width: f32, group| Band {
         group,
         lane: usize::MAX,
@@ -97,18 +149,28 @@ fn cycle_stack(side: Option<CycleSide>) -> Vec<Band> {
         to: width,
         kind,
     };
-    let Some(cs) = side else { return Vec::new() };
+    let park =
+        parking_shape(parking).map(|s| band(BandKind::Parking(s), s.depth_m(), Group::Forward));
+    let Some(cs) = side else {
+        return park.into_iter().collect();
+    };
     let group = match cs.dir {
         CycleDir::Backward => Group::Backward,
         CycleDir::Forward | CycleDir::Both => Group::Forward,
     };
     match cs.kind {
-        CycleKind::Lane => vec![band(BandKind::Cycle(cs), CYCLE_LANE_M, group)],
-        CycleKind::Track => vec![
-            band(BandKind::Kerb, KERB_STRIP_M, Group::Forward),
-            band(BandKind::Cycle(cs), CYCLE_TRACK_M, group),
-        ],
-        CycleKind::SharedLane | CycleKind::ShareBusway => Vec::new(),
+        CycleKind::Lane => {
+            let mut v = vec![band(BandKind::Cycle(cs), CYCLE_LANE_M, group)];
+            v.extend(park);
+            v
+        }
+        CycleKind::Track => {
+            let mut v: Vec<Band> = park.into_iter().collect();
+            v.push(band(BandKind::Kerb, KERB_STRIP_M, Group::Forward));
+            v.push(band(BandKind::Cycle(cs), CYCLE_TRACK_M, group));
+            v
+        }
+        CycleKind::SharedLane | CycleKind::ShareBusway => park.into_iter().collect(),
     }
 }
 
@@ -121,7 +183,7 @@ pub fn bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
     let left_edge = out.first().map_or(0.0, |b| b.from);
     let right_edge = out.last().map_or(0.0, |b| b.to);
     let mut x = left_edge;
-    let mut left: Vec<Band> = cycle_stack(c.cycle_left)
+    let mut left: Vec<Band> = cycle_stack(c.cycle_left, &c.parking_left)
         .into_iter()
         .map(|b| {
             let w = b.to;
@@ -135,15 +197,17 @@ pub fn bands(c: &LaneConfig, left_hand: bool) -> Vec<Band> {
         .collect();
     left.reverse();
     let mut x = right_edge;
-    let right = cycle_stack(c.cycle_right).into_iter().map(|b| {
-        let w = b.to;
-        x += w;
-        Band {
-            from: x - w,
-            to: x,
-            ..b
-        }
-    });
+    let right = cycle_stack(c.cycle_right, &c.parking_right)
+        .into_iter()
+        .map(|b| {
+            let w = b.to;
+            x += w;
+            Band {
+                from: x - w,
+                to: x,
+                ..b
+            }
+        });
     left.append(&mut out);
     left.extend(right);
     left
@@ -612,10 +676,12 @@ fn node_index(ways: &[LaneWay]) -> HashMap<NodeId, Vec<(usize, usize)>> {
 /// Stands in for the points a smoothed bend adds: they belong to no node.
 const NO_NODE: NodeId = NodeId(i64::MIN);
 
-/// Whether two layouts draw the same lanes (parking is not drawn on the
-/// map, and contraflow is drawn as the side's cycle lane).
+/// Whether two layouts draw the same lanes (contraflow is drawn as the
+/// side's cycle lane).
 fn same_lanes(a: &LaneConfig, b: &LaneConfig) -> bool {
-    a.forward == b.forward
+    parking_shape(&a.parking_left) == parking_shape(&b.parking_left)
+        && parking_shape(&a.parking_right) == parking_shape(&b.parking_right)
+        && a.forward == b.forward
         && a.backward == b.backward
         && a.both_ways == b.both_ways
         && a.cycle_left == b.cycle_left
@@ -1102,7 +1168,9 @@ fn line_between(a: &Band, b: &Band) -> Line {
     let advisory = |k: BandKind| matches!(k, BandKind::Cycle(cs) if cs.advisory);
     if advisory(a.kind) || advisory(b.kind) {
         Line::Dashed
-    } else if a.kind.is_bike()
+    } else if a.kind.is_parking()
+        || b.kind.is_parking()
+        || a.kind.is_bike()
         || b.kind.is_bike()
         || a.kind == BandKind::Kerb
         || b.kind == BandKind::Kerb
@@ -2238,6 +2306,7 @@ fn band_tint(c: &LaneConfig, b: &Band) -> Option<u32> {
         // An advisory lane is open to cars: no colour of its own.
         BandKind::Cycle(cs) => (!cs.advisory).then_some(BIKE_TINT),
         BandKind::Kerb => Some(KERB_STRIP),
+        BandKind::Parking(_) => Some(PARKING_TINT),
     }
 }
 
@@ -2411,6 +2480,55 @@ fn paint_markings(
                     Line::Dashed => dashed(cv, &p, 1.0, LANE_LINE, px(DASH_M), px(DASH_GAP_M)),
                 }
             }
+        }
+    }
+    // Parking stalls: a tick between each pair, straight across for
+    // perpendicular bays, slanted for diagonal ones and short at the kerb
+    // for parallel ones. Not through junctions or tapers, where the bay's
+    // edge moves.
+    for b in bands {
+        let BandKind::Parking(shape) = b.kind else {
+            continue;
+        };
+        let taper_cut: Vec<(f32, f32)> = tapers
+            .iter()
+            .map(|t| {
+                if t.at_start {
+                    (-1.0, t.len)
+                } else {
+                    (total - t.len, total + 1.0)
+                }
+            })
+            .collect();
+        let kerb_side = if b.from + b.to < 0.0 { b.from } else { b.to };
+        let inner_side = if b.from + b.to < 0.0 { b.to } else { b.from };
+        let step = px(STALL_M);
+        let mut s = step / 2.0;
+        while s < total - step / 4.0 {
+            let blocked = cut
+                .iter()
+                .chain(&taper_cut)
+                .any(|&(a, e)| s >= a - 1.0 && s <= e + 1.0);
+            if !blocked {
+                let p = point_at(centre, &cum, s);
+                let q = point_at(centre, &cum, (s + 2.0).min(total));
+                let d = q.sub(point_at(centre, &cum, (s - 2.0).max(0.0)));
+                let dir = d.mul(1.0 / d.0.hypot(d.1).max(1e-6));
+                let n = V(-dir.1, dir.0);
+                let at = |m: f32| p.add(n.mul(px(m)));
+                let (outer, inner) = match shape {
+                    ParkingShape::Parallel => {
+                        (kerb_side, kerb_side + (inner_side - kerb_side) * 0.4)
+                    }
+                    _ => (kerb_side, inner_side),
+                };
+                let slant = match shape {
+                    ParkingShape::Diagonal => dir.mul(px(b.to - b.from) * 0.9),
+                    _ => V(0.0, 0.0),
+                };
+                cv.stroke(&[at(outer).add(slant), at(inner)], 1.0, LANE_LINE);
+            }
+            s += step;
         }
     }
     // Road edges follow any flare and stop at other roads' asphalt.
@@ -2664,6 +2782,64 @@ mod tests {
         // Solid line beside the bike lane, double yellow in the middle.
         let lines: Vec<Line> = dividers(&b).into_iter().map(|d| d.1).collect();
         assert_eq!(lines, [Line::Centre, Line::Solid]);
+    }
+
+    #[test]
+    fn parking_goes_outside_the_lanes_and_a_bike_lane() {
+        let c = cfg(&[
+            ("highway", "residential"),
+            ("lanes", "2"),
+            ("parking:both", "lane"),
+            ("parking:right:orientation", "diagonal"),
+            ("cycleway:right", "lane"),
+        ]);
+        let b = bands(&c, false);
+        // parking, lane, lane, bike lane, parking
+        assert_eq!(b.len(), 5);
+        assert_eq!(b[0].kind, BandKind::Parking(ParkingShape::Parallel));
+        assert_eq!(b[0].to - b[0].from, PARKING_PARALLEL_M);
+        assert!(matches!(b[3].kind, BandKind::Cycle(_)));
+        assert_eq!(b[4].kind, BandKind::Parking(ParkingShape::Diagonal));
+        assert_eq!(b[4].to - b[4].from, PARKING_DIAGONAL_M);
+        // The traffic lanes stay centred.
+        assert_eq!((b[1].from, b[2].to), (-3.0, 3.0));
+        assert_eq!(line_between(&b[0], &b[1]), Line::Solid);
+    }
+
+    #[test]
+    fn parking_that_is_not_physical_is_not_drawn() {
+        let c = cfg(&[
+            ("highway", "residential"),
+            ("lanes", "2"),
+            ("parking:both", "no"),
+        ]);
+        assert_eq!(bands(&c, false).len(), 2);
+    }
+
+    #[test]
+    fn parking_sits_between_the_lanes_and_a_tracks_kerb_strip() {
+        let c = cfg(&[
+            ("highway", "residential"),
+            ("lanes", "2"),
+            ("parking:left", "street_side"),
+            ("cycleway:left", "track"),
+        ]);
+        let b = bands(&c, false);
+        assert!(matches!(b[0].kind, BandKind::Cycle(_)));
+        assert_eq!(b[1].kind, BandKind::Kerb);
+        assert!(b[2].kind.is_parking());
+    }
+
+    #[test]
+    fn ways_differing_only_in_parking_do_not_merge() {
+        let a = cfg(&[("highway", "residential"), ("lanes", "2")]);
+        let b = cfg(&[
+            ("highway", "residential"),
+            ("lanes", "2"),
+            ("parking:right", "lane"),
+        ]);
+        assert!(!same_lanes(&a, &b));
+        assert!(same_lanes(&a, &a));
     }
 
     #[test]
@@ -3355,14 +3531,22 @@ mod tests {
         let mut other = way(&[2, 3], &[(50.0, 0.0), (50.0, 50.0)]);
         other.cfg = cfg(&[("highway", "primary"), ("lanes", "4")]);
         assert_eq!(merge_continuations(&[ways[0].clone(), other]).len(), 2);
-        // Parking is not drawn, so it does not keep them apart.
+        // Parking is drawn, so a bay starting or ending keeps them apart.
         let mut parked = ways[1].clone();
         parked.cfg = cfg(&[
             ("highway", "primary"),
             ("lanes", "2"),
             ("parking:left", "lane"),
         ]);
-        assert_eq!(merge_continuations(&[ways[0].clone(), parked]).len(), 1);
+        assert_eq!(merge_continuations(&[ways[0].clone(), parked]).len(), 2);
+        // Parking that isn't drawn (`no`) does not.
+        let mut none = ways[1].clone();
+        none.cfg = cfg(&[
+            ("highway", "primary"),
+            ("lanes", "2"),
+            ("parking:left", "no"),
+        ]);
+        assert_eq!(merge_continuations(&[ways[0].clone(), none]).len(), 1);
     }
 
     #[test]

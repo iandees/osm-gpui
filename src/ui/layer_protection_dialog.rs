@@ -1,15 +1,12 @@
 //! The confirmation before a protected layer is edited or uploaded (see
 //! `layers::osm_layer::LayerProtection`): it names the layer and why it is
 //! protected, and the protection is lifted only by the explicit button.
-//! Escape cancels; Enter does nothing, so lifting a protection is a click.
+//! Escape and Enter both cancel, so lifting a protection is a click.
 
 use gpui::{
     div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Window,
 };
-use gpui_component::{
-    button::{Button, ButtonVariants as _},
-    ActiveTheme as _,
-};
+use gpui_component::ActiveTheme as _;
 
 use crate::tr;
 use crate::ui::modal;
@@ -61,7 +58,7 @@ impl LayerProtectionDialog {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if modal::classify_key(ev) == modal::ModalKey::Escape {
+        if modal::is_dismiss_key(modal::classify_key(ev)) {
             self.cancel(cx);
         }
     }
@@ -71,14 +68,13 @@ crate::modal_dialog!(LayerProtectionDialog);
 
 impl Render for LayerProtectionDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let footer = modal::footer_buttons(
-            Button::new("layer-protection-cancel")
-                .primary()
-                .label(tr!("dialog.cancel"))
-                .on_click(cx.listener(|this, _, _w, cx| this.cancel(cx))),
-            Button::new("layer-protection-confirm")
-                .label(self.confirm_label.clone())
-                .on_click(cx.listener(|this, _, _w, cx| this.confirm(cx))),
+        let footer = modal::destructive_footer_row(
+            "layer-protection-cancel",
+            tr!("dialog.cancel"),
+            cx.listener(|this, _, _w, cx| this.cancel(cx)),
+            "layer-protection-confirm",
+            self.confirm_label.clone(),
+            cx.listener(|this, _, _w, cx| this.confirm(cx)),
         );
         let body = div()
             .text_color(cx.theme().foreground)

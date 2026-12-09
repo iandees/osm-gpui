@@ -27,8 +27,7 @@ pub struct NewNoteDialog {
     input: Entity<InputState>,
     focus_handle: FocusHandle,
     at: LatLon,
-    busy: bool,
-    error: Option<SharedString>,
+    state: modal::BusyState,
 }
 
 impl EventEmitter<DialogEvent> for NewNoteDialog {}
@@ -46,8 +45,7 @@ impl NewNoteDialog {
             input,
             focus_handle: cx.focus_handle(),
             at,
-            busy: false,
-            error: None,
+            state: modal::BusyState::default(),
         }
     }
 
@@ -62,29 +60,27 @@ impl NewNoteDialog {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.busy
+        self.state.is_busy()
     }
 
     /// The note is being sent.
     pub fn begin(&mut self, cx: &mut Context<Self>) {
-        self.busy = true;
-        self.error = None;
+        self.state.begin();
         cx.notify();
     }
 
     /// Sending failed: show why; the text stays.
     pub fn fail(&mut self, message: SharedString, cx: &mut Context<Self>) {
-        self.busy = false;
-        self.error = Some(message);
+        self.state.fail(message);
         cx.notify();
     }
 
     pub fn error(&self) -> Option<&SharedString> {
-        self.error.as_ref()
+        self.state.error()
     }
 
     pub fn press_create(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.state.is_busy() {
             return;
         }
         let text = self.text(cx);
@@ -95,7 +91,7 @@ impl NewNoteDialog {
     }
 
     pub fn press_cancel(&mut self, cx: &mut Context<Self>) {
-        if !self.busy {
+        if !self.state.is_busy() {
             cx.emit(DialogEvent::Cancelled);
         }
     }
@@ -118,7 +114,8 @@ crate::focusable_dialog!(NewNoteDialog);
 
 impl Render for NewNoteDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let can_create = !self.busy && !self.text(cx).trim().is_empty();
+        let busy = self.state.is_busy();
+        let can_create = !busy && !self.text(cx).trim().is_empty();
         let body = v_flex()
             .gap_2()
             .child(style::hint(tr!("notes.new.hint"), cx))
@@ -126,17 +123,22 @@ impl Render for NewNoteDialog {
                 format!("{:.5}, {:.5}", self.at.lat, self.at.lon),
                 cx,
             ))
-            .child(Input::new(&self.input).disabled(self.busy))
-            .children(self.error.clone().map(|e| modal::error_text(e, cx)));
+            .child(Input::new(&self.input).disabled(busy))
+            .children(
+                self.state
+                    .error()
+                    .cloned()
+                    .map(|e| modal::error_text(e, cx)),
+            );
 
         let footer = modal::footer_buttons(
             Button::new("new-note-cancel")
                 .label(tr!("dialog.cancel"))
-                .disabled(self.busy)
+                .disabled(busy)
                 .on_click(cx.listener(|this, _, _w, cx| this.press_cancel(cx))),
             Button::new("new-note-create")
                 .primary()
-                .label(if self.busy {
+                .label(if busy {
                     tr!("notes.panel.working")
                 } else {
                     tr!("notes.new.create")

@@ -10,6 +10,7 @@ pub mod esri_layer_dialog;
 pub mod extensions_page;
 pub mod feature_filter_dialog;
 pub mod find_dialog;
+pub mod josm_presets_page;
 pub mod layer_protection_dialog;
 pub mod modal;
 pub mod note_dialog;

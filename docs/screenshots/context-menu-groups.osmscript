@@ -1,0 +1,16 @@
+# The map's context menu groups its actions into blocks (shape, transform,
+# structure, clipboard, relations, to-do) with Purge and Extract Point in a
+# "More" submenu and Delete set apart at the end.
+#
+# Uses fixtures/selection-actions.osm: way 3001, the skewed building, has its
+# bottom edge at window (370, 470) (see copy-paste-features.osmscript).
+
+window 1260 800
+load_osm docs/screenshots/fixtures/selection-actions.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+
+click 370,470 button=right
+wait_idle 2s
+assert_selected way 3001
+capture out/context-menu-groups-01.png

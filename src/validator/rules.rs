@@ -40,6 +40,12 @@
 //! (`inside`, `JOSM_pref`, ...), and regular expressions the Rust engine
 //! cannot compile (look-around, back-references).
 //!
+//! Because of that, two self-tests in JOSM's own files fail on purpose
+//! (issue #471): `combinations.mapcss` `way cycleway:buffer=no` needs a
+//! look-ahead regex (`/^cycleway(?!:right|...):/`), and `unnecessary.mapcss`
+//! `way name=kiosk building=yes shop=kiosk` needs `outside("NL")`. In both
+//! the selector is left out, so the rule cannot fire.
+//!
 //! A skipped rule never fails the file: the rest keeps working and
 //! [`RuleSet::skipped`] says what was left out and why.
 
@@ -1184,7 +1190,8 @@ impl<'a> Env<'a> {
             SubjectKind::Way => obj.0 == FeatureKind::Way,
             SubjectKind::Relation => obj.0 == FeatureKind::Relation,
             SubjectKind::Area => match obj.0 {
-                FeatureKind::Way => self.shared.way(obj.1).is_some_and(|w| w.is_closed()),
+                // As in JOSM, `area` matches every way, open or closed.
+                FeatureKind::Way => true,
                 FeatureKind::Relation => crate::multipolygon::is_area_relation(tags),
                 FeatureKind::Node => false,
             },
@@ -1454,6 +1461,27 @@ fn call(name: &str, args: &[Expr], cx: &Cx, env: &Env) -> Val {
                 None => Val::Bool(false),
             }
         }
+        // The values of the tags whose key matches, as a `;` list.
+        "tag_regex" => match cached_regex(&text(0), &text(1)) {
+            Some(re) => {
+                let mut vals: Vec<&str> = cx
+                    .tags
+                    .iter()
+                    .filter(|(k, _)| re.is_match(k))
+                    .map(|(_, v)| v.as_str())
+                    .collect();
+                vals.sort_unstable();
+                Val::Str(vals.join(";"))
+            }
+            None => Val::Null,
+        },
+        "uniq_list" => {
+            let mut seen = HashSet::new();
+            let s = text(0);
+            let kept: Vec<&str> = s.split(';').filter(|x| seen.insert(*x)).collect();
+            Val::Str(kept.join(";"))
+        }
+        "join_list" => Val::Str(clip(text(1).split(';').collect::<Vec<_>>().join(&text(0)))),
         "length" => Val::Num(text(0).chars().count() as f64),
         "upper" => Val::Str(text(0).to_uppercase()),
         "lower" => Val::Str(text(0).to_lowercase()),

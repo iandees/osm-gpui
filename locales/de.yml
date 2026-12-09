@@ -481,6 +481,7 @@ panel:
       one: "%{count} Objekt ausgewählt: zu viele, um gemeinsame Tags anzuzeigen (Grenze %{limit})"
       other: "%{count} Objekte ausgewählt: zu viele, um gemeinsame Tags anzuzeigen (Grenze %{limit})"
     key_placeholder: "Schlüssel"
+    suggest_count_hint: "Wie oft dies verwendet wird (in den geladenen Daten oder, laut Taginfo, in ganz OpenStreetMap)"
     value_placeholder: "Wert"
     # Right-click menu on a tag's key or value. `%{key}` is the key, `%{tag}`
     # is `key=value`.
@@ -775,6 +776,25 @@ settings:
     no_storage: "Regeldateien können in diesem Lauf nicht gespeichert werden."
     block_title: "Importierte Fehler blockieren den Upload"
     block_description: "Auch Fehler importierter Regeln stoppen einen Upload, nicht nur eingebaute Fehler."
+  presets:
+    title: "Vorlagen"
+    intro: "JOSM-Tagging-Vorlagen (.xml) hinzufügen. Ihre Vorlagen erscheinen in der Vorlagensuche und ihre Felder unter „Feld hinzufügen“, mit dem Dateinamen als Herkunft. Die iD-Vorlagen bleiben unverändert. Elemente, die diese App nicht nutzen kann, werden übersprungen und aufgelistet."
+    none: "Noch keine Vorlagendateien hinzugefügt."
+    location_label: "Dateipfad oder URL"
+    location_placeholder: "/pfad/zu/vorlagen.xml oder https://…"
+    add_button: "Hinzufügen"
+    refresh: "Aktualisieren"
+    remove: "Entfernen"
+    working: "Wird bearbeitet …"
+    summary: "%{presets} Vorlagen, %{fields} Felder, %{skipped} übersprungen"
+    skipped_title: "Übersprungen in %{name}"
+    skipped_more: "… und %{count} weitere"
+    truncated: "Lesen abgebrochen: %{reason}"
+    fetched: "abgerufen am %{date}"
+    from_file: "aus einer Datei"
+    added: "%{name} hinzugefügt."
+    error: "Die Vorlagen konnten nicht hinzugefügt werden: %{error}"
+    no_storage: "Vorlagendateien können in diesem Lauf nicht gespeichert werden."
   overlays:
     title: "Overlays"
     intro: "Eigene Karten-Overlays, aufgeführt unter Ansicht ▸ Overlay. Jedes färbt die Objekte, für die es gilt, nach ihrer Antwort ein und lässt dich in einem Popup antworten."
