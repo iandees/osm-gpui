@@ -38,8 +38,13 @@ menu:
     add_tag: "Tag hinzufügen"
     change_feature_type: "Objekttyp ändern …"
     apply_nsi_preset: "NSI-Vorlage anwenden …"
+    tags: "Tags"
   tools:
     title: "Werkzeuge"
+    shape: "Form"
+    transform: "Transformieren"
+    ways: "Verbinden & Trennen"
+    relations: "Relationen"
   mode:
     title: "Modus"
   # Untermenü für die Einträge eines zu langen Menüs in der Menüleiste im
@@ -69,6 +74,7 @@ menu:
     zoom_to_selection: "Auf Auswahl zoomen"
     go_to_place: "Gehe zu Ort …"
     show_downloaded_area: "Heruntergeladenes Gebiet anzeigen"
+    labels: "Beschriftungen"
     show_labels: "Beschriftungen anzeigen"
     show_poi_icons: "POI-Symbole anzeigen"
     show_street_names: "Straßennamen anzeigen"

@@ -116,6 +116,16 @@ fn the_tools_menu_lists_every_other_action_but_delete_and_the_edit_ones() {
     assert_eq!(tools.len() + 7, ACTIONS.len());
 }
 
+#[test]
+fn most_tools_actions_sit_in_a_named_submenu() {
+    use crate::selection_actions::tools_group;
+    let top: Vec<_> = in_menu(MenuSlot::Tools)
+        .filter(|a| tools_group(a.id).is_none())
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(top, ["purge", "todo_add", "todo_done"]);
+}
+
 #[gpui::test]
 fn the_upload_guard_refuses_every_editing_action_in_one_place(cx: &mut TestAppContext) {
     let data = Build::new()

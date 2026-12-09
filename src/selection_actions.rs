@@ -834,6 +834,51 @@ pub(crate) const ACTIONS: &[SelectionAction] = &[
     },
 ];
 
+/// The named submenu of the Tools menu that lists an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolsGroup {
+    Shape,
+    Transform,
+    Ways,
+    Relations,
+}
+
+impl ToolsGroup {
+    pub(crate) const ALL: [ToolsGroup; 4] = [
+        ToolsGroup::Shape,
+        ToolsGroup::Transform,
+        ToolsGroup::Ways,
+        ToolsGroup::Relations,
+    ];
+
+    /// Catalog key of the submenu's title.
+    pub(crate) fn title_key(self) -> &'static str {
+        match self {
+            ToolsGroup::Shape => "menu.tools.shape",
+            ToolsGroup::Transform => "menu.tools.transform",
+            ToolsGroup::Ways => "menu.tools.ways",
+            ToolsGroup::Relations => "menu.tools.relations",
+        }
+    }
+}
+
+/// The Tools submenu holding the action `id`; `None` for the few Tools
+/// actions that stay at the top level of the menu.
+pub(crate) fn tools_group(id: &str) -> Option<ToolsGroup> {
+    Some(match id {
+        "square" | "circularize" | "straighten" | "simplify" => ToolsGroup::Shape,
+        "rotate" | "scale" | "align" | "distribute" | "parallel" | "terrace" => {
+            ToolsGroup::Transform
+        }
+        "reverse" | "join" | "separate" | "unjoin" | "delete_segment" | "extend" | "split"
+        | "merge" | "create_junction" | "extract" | "replace_geometry" | "join_node_way" => {
+            ToolsGroup::Ways
+        }
+        "add_to_relation" | "new_relation" | "create_multipolygon" => ToolsGroup::Relations,
+        _ => return None,
+    })
+}
+
 /// The actions the menu bar lists in `slot`, in table order.
 pub(crate) fn in_menu(slot: MenuSlot) -> impl Iterator<Item = &'static SelectionAction> {
     ACTIONS.iter().filter(move |a| a.menu == slot)

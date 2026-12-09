@@ -358,6 +358,31 @@ fn edit_action_items(slot: selection_actions::MenuSlot) -> impl Iterator<Item = 
         .map(|a| MenuItem::action(a.label(), RunSelectionAction { id: a.id.into() }))
 }
 
+/// The Tools menu's selection actions: one named submenu per purpose, then
+/// the few actions that stay at the top level.
+fn tools_action_items() -> Vec<MenuItem> {
+    use selection_actions::{tools_group, ToolsGroup};
+    let mut items: Vec<MenuItem> = ToolsGroup::ALL
+        .into_iter()
+        .map(|group| {
+            MenuItem::submenu(Menu {
+                name: tr!(group.title_key()),
+                items: selection_actions::in_menu(selection_actions::MenuSlot::Tools)
+                    .filter(|a| tools_group(a.id) == Some(group))
+                    .map(|a| MenuItem::action(a.label(), RunSelectionAction { id: a.id.into() }))
+                    .collect(),
+                disabled: false,
+            })
+        })
+        .collect();
+    items.extend(
+        selection_actions::in_menu(selection_actions::MenuSlot::Tools)
+            .filter(|a| tools_group(a.id).is_none())
+            .map(|a| MenuItem::action(a.label(), RunSelectionAction { id: a.id.into() })),
+    );
+    items
+}
+
 pub(crate) fn rebuild_menus_for_live_viewer(cx: &mut App) {
     // rebuild_menus needs a map center and imagery-load state; pull the
     // live map viewer's if it exists yet, else fall back to the same
@@ -955,9 +980,7 @@ fn build_menus(
                     selection_actions::MenuSlot::EditClipboard,
                 ))
                 .chain([MenuItem::separator()])
-                .chain(edit_action_items(selection_actions::MenuSlot::EditTags))
                 .chain(vec![
-                    MenuItem::separator(),
                     MenuItem::action(tr!("menu.edit.delete"), DeleteSelection),
                     MenuItem::separator(),
                     MenuItem::action(tr!("menu.edit.select_all"), SelectAll),
@@ -965,9 +988,21 @@ fn build_menus(
                     MenuItem::action(tr!("menu.edit.find"), Find),
                     MenuItem::action(tr!("menu.edit.show_history"), ShowObjectHistory),
                     MenuItem::separator(),
-                    MenuItem::action(tr!("menu.edit.add_tag"), AddTag),
-                    MenuItem::action(tr!("menu.edit.change_feature_type"), ChangeFeatureType),
-                    MenuItem::action(tr!("menu.edit.apply_nsi_preset"), ApplyNsiPreset),
+                    MenuItem::submenu(Menu {
+                        name: tr!("menu.edit.tags"),
+                        items: edit_action_items(selection_actions::MenuSlot::EditTags)
+                            .chain([
+                                MenuItem::separator(),
+                                MenuItem::action(tr!("menu.edit.add_tag"), AddTag),
+                                MenuItem::action(
+                                    tr!("menu.edit.change_feature_type"),
+                                    ChangeFeatureType,
+                                ),
+                                MenuItem::action(tr!("menu.edit.apply_nsi_preset"), ApplyNsiPreset),
+                            ])
+                            .collect(),
+                        disabled: false,
+                    }),
                 ])
                 .chain(edit_tail)
                 .collect(),
@@ -979,7 +1014,7 @@ fn build_menus(
             // doesn't fit the selection explains why in the status bar.
             items: std::iter::once(MenuItem::action(tr!("validator.menu"), Validate))
                 .chain(std::iter::once(MenuItem::separator()))
-                .chain(edit_action_items(selection_actions::MenuSlot::Tools))
+                .chain(tools_action_items())
                 .chain([
                     MenuItem::separator(),
                     MenuItem::action(tr!("notes.menu.new"), NewNote),
@@ -1025,14 +1060,20 @@ fn build_menus(
                 MenuItem::separator(),
                 overlay_submenu(toggles.overlay),
                 MenuItem::separator(),
-                MenuItem::action(tr!("menu.view.show_labels"), ToggleLabels)
-                    .checked(toggles.labels.labels),
-                MenuItem::action(tr!("menu.view.show_poi_icons"), TogglePoiIcons)
-                    .checked(toggles.labels.poi_icons),
-                MenuItem::action(tr!("menu.view.show_street_names"), ToggleStreetNames)
-                    .checked(toggles.labels.street_names),
-                MenuItem::action(tr!("menu.view.show_area_labels"), ToggleAreaLabels)
-                    .checked(toggles.labels.area_labels),
+                MenuItem::submenu(Menu {
+                    name: tr!("menu.view.labels"),
+                    items: vec![
+                        MenuItem::action(tr!("menu.view.show_labels"), ToggleLabels)
+                            .checked(toggles.labels.labels),
+                        MenuItem::action(tr!("menu.view.show_poi_icons"), TogglePoiIcons)
+                            .checked(toggles.labels.poi_icons),
+                        MenuItem::action(tr!("menu.view.show_street_names"), ToggleStreetNames)
+                            .checked(toggles.labels.street_names),
+                        MenuItem::action(tr!("menu.view.show_area_labels"), ToggleAreaLabels)
+                            .checked(toggles.labels.area_labels),
+                    ],
+                    disabled: false,
+                }),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.command_palette"), ShowCommandPalette),
                 MenuItem::action(tr!("menu.view.toggle_debug_overlay"), ToggleDebugOverlay),
