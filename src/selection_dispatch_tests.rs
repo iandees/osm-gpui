@@ -79,6 +79,24 @@ fn only_delete_is_set_apart_in_the_context_menu() {
 }
 
 #[test]
+fn the_context_menu_groups_actions_into_blocks() {
+    use crate::selection_actions::ContextGroup::*;
+    let group = |id: &str| ACTIONS.iter().find(|a| a.id == id).unwrap().context_group();
+    assert_eq!(group("square"), Shape);
+    assert_eq!(group("reverse"), Shape);
+    assert_eq!(group("rotate"), Transform);
+    assert_eq!(group("parallel"), Transform);
+    assert_eq!(group("join"), Structure);
+    assert_eq!(group("copy_features"), Clipboard);
+    assert_eq!(group("paste_tags"), Clipboard);
+    assert_eq!(group("add_to_relation"), Relations);
+    assert_eq!(group("todo_add"), Todo);
+    assert_eq!(group("purge"), More);
+    assert_eq!(group("extract"), More);
+    assert_eq!(group("delete"), Delete);
+}
+
+#[test]
 fn the_edit_menu_lists_the_clipboard_and_tag_actions() {
     let key = |s: &str| format!("action.{s}.label");
     assert_eq!(
