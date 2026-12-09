@@ -1,0 +1,39 @@
+# Find / command palette with colon-separated keys. Never uploads.
+#
+# Fixture: colon-keys.osm = relations.osm plus ref:xyz on two ways (8202,
+# 8203) and ref=xyz-route on way 8301. Unquoted `ref:xyz` reads both ways
+# (key ref contains xyz, or the key ref:xyz) = 3; quoted "ref:xyz" is the
+# key as written = 2.
+
+window 1200 800
+load_osm docs/screenshots/fixtures/colon-keys.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+
+action Find
+wait_idle 2s
+type ref:xyz
+wait 600ms
+assert_find_preview 3 matches
+capture out/find-colon-01-unquoted.png
+key escape
+wait_idle 1s
+
+action Find
+wait_idle 2s
+type "ref:xyz"
+wait 600ms
+assert_find_preview 2 matches
+capture out/find-colon-02-quoted.png
+key escape
+wait_idle 1s
+
+key cmd+shift+p
+wait 300ms
+type "ref:xyz"
+wait 800ms
+capture out/find-colon-03-palette-quoted.png
+key enter
+wait_idle 2s
+assert_selected_count 2
+capture out/find-colon-04-palette-applied.png

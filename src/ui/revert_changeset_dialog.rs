@@ -9,14 +9,13 @@ use gpui::{
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     input::InputState,
-    label::Label,
     v_flex, ActiveTheme as _, Disableable as _,
 };
 
 use crate::changeset_revert::parse_changeset_id;
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style;
 
 pub enum DialogEvent {
     /// The changeset to revert.
@@ -123,11 +122,7 @@ impl Render for RevertChangesetDialog {
         let can_revert = !self.busy && !self.text(cx).trim().is_empty();
         let body = v_flex()
             .gap_3()
-            .child(
-                Label::new(tr!("revert.hint"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(style::hint(tr!("revert.hint"), cx))
             .child(modal::field_row(tr!("revert.field"), &self.input, muted))
             .children(self.error.clone().map(|e| modal::error_text(e, cx)));
 

@@ -462,13 +462,9 @@ impl MapViewer {
                 .text_color(if shown { foreground } else { muted })
                 .when(custom.is_some(), |d| d.italic())
                 .child(display_name(f));
-            let edited = f.edited.then(|| {
-                div()
-                    .flex_shrink_0()
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .child(tr!("panel.features.edited"))
-            });
+            let edited = f
+                .edited
+                .then(|| hint(tr!("panel.features.edited"), cx).flex_shrink_0());
             let count = div().flex_shrink_0().child(hint(counts[i].to_string(), cx));
             let remove = custom.map(|_| {
                 let key = key.clone();

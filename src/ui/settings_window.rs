@@ -1792,13 +1792,11 @@ fn render_custom_api_url(
     cx: &mut App,
 ) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let danger = cx.theme().danger;
-
     let mut row = v_flex()
         .gap_2()
         .child(field_row(tr!("settings.account.url"), &input, muted));
     if let Some(err) = error {
-        row = row.child(Label::new(err).text_color(danger));
+        row = row.child(crate::ui::modal::error_text(err, cx));
     }
     row.child(
         Button::new("save-custom-api-url")
@@ -1820,13 +1818,11 @@ fn render_place_search_url(
     cx: &mut App,
 ) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let danger = cx.theme().danger;
-
     let mut row = v_flex()
         .gap_2()
         .child(field_row(tr!("settings.account.url"), &input, muted));
     if let Some(err) = error {
-        row = row.child(Label::new(err).text_color(danger));
+        row = row.child(crate::ui::modal::error_text(err, cx));
     }
     row.child(
         Button::new("save-place-search-url")
@@ -1942,7 +1938,6 @@ fn render_simplify_tolerance(
 ) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let danger = cx.theme().danger;
-
     let mut row = v_flex().gap_2().child(field_row(
         tr!("settings.editing.simplify_tolerance"),
         &input,
@@ -1972,7 +1967,6 @@ fn render_cache_budget(
 ) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let danger = cx.theme().danger;
-
     let mut row = v_flex()
         .gap_2()
         .child(field_row(tr!("settings.cache.megabytes"), &input, muted));
@@ -2010,7 +2004,6 @@ fn render_login_state(
     cx: &mut App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let danger = cx.theme().danger;
     let foreground = cx.theme().foreground;
 
     match login_state {
@@ -2046,7 +2039,7 @@ fn render_login_state(
             .into_any_element(),
         LoginState::Error(msg) => v_flex()
             .gap_2()
-            .child(Label::new(msg).text_color(danger))
+            .child(crate::ui::modal::error_text(msg, cx))
             .child(
                 Button::new("login-retry")
                     .label(tr!("settings.account.try_again"))

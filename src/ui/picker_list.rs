@@ -17,7 +17,7 @@ use gpui_component::{label::Label, ActiveTheme as _};
 
 use crate::tr;
 use crate::ui::modal;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::hint;
 
 /// Height of every row and heading.
 pub const ROW_HEIGHT: Pixels = px(44.0);
@@ -130,12 +130,7 @@ impl PickerList {
                         .items_end()
                         .px_2()
                         .pb_1()
-                        .child(
-                            Label::new(label)
-                                .text_size(muted_text_size())
-                                .text_color(muted)
-                                .font_weight(gpui::FontWeight::BOLD),
-                        )
+                        .child(hint(label, cx).font_weight(gpui::FontWeight::BOLD))
                         .into_any_element(),
                 ),
                 PickerEntry::Row { content, on_pick } => {

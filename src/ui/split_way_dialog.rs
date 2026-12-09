@@ -2,9 +2,7 @@
 //! existing way (its id, version and history). The other part becomes a new
 //! way. An in-window modal like `delete_layer_dialog.rs`.
 
-use gpui::{
-    div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window,
-};
+use gpui::{div, prelude::*, Context, EventEmitter, FocusHandle, KeyDownEvent, Window};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     ActiveTheme as _,
@@ -59,13 +57,7 @@ impl SplitWayDialog {
     }
 }
 
-impl modal::ModalDialog for SplitWayDialog {}
-
-impl Focusable for SplitWayDialog {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
+crate::modal_dialog!(SplitWayDialog);
 
 impl Render for SplitWayDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

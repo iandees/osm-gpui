@@ -60,36 +60,19 @@ pub(crate) struct Dialogs {
     /// address, add data), while one is waiting for an answer.
     pub(crate) remote_consent_dialog:
         Option<gpui::Entity<osm_gpui::ui::remote_consent_dialog::RemoteConsentDialog>>,
-    /// Set by "Add to Relation…"; `render` opens the picker (it needs the
-    /// window) and clears it.
-    pub(crate) pending_relation_picker: bool,
+    /// Dialogs asked for by something with no `Window`; `render` opens them
+    /// (see [`PendingOpen`]) and empties the queue.
+    pub(crate) pending_opens: Vec<PendingOpen>,
     pub(crate) relation_picker_dialog: Option<gpui::Entity<RelationPickerDialog>>,
-    /// Set by "Create Parallel Way…"; `render` opens the dialog and clears it.
-    pub(crate) pending_parallel_dialog: bool,
     pub(crate) parallel_dialog: Option<gpui::Entity<ParallelDialog>>,
     /// What the parallel-way dialog was last submitted with, offered again
     /// next time (this session only).
     pub(crate) parallel_params: osm_gpui::parallel::ParallelParams,
-    /// Set by "Terrace…"; `render` opens the dialog and clears it.
-    pub(crate) pending_terrace_dialog: bool,
     pub(crate) terrace_dialog: Option<gpui::Entity<TerraceDialog>>,
     /// The part count the terrace dialog was last submitted with.
     pub(crate) terrace_parts: usize,
-    /// Set by File > "Revert Changeset…"; `render` opens the dialog and
-    /// clears it.
-    pub(crate) pending_revert_dialog: bool,
-    /// What a script asked the revert dialog to be answered with.
-    pub(crate) pending_revert_text: Option<String>,
     pub(crate) revert_dialog: Option<gpui::Entity<RevertChangesetDialog>>,
-    /// Set by File > "Download Object…"; `render` opens the dialog and
-    /// clears it.
-    pub(crate) pending_download_object_dialog: bool,
-    /// What a script asked the download-object dialog to be answered with.
-    pub(crate) pending_download_object_text: Option<String>,
     pub(crate) download_object_dialog: Option<gpui::Entity<DownloadObjectDialog>>,
-    /// A notice (title, message) a background task wants shown; `render` opens
-    /// it (it needs the window) and clears it.
-    pub(crate) pending_notice: Option<(String, String)>,
     /// Active NSI preset search dialog, if open.
     pub(crate) nsi_dialog: Option<gpui::Entity<NsiPresetDialog>>,
     /// Active "change feature type" preset picker dialog, if open.
@@ -101,6 +84,43 @@ pub(crate) struct Dialogs {
     /// The spot the context menu's "Split Way Here" would split at, set when
     /// the menu opens and used for the dialog's answer.
     pub(crate) split_target: Option<SplitTarget>,
+}
+
+/// A dialog something asked to open but could not, for lack of a `Window`
+/// (a menu action, a script, a background task). `MapViewer::render` drains
+/// [`Dialogs::pending_opens`] and opens each one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PendingOpen {
+    /// "Add to Relation…".
+    RelationPicker,
+    /// "Create Parallel Way…".
+    Parallel,
+    /// "Terrace…".
+    Terrace,
+    /// File > "Revert Changeset…", with what a script asked it to be answered
+    /// with.
+    Revert(Option<String>),
+    /// File > "Download Object…", with what a script asked it to be answered
+    /// with.
+    DownloadObject(Option<String>),
+    /// A notice (title, message) a background task wants shown.
+    Notice(String, String),
+}
+
+impl Dialogs {
+    /// Queue `open` for the next `render`. A dialog already asked for is not
+    /// queued twice.
+    pub(crate) fn request(&mut self, open: PendingOpen) {
+        if !self.pending_opens.contains(&open) {
+            self.pending_opens.push(open);
+        }
+    }
+
+    /// Whether `open` is waiting for the next `render`.
+    #[cfg(test)]
+    pub(crate) fn is_pending(&self, open: &PendingOpen) -> bool {
+        self.pending_opens.contains(open)
+    }
 }
 
 /// What a protected layer's confirmation is about.

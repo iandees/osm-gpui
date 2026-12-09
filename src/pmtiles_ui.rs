@@ -15,7 +15,7 @@ use gpui_component::{
     label::Label,
     v_flex, ActiveTheme as _, IconName, Sizable as _,
 };
-use osm_gpui::ui::style::muted_text_size;
+use osm_gpui::ui::style::{hint, muted_text_size};
 
 use osm_gpui::layers::vector_tile_layer::{
     needed_tiles, tile_zoom, VectorFeatureInfo, VectorTileLayer, VectorTileStore,
@@ -176,7 +176,7 @@ impl MapViewer {
             return None;
         }
         let theme = cx.theme();
-        let (muted, foreground, border) = (theme.muted_foreground, theme.foreground, theme.border);
+        let (foreground, border) = (theme.foreground, theme.border);
         let kind = match info.kind {
             GeomKind::Point => tr!("pmtiles.panel.geometry.point"),
             GeomKind::Line => tr!("pmtiles.panel.geometry.line"),
@@ -211,12 +211,7 @@ impl MapViewer {
 
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(id) = info.id {
-            rows.push(
-                Label::new(tr!("pmtiles.panel.id", id = id))
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .into_any_element(),
-            );
+            rows.push(hint(tr!("pmtiles.panel.id", id = id), cx).into_any_element());
         }
         for (k, v) in &info.props {
             rows.push(
@@ -224,14 +219,7 @@ impl MapViewer {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(
-                        div()
-                            .w(px(110.0))
-                            .flex_shrink_0()
-                            .text_size(muted_text_size())
-                            .text_color(muted)
-                            .child(k.clone()),
-                    )
+                    .child(hint(k.clone(), cx).w(px(110.0)).flex_shrink_0())
                     .child(
                         div()
                             .flex_1()
@@ -244,12 +232,7 @@ impl MapViewer {
             );
         }
         if info.props.is_empty() && info.id.is_none() {
-            rows.push(
-                Label::new(tr!("pmtiles.panel.no_attributes"))
-                    .text_size(muted_text_size())
-                    .text_color(muted)
-                    .into_any_element(),
-            );
+            rows.push(hint(tr!("pmtiles.panel.no_attributes"), cx).into_any_element());
         }
         let body = v_flex()
             .gap_1()

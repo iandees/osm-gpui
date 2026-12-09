@@ -19,7 +19,7 @@ use gpui_component::{
 };
 
 use crate::http::HttpClient;
-use crate::ui::style::muted_text_size;
+use crate::ui::style::{self, muted_text_size};
 use crate::validator::rule_store::{self, RuleFile};
 use crate::{tr, tr_count};
 
@@ -185,7 +185,6 @@ impl ValidationRulesPage {
         file: &RuleFile,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let id = file.id.clone();
         let toggle_id = id.clone();
         let remove_id = id.clone();
@@ -238,11 +237,10 @@ impl ValidationRulesPage {
                             ),
                     ),
             )
-            .child(
-                Label::new(format!("{} · {} · {}", file.source, origin, summary))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            .child(style::hint(
+                format!("{} · {} · {}", file.source, origin, summary),
+                cx,
+            ))
     }
 }
 
@@ -257,17 +255,12 @@ impl Render for ValidationRulesPage {
             .enumerate()
             .map(|(i, f)| self.render_file(i, f, cx).into_any_element())
             .collect();
-        let mut col = v_flex().w_full().gap_3().child(
-            Label::new(tr!("settings.validation.intro"))
-                .text_size(muted_text_size())
-                .text_color(muted),
-        );
+        let mut col = v_flex()
+            .w_full()
+            .gap_3()
+            .child(style::hint(tr!("settings.validation.intro"), cx));
         col = if files.is_empty() {
-            col.child(
-                Label::new(tr!("settings.validation.none"))
-                    .text_size(muted_text_size())
-                    .text_color(muted),
-            )
+            col.child(style::hint(tr!("settings.validation.none"), cx))
         } else {
             col.child(v_flex().gap_2().children(files))
         };
@@ -275,11 +268,7 @@ impl Render for ValidationRulesPage {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        Label::new(tr!("settings.validation.location_label"))
-                            .text_size(muted_text_size())
-                            .text_color(muted),
-                    )
+                    .child(style::hint(tr!("settings.validation.location_label"), cx))
                     .child(Input::new(&self.input)),
             )
             .child(
@@ -320,11 +309,10 @@ impl Render for ValidationRulesPage {
                 .child(
                     v_flex()
                         .child(Label::new(tr!("settings.validation.block_title")))
-                        .child(
-                            Label::new(tr!("settings.validation.block_description"))
-                                .text_size(muted_text_size())
-                                .text_color(muted),
-                        ),
+                        .child(style::hint(
+                            tr!("settings.validation.block_description"),
+                            cx,
+                        )),
                 ),
         )
     }

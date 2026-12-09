@@ -161,7 +161,7 @@ impl MapViewer {
             )
         });
         if used_before && !installed {
-            self.dialogs.pending_notice = Some((
+            self.dialogs.request(crate::dialogs::PendingOpen::Notice(
                 tr!("extensions.street_imagery_moved.title").to_string(),
                 tr!("extensions.street_imagery_moved.body").to_string(),
             ));

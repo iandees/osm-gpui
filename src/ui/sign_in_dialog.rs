@@ -131,11 +131,20 @@ mod tests {
 
     #[test]
     fn wording_follows_the_purpose() {
-        assert!(SignInPurpose::Upload.title().contains("upload"));
+        assert!(SignInPurpose::Upload
+            .title()
+            .to_lowercase()
+            .contains("upload"));
         assert!(SignInPurpose::Upload.body().contains("upload"));
-        assert!(SignInPurpose::Notes.title().contains("notes"));
+        assert!(SignInPurpose::Notes
+            .title()
+            .to_lowercase()
+            .contains("notes"));
         assert!(SignInPurpose::Notes.body().contains("notes"));
         assert!(!SignInPurpose::Notes.body().contains("upload"));
-        assert!(!SignInPurpose::Notes.title().contains("upload"));
+        assert!(!SignInPurpose::Notes
+            .title()
+            .to_lowercase()
+            .contains("upload"));
     }
 }
