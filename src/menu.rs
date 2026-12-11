@@ -487,6 +487,27 @@ pub(crate) fn palette_entries(
         let menu = menu.owned();
         collect_palette_entries(&menu.name, menu.items, &keymap, &mut out);
     }
+    if !cfg!(debug_assertions) {
+        // Not in the release menu bar, but still a palette command.
+        use gpui::AsKeystroke as _;
+        let action: Box<dyn gpui::Action> = Box::new(ToggleDebugOverlay);
+        let shortcut = keymap
+            .bindings_for_action(action.as_ref())
+            .find_map(|b| b.keystrokes().first().map(|k| k.as_keystroke().clone()))
+            .map(|k| gpui::SharedString::from(gpui_component::kbd::Kbd::format(&k)));
+        out.push(osm_gpui::ui::command_palette::PaletteEntry {
+            path: format!(
+                "{} › {}",
+                tr!("menu.view.title"),
+                tr!("menu.view.toggle_debug_overlay")
+            )
+            .into(),
+            shortcut,
+            checked: false,
+            disabled: false,
+            action,
+        });
+    }
     out
 }
 
@@ -1076,8 +1097,12 @@ fn build_menus(
                 }),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.command_palette"), ShowCommandPalette),
-                MenuItem::action(tr!("menu.view.toggle_debug_overlay"), ToggleDebugOverlay),
             ])
+            // A developer tool: in the menu only in debug builds. Release
+            // builds still reach it from the command palette.
+            .chain(cfg!(debug_assertions).then(|| {
+                MenuItem::action(tr!("menu.view.toggle_debug_overlay"), ToggleDebugOverlay)
+            }))
             .collect(),
             disabled: false,
         },
@@ -1755,7 +1780,8 @@ mod tests {
         assert!(has::<OpenMapFeaturesWiki>(&actions));
         assert!(has::<OpenProjectPage>(&actions));
         assert!(has::<Undo>(&actions));
-        assert!(has::<ToggleDebugOverlay>(&actions));
+        // The debug overlay toggle is a developer tool: menu item in debug builds only.
+        assert_eq!(has::<ToggleDebugOverlay>(&actions), cfg!(debug_assertions));
     }
 
     #[test]
