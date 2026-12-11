@@ -404,6 +404,15 @@ struct RunSelectionAction {
     id: SharedString,
 }
 
+/// Choose entry `index` of the lane menu last opened by a right-click on a
+/// lane (see `MapViewer::lane_menu_plan`).
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = lanes)]
+#[serde(deny_unknown_fields)]
+struct RunLaneMenuItem {
+    index: usize,
+}
+
 // Context-menu "Split Way Here": split the right-clicked way at the spot
 // remembered in `Dialogs::split_target`, after asking which part keeps the
 // way's history.
@@ -1030,6 +1039,8 @@ struct MapViewer {
     junction_from: Option<(NodeId, usize)>,
     /// The Lanes editor's chosen lane: `(way, group, lane from the left)`.
     lane_selected: Option<(WayId, osm_gpui::lanes::Group, usize)>,
+    /// What each entry of the open lane right-click menu does.
+    lane_menu_edits: Vec<lanes_view::LaneMenuEdit>,
     /// The Lanes diagram draws left-hand traffic (display only).
     lane_left_hand: bool,
     /// Access values new lanes start with, one per `Category`, "" for none.
@@ -1278,6 +1289,7 @@ impl MapViewer {
             side_panel_open: side_panel::OpenSections::default(),
             junction_from: None,
             lane_selected: None,
+            lane_menu_edits: Vec::new(),
             lane_left_hand: false,
             lane_defaults: Default::default(),
             focus_handle,
@@ -3097,6 +3109,17 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         self.run_selection_action(&action.id, cx);
+    }
+
+    /// Lane right-click menu entry.
+    fn on_run_lane_menu_item(
+        &mut self,
+        action: &RunLaneMenuItem,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_lane_menu_item(action.index);
+        cx.notify();
     }
 
     /// Switch to Add mode already drawing the existing way `from.way_id`:
@@ -5061,13 +5084,24 @@ impl MapViewer {
         }
         let map_pos = self.window_to_map(position);
         let per_layer = self.layer_manager.hit_test_all(&self.viewport, map_pos);
-        let hit = osm_gpui::selection::resolve_hits(per_layer);
+        let mut hit = osm_gpui::selection::resolve_hits(per_layer);
+        // A click on a drawn lane is a click on its road, as for a left click.
+        if hit.is_none() {
+            hit = self.lane_body_hit(map_pos);
+        }
         if let Some(hit) = hit {
             if !self.selected.contains(&hit) {
                 self.set_selection(vec![hit]);
                 cx.notify();
             }
         }
+        // On a lane of the selected road: choose it, and offer its attributes
+        // at the top of the menu.
+        let lane_plan = if self.select_lane_at(map_pos) {
+            self.lane_menu_plan()
+        } else {
+            None
+        };
         // A click on an open way of the active layer can split it right there.
         self.dialogs.split_target = hit.and_then(|hit| self.split_target_at(hit, map_pos));
         let split_here = self.dialogs.split_target.is_some();
@@ -5084,7 +5118,7 @@ impl MapViewer {
         };
         let actions: Vec<&'static selection_actions::SelectionAction> =
             selection_actions::SelectionAction::applicable(&env).collect();
-        if actions.is_empty() {
+        if actions.is_empty() && lane_plan.is_none() {
             return;
         }
 
@@ -5092,9 +5126,15 @@ impl MapViewer {
         let focus = self.focus_handle.clone();
         // One existing object: its server history can be shown.
         let history_item = self.object_history_unavailable().is_none();
-        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             use selection_actions::ContextGroup;
             menu = menu.action_context(focus).min_w(px(190.0));
+            if let Some(plan) = &lane_plan {
+                menu = plan.add_to(menu, window, cx);
+                if !actions.is_empty() {
+                    menu = menu.separator();
+                }
+            }
             // One block per group, in group order; the table order holds
             // within a block.
             let mut sorted = actions.clone();
@@ -8032,6 +8072,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_adjust_layer_photo))
             .on_action(cx.listener(Self::on_set_mode))
             .on_action(cx.listener(Self::on_run_selection_action))
+            .on_action(cx.listener(Self::on_run_lane_menu_item))
             .on_action(cx.listener(Self::on_split_way_here))
             .on_action(cx.listener(Self::on_undo))
             .on_action(cx.listener(Self::on_redo))

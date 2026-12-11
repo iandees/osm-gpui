@@ -130,6 +130,66 @@ pub struct Band {
     pub kind: BandKind,
 }
 
+/// The traffic lane of `cfg` under screen point `p`, as its direction group
+/// and index within it, for a way whose centre line is `centre` (screen
+/// pixels). `None` when `p` is off the road, or over a parking bay, cycle
+/// lane or kerb rather than a traffic lane.
+///
+/// Uses the nearest part of the centre line, so at a bend the lanes are
+/// measured square to the line rather than along the mitred edges; close
+/// enough for picking.
+pub fn lane_at(
+    centre: &[V],
+    cfg: &LaneConfig,
+    left_hand: bool,
+    px_per_m: f32,
+    p: V,
+) -> Option<(Group, usize)> {
+    if px_per_m <= 0.0 {
+        return None;
+    }
+    // Signed distance to the nearest segment, positive to the right of the
+    // way's direction (on a y-down screen, `(-dy, dx)` is the right).
+    let mut best: Option<(f32, f32)> = None;
+    for w in centre.windows(2) {
+        let d = w[1].sub(w[0]);
+        let len2 = d.0 * d.0 + d.1 * d.1;
+        if len2 <= f32::EPSILON {
+            continue;
+        }
+        let t = (((p.0 - w[0].0) * d.0 + (p.1 - w[0].1) * d.1) / len2).clamp(0.0, 1.0);
+        let q = w[0].add(d.mul(t));
+        let off = p.sub(q);
+        let dist = off.0.hypot(off.1);
+        let len = len2.sqrt();
+        let side = (off.0 * -d.1 + off.1 * d.0) / len;
+        // Past the end of the way (nearest point clamped to the end): the
+        // road's asphalt doesn't reach there.
+        if dist - side.abs() > 1.0 {
+            continue;
+        }
+        if best.is_none_or(|(b, _)| dist < b) {
+            best = Some((dist, side));
+        }
+    }
+    let (_, side_px) = best?;
+    let x = side_px / px_per_m;
+    bands(cfg, left_hand)
+        .into_iter()
+        .find(|b| matches!(b.kind, BandKind::Lane { .. }) && x >= b.from && x < b.to)
+        .map(|b| (b.group, b.lane))
+}
+
+/// Pixels per ground metre at the middle of the view: a Mercator metre is
+/// `1 / cos(lat)` ground metres long.
+pub fn px_per_ground_metre(viewport: &crate::viewport::Viewport) -> f32 {
+    let view = viewport.mercator_view_bounds();
+    let (ppm_x, _) = viewport.projector().pixels_per_meter();
+    let mid_y = (view.2 + view.3) / 2.0;
+    let lat = (mid_y / 6_378_137.0).sinh().atan();
+    (ppm_x / lat.cos()) as f32
+}
+
 /// Whether a lane's per-lane tags make it a cycle lane.
 pub fn is_bike_lane(d: &DirLanes, lane: usize) -> bool {
     let a = |cat| d.attr(cat, lane);
@@ -2735,6 +2795,60 @@ mod tests {
         assert!(b[2..].iter().all(|x| x.group == Group::Forward));
         // Backward's leftmost lane is the one at the way's right.
         assert_eq!(b[1].lane, 0);
+    }
+
+    #[test]
+    fn lane_at_finds_the_lane_under_a_point() {
+        // 4 lanes, 3 m each, heading east: backward lanes are the north half
+        // (left of travel), forward the south half.
+        let c = cfg(&[("highway", "primary"), ("lanes", "4")]);
+        let line = [V(0.0, 0.0), V(100.0, 0.0)];
+        let at = |y: f32| lane_at(&line, &c, false, 2.0, V(50.0, y));
+        // 2 px per metre: forward lane 0 spans 0..3 m = 0..6 px south.
+        assert_eq!(at(3.0), Some((Group::Forward, 0)));
+        assert_eq!(at(9.0), Some((Group::Forward, 1)));
+        // Backward lane 0 is the one against the centre line, to the north.
+        assert_eq!(at(-3.0), Some((Group::Backward, 0)));
+        assert_eq!(at(-9.0), Some((Group::Backward, 1)));
+        // Off the road.
+        assert_eq!(at(14.0), None);
+        assert_eq!(at(-14.0), None);
+    }
+
+    #[test]
+    fn lane_at_ignores_parking_and_cycle_bands() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("parking:right", "lane"),
+            ("cycleway:left", "lane"),
+        ]);
+        let line = [V(0.0, 0.0), V(100.0, 0.0)];
+        let b = bands(&c, false);
+        let park = b.iter().find(|b| b.kind.is_parking()).unwrap();
+        let mid = (park.from + park.to) / 2.0 * 2.0;
+        assert_eq!(lane_at(&line, &c, false, 2.0, V(50.0, mid)), None);
+        let cyc = b
+            .iter()
+            .find(|b| matches!(b.kind, BandKind::Cycle(_)))
+            .unwrap();
+        let mid = (cyc.from + cyc.to) / 2.0 * 2.0;
+        assert_eq!(lane_at(&line, &c, false, 2.0, V(50.0, mid)), None);
+    }
+
+    #[test]
+    fn lane_at_follows_a_reversed_way() {
+        // Heading west, right of travel is north: forward lanes flip sides.
+        let c = cfg(&[("highway", "primary"), ("lanes", "2")]);
+        let line = [V(100.0, 0.0), V(0.0, 0.0)];
+        assert_eq!(
+            lane_at(&line, &c, false, 2.0, V(50.0, -3.0)),
+            Some((Group::Forward, 0))
+        );
+        assert_eq!(
+            lane_at(&line, &c, false, 2.0, V(50.0, 3.0)),
+            Some((Group::Backward, 0))
+        );
     }
 
     #[test]

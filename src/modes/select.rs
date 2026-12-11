@@ -75,6 +75,11 @@ pub(crate) fn click(
             .hit_test_interior_all(&view.viewport, screen_pt);
         hit = osm_gpui::selection::resolve_hits(interior);
     }
+    // A click on a drawn lane, metres from the centre line the hit test
+    // measures to, is a click on its road.
+    if hit.is_none() {
+        hit = view.lane_body_hit(screen_pt);
+    }
     // Data underneath always wins. A click on nothing but a read-only
     // reference feature (GPX, GeoJSON) shows what it is in the status bar.
     if hit.is_none() && !shift_held {
@@ -88,6 +93,7 @@ pub(crate) fn click(
     }
     view.selected = osm_gpui::selection::apply_click_selection(&view.selected, hit, shift_held);
     view.overlay_after_click(screen_pt);
+    view.select_lane_at(screen_pt);
     view.fields_panel.fields_text_inputs.clear();
     view.fields_panel.fields_text_subscribed.clear();
     view.fields_panel.fields_open_combo = None;
@@ -111,6 +117,7 @@ pub(super) fn cursor(hovering: bool) -> CursorStyle {
 
 /// Midpoint handles on the selected ways, on top of the usual highlights.
 pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: &mut Window) {
+    view.paint_selected_lane(frame.bounds.origin, window);
     view.paint_midpoints(frame, window);
 }
 
