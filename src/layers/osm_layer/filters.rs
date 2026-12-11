@@ -233,12 +233,8 @@ impl OsmLayer {
             .par_iter()
             .map(|id| match data.ways.get(id) {
                 Some(w) => {
-                    let c = set.classify_way(&w.tags, w.is_closed());
-                    let c = if c == others {
-                        member_class.get(id).copied().unwrap_or(c)
-                    } else {
-                        c
-                    };
+                    let c =
+                        set.classify_way_in(&w.tags, w.is_closed(), member_class.get(id).copied());
                     let out = dated
                         && match crate::edtf::lifespan(&w.tags) {
                             Some(_) => set.outside_dates(&w.tags),

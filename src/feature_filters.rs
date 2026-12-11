@@ -481,6 +481,23 @@ impl FeatureFilterSet {
         self.first(|m| m.matches_way(tags, closed))
     }
 
+    /// The filter a way belongs to when `relation_class` is the filter of the
+    /// area relation that lists it, if one does: a way no filter claims by its
+    /// own tags goes with that relation. The one rule behind both the layer's
+    /// hidden flags and [`Self::classify`].
+    pub fn classify_way_in(
+        &self,
+        tags: &Tags,
+        closed: bool,
+        relation_class: Option<usize>,
+    ) -> usize {
+        let own = self.classify_way(tags, closed);
+        match relation_class {
+            Some(class) if own == self.others() => class,
+            _ => own,
+        }
+    }
+
     /// The filter a node on no way belongs to.
     pub fn classify_node(&self, tags: &Tags) -> usize {
         self.first(|m| m.matches_node(tags))
@@ -500,13 +517,11 @@ impl FeatureFilterSet {
             FilterRole::Way {
                 closed,
                 area_relation,
-            } => {
-                let own = self.classify_way(tags, *closed);
-                Some(match area_relation {
-                    Some(relation) if own == self.others() => self.classify_area(relation),
-                    _ => own,
-                })
-            }
+            } => Some(self.classify_way_in(
+                tags,
+                *closed,
+                area_relation.as_ref().map(|r| self.classify_area(r)),
+            )),
             FilterRole::AreaRelation => {
                 crate::multipolygon::is_area_relation(tags).then(|| self.classify_area(tags))
             }

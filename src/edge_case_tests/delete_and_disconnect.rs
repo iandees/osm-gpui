@@ -106,6 +106,33 @@ fn disconnect_of_a_node_used_once_is_refused(cx: &mut TestAppContext) {
 // Delete
 
 #[gpui::test]
+fn deleting_a_relation_member_asks_first_and_changes_nothing_until_confirmed(
+    cx: &mut TestAppContext,
+) {
+    let data = Build::new()
+        .nodes(&[1, 2, 3, 4])
+        .way(10, &[1, 2], &road())
+        .way(11, &[2, 3], &road())
+        .way(12, &[3, 4], &road())
+        .relation(
+            900,
+            &[("type", "route"), ("route", "bus"), ("name", "Bus 9")],
+            &[wm(10, "a"), wm(11, "b")],
+        )
+        .done();
+    with_session(cx, data, |s| {
+        s.select(&[(W, 11)]);
+        assert!(!s.act_unconfirmed("delete"));
+        assert_eq!(s.pending_relation_delete(), Some(vec!["Bus 9".to_string()]));
+        assert_eq!(s.members(900), mem(&[(10, "a"), (11, "b")]));
+        assert_eq!(s.steps(), 0);
+        // A way in no relation is deleted without asking.
+        s.select(&[(W, 12)]);
+        assert!(s.act("delete"));
+    });
+}
+
+#[gpui::test]
 fn deleting_a_way_removes_it_from_the_route_and_keeps_the_rest_in_order(cx: &mut TestAppContext) {
     let data = Build::new()
         .nodes(&[1, 2, 3, 4])

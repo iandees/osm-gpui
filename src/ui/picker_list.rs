@@ -115,6 +115,46 @@ impl PickerList {
         }
     }
 
+    /// [`Self::handle_key`] for a list with disabled rows: `enabled[i]` is
+    /// whether row `i` can be picked. The selection jumps over the disabled
+    /// ones, and stays put when no enabled row lies in that direction.
+    pub fn handle_key_over(&mut self, key: &str, enabled: &[bool]) -> bool {
+        let step: isize = match key {
+            "down" => 1,
+            "up" => -1,
+            _ => return false,
+        };
+        let mut i = self.selected as isize + step;
+        while i >= 0 && (i as usize) < enabled.len() {
+            if enabled[i as usize] {
+                self.selected = i as usize;
+                self.reveal.set(true);
+                return true;
+            }
+            i += step;
+        }
+        false
+    }
+
+    /// Move a selection that sits on a disabled row (a fresh list, a new
+    /// query) to the next row that can be picked, else the nearest one
+    /// before it. Does nothing when every row is disabled.
+    pub fn settle(&mut self, enabled: &[bool]) {
+        if enabled.get(self.selected).copied().unwrap_or(true) {
+            return;
+        }
+        let at = self.selected.min(enabled.len());
+        let target = enabled[at..]
+            .iter()
+            .position(|e| *e)
+            .map(|offset| at + offset)
+            .or_else(|| enabled[..at].iter().rposition(|e| *e));
+        if let Some(i) = target {
+            self.selected = i;
+            self.reveal.set(true);
+        }
+    }
+
     /// The list element for `entries`, or the "no matches" label when there
     /// are no rows.
     pub fn render(&self, id: &'static str, entries: Vec<PickerEntry>, cx: &App) -> AnyElement {
@@ -209,6 +249,48 @@ mod tests {
         assert_eq!(list.selected(), 0);
         list.clamp(0);
         assert_eq!(list.selected(), 0);
+    }
+
+    #[test]
+    fn arrows_jump_over_disabled_rows() {
+        // Rows 0, 1 and 3 are disabled.
+        let enabled = [false, false, true, false, true];
+        let mut list = PickerList::new();
+        list.settle(&enabled);
+        assert_eq!(
+            list.selected(),
+            2,
+            "a fresh list starts on the first row it can pick"
+        );
+        assert!(
+            !list.handle_key_over("up", &enabled),
+            "nothing to pick above"
+        );
+        assert_eq!(list.selected(), 2);
+        assert!(list.handle_key_over("down", &enabled));
+        assert_eq!(list.selected(), 4);
+        assert!(!list.handle_key_over("down", &enabled));
+        assert!(list.handle_key_over("up", &enabled));
+        assert_eq!(list.selected(), 2);
+        assert!(!list.handle_key_over("left", &enabled));
+    }
+
+    #[test]
+    fn settling_prefers_the_next_row_then_the_one_before() {
+        let mut list = PickerList::new();
+        list.selected = 3;
+        list.settle(&[true, false, false, false]);
+        assert_eq!(list.selected(), 0, "nothing after, so the nearest before");
+        list.selected = 1;
+        list.settle(&[true, false, true, true]);
+        assert_eq!(list.selected(), 2);
+        list.selected = 1;
+        list.settle(&[true, true, true]);
+        assert_eq!(list.selected(), 1, "an enabled row stays selected");
+        list.settle(&[false, false]);
+        assert_eq!(list.selected(), 1, "all disabled: left alone");
+        list.settle(&[]);
+        assert_eq!(list.selected(), 1);
     }
 
     #[test]

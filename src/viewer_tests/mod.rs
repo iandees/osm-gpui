@@ -10,6 +10,7 @@ mod delete_layer;
 mod download_merge;
 mod file_drop;
 mod find;
+mod hidden_types;
 mod junction_edits;
 mod lane_edits;
 mod move_layer;

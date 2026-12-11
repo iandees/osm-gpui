@@ -255,6 +255,14 @@ status:
   open_data_first: "Zum Zeichnen zuerst OSM-Daten öffnen oder herunterladen"
   tag_needs_key: "Ein Tag braucht einen Schlüssel; die Änderung wurde verworfen"
   tag_exists: "%{key} existiert bereits; der aktuelle Wert wird bearbeitet"
+  # Eine Änderung (eingegebene oder eingefügte Tags) ist erledigt und hat ein
+  # Objekt in einen Filter verschoben, der in den Kartenobjekten ausgeblendet
+  # ist. `%{filter}` ist der Name des Filters, z. B. Gebäude; mehrere sind
+  # durch Kommas getrennt.
+  hidden_by_edit: "Änderung angewendet, aber „%{filter}“ ist in den Kartenobjekten ausgeblendet. Dort einblenden, um dieses Objekt zu sehen."
+  # Der Gebäudemodus wurde betreten, während der Filter für neue Gebäude in den
+  # Kartenobjekten ausgeblendet ist.
+  building_mode_hidden: "„%{filter}“ ist in den Kartenobjekten ausgeblendet: Gezeichnete Gebäude sind nach der nächsten Filteränderung nicht sichtbar, und vorhandene Gebäude sehen Sie nicht."
   # Das Entfernen eines Mitglieds aus einer Relation wurde abgelehnt.
   member_remove:
     last: "Das letzte Mitglied der Relation %{relation} kann nicht entfernt werden"
@@ -1167,6 +1175,12 @@ action:
     kind:
       node: "Knoten"
       way: "Weg"
+    # Vor dem Löschen, das Objekte aus Relationen entfernt; `%{relations}`
+    # nennt deren Namen (oder ihre Anzahl).
+    confirm:
+      title: "Löschen und Relationen ändern?"
+      message: "Beim Löschen wird das Objekt auch aus %{relations} entfernt. Trotzdem löschen?"
+      button: "Löschen"
     error:
       relation_in_relation: "Relation %{relation} kann nicht gelöscht werden: Sie ist Mitglied der Relation %{parent}"
       relation_empty: "%{what} %{id} kann nicht gelöscht werden: Er ist das einzige Mitglied der Relation %{relation}"
