@@ -80,6 +80,17 @@ pub fn hidden_filter_after(
         .hidden_by_retag(&check.role, &check.existing, &after)
 }
 
+/// Index into `check.filters` of the hidden filter that setting `added` on
+/// the feature (over the tags it has, nothing removed: how an NSI brand
+/// applies) would move it into; `None` as for [`hidden_filter_after`].
+pub fn hidden_filter_after_adding(check: &HiddenTypes, added: &Tags) -> Option<usize> {
+    let mut after = check.existing.clone();
+    after.extend(added.iter().map(|(k, v)| (k.clone(), v.clone())));
+    check
+        .filters
+        .hidden_by_retag(&check.role, &check.existing, &after)
+}
+
 pub enum DialogEvent {
     /// The chosen preset's tags and the geometries it applies to (the
     /// caller needs the latter to keep a closed way's `area=yes` right).
@@ -149,6 +160,10 @@ pub struct PresetPickerDialog {
     hidden_types: Option<HiddenTypes>,
     /// The preset the feature matches now, whose tags a switch strips.
     current: Option<&'static Preset>,
+    /// `blocked_by` per preset id: the answer never changes while the dialog
+    /// is open, and every render, key press and Enter asks it for each row.
+    blocked_cache:
+        std::cell::RefCell<std::collections::HashMap<String, Option<gpui::SharedString>>>,
     list: PickerList,
     focus_handle: FocusHandle,
 }
@@ -173,6 +188,7 @@ impl PresetPickerDialog {
             suggested,
             hidden_types: None,
             current: None,
+            blocked_cache: Default::default(),
             list: PickerList::new(),
             focus_handle,
         }
@@ -194,8 +210,20 @@ impl PresetPickerDialog {
     /// feature into, if any.
     fn blocked_by(&self, preset: &Preset) -> Option<gpui::SharedString> {
         let check = self.hidden_types.as_ref()?;
-        let filter = hidden_filter_after(check, self.current, preset, crate::presets::area_keys())?;
-        Some(check.names.get(filter).cloned().unwrap_or_default())
+        self.blocked_cache
+            .borrow_mut()
+            .entry(preset.id.clone())
+            .or_insert_with(|| {
+                let filter =
+                    hidden_filter_after(check, self.current, preset, crate::presets::area_keys())?;
+                Some(check.names.get(filter).cloned().unwrap_or_default())
+            })
+            .clone()
+    }
+
+    /// Whether each of `results` can be picked, in order.
+    fn enabled(results: &[PickerRow]) -> Vec<bool> {
+        results.iter().map(|row| row.blocked.is_none()).collect()
     }
 
     /// Current search results for whatever's typed in the query box, cloned
@@ -247,8 +275,8 @@ impl PresetPickerDialog {
             modal::ModalKey::Other => {
                 let key = ev.keystroke.key.as_str();
                 if matches!(key, "up" | "down") {
-                    let count = self.results(cx).len();
-                    if self.list.handle_key(key, count) {
+                    let enabled = Self::enabled(&self.results(cx));
+                    if self.list.handle_key_over(key, &enabled) {
                         cx.notify();
                     }
                 }
@@ -270,6 +298,9 @@ impl Render for PresetPickerDialog {
         let muted = cx.theme().muted_foreground;
         let results = self.results(cx);
         self.list.clamp(results.len());
+        // A list that opens (or a query that lands) on a type that cannot be
+        // chosen starts on the first one that can.
+        self.list.settle(&Self::enabled(&results));
 
         // Rows without an icon of their own show the first (best)
         // geometry's generic icon.
@@ -518,6 +549,41 @@ mod tests {
         let building = feature(&["buildings"], way(true), &[("building", "yes")]);
         assert_eq!(blocked(&building, Some("building"), "building/house"), None);
         assert_eq!(blocked(&building, Some("building"), "building"), None);
+    }
+
+    #[test]
+    fn a_brand_is_judged_by_the_tags_it_adds_over_the_features_own() {
+        // A bare outline: a brand's building tag puts it among the buildings.
+        let drawn = feature(&["buildings"], way(true), &[]);
+        let index = |filter: Option<usize>| filter.map(|i| drawn.names[i].to_string());
+        assert_eq!(
+            index(hidden_filter_after_adding(
+                &drawn,
+                &tags(&[("building", "retail"), ("brand", "X")])
+            ))
+            .as_deref(),
+            Some("buildings")
+        );
+        assert_eq!(
+            index(hidden_filter_after_adding(
+                &drawn,
+                &tags(&[("shop", "bakery")])
+            )),
+            None
+        );
+
+        // A feature that is a building already keeps its brands...
+        let building = feature(&["buildings"], way(true), &[("building", "yes")]);
+        assert_eq!(
+            hidden_filter_after_adding(&building, &tags(&[("building", "retail")])),
+            None
+        );
+        // ...and the tags it has stay on it: a shop in a building is still in
+        // the buildings filter, though no filter claims the shop.
+        assert_eq!(
+            hidden_filter_after_adding(&building, &tags(&[("shop", "bakery")])),
+            None
+        );
     }
 
     #[test]

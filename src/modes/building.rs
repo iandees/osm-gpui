@@ -202,8 +202,12 @@ pub(super) fn switch_to(view: &mut MapViewer) {
     } else {
         view.squared_selection_reference()
     };
+    let was_building = view.mode() == EditMode::Building;
     view.enter_mode(EditMode::Building);
     view.set_building_reference(reference);
+    if !was_building {
+        view.warn_if_buildings_hidden();
+    }
 }
 
 pub(super) fn cursor() -> CursorStyle {

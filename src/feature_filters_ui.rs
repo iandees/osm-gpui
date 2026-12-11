@@ -267,6 +267,64 @@ impl MapViewer {
         named_hidden_filter(&check, None, preset)
     }
 
+    /// Say so when an edit that is already done put features into a hidden
+    /// Map Features filter. `before` holds the tags the edited features had
+    /// beforehand; a feature that was in the filter already, or that no
+    /// filter hides, is not reported. Unlike the pickers this cannot refuse:
+    /// typed and pasted tags are applied as they come, so the status line
+    /// tells the user where the feature went.
+    pub(crate) fn warn_if_hidden_by_edit(
+        &mut self,
+        before: &[(osm_gpui::selection::FeatureRef, osm_gpui::tags::Tags)],
+    ) {
+        let filters = self.layer_manager.feature_filters().clone();
+        if !filters.any_hidden() {
+            return;
+        }
+        let mut names: Vec<String> = Vec::new();
+        for (feature, was) in before {
+            let Some(layer) = self.layer_manager.find_layer(feature.layer_id) else {
+                continue;
+            };
+            let (Some(osm), Some(editable)) = (layer.as_osm(), layer.as_editable()) else {
+                continue;
+            };
+            let (Some(role), Some(now)) =
+                (osm.filter_role(feature), editable.feature_tags(feature))
+            else {
+                continue;
+            };
+            if let Some(i) = filters.hidden_by_retag(&role, was, &now) {
+                let name = display_name(&filters.filters()[i]);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        if !names.is_empty() {
+            self.set_status(tr!("status.hidden_by_edit", filter = names.join(", ")));
+        }
+    }
+
+    /// Say so on entering Building mode while the filter that holds new
+    /// buildings is hidden: what is drawn is not shown once the filters next
+    /// change, so the user may draw over buildings they cannot see.
+    pub(crate) fn warn_if_buildings_hidden(&mut self) {
+        let filters = self.layer_manager.feature_filters().clone();
+        if !filters.any_hidden() {
+            return;
+        }
+        let role = osm_gpui::feature_filters::FilterRole::Way {
+            closed: true,
+            area_relation: None,
+        };
+        let building = osm_gpui::tags::Tags::from([("building", "yes")]);
+        if let Some(i) = filters.hidden_by_retag(&role, &osm_gpui::tags::Tags::new(), &building) {
+            let filter = display_name(&filters.filters()[i]);
+            self.set_status(tr!("status.building_mode_hidden", filter = filter));
+        }
+    }
+
     /// Refuse a feature type that `filter`, hidden in Map Features, would
     /// claim: true, with the status message saying so, when there is one.
     pub(crate) fn refuse_hidden_type(&mut self, filter: Option<gpui::SharedString>) -> bool {
