@@ -371,10 +371,6 @@ impl MapViewer {
         &mut self,
         before: &[(osm_gpui::selection::FeatureRef, osm_gpui::tags::Tags)],
     ) {
-        let filters = self.layer_manager.feature_filters().clone();
-        if !filters.any_hidden() {
-            return;
-        }
         let mut names: Vec<String> = Vec::new();
         for (feature, was) in before {
             let Some(layer) = self.layer_manager.find_layer(feature.layer_id) else {
@@ -383,6 +379,11 @@ impl MapViewer {
             let (Some(osm), Some(editable)) = (layer.as_osm(), layer.as_editable()) else {
                 continue;
             };
+            // Each feature is judged by the filters of its own layer.
+            let filters = osm.feature_filters();
+            if !filters.any_hidden() {
+                continue;
+            }
             let (Some(role), Some(now)) =
                 (osm.filter_role(feature), editable.feature_tags(feature))
             else {
@@ -401,10 +402,17 @@ impl MapViewer {
     }
 
     /// Say so on entering Building mode while the filter that holds new
-    /// buildings is hidden: what is drawn is not shown once the filters next
-    /// change, so the user may draw over buildings they cannot see.
+    /// buildings is hidden in the layer being edited: what is drawn is not
+    /// shown once the filters next change, so the user may draw over
+    /// buildings they cannot see.
     pub(crate) fn warn_if_buildings_hidden(&mut self) {
-        let filters = self.layer_manager.feature_filters().clone();
+        let Some(filters) = self
+            .filter_target_layer()
+            .and_then(|layer| self.layer_feature_filters(layer))
+            .cloned()
+        else {
+            return;
+        };
         if !filters.any_hidden() {
             return;
         }
