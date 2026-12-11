@@ -2325,6 +2325,7 @@ impl MapViewer {
         }
         self.note_tag_changes(&indexed, &entries);
         self.undo_stack.push(UndoableAction::set_tags(entries));
+        self.warn_if_hidden_by_edit(&snapshots);
     }
 
     /// Delete `key` from every currently-selected feature that has it,
@@ -2334,13 +2335,13 @@ impl MapViewer {
         if self.refuse_edit_during_upload() {
             return;
         }
-        let entries: Vec<_> = self
-            .selected_feature_tag_snapshots()
-            .into_iter()
+        let before = self.selected_feature_tag_snapshots();
+        let entries: Vec<_> = before
+            .iter()
             .filter_map(|(feature, tags)| {
-                tags.into_iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, v)| (feature, key.to_string(), Some(v), None))
+                tags.iter()
+                    .find(|(k, _)| k.as_str() == key)
+                    .map(|(_, v)| (*feature, key.to_string(), Some(v.clone()), None))
             })
             .collect();
         if entries.is_empty() {
@@ -2354,6 +2355,7 @@ impl MapViewer {
         }
         self.note_tag_changes(&indexed, &entries);
         self.undo_stack.push(UndoableAction::set_tags(entries));
+        self.warn_if_hidden_by_edit(&before);
         cx.notify();
     }
 
@@ -2585,6 +2587,7 @@ impl MapViewer {
                 self.finish_selection_action(result);
             }
             selection_actions::Run::TagClipboard(apply) => {
+                let before = self.selected_feature_tag_snapshots();
                 let result = apply(
                     &mut self.layer_manager,
                     &self.selected,
@@ -2592,6 +2595,8 @@ impl MapViewer {
                     &mut self.clipboards,
                 );
                 self.finish_selection_action(result);
+                // Paste Tags can retag many features; Copy Tags changes none.
+                self.warn_if_hidden_by_edit(&before);
             }
             selection_actions::Run::Clipboard(op) => self.run_clipboard_op(op, cx),
             selection_actions::Run::Dialog(dialog) => match dialog {
@@ -3944,7 +3949,14 @@ impl MapViewer {
         }
         let target = self.selected[0];
 
-        let dialog = cx.new(|cx| osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx));
+        let hidden_types = self.hidden_types_for(&target);
+        let dialog = cx.new(|cx| {
+            let dialog = osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx);
+            match hidden_types {
+                Some(check) => dialog.with_hidden_types(check),
+                None => dialog,
+            }
+        });
         self.open_dialog(
             |d| &mut d.nsi_dialog,
             dialog,
@@ -4171,11 +4183,13 @@ impl MapViewer {
             return;
         }
 
+        let before = vec![(*target, existing)];
         let entries = write_tag_entries(&mut self.layer_manager, entries);
         if entries.is_empty() {
             return;
         }
         self.undo_stack.push(UndoableAction::set_tags(entries));
+        self.warn_if_hidden_by_edit(&before);
     }
 
     /// The dialog host's focus rule: while a modal dialog is open, focus is
