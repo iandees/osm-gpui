@@ -1,6 +1,7 @@
 //! The scrolling result list shared by the preset, relation and NSI pickers:
 //! a highlighted row moved with the arrow keys (and kept in view), a
-//! click-to-pick row, optional group headings and a "no matches" label.
+//! click-to-pick row, optional group headings and a "no matches" label. A
+//! row can be disabled: it is listed and can be highlighted, but not picked.
 //!
 //! The dialog owns the query input, the filtering and the key handling for
 //! Escape/Enter; it asks this for the rest. Every row and heading is a fixed
@@ -30,10 +31,13 @@ type PickFn = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 pub enum PickerEntry {
     /// A group heading: not selectable, not counted as a row.
     Heading(SharedString),
-    /// A selectable row: its content and what a click on it does.
+    /// A selectable row: its content and what a click on it does. A row
+    /// without `on_pick` is disabled: it is listed and can be highlighted,
+    /// but shows no pointer cursor or hover highlight and a click does
+    /// nothing.
     Row {
         content: AnyElement,
-        on_pick: PickFn,
+        on_pick: Option<PickFn>,
     },
 }
 
@@ -44,7 +48,16 @@ impl PickerEntry {
     ) -> Self {
         Self::Row {
             content: content.into_any_element(),
-            on_pick: Box::new(on_pick),
+            on_pick: Some(Box::new(on_pick)),
+        }
+    }
+
+    /// A row that cannot be picked (see [`PickerEntry::Row`]). The dialog
+    /// owning the list must also ignore Enter on it.
+    pub fn disabled_row(content: impl IntoElement) -> Self {
+        Self::Row {
+            content: content.into_any_element(),
+            on_pick: None,
         }
     }
 }
@@ -149,11 +162,13 @@ impl PickerList {
                             .justify_center()
                             .overflow_hidden()
                             .px_2()
-                            .cursor_pointer()
                             .when(is_selected, |el| el.bg(accent))
-                            .hover(|el| el.bg(accent))
                             .child(content)
-                            .on_mouse_down(gpui::MouseButton::Left, on_pick)
+                            .when_some(on_pick, |el, on_pick| {
+                                el.cursor_pointer()
+                                    .hover(|el| el.bg(accent))
+                                    .on_mouse_down(gpui::MouseButton::Left, on_pick)
+                            })
                             .into_any_element(),
                     );
                 }
@@ -194,5 +209,20 @@ mod tests {
         assert_eq!(list.selected(), 0);
         list.clamp(0);
         assert_eq!(list.selected(), 0);
+    }
+
+    #[test]
+    fn a_disabled_row_has_nothing_to_pick() {
+        assert!(matches!(
+            PickerEntry::disabled_row(div()),
+            PickerEntry::Row { on_pick: None, .. }
+        ));
+        assert!(matches!(
+            PickerEntry::row(div(), |_, _, _| {}),
+            PickerEntry::Row {
+                on_pick: Some(_),
+                ..
+            }
+        ));
     }
 }

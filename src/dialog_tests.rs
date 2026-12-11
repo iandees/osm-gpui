@@ -660,6 +660,159 @@ fn the_pickers_close_when_the_backdrop_is_clicked_but_sign_in_does_not(cx: &mut 
     assert!(events.is_empty());
 }
 
+/// The closed way 10 over nodes 1 to 4, tagged `tags`.
+fn closed_way(tags: &[(&str, &str)]) -> OsmData {
+    crate::test_support::Build::new()
+        .nodes(&[1, 2, 3, 4])
+        .way(10, &[1, 2, 3, 4, 1], tags)
+        .done()
+}
+
+/// Open Change Feature Type on `target` in a layer holding `data` while the
+/// filters keyed `hidden` are hidden, and run `act`. Returns whether the
+/// picker is still open and the target's tags.
+fn change_type_of(
+    cx: &mut TestAppContext,
+    data: OsmData,
+    target: (osm_gpui::selection::FeatureKind, i64),
+    hidden: &[&str],
+    act: impl FnOnce(&mut gpui::VisualTestContext, &gpui::Entity<MapViewer>),
+) -> (bool, Vec<(String, String)>) {
+    use crate::test_support::{activate_osm_layer, select_features, sorted_tags};
+    use osm_gpui::feature_filters::FeatureFilterSet;
+
+    let window = view_window(cx);
+    let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let view = view_of(window, vcx);
+    let hidden: Vec<String> = hidden.iter().map(|k| k.to_string()).collect();
+    let layer = view.update_in(vcx, |view, window, cx| {
+        let layer = activate_osm_layer(view, "L", data, EditMode::Select);
+        // Tests have no settings store, so the filters are set directly.
+        view.layer_manager
+            .set_feature_filters(Arc::new(FeatureFilterSet::new(&[], &hidden)));
+        select_features(view, layer, &[target]);
+        view.on_change_feature_type(&ChangeFeatureType, window, cx);
+        assert!(view.dialogs.preset_picker_dialog.is_some(), "it opens");
+        layer
+    });
+    act(vcx, &view);
+    view.read_with(vcx, |view, _| {
+        (
+            view.dialogs.preset_picker_dialog.is_some(),
+            sorted_tags(view, layer, target.0, target.1).unwrap(),
+        )
+    })
+}
+
+/// Press `keys` in the focused search field.
+fn press_in_search_field(vcx: &mut gpui::VisualTestContext, keys: &[&str]) {
+    for key in keys {
+        if *key == "enter" {
+            // `simulate_keystrokes` would type a newline into the search
+            // field, which gpui cannot shape.
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke {
+                    modifiers: gpui::Modifiers::none(),
+                    key: "enter".into(),
+                    key_char: Some(String::new()),
+                },
+                is_held: false,
+                prefer_character_input: false,
+            });
+        } else {
+            vcx.simulate_keystrokes(key);
+        }
+    }
+}
+
+#[gpui::test]
+fn a_feature_type_hidden_in_map_features_cannot_be_chosen(cx: &mut TestAppContext) {
+    use crate::test_support::{pairs, N, W};
+
+    /// Change the type of `target` in `closed_way(way_tags)` with `keys`.
+    fn pressing(
+        cx: &mut TestAppContext,
+        way_tags: &[(&str, &str)],
+        target: (osm_gpui::selection::FeatureKind, i64),
+        hidden: &[&str],
+        keys: &[&str],
+    ) -> (bool, Vec<(String, String)>) {
+        change_type_of(cx, closed_way(way_tags), target, hidden, |vcx, _| {
+            press_in_search_field(vcx, keys)
+        })
+    }
+    // Park is the first type on an area's list that is no building, five
+    // rows down.
+    const PARK: &[&str] = &["down", "down", "down", "down", "down", "enter"];
+
+    // An untagged outline. Nothing hidden: Enter applies the first type,
+    // Building.
+    assert_eq!(
+        pressing(cx, &[], (W, 10), &[], &["enter"]),
+        (false, pairs(&[("building", "yes")]))
+    );
+    // Buildings hidden: Enter on that row does nothing and the picker stays.
+    assert_eq!(
+        pressing(cx, &[], (W, 10), &["buildings"], &["enter"]),
+        (true, Vec::new())
+    );
+    // The other types can be chosen.
+    assert_eq!(
+        pressing(cx, &[], (W, 10), &["buildings"], PARK),
+        (false, pairs(&[("leisure", "park")]))
+    );
+
+    // A building. The switch to Park takes its building tag away, so with
+    // land use hidden Park cannot be chosen...
+    let building = [("building", "yes")];
+    assert_eq!(
+        pressing(cx, &building, (W, 10), &["landuse"], PARK),
+        (true, pairs(&building))
+    );
+    // ...while House, one row down, can be with buildings hidden: the way is
+    // among them already.
+    assert_eq!(
+        pressing(cx, &building, (W, 10), &["buildings"], &["down", "enter"]),
+        (false, pairs(&[("building", "house")]))
+    );
+
+    // A vertex is never hidden for its own tags, so with points hidden Enter
+    // applies its first type, Crossing.
+    assert_eq!(
+        pressing(cx, &[], (N, 1), &["points"], &["enter"]),
+        (false, pairs(&[("highway", "crossing")]))
+    );
+}
+
+#[gpui::test]
+fn a_click_on_a_feature_type_hidden_in_map_features_does_nothing(cx: &mut TestAppContext) {
+    use crate::test_support::{pairs, W};
+
+    fn click_the_first_row(vcx: &mut gpui::VisualTestContext, _: &gpui::Entity<MapViewer>) {
+        let row = vcx
+            .debug_bounds("preset-picker-row-0")
+            .expect("the first row is drawn");
+        vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    }
+
+    // Nothing hidden: the click applies the first type, Building.
+    assert_eq!(
+        change_type_of(cx, closed_way(&[]), (W, 10), &[], click_the_first_row),
+        (false, pairs(&[("building", "yes")]))
+    );
+    // Buildings hidden: the same click does nothing and the picker stays.
+    assert_eq!(
+        change_type_of(
+            cx,
+            closed_way(&[]),
+            (W, 10),
+            &["buildings"],
+            click_the_first_row
+        ),
+        (true, Vec::new())
+    );
+}
+
 fn extensions_event(e: &ui::extensions_page::PageEvent) -> String {
     format!("{e:?}")
 }

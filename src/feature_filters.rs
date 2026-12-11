@@ -276,6 +276,26 @@ pub fn validate_selector(selector: &str) -> Result<(), ParseError> {
     FeatureMatcher::parse(selector).map(|_| ())
 }
 
+/// What a feature is to the filters besides its tags: which of the rules of
+/// `OsmLayer::refresh_hidden_with` decides its filter. Made by
+/// `OsmLayer::filter_role`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilterRole {
+    /// A node on no way: its own tags decide.
+    LoneNode,
+    /// A way. `area_relation` holds the tags of the first assembled
+    /// multipolygon or boundary relation listing it, whose filter the way
+    /// takes when no filter claims its own tags.
+    Way {
+        closed: bool,
+        area_relation: Option<Tags>,
+    },
+    /// A multipolygon or boundary relation that assembled into an area.
+    AreaRelation,
+    /// A vertex of a way, or any other relation: its own tags never decide.
+    Unfiltered,
+}
+
 impl FeatureFilterSet {
     /// The user's `custom` filters, then the built-in ones; the filters whose
     /// key is in `hidden` start hidden. A custom filter whose selector does
@@ -443,6 +463,51 @@ impl FeatureFilterSet {
     /// The filter an area relation (a multipolygon) belongs to.
     pub fn classify_area(&self, tags: &Tags) -> usize {
         self.first(|m| m.matches_area(tags))
+    }
+
+    /// The filter a feature in `role` tagged `tags` belongs to, worked out as
+    /// the layer does for its hidden flags; `None` when its own tags do not
+    /// decide.
+    pub fn classify(&self, role: &FilterRole, tags: &Tags) -> Option<usize> {
+        match role {
+            FilterRole::LoneNode => Some(self.classify_node(tags)),
+            FilterRole::Way {
+                closed,
+                area_relation,
+            } => {
+                let own = self.classify_way(tags, *closed);
+                Some(match area_relation {
+                    Some(relation) if own == self.others() => self.classify_area(relation),
+                    _ => own,
+                })
+            }
+            FilterRole::AreaRelation => {
+                crate::multipolygon::is_area_relation(tags).then(|| self.classify_area(tags))
+            }
+            FilterRole::Unfiltered => None,
+        }
+    }
+
+    /// The hidden filter that retagging a feature from `before` to `after`
+    /// would move it into; `None` when the result is shown or the feature is
+    /// in that filter already. An untagged feature that only "others" holds
+    /// counts as in no filter yet, unless it is a way that goes with its
+    /// area relation. The date range is not consulted.
+    pub fn hidden_by_retag(&self, role: &FilterRole, before: &Tags, after: &Tags) -> Option<usize> {
+        if before == after {
+            return None;
+        }
+        let to = self.classify(role, after).filter(|&i| self.is_hidden(i))?;
+        let from = self.classify(role, before);
+        let with_relation = matches!(
+            role,
+            FilterRole::Way {
+                area_relation: Some(_),
+                ..
+            }
+        );
+        let untyped = before.is_empty() && !with_relation && from == Some(self.others());
+        (untyped || from != Some(to)).then_some(to)
     }
 }
 
@@ -683,5 +748,192 @@ mod tests {
         s.remove("custom:Shops");
         assert_eq!(s.custom.len(), 1);
         assert!(s.hidden.is_empty());
+    }
+
+    /// The default filters with those keyed `hidden` hidden.
+    fn hiding(hidden: &[&str]) -> FeatureFilterSet {
+        let hidden: Vec<String> = hidden.iter().map(|k| k.to_string()).collect();
+        FeatureFilterSet::new(&[], &hidden)
+    }
+
+    /// Index of the filter keyed `key`.
+    fn at(set: &FeatureFilterSet, key: &str) -> usize {
+        set.filters().iter().position(|f| f.key == key).unwrap()
+    }
+
+    fn way(closed: bool) -> FilterRole {
+        FilterRole::Way {
+            closed,
+            area_relation: None,
+        }
+    }
+
+    /// A closed way listed by a forest multipolygon.
+    fn forest_member() -> FilterRole {
+        FilterRole::Way {
+            closed: true,
+            area_relation: Some(tags(&[("type", "multipolygon"), ("landuse", "forest")])),
+        }
+    }
+
+    #[test]
+    fn a_feature_is_classified_as_its_role_says() {
+        let set = FeatureFilterSet::default();
+        type Case<'a> = (FilterRole, &'a [(&'a str, &'a str)], Option<&'a str>);
+        let cases: &[Case] = &[
+            (FilterRole::LoneNode, &[("amenity", "cafe")], Some("points")),
+            (FilterRole::LoneNode, &[], Some("others")),
+            (FilterRole::Unfiltered, &[("amenity", "cafe")], None),
+            (way(true), &[("building", "yes")], Some("buildings")),
+            (way(false), &[("landuse", "grass")], Some("others")),
+            (way(true), &[("landuse", "grass")], Some("landuse")),
+            // No filter claims the member's own tags: it goes with the
+            // relation.
+            (forest_member(), &[], Some("landuse")),
+            (forest_member(), &[("barrier", "fence")], Some("landuse")),
+            (forest_member(), &[("building", "yes")], Some("buildings")),
+            (
+                FilterRole::AreaRelation,
+                &[("type", "multipolygon"), ("building", "yes")],
+                Some("buildings"),
+            ),
+            // No longer an area relation: nothing classifies it.
+            (FilterRole::AreaRelation, &[("type", "route")], None),
+        ];
+        for (role, t, want) in cases {
+            let got = set.classify(role, &tags(t)).map(|i| key_of(&set, i));
+            assert_eq!(got, *want, "{role:?} {t:?}");
+        }
+    }
+
+    #[test]
+    fn a_retag_into_a_hidden_filter_names_it() {
+        let set = hiding(&["buildings"]);
+        let none = Tags::new();
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &none, &tags(&[("building", "yes")])),
+            Some(at(&set, "buildings"))
+        );
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &none, &tags(&[("leisure", "park")])),
+            None
+        );
+    }
+
+    #[test]
+    fn a_retag_that_stays_in_its_hidden_filter_is_allowed() {
+        let building = tags(&[("building", "yes")]);
+        let set = hiding(&["buildings"]);
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &building, &tags(&[("building", "house")])),
+            None
+        );
+        assert_eq!(set.hidden_by_retag(&way(true), &building, &building), None);
+
+        // A move into another hidden filter names that one.
+        let set = hiding(&["buildings", "landuse"]);
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &building, &tags(&[("leisure", "park")])),
+            Some(at(&set, "landuse"))
+        );
+    }
+
+    #[test]
+    fn an_untagged_feature_is_in_no_filter_yet() {
+        let set = hiding(&[OTHERS]);
+        let none = Tags::new();
+        let fence = tags(&[("barrier", "fence")]);
+        assert_eq!(
+            set.hidden_by_retag(&way(false), &none, &fence),
+            Some(set.others())
+        );
+        assert_eq!(
+            set.hidden_by_retag(&way(false), &fence, &tags(&[("barrier", "wall")])),
+            None
+        );
+        assert_eq!(set.hidden_by_retag(&way(false), &none, &none), None);
+        assert_eq!(
+            set.hidden_by_retag(&way(false), &none, &tags(&[("highway", "residential")])),
+            None
+        );
+    }
+
+    #[test]
+    fn only_a_feature_its_own_tags_classify_is_reported() {
+        let none = Tags::new();
+        let bench = tags(&[("amenity", "bench")]);
+        let set = hiding(&["points"]);
+        assert_eq!(
+            set.hidden_by_retag(&FilterRole::LoneNode, &none, &bench),
+            Some(at(&set, "points"))
+        );
+        assert_eq!(
+            set.hidden_by_retag(&FilterRole::Unfiltered, &none, &bench),
+            None
+        );
+
+        // A multipolygon's member goes with the relation before and after,
+        // whichever of the two filters is hidden.
+        let fence = tags(&[("barrier", "fence")]);
+        for hidden in ["landuse", OTHERS] {
+            let set = hiding(&[hidden]);
+            assert_eq!(
+                set.hidden_by_retag(&forest_member(), &none, &fence),
+                None,
+                "{hidden} hidden"
+            );
+        }
+
+        // So does the member of a relation that only "others" holds: with
+        // "others" hidden it is among them already, tagged or not.
+        let bare_member = FilterRole::Way {
+            closed: true,
+            area_relation: Some(tags(&[("type", "multipolygon")])),
+        };
+        assert_eq!(
+            hiding(&[OTHERS]).hidden_by_retag(&bare_member, &none, &fence),
+            None
+        );
+    }
+
+    #[test]
+    fn a_custom_filter_claims_before_the_built_in_one() {
+        let custom = [CustomFilterDef {
+            name: "Plain".into(),
+            selector: "way[building=yes]".into(),
+        }];
+        let set = FeatureFilterSet::new(&custom, &["custom:Plain".to_string()]);
+        let none = Tags::new();
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &none, &tags(&[("building", "yes")])),
+            Some(at(&set, "custom:Plain"))
+        );
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &none, &tags(&[("building", "house")])),
+            None
+        );
+    }
+
+    #[test]
+    fn the_date_range_is_not_consulted() {
+        let mut s = FilterSettings {
+            dates_enabled: true,
+            hidden: vec!["buildings".to_string()],
+            ..Default::default()
+        };
+        s.set_date_range("1880", "1890");
+        let set = FeatureFilterSet::from_settings(&s);
+        let none = Tags::new();
+        // Out of the range, which hides it, but in a filter that is shown.
+        let park = tags(&[("leisure", "park"), ("end_date", "1700")]);
+        assert!(set.outside_dates(&park));
+        assert_eq!(set.hidden_by_retag(&way(true), &none, &park), None);
+        // Out of the range and in a hidden filter: the filter is named.
+        let building = tags(&[("building", "yes"), ("end_date", "1700")]);
+        assert!(set.outside_dates(&building));
+        assert_eq!(
+            set.hidden_by_retag(&way(true), &none, &building),
+            Some(at(&set, "buildings"))
+        );
     }
 }

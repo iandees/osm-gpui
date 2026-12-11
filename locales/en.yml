@@ -1656,6 +1656,13 @@ dialog:
     suggested: "Suggested"
     recent: "Recent"
     common: "Common"
+    # A feature type that cannot be chosen because the feature would then
+    # belong to a filter hidden in the Map Features panel. `%{filter}` is that
+    # filter's name, e.g. Buildings. Shown as the row's second line.
+    hidden_type: "Hidden in Map Features: %{filter}"
+    # Tooltip of such a row, and the status message when such a type is
+    # picked in the command palette.
+    hidden_type_tip: "“%{filter}” is hidden in Map Features. Show it there to choose this feature type."
   relation_picker:
     title: "Add to Relation"
     search_placeholder: "Search relations…"

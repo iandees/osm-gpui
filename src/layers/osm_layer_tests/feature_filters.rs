@@ -3,12 +3,12 @@
 
 use super::{data_with, node_point, viewport_centered_on};
 use crate::coordinates::LatLon;
-use crate::feature_filters::{CustomFilterDef, FeatureFilterSet};
+use crate::feature_filters::{CustomFilterDef, FeatureFilterSet, FilterRole};
 use crate::ids::{NodeId, RelationId, WayId};
 use crate::layers::osm_layer::OsmLayer;
 use crate::layers::{EditableLayer, LayerId, LayerManager};
 use crate::osm::{MemberType, OsmMember, OsmNode, OsmRelation, OsmWay};
-use crate::selection::FeatureKind;
+use crate::selection::{FeatureKind, FeatureRef};
 use crate::tags::Tags;
 use gpui::point;
 use std::sync::Arc;
@@ -178,8 +178,9 @@ fn custom_filters_take_their_features_from_the_built_in_ones() {
     assert_eq!(count_of(&layer, &set, "buildings"), 0);
 }
 
-#[test]
-fn untagged_multipolygon_members_go_with_their_relation() {
+/// A forest multipolygon (relation 50) whose outer ring is the untagged
+/// square way 10 (nodes 1-4).
+fn forest() -> OsmLayer {
     let nodes = vec![
         node(1, -D, -D, Tags::new()),
         node(2, -D, D, Tags::new()),
@@ -203,7 +204,29 @@ fn untagged_multipolygon_members_go_with_their_relation() {
         version: 1,
         tags: tags(&[("type", "multipolygon"), ("landuse", "forest")]),
     });
-    let mut layer = OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data));
+    OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data))
+}
+
+/// `forest` with a second multipolygon on the same ring, the building
+/// relation 51, after the forest in the data.
+fn forest_and_building() -> OsmLayer {
+    let mut data = (*forest().get_osm_data().unwrap()).clone();
+    data.relations.push(OsmRelation {
+        id: RelationId(51),
+        members: vec![OsmMember {
+            member_type: MemberType::Way,
+            reference: 10,
+            role: "outer".into(),
+        }],
+        version: 1,
+        tags: tags(&[("type", "multipolygon"), ("building", "yes")]),
+    });
+    OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data))
+}
+
+#[test]
+fn untagged_multipolygon_members_go_with_their_relation() {
+    let mut layer = forest();
     layer.set_feature_filters(hiding(&["landuse"]));
     assert!(layer.is_relation_hidden(RelationId(50)));
     assert!(layer.is_way_hidden(WayId(10)));
@@ -383,4 +406,235 @@ fn undated_members_follow_their_boundary_relations_dates() {
     assert!(layer.is_relation_hidden(RelationId(50)));
     assert!(layer.is_relation_hidden(RelationId(51)));
     assert!(layer.is_way_hidden(WayId(10)));
+}
+
+fn feature(kind: FeatureKind, id: i64) -> FeatureRef {
+    FeatureRef {
+        layer_id: LayerId(1),
+        kind,
+        id,
+    }
+}
+
+#[test]
+fn filter_role_describes_a_feature_as_the_refresh_treats_it() {
+    let way = |closed| FilterRole::Way {
+        closed,
+        area_relation: None,
+    };
+    let layer = town();
+    let role = |kind, id| layer.filter_role(&feature(kind, id));
+    assert_eq!(role(FeatureKind::Node, 6), Some(FilterRole::LoneNode));
+    assert_eq!(role(FeatureKind::Node, 2), Some(FilterRole::Unfiltered));
+    assert_eq!(role(FeatureKind::Way, 10), Some(way(true)));
+    assert_eq!(role(FeatureKind::Way, 20), Some(way(false)));
+    for kind in [FeatureKind::Node, FeatureKind::Way, FeatureKind::Relation] {
+        assert_eq!(role(kind, 999), None, "{kind:?} 999 is not in the data");
+    }
+    let elsewhere = FeatureRef {
+        layer_id: LayerId(2),
+        ..feature(FeatureKind::Way, 10)
+    };
+    assert_eq!(layer.filter_role(&elsewhere), None);
+
+    let layer = forest();
+    let relation_tags = layer.get_osm_data().unwrap().relations[0].tags.clone();
+    assert_eq!(
+        layer.filter_role(&feature(FeatureKind::Way, 10)),
+        Some(FilterRole::Way {
+            closed: true,
+            area_relation: Some(relation_tags),
+        })
+    );
+    assert_eq!(
+        layer.filter_role(&feature(FeatureKind::Relation, 50)),
+        Some(FilterRole::AreaRelation)
+    );
+
+    // Of several area relations a way goes with the first in the data.
+    let layer = forest_and_building();
+    let first_tags = layer.get_osm_data().unwrap().relations[0].tags.clone();
+    assert_eq!(first_tags.get("landuse"), Some("forest"));
+    assert_eq!(
+        layer.filter_role(&feature(FeatureKind::Way, 10)),
+        Some(FilterRole::Way {
+            closed: true,
+            area_relation: Some(first_tags),
+        })
+    );
+    assert_eq!(
+        layer.filter_role(&feature(FeatureKind::Relation, 51)),
+        Some(FilterRole::AreaRelation)
+    );
+
+    // A relation that is no area is never classified, and neither is a way
+    // for being in it.
+    let mut data = (*town().get_osm_data().unwrap()).clone();
+    data.relations.push(OsmRelation {
+        id: RelationId(70),
+        members: vec![OsmMember {
+            member_type: MemberType::Way,
+            reference: 20,
+            role: String::new(),
+        }],
+        version: 1,
+        tags: tags(&[("type", "route"), ("route", "bus")]),
+    });
+    let layer = OsmLayer::new_with_data(LayerId(1), "L", Arc::new(data));
+    assert_eq!(
+        layer.filter_role(&feature(FeatureKind::Relation, 70)),
+        Some(FilterRole::Unfiltered)
+    );
+    assert_eq!(
+        layer.filter_role(&feature(FeatureKind::Way, 20)),
+        Some(way(false))
+    );
+}
+
+/// Whether `set` hides `kind` `id` once it is tagged `new`, as
+/// `FeatureFilterSet::classify` foretells from the feature's role; `None`
+/// when its own tags do not decide.
+fn foretold(
+    layer: &OsmLayer,
+    set: &FeatureFilterSet,
+    kind: FeatureKind,
+    id: i64,
+    new: &Tags,
+) -> Option<bool> {
+    let role = layer.filter_role(&feature(kind, id)).expect("in the layer");
+    set.classify(&role, new).map(|i| set.is_hidden(i))
+}
+
+/// Give `kind` `id` exactly the tags `new`.
+fn retag(layer: &mut OsmLayer, kind: FeatureKind, id: i64, new: &Tags) {
+    let old = layer
+        .feature_tags(&feature(kind, id))
+        .expect("in the layer");
+    for key in old.keys() {
+        layer.remove_tag(kind, id, key).unwrap();
+    }
+    for (key, value) in new {
+        layer.set_tag(kind, id, key, value).unwrap();
+    }
+}
+
+/// Whether `kind` `id` is hidden once the layer works its flags out again.
+fn hidden_after_refresh(
+    layer: &mut OsmLayer,
+    set: &Arc<FeatureFilterSet>,
+    kind: FeatureKind,
+    id: i64,
+) -> bool {
+    layer.set_feature_filters(set.clone());
+    match kind {
+        FeatureKind::Node => layer.is_node_hidden(NodeId(id)),
+        FeatureKind::Way => layer.is_way_hidden(WayId(id)),
+        FeatureKind::Relation => layer.is_relation_hidden(RelationId(id)),
+    }
+}
+
+#[test]
+fn a_predicted_filter_is_the_one_the_next_refresh_applies() {
+    type Case<'a> = (
+        fn() -> OsmLayer,
+        &'a str,
+        i64,
+        &'a [(&'a str, &'a str)],
+        bool,
+    );
+    // Layer, the hidden filter, the way to retag, its new tags, and whether
+    // that hides it.
+    let ways: &[Case] = &[
+        (town, "buildings", 20, &[("building", "yes")], true),
+        (town, "buildings", 10, &[("highway", "residential")], false),
+        // An area tag makes an area of a closed way only.
+        (town, "landuse", 20, &[("landuse", "grass")], false),
+        (town, "landuse", 10, &[("landuse", "grass")], true),
+        (town, "others", 20, &[("barrier", "fence")], true),
+        // No filter claims a fence, so the ring stays with its forest.
+        (forest, "landuse", 10, &[("barrier", "fence")], true),
+        (forest, "others", 10, &[("barrier", "fence")], false),
+        // A building is claimed by its own tags, so it leaves the forest.
+        (forest, "landuse", 10, &[("building", "yes")], false),
+        // Of two relations the first in the data, the forest, decides.
+        (forest_and_building, "buildings", 10, &[], false),
+        (forest_and_building, "landuse", 10, &[], true),
+    ];
+    for (build, hidden, id, new, want) in ways {
+        let mut layer = build();
+        let set = hiding(&[hidden]);
+        layer.set_feature_filters(set.clone());
+        let new = tags(new);
+        let case = format!("{hidden} hidden, way {id} to {new:?}");
+        assert_eq!(
+            foretold(&layer, &set, FeatureKind::Way, *id, &new),
+            Some(*want),
+            "{case}"
+        );
+        retag(&mut layer, FeatureKind::Way, *id, &new);
+        assert_eq!(
+            hidden_after_refresh(&mut layer, &set, FeatureKind::Way, *id),
+            *want,
+            "{case}"
+        );
+    }
+
+    let bench = tags(&[("amenity", "bench")]);
+    let set = hiding(&["points"]);
+
+    // A new node on no way.
+    let mut layer = town();
+    layer.set_feature_filters(set.clone());
+    let lone = layer.add_node(LatLon::new(LAT + 8.0 * D, LON)).get();
+    assert_eq!(
+        foretold(&layer, &set, FeatureKind::Node, lone, &bench),
+        Some(true)
+    );
+    retag(&mut layer, FeatureKind::Node, lone, &bench);
+    assert!(hidden_after_refresh(
+        &mut layer,
+        &set,
+        FeatureKind::Node,
+        lone
+    ));
+
+    // A vertex follows its ways whatever its own tags.
+    let mut layer = town();
+    layer.set_feature_filters(set.clone());
+    let before = layer.is_node_hidden(NodeId(5));
+    assert_eq!(foretold(&layer, &set, FeatureKind::Node, 5, &bench), None);
+    retag(&mut layer, FeatureKind::Node, 5, &bench);
+    assert_eq!(
+        hidden_after_refresh(&mut layer, &set, FeatureKind::Node, 5),
+        before
+    );
+
+    // An area relation, by the tags it has.
+    let mut layer = forest();
+    let set = hiding(&["landuse"]);
+    let own = layer.get_osm_data().unwrap().relations[0].tags.clone();
+    assert_eq!(
+        foretold(&layer, &set, FeatureKind::Relation, 50, &own),
+        Some(true)
+    );
+    assert!(hidden_after_refresh(
+        &mut layer,
+        &set,
+        FeatureKind::Relation,
+        50
+    ));
+
+    // Retagged into a route it is no area any more, and nothing hides it.
+    let route = tags(&[("type", "route"), ("landuse", "forest")]);
+    assert_eq!(
+        foretold(&layer, &set, FeatureKind::Relation, 50, &route),
+        None
+    );
+    retag(&mut layer, FeatureKind::Relation, 50, &route);
+    assert!(!hidden_after_refresh(
+        &mut layer,
+        &set,
+        FeatureKind::Relation,
+        50
+    ));
 }

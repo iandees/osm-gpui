@@ -1579,6 +1579,14 @@ dialog:
     suggested: "Vorgeschlagen"
     recent: "Zuletzt verwendet"
     common: "Häufig"
+    # Ein Objekttyp, der nicht wählbar ist, weil das Objekt dann zu einem in
+    # den Kartenobjekten ausgeblendeten Filter gehören würde. `%{filter}` ist
+    # dessen Name, z. B. Gebäude. Steht in der zweiten Zeile des
+    # Listeneintrags.
+    hidden_type: "In den Kartenobjekten ausgeblendet: %{filter}"
+    # Kurzinfo eines solchen Eintrags und die Statusmeldung, wenn ein solcher
+    # Typ in der Befehlspalette gewählt wird.
+    hidden_type_tip: "„%{filter}“ ist in den Kartenobjekten ausgeblendet. Dort einblenden, um diesen Objekttyp zu wählen."
   relation_picker:
     title: "Zu Relation hinzufügen"
     search_placeholder: "Relationen suchen …"

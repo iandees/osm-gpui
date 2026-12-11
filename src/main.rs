@@ -3508,10 +3508,19 @@ impl MapViewer {
                     return;
                 };
                 let target = *target;
+                // The picker greys such a type out; here it is refused.
+                let hidden = self.hidden_filter_for_type(&target, preset);
+                if self.refuse_hidden_type(hidden) {
+                    return;
+                }
                 let geometry = preset.geometry.clone();
                 self.apply_preset(&target, &preset.tags, &geometry, Some(id));
             }
             PresetMode::Add => {
+                let hidden = self.hidden_filter_for_new_point(preset);
+                if self.refuse_hidden_type(hidden) {
+                    return;
+                }
                 if !self.add_preset_point(preset) {
                     return;
                 }
@@ -4002,10 +4011,15 @@ impl MapViewer {
         let suggested = osm_gpui::catalogue::Catalogue::bundled()
             .expected_vertex_ids(&editable.parent_ways(&target, osm_gpui::presets::area_keys()));
 
+        let hidden_types = self.hidden_types_for(&target);
         let dialog = cx.new(|cx| {
-            osm_gpui::ui::preset_picker_dialog::PresetPickerDialog::new(
+            let dialog = osm_gpui::ui::preset_picker_dialog::PresetPickerDialog::new(
                 geometries, suggested, window, cx,
-            )
+            );
+            match hidden_types {
+                Some(check) => dialog.with_hidden_types(check),
+                None => dialog,
+            }
         });
         self.open_dialog(
             |d| &mut d.preset_picker_dialog,

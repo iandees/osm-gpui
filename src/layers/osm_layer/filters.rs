@@ -5,9 +5,11 @@
 //! caches are rebuilt from scratch. Edits never change them: a feature added
 //! or retagged stays visible (it was, or it could not have been edited) until
 //! the filters next change, so nothing vanishes from under the pointer.
+//! `filter_role` describes one feature by the same rules, for code that asks
+//! beforehand which filter a retag would move it into.
 
 use super::*;
-use crate::feature_filters::FeatureFilterSet;
+use crate::feature_filters::{FeatureFilterSet, FilterRole};
 use crate::osm::MemberType;
 
 /// The hidden flags, index-aligned with the layer's way and node tables.
@@ -51,6 +53,54 @@ impl OsmLayer {
     /// How many of this layer's features the filters hide.
     pub fn hidden_feature_count(&self) -> usize {
         self.filter.hidden_total
+    }
+
+    /// What `feature` is to the filters, by the rules of `refresh_hidden_with`;
+    /// `None` when this layer does not hold it.
+    pub fn filter_role(&self, feature: &FeatureRef) -> Option<FilterRole> {
+        if feature.layer_id != self.id {
+            return None;
+        }
+        let data = self.store.osm_data.as_ref()?;
+        match feature.kind {
+            FeatureKind::Node => {
+                let id = NodeId(feature.id);
+                data.nodes.get(&id)?;
+                Some(if self.derived.node_to_ways.in_any_way(id) {
+                    FilterRole::Unfiltered
+                } else {
+                    FilterRole::LoneNode
+                })
+            }
+            FeatureKind::Way => {
+                let way = data.ways.get(&WayId(feature.id))?;
+                // The first relation in the data's order is the one the
+                // refresh lets the way go with.
+                let area_relation = data
+                    .relations
+                    .iter()
+                    .find(|r| {
+                        self.derived.mp.entries.contains_key(&r.id)
+                            && r.members.iter().any(|m| {
+                                m.member_type == MemberType::Way && m.reference == feature.id
+                            })
+                    })
+                    .map(|r| r.tags.clone());
+                Some(FilterRole::Way {
+                    closed: way.is_closed(),
+                    area_relation,
+                })
+            }
+            FeatureKind::Relation => {
+                let id = RelationId(feature.id);
+                data.relations.iter().find(|r| r.id == id)?;
+                Some(if self.derived.mp.entries.contains_key(&id) {
+                    FilterRole::AreaRelation
+                } else {
+                    FilterRole::Unfiltered
+                })
+            }
+        }
     }
 
     #[inline]
