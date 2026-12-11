@@ -20,7 +20,7 @@
 //! like `map_lanes`, so it runs headless too (`examples/lane_gallery.rs`).
 
 use crate::ids::NodeId;
-use crate::map_lanes::{bands, offset_polyline, LaneWay, LANE_WIDTH_M, MIN_LANE_PX};
+use crate::map_lanes::{asphalt_edges, bands, offset_polyline, LaneWay, LANE_WIDTH_M, MIN_LANE_PX};
 use crate::road_paint::{Canvas, ASPHALT, V};
 use crate::tags::Tags;
 use std::collections::{HashMap, HashSet};
@@ -301,11 +301,8 @@ pub fn visible(px_per_m: f32) -> bool {
 /// How far a road's asphalt reaches left and right of its centre line, in
 /// metres.
 fn road_ext(w: &LaneWay, left_hand: bool) -> (f32, f32) {
-    let b = bands(&w.cfg, left_hand);
-    match (b.first(), b.last()) {
-        (Some(f), Some(l)) => ((-f.from).max(0.0), l.to.max(0.0)),
-        _ => (0.0, 0.0),
-    }
+    let (l, r) = asphalt_edges(&bands(&w.cfg, left_hand));
+    ((-l).max(0.0), r.max(0.0))
 }
 
 /// Pavement under the roads: sidewalks tagged on roads, and every path not

@@ -678,12 +678,68 @@ fn read_parking(tags: &Tags, side: Side) -> ParkingSide {
     let get = |key: String| tags.get(&key).map(str::to_string);
     let both = |suffix: &str| get(format!("parking:both{suffix}"));
     let own = |suffix: &str| get(format!("parking:{}{suffix}", side.name()));
-    ParkingSide {
-        kind: own("").or_else(|| both("")).unwrap_or_default(),
-        orientation: own(":orientation")
-            .or_else(|| both(":orientation"))
-            .unwrap_or_default(),
+    let kind = own("").or_else(|| both(""));
+    let orientation = own(":orientation").or_else(|| both(":orientation"));
+    if kind.is_none() && orientation.is_none() {
+        if let Some(old) = read_old_parking(tags, side) {
+            return old;
+        }
     }
+    ParkingSide {
+        kind: kind.unwrap_or_default(),
+        orientation: orientation.unwrap_or_default(),
+    }
+}
+
+/// The keys the deprecated `parking:lane:*` scheme used for a side, which
+/// the editor clears when it writes the current `parking:*` keys.
+pub const OLD_PARKING_KEYS: [&str; 12] = [
+    "parking:lane:both",
+    "parking:lane:left",
+    "parking:lane:right",
+    "parking:lane:both:parallel",
+    "parking:lane:both:diagonal",
+    "parking:lane:both:perpendicular",
+    "parking:lane:left:parallel",
+    "parking:lane:left:diagonal",
+    "parking:lane:left:perpendicular",
+    "parking:lane:right:parallel",
+    "parking:lane:right:diagonal",
+    "parking:lane:right:perpendicular",
+];
+
+/// A side's parking from the deprecated `parking:lane:<side>=<orientation>`
+/// and `parking:lane:<side>:<orientation>=<where>` tags, when the current
+/// `parking:<side>` keys say nothing. `None` when the old keys don't either.
+fn read_old_parking(tags: &Tags, side: Side) -> Option<ParkingSide> {
+    let get = |key: String| tags.get(&key).map(str::to_string);
+    let side_key = |s: &str| format!("parking:lane:{s}");
+    let (key, value) = [side.name(), "both"]
+        .into_iter()
+        .find_map(|s| get(side_key(s)).map(|v| (side_key(s), v)))?;
+    let (orientation, kind) = match value.as_str() {
+        "parallel" | "diagonal" | "perpendicular" => {
+            let kind = match get(format!("{key}:{value}")).as_deref() {
+                None | Some("on_street") | Some("painted_area_only") => "lane",
+                Some("street_side") => "street_side",
+                Some("half_on_kerb") => "half_on_kerb",
+                Some("on_kerb") => "on_kerb",
+                Some("shoulder") => "shoulder",
+                Some("no") | Some("no_parking") | Some("no_stopping") => "no",
+                Some(_) => "lane",
+            };
+            (value.as_str(), kind)
+        }
+        "marked" => ("", "lane"),
+        "yes" => ("", "yes"),
+        "separate" => ("", "separate"),
+        "no" | "no_parking" | "no_stopping" | "no_standing" | "fire_lane" => ("", "no"),
+        _ => return None,
+    };
+    Some(ParkingSide {
+        kind: kind.to_string(),
+        orientation: orientation.to_string(),
+    })
 }
 
 impl LaneConfig {
@@ -1102,6 +1158,9 @@ impl LaneConfig {
             ("parking:right:orientation".to_string(), None),
         ];
         let mut parking = blank;
+        // Parking read from the deprecated keys is written back in the
+        // current ones, so the old ones go.
+        parking.extend(OLD_PARKING_KEYS.iter().map(|k| (k.to_string(), None)));
         let mut set = |v: Vec<(String, Option<String>)>| {
             for (k, val) in v {
                 if let Some(e) = parking.iter_mut().find(|(ek, _)| *ek == k) {
@@ -1775,6 +1834,70 @@ mod tests {
         let mut cfg = LaneConfig::read(&Tags::from([("parking:left", "no")]));
         cfg.apply(edit(Side::Left, "", "diagonal"));
         assert_eq!(cfg.parking_left.orientation, "");
+    }
+
+    fn parking(pairs: &[(&str, &str)]) -> (ParkingSide, ParkingSide) {
+        let mut all = vec![("highway", "residential")];
+        all.extend_from_slice(pairs);
+        let c = LaneConfig::read(&Tags::from_iter(all));
+        (c.parking_left, c.parking_right)
+    }
+
+    fn side(kind: &str, orientation: &str) -> ParkingSide {
+        ParkingSide {
+            kind: kind.into(),
+            orientation: orientation.into(),
+        }
+    }
+
+    #[test]
+    fn deprecated_parking_lane_keys_are_read_as_the_current_ones() {
+        // Orientation on the side, where on the orientation's own key.
+        let (l, r) = parking(&[
+            ("parking:lane:both", "parallel"),
+            ("parking:lane:both:parallel", "half_on_kerb"),
+        ]);
+        assert_eq!(
+            (l, r),
+            (
+                side("half_on_kerb", "parallel"),
+                side("half_on_kerb", "parallel")
+            )
+        );
+        // No `where` key: on the street.
+        let (l, r) = parking(&[
+            ("parking:lane:left", "diagonal"),
+            ("parking:lane:right", "no_parking"),
+        ]);
+        assert_eq!((l, r), (side("lane", "diagonal"), side("no", "")));
+        let (l, _) = parking(&[
+            ("parking:lane:left", "perpendicular"),
+            ("parking:lane:left:perpendicular", "on_kerb"),
+        ]);
+        assert_eq!(l, side("on_kerb", "perpendicular"));
+        let (l, _) = parking(&[("parking:lane:left", "marked")]);
+        assert_eq!(l, side("lane", ""));
+        // The current keys win over the old ones.
+        let (l, _) = parking(&[
+            ("parking:left", "street_side"),
+            ("parking:lane:left", "parallel"),
+        ]);
+        assert_eq!(l, side("street_side", ""));
+    }
+
+    #[test]
+    fn editing_a_road_with_old_parking_keys_writes_the_current_ones() {
+        let tags = Tags::from([
+            ("highway", "residential"),
+            ("parking:lane:both", "parallel"),
+            ("parking:lane:both:parallel", "street_side"),
+        ]);
+        let cfg = LaneConfig::read(&tags);
+        let c = cfg.tag_changes(&tags);
+        assert!(c.contains(&set("parking:both", "street_side")));
+        assert!(c.contains(&set("parking:both:orientation", "parallel")));
+        assert!(c.contains(&unset("parking:lane:both")));
+        assert!(c.contains(&unset("parking:lane:both:parallel")));
     }
 
     #[test]
