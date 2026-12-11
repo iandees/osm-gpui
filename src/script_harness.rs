@@ -754,96 +754,13 @@ impl MapViewer {
                                 None => Err(format!("unknown built-in map style '{id}'")),
                             }
                         }
-                        // The Map Features section, e.g. `action FeatureFilter:open`,
+                        // The Map Features of the layer being edited (else the
+                        // topmost OSM layer), e.g. `action FeatureFilter:open`,
                         // `FeatureFilter:buildings` (toggle a filter),
                         // `FeatureFilter:show_all` or
                         // `FeatureFilter:add:Name=way[building=retail]`.
                         Ok(ActionTarget::FeatureFilter(arg)) => {
-                            let result = match arg.as_str() {
-                                "open" => {
-                                    self.side_panel_open
-                                        .set(crate::side_panel::SidePanelSection::Features, true);
-                                    Ok(())
-                                }
-                                "close" => {
-                                    self.side_panel_open
-                                        .set(crate::side_panel::SidePanelSection::Features, false);
-                                    Ok(())
-                                }
-                                "show_all" => {
-                                    self.show_all_features(cx);
-                                    Ok(())
-                                }
-                                "restore" => {
-                                    self.restore_built_in_feature_filters(cx);
-                                    Ok(())
-                                }
-                                // `dates` opens the date range dialog;
-                                // `dates:1850..1900` (either end may be
-                                // empty) sets the range, `dates:` clears it.
-                                "dates" => {
-                                    self.open_date_range_dialog(window, cx);
-                                    Ok(())
-                                }
-                                // Settings > Editing > "Filter features by date".
-                                "dates_on" | "dates_off" => {
-                                    let on = arg == "dates_on";
-                                    settings_store::update(true, |s| {
-                                        s.feature_filters.dates_enabled = on
-                                    });
-                                    self.sync_date_filter_setting(cx);
-                                    Ok(())
-                                }
-                                _ if arg.starts_with("dates:") => {
-                                    let range = &arg["dates:".len()..];
-                                    let (from, to) =
-                                        range.split_once("..").unwrap_or((range, range));
-                                    self.set_feature_date_range(from, to, cx);
-                                    Ok(())
-                                }
-                                _ if arg.starts_with("edit:") => {
-                                    self.edit_feature_filter(&arg["edit:".len()..], window, cx);
-                                    Ok(())
-                                }
-                                _ if arg.starts_with("only:") => {
-                                    self.hide_other_feature_filters(&arg["only:".len()..], cx);
-                                    Ok(())
-                                }
-                                _ if arg.starts_with("remove:") => {
-                                    self.remove_feature_filter(&arg["remove:".len()..], cx);
-                                    Ok(())
-                                }
-                                _ if arg.starts_with("set:") => {
-                                    match arg["set:".len()..].split_once('=') {
-                                        Some((key, selector)) => {
-                                            self.set_built_in_feature_filter(key, selector, cx);
-                                            Ok(())
-                                        }
-                                        None => Err(format!(
-                                            "FeatureFilter:{arg}: want set:key=selector"
-                                        )),
-                                    }
-                                }
-                                _ => match arg.strip_prefix("add:").map(|a| a.split_once('=')) {
-                                    Some(Some((name, selector))) => {
-                                        self.add_custom_feature_filter(
-                                            osm_gpui::feature_filters::CustomFilterDef {
-                                                name: name.to_string(),
-                                                selector: selector.to_string(),
-                                            },
-                                            cx,
-                                        );
-                                        Ok(())
-                                    }
-                                    Some(None) => {
-                                        Err(format!("FeatureFilter:{arg}: want add:Name=selector"))
-                                    }
-                                    None => {
-                                        self.toggle_feature_filter(&arg, cx);
-                                        Ok(())
-                                    }
-                                },
-                            };
+                            let result = self.run_feature_filter_script(&arg, window, cx);
                             cx.notify();
                             result
                         }

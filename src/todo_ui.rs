@@ -49,6 +49,7 @@ impl MapViewer {
         self.todo.shown.then(|| crate::side_panel_layout::Want {
             open: self.side_panel_open.is_open(SidePanelSection::Todo),
             content: self.todo.list.len().max(1) as f32 * ROW_HEIGHT_ESTIMATE,
+            extra: 0.0,
         })
     }
 

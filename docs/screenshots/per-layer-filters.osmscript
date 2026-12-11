@@ -1,0 +1,56 @@
+# Map Features live on each data layer's row in the Layers list: an arrow at the
+# right of the row folds that layer's filters out underneath it, and every data
+# layer has filters of its own (hiding Points on one layer leaves the other's
+# alone). The Selection band is gone: one feature shows its own header, several
+# show "N features selected" above their list, and nothing selected shows the
+# empty message.
+#
+# Window 1260x800, default 340px panel, fixtures/side-panel-clarity.osm loaded
+# twice (two data layers, the second on top and being edited). Node 8120 (cafe)
+# is at (674, 683), way 8301 at (340, 400); a box over (60,150)-(880,260)
+# selects several.
+
+window 1260 800
+load_osm docs/screenshots/fixtures/side-panel-clarity.osm
+load_osm docs/screenshots/fixtures/side-panel-clarity.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+
+# Nothing selected: Layers, then the empty message; no Selection band.
+capture out/per-layer-filters-01-nothing-selected.png
+
+# Hide the Points on the layer being edited (the lower one, marked "editing"),
+# and fold its filters out. The other layer is untouched.
+action FeatureFilter:points
+action FeatureFilter:open
+wait_idle 2s
+capture out/per-layer-filters-02-filters-open.png
+
+# One feature: its own header, straight under Layers.
+click 340,400
+wait_idle 2s
+assert_selected way 8301
+capture out/per-layer-filters-03-one-feature.png
+
+# Several features: the count leads the list.
+drag 60,150 880,260 button=left
+wait_idle 2s
+capture out/per-layer-filters-04-several.png
+
+# A short window.
+window 900 460
+wait_idle 2s
+capture out/per-layer-filters-05-short-window.png
+
+# Both layers' filters at once, each with its own choices: edit the upper
+# layer (click its row), hide its Traffic roads, and fold its filters out with
+# the arrow at the right of the row (about 1222,46).
+window 1260 800
+key escape
+click 1000,46
+wait_idle 1s
+action FeatureFilter:traffic_roads
+click 1222,46
+wait_idle 2s
+capture out/per-layer-filters-06-two-layers.png
+log done

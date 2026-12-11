@@ -464,10 +464,10 @@ panel:
     # Tag on an imagery layer that is drawn shifted; the values are metres.
     offset_tag: "offset E %{east}, N %{north}"
   selection:
-    title: "Selection"
-    title_count:
-      one: "Selection (%{count} item)"
-      other: "Selection (%{count} items)"
+    # The first line of the list of several selected features.
+    count:
+      one: "%{count} feature selected"
+      other: "%{count} features selected"
     # Empty state in a drawing mode; `%{mode}` is the mode's name.
     mode_title: "%{mode} mode"
     mode_exit: "Esc returns to Select."
@@ -554,6 +554,10 @@ panel:
     parking_left: "Left side of the way (looking from A to B)"
     parking_right: "Right side of the way (looking from A to B)"
     hint: "Click a lane to set its turn arrows."
+    # Entries of the right-click menu on a lane of the map.
+    menu_arrows: "Turn arrows"
+    menu_move_left: "Move lane left"
+    menu_move_right: "Move lane right"
     # `%{lane}` counts from the left as the driver sees it; A and B are the
     # way's ends as the badges mark them.
     arrows_forward: "Arrows for lane %{lane} from the left, driving A → B"
