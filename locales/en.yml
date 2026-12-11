@@ -1203,6 +1203,12 @@ action:
     kind:
       node: "node"
       way: "way"
+    # Asked before a Delete takes features out of relations; `%{relations}`
+    # lists their names (or says how many there are).
+    confirm:
+      title: "Delete and Change Relations?"
+      message: "Deleting this also removes it from %{relations}. Delete anyway?"
+      button: "Delete"
     error:
       relation_in_relation: "Can't delete relation %{relation}: it is a member of relation %{parent}"
       relation_empty: "Can't delete %{what} %{id}: it is the only member of relation %{relation}"

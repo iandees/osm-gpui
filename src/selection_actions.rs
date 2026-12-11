@@ -3629,6 +3629,59 @@ fn plan_member_edits(
     Ok(edits)
 }
 
+/// The display names of the relations that deleting `selection` would take
+/// members out of (so the user can be asked first). A relation that is itself
+/// selected is going away anyway and isn't listed; neither are relations the
+/// deletion would be refused for (the refusal says why).
+pub(crate) fn relations_losing_members(
+    layers: &LayerManager,
+    selection: &[FeatureRef],
+) -> Vec<String> {
+    let mut names = Vec::new();
+    for feature in selection {
+        let Some(editable) = layers
+            .find_layer(feature.layer_id)
+            .and_then(|l| l.as_editable())
+        else {
+            continue;
+        };
+        let (member_type, relation_ids) = match feature.kind {
+            FeatureKind::Node => (
+                MemberType::Node,
+                editable.relations_containing_node(NodeId(feature.id)),
+            ),
+            FeatureKind::Way => (
+                MemberType::Way,
+                editable.relations_containing_way(WayId(feature.id)),
+            ),
+            FeatureKind::Relation => continue,
+        };
+        for relation_id in relation_ids {
+            let relation_selected = selection.iter().any(|f| {
+                f.kind == FeatureKind::Relation
+                    && f.layer_id == feature.layer_id
+                    && f.id == relation_id.get()
+            });
+            if relation_selected {
+                continue;
+            }
+            let Some(relation) = editable.relation(relation_id) else {
+                continue;
+            };
+            if matches!(
+                osm_gpui::relations::delete_member(&relation, member_type, feature.id),
+                Ok(Some(_))
+            ) {
+                let name = osm_gpui::relations::display_name(&relation);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
+}
+
 /// Apply planned relation edits through `rec`. On a refusal the edits made so
 /// far stay recorded, for the caller to roll back.
 fn apply_member_edits(
@@ -4917,6 +4970,28 @@ mod tests {
             "Deleted 2 features and removed them from 2 relations"
         );
         assert_eq!(n.layer().diff_for_upload().modified_relations.len(), 2);
+    }
+
+    #[test]
+    fn relations_losing_members_names_what_a_delete_would_change() {
+        use MemberType::{Node, Way};
+        // Way 102 and node 7 are members of relation 900 with others left over.
+        let n = net_with(relation_900("route", &[(Way, 102, ""), (Node, 7, "stop")]));
+        let names = |sel: &[FeatureRef]| relations_losing_members(&n.layers, sel);
+        assert_eq!(names(&n.ways(&[102])), ["route"]);
+        // Two members of one relation: listed once.
+        let mut both = n.ways(&[102]);
+        both.extend(n.nodes(&[7]));
+        assert_eq!(names(&both), ["route"]);
+        // A feature in no relation changes nothing.
+        assert!(names(&n.ways(&[106])).is_empty());
+        // The relation going too means nothing is left to warn about.
+        let mut with_relation = n.ways(&[102]);
+        with_relation.push(n.feature(FeatureKind::Relation, 900));
+        assert!(names(&with_relation).is_empty());
+        // A deletion that is refused anyway is not a question.
+        let only = net_with(relation_900("route", &[(Way, 102, "")]));
+        assert!(relations_losing_members(&only.layers, &only.ways(&[102])).is_empty());
     }
 
     #[test]
