@@ -395,6 +395,70 @@ fn names_at(layer: &dyn EditableLayer, layer_id: LayerId, node: NodeId, way: Way
     }
 }
 
+/// What a lane-menu entry does: the edit, and the lane to keep chosen after
+/// it (moving a lane changes its index).
+#[derive(Clone)]
+pub(crate) struct LaneMenuEdit {
+    edit: LaneEdit,
+    select_lane: Option<usize>,
+}
+
+/// An entry's label, whether it is the current value, and its index in
+/// `MapViewer::lane_menu_edits`.
+type LaneMenuEntry = (String, bool, usize);
+
+/// The entries of the right-click menu for one lane.
+#[derive(Clone)]
+pub(crate) struct LaneMenuPlan {
+    arrows: Vec<LaneMenuEntry>,
+    cats: Vec<(String, Vec<LaneMenuEntry>)>,
+    move_left: Option<usize>,
+    move_right: Option<usize>,
+}
+
+impl LaneMenuPlan {
+    /// Add the lane entries to `menu`: a submenu for the turn arrows and one
+    /// per access category, then the move entries.
+    pub(crate) fn add_to(
+        &self,
+        menu: gpui_component::menu::PopupMenu,
+        window: &mut Window,
+        cx: &mut Context<gpui_component::menu::PopupMenu>,
+    ) -> gpui_component::menu::PopupMenu {
+        use crate::RunLaneMenuItem;
+        let run = |index: usize| Box::new(RunLaneMenuItem { index }) as Box<dyn gpui::Action>;
+        let submenu = |menu: gpui_component::menu::PopupMenu,
+                       title: String,
+                       entries: Vec<LaneMenuEntry>,
+                       window: &mut Window,
+                       cx: &mut Context<gpui_component::menu::PopupMenu>| {
+            menu.submenu(title, window, cx, move |mut m, _, _| {
+                for (label, checked, index) in &entries {
+                    m = m.menu_with_check(label.clone(), *checked, run(*index));
+                }
+                m
+            })
+        };
+        let mut menu = submenu(
+            menu,
+            tr!("panel.lanes.menu_arrows").to_string(),
+            self.arrows.clone(),
+            window,
+            cx,
+        );
+        for (title, entries) in &self.cats {
+            menu = submenu(menu, title.clone(), entries.clone(), window, cx);
+        }
+        if let Some(i) = self.move_left {
+            menu = menu.menu(tr!("panel.lanes.menu_move_left").to_string(), run(i));
+        }
+        if let Some(i) = self.move_right {
+            menu = menu.menu(tr!("panel.lanes.menu_move_right").to_string(), run(i));
+        }
+        menu
+    }
+}
+
 /// The glyph a toggle button shows for an arrow, with the driving direction
 /// up.
 fn arrow_symbol(a: Arrow) -> &'static str {
@@ -460,9 +524,9 @@ impl MapViewer {
     /// its lanes are drawn there, pick the traffic lane under the point and
     /// open the Lanes section to show it. A click on the road but not on a
     /// lane (a parking bay, say) keeps whatever lane was chosen.
-    pub(crate) fn select_lane_at(&mut self, screen_pt: gpui::Point<gpui::Pixels>) {
+    pub(crate) fn select_lane_at(&mut self, screen_pt: gpui::Point<gpui::Pixels>) -> bool {
         let Some((way, tags, centre, px_per_m)) = self.drawn_selected_road() else {
-            return;
+            return false;
         };
         let at = V(screen_pt.x.as_f32(), screen_pt.y.as_f32());
         let cfg = LaneConfig::read(&tags);
@@ -471,6 +535,127 @@ impl MapViewer {
         {
             self.lane_selected = Some((way, group, lane));
             self.side_panel_open.set(SidePanelSection::Lanes, true);
+            return true;
+        }
+        false
+    }
+
+    /// The road under a click on a drawn lane that the ordinary hit test (which
+    /// measures to the centre line) misses, from any visible OSM layer.
+    pub(crate) fn lane_body_hit(&self, pt: Point<Pixels>) -> Option<FeatureRef> {
+        self.layer_manager
+            .layers()
+            .iter()
+            .filter(|l| l.is_visible())
+            .filter_map(|l| l.as_osm())
+            .rev()
+            .find_map(|o| o.road_body_at(&self.viewport, pt))
+    }
+
+    /// The right-click menu entries for the chosen lane of the selected
+    /// road: turn arrows, each access category's values, and moving the lane
+    /// sideways. Remembers what each entry does for `run_lane_menu_item`.
+    pub(crate) fn lane_menu_plan(&mut self) -> Option<LaneMenuPlan> {
+        let (way, group, lane) = self.lane_selected?;
+        let (_, sel_way, tags) = self.selected_road()?;
+        if sel_way != way {
+            return None;
+        }
+        let config = LaneConfig::read(&tags);
+        let d = config.group(group)?;
+        let mut edits: Vec<LaneMenuEdit> = Vec::new();
+        let mut push = |edit: LaneEdit, select_lane: Option<usize>| {
+            edits.push(LaneMenuEdit { edit, select_lane });
+            edits.len() - 1
+        };
+        let current: Vec<Arrow> = d
+            .arrows
+            .as_ref()
+            .and_then(|a| a.get(lane))
+            .cloned()
+            .unwrap_or_default();
+        let arrows = Arrow::EDITABLE
+            .iter()
+            .map(|&arrow| {
+                let i = push(LaneEdit::Arrow { group, lane, arrow }, None);
+                (
+                    format!("{} {}", arrow_symbol(arrow), arrow.as_str()),
+                    current.contains(&arrow),
+                    i,
+                )
+            })
+            .collect();
+        let cats = Category::EDITABLE
+            .into_iter()
+            .map(|cat| {
+                let now = d.attr(cat, lane).to_string();
+                let title = match cat {
+                    Category::Bicycle => tr!("panel.lanes.cat_bicycle"),
+                    Category::Vehicle => tr!("panel.lanes.cat_vehicle"),
+                    Category::Cycleway => tr!("panel.lanes.cat_cycleway"),
+                    Category::Bus => tr!("panel.lanes.cat_bus"),
+                    Category::BusOnly | Category::Hov => cat.key().into(),
+                };
+                let values = cat
+                    .values()
+                    .iter()
+                    .map(|&value| {
+                        let i = push(
+                            LaneEdit::Attr {
+                                group,
+                                lane,
+                                cat,
+                                value: value.to_string(),
+                            },
+                            None,
+                        );
+                        (value.to_string(), now == value, i)
+                    })
+                    .collect();
+                (title.to_string(), values)
+            })
+            .collect();
+        let count = d.count as usize;
+        let move_left = (lane > 0).then(|| {
+            push(
+                LaneEdit::Move {
+                    group,
+                    lane,
+                    left: true,
+                },
+                Some(lane - 1),
+            )
+        });
+        let move_right = (lane + 1 < count).then(|| {
+            push(
+                LaneEdit::Move {
+                    group,
+                    lane,
+                    left: false,
+                },
+                Some(lane + 1),
+            )
+        });
+        self.lane_menu_edits = edits;
+        Some(LaneMenuPlan {
+            arrows,
+            cats,
+            move_left,
+            move_right,
+        })
+    }
+
+    /// Carry out entry `index` of the lane menu last opened.
+    pub(crate) fn run_lane_menu_item(&mut self, index: usize) {
+        let Some(item) = self.lane_menu_edits.get(index).cloned() else {
+            return;
+        };
+        let Some((way, group, _)) = self.lane_selected else {
+            return;
+        };
+        self.apply_lane_edit(item.edit);
+        if let Some(lane) = item.select_lane {
+            self.lane_selected = Some((way, group, lane));
         }
     }
 
@@ -1254,6 +1439,59 @@ mod tests {
         let c = LaneConfig::read(&t);
         assert_eq!(strip_height(&c), h0 + PARK_H + CYCLE_H);
         assert_eq!(road_top(&c), MARGIN + PARK_H);
+    }
+
+    /// The lane menu's entries edit the chosen lane's tags as one undo step,
+    /// and moving a lane keeps it chosen.
+    #[gpui::test]
+    fn lane_menu_entries_edit_the_chosen_lane(cx: &mut gpui::TestAppContext) {
+        use crate::test_support::*;
+        use osm_gpui::edit_mode::EditMode;
+
+        let data = Build::new()
+            .node_at(1, LAT, LON - 0.0003)
+            .node_at(2, LAT, LON + 0.0003)
+            .way(
+                10,
+                &[1, 2],
+                &[("highway", "primary"), ("lanes", "4"), ("oneway", "no")],
+            )
+            .done();
+        with_osm(cx, data, EditMode::Select, |view, _w, _cx, layer| {
+            select_features(view, layer, &[(FeatureKind::Way, 10)]);
+            let way = WayId(10);
+            view.lane_selected = Some((way, Group::Forward, 0));
+            let plan = view.lane_menu_plan().expect("a lane is chosen");
+            // Forward lane 0 of 2: can move right, not left.
+            assert!(plan.move_left.is_none());
+            let right = plan.move_right.expect("can move right");
+            let (_, values) = plan
+                .cats
+                .iter()
+                .find(|(t, _)| t.contains("bicycle:lanes"))
+                .expect("bicycle category");
+            let (_, checked, i) = values
+                .iter()
+                .find(|(v, _, _)| v == "designated")
+                .expect("designated")
+                .clone();
+            assert!(!checked);
+            let before = sorted_tags(view, layer, FeatureKind::Way, 10).unwrap();
+            view.run_lane_menu_item(i);
+            let after = sorted_tags(view, layer, FeatureKind::Way, 10).unwrap();
+            assert_ne!(before, after);
+            assert!(after.iter().any(|(k, _)| k.starts_with("bicycle:lanes")));
+            undo_step(view);
+            assert_eq!(
+                sorted_tags(view, layer, FeatureKind::Way, 10).unwrap(),
+                before
+            );
+            // Moving the lane right keeps it chosen at its new place.
+            let plan = view.lane_menu_plan().unwrap();
+            let _ = right;
+            view.run_lane_menu_item(plan.move_right.unwrap());
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+        });
     }
 
     /// A click on a lane of the selected road chooses that lane; one off the
