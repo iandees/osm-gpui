@@ -397,10 +397,32 @@ impl Session<'_, '_> {
     }
     /// Run a selection action the way the toolbar / shortcut does. Returns
     /// whether it recorded an undo step.
+    ///
+    /// A Delete that changes relations is asked about first; this answers
+    /// yes. Use [`Self::act_unconfirmed`] to see the question instead.
     pub(crate) fn act(&mut self, action: &str) -> bool {
+        self.view.relation_delete_confirmed = true;
+        let recorded = self.act_unconfirmed(action);
+        self.view.relation_delete_confirmed = false;
+        recorded
+    }
+    /// Like [`Self::act`], but without answering the confirmation a Delete
+    /// that changes relations asks for.
+    pub(crate) fn act_unconfirmed(&mut self, action: &str) -> bool {
         let before = self.view.undo_stack.revision;
         self.view.run_selection_action(action, self.cx);
         self.view.undo_stack.revision != before
+    }
+    /// The relations a queued "delete and change relations?" question names.
+    pub(crate) fn pending_relation_delete(&self) -> Option<Vec<String>> {
+        self.view
+            .dialogs
+            .pending_opens
+            .iter()
+            .find_map(|o| match o {
+                crate::dialogs::PendingOpen::ConfirmRelationDelete(names) => Some(names.clone()),
+                _ => None,
+            })
     }
     pub(crate) fn status(&self) -> String {
         status_message(self.view)

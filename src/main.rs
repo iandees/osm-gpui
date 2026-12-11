@@ -971,6 +971,8 @@ struct MapViewer {
     /// not persisted (the settings store holds no other View preferences).
     show_downloaded_area: bool,
     dialogs: dialogs::Dialogs,
+    /// Set while a confirmed Delete re-runs, so it isn't asked about again.
+    relation_delete_confirmed: bool,
     pointer: pointer_state::PointerState,
     menu_sync: menu_sync::MenuSync,
     /// Autosave and crash recovery for this run; `None` when off (see
@@ -1245,6 +1247,7 @@ impl MapViewer {
             show_debug_overlay: false,
             show_downloaded_area: true,
             dialogs: Default::default(),
+            relation_delete_confirmed: false,
             pointer: Default::default(),
             menu_sync: Default::default(),
             autosave: None,
@@ -2581,6 +2584,18 @@ impl MapViewer {
             cx.notify();
             return;
         }
+        // Deleting features that belong to relations changes those relations:
+        // ask first (once confirmed, the action comes back with the flag set).
+        if id == "delete" && !self.relation_delete_confirmed {
+            let names =
+                selection_actions::relations_losing_members(&self.layer_manager, &self.selected);
+            if !names.is_empty() {
+                self.dialogs
+                    .request(dialogs::PendingOpen::ConfirmRelationDelete(names));
+                cx.notify();
+                return;
+            }
+        }
         match action.run {
             selection_actions::Run::Apply(apply) => {
                 let result = apply(&mut self.layer_manager, &self.selected, self.active_layer);
@@ -2937,6 +2952,9 @@ impl MapViewer {
                     self.open_download_object_dialog(answer, window, cx)
                 }
                 PendingOpen::Notice(title, message) => self.open_notice(title, message, window, cx),
+                PendingOpen::ConfirmRelationDelete(names) => {
+                    self.open_relation_delete_confirm(names, window, cx)
+                }
             }
         }
     }
@@ -4251,6 +4269,7 @@ impl MapViewer {
             open_modal(&self.dialogs.pmtiles_dialog, cx),
             open_modal(&self.dialogs.quit_confirm_dialog, cx),
             open_modal(&self.dialogs.delete_layer_dialog, cx),
+            open_modal(&self.dialogs.relation_delete_dialog, cx),
             open_modal(&self.dialogs.restore_dialog, cx),
             open_modal(&self.dialogs.find_dialog, cx),
             open_modal(&self.dialogs.command_palette, cx),
@@ -7285,6 +7304,54 @@ impl MapViewer {
                 d.press_revert(cx);
             });
         }
+    }
+
+    /// Ask whether to delete the selection although that removes features
+    /// from `names` (relations). Cancel is the default; only the confirm
+    /// button deletes, and it skips this question the second time round.
+    fn open_relation_delete_confirm(
+        &mut self,
+        names: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::layer_protection_dialog::{DialogEvent, LayerProtectionDialog};
+
+        if self.dialogs.relation_delete_dialog.is_some() {
+            return;
+        }
+        let relations = if names.len() <= 3 {
+            names
+                .iter()
+                .map(|n| format!("\"{n}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            tr_count!("action.relation_count", names.len()).to_string()
+        };
+        let message = tr!("action.delete.confirm.message", relations = relations);
+        let dialog = cx.new(|cx| {
+            LayerProtectionDialog::new(
+                tr!("action.delete.confirm.title"),
+                message,
+                tr!("action.delete.confirm.button"),
+                window,
+                cx,
+            )
+        });
+        self.open_dialog(
+            |d| &mut d.relation_delete_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| {
+                if matches!(event, DialogEvent::Confirmed) {
+                    this.relation_delete_confirmed = true;
+                    this.run_selection_action("delete", cx);
+                    this.relation_delete_confirmed = false;
+                }
+                true
+            },
+            cx,
+        );
     }
 
     fn open_notice(

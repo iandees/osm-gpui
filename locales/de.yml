@@ -1175,6 +1175,12 @@ action:
     kind:
       node: "Knoten"
       way: "Weg"
+    # Vor dem Löschen, das Objekte aus Relationen entfernt; `%{relations}`
+    # nennt deren Namen (oder ihre Anzahl).
+    confirm:
+      title: "Löschen und Relationen ändern?"
+      message: "Beim Löschen wird das Objekt auch aus %{relations} entfernt. Trotzdem löschen?"
+      button: "Löschen"
     error:
       relation_in_relation: "Relation %{relation} kann nicht gelöscht werden: Sie ist Mitglied der Relation %{parent}"
       relation_empty: "%{what} %{id} kann nicht gelöscht werden: Er ist das einzige Mitglied der Relation %{relation}"

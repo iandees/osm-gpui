@@ -30,6 +30,9 @@ pub(crate) struct Dialogs {
     /// Active "unsaved changes" quit-confirmation dialog, if open.
     pub(crate) quit_confirm_dialog: Option<gpui::Entity<QuitConfirmDialog>>,
     pub(crate) delete_layer_dialog: Option<gpui::Entity<DeleteLayerDialog>>,
+    /// The question before a Delete removes features from relations.
+    pub(crate) relation_delete_dialog:
+        Option<gpui::Entity<osm_gpui::ui::layer_protection_dialog::LayerProtectionDialog>>,
     /// The startup offer to restore autosaved layers, if showing.
     pub(crate) restore_dialog: Option<gpui::Entity<RestoreDialog>>,
     /// Edit > Find, while open.
@@ -105,6 +108,9 @@ pub(crate) enum PendingOpen {
     DownloadObject(Option<String>),
     /// A notice (title, message) a background task wants shown.
     Notice(String, String),
+    /// Ask before a Delete that takes features out of these relations (their
+    /// display names).
+    ConfirmRelationDelete(Vec<String>),
 }
 
 impl Dialogs {
