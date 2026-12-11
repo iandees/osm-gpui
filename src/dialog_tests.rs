@@ -689,6 +689,9 @@ fn change_type_of(
         let layer = activate_osm_layer(view, "L", data, EditMode::Select);
         // Tests have no settings store, so the filters are set directly.
         view.layer_manager
+            .find_layer_mut(layer)
+            .and_then(|l| l.as_osm_mut())
+            .expect("an OSM layer")
             .set_feature_filters(Arc::new(FeatureFilterSet::new(&[], &hidden)));
         select_features(view, layer, &[target]);
         view.on_change_feature_type(&ChangeFeatureType, window, cx);

@@ -7,10 +7,10 @@
 # it): node 8104 (bus stop) at (560, 200), way 8202 at (520, 200), way 8301
 # (heavily tagged) at (340, 400), cafe node 8120 at (674, 683). The click on
 # the Relations row selects relation 9101. The way's preset Fields push that row
-# off screen, so the script first collapses Fields (header y=277, below the
-# collapsed Lanes row) and Tags (y=310, once Fields has collapsed); the row is
-# then at y=373 whatever the preset. Those sections stay collapsed afterwards,
-# so the relation's Members list starts at y=399 (first row; 47.5 per member).
+# off screen, so the script first collapses Fields (header y=213, below the
+# collapsed Lanes row) and Tags (y=246, once Fields has collapsed); the row is
+# then at y=309 whatever the preset. Those sections stay collapsed afterwards,
+# so the relation's Members list starts at y=335 (first row; 47.5 per member).
 # The y values after the Fields header are derived from the layout code, not
 # captured; check them with a run when regenerating.
 
@@ -41,17 +41,17 @@ wait_idle 2s
 assert_selected way 8202
 capture out/side-panel-clarity-05-member-way.png
 
-click 1000,277
+click 1000,213
 wait_idle 1s
-click 1000,310
+click 1000,246
 wait_idle 1s
-click 1000,373
+click 1000,309
 wait_idle 2s
 assert_selected relation 9101
 capture out/side-panel-clarity-06-relation-members.png
 
 # Hovering a member row (the "after" panel reveals its reorder/remove buttons).
-hover 1000,399
+hover 1000,335
 wait_idle 1s
 capture out/side-panel-clarity-06b-member-hover.png
 

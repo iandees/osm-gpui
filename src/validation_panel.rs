@@ -76,6 +76,7 @@ impl MapViewer {
             content: (panel.report.entries.len() + group_findings(&panel.report).len()).max(1)
                 as f32
                 * ROW_HEIGHT_ESTIMATE,
+            extra: 0.0,
         })
     }
 

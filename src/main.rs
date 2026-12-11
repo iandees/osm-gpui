@@ -1024,6 +1024,9 @@ struct MapViewer {
     side_panel_resize: Option<(f32, f32)>,
     /// Which side-panel accordion sections are expanded.
     side_panel_open: side_panel::OpenSections,
+    /// The OSM layers whose Map Features (feature filters) are expanded under
+    /// their Layers row.
+    layer_filters_open: std::collections::HashSet<LayerId>,
     /// The Junction inspector's chosen approach: `(junction node, arm index)`.
     junction_from: Option<(NodeId, usize)>,
     /// The Lanes editor's chosen lane: `(way, group, lane from the left)`.
@@ -1224,7 +1227,7 @@ impl MapViewer {
         let idle = GLOBAL_IDLE.get().cloned().unwrap_or_else(IdleTracker::new);
         let tile_cache = Arc::new(Mutex::new(TileCache::new(executor, idle)));
         let mut layer_manager = LayerManager::new();
-        layer_manager.set_feature_filters(feature_filters_ui::filters_from_settings());
+        layer_manager.set_default_feature_filters(feature_filters_ui::filters_from_settings());
         // No layers here: the window setup adds OSM Carto (see
         // `add_default_layers`), imagery comes from the menu, and loaded
         // files add their own OSM layer.
@@ -1273,6 +1276,7 @@ impl MapViewer {
             ),
             side_panel_resize: None,
             side_panel_open: side_panel::OpenSections::default(),
+            layer_filters_open: Default::default(),
             junction_from: None,
             lane_selected: None,
             lane_left_hand: false,

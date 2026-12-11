@@ -434,10 +434,10 @@ panel:
     # Markierung an einer Bildebene, die verschoben gezeichnet wird; Werte in Metern.
     offset_tag: "Versatz O %{east}, N %{north}"
   selection:
-    title: "Auswahl"
-    title_count:
-      one: "Auswahl (%{count} Element)"
-      other: "Auswahl (%{count} Elemente)"
+    # Erste Zeile der Liste mehrerer ausgewählter Objekte.
+    count:
+      one: "%{count} Objekt ausgewählt"
+      other: "%{count} Objekte ausgewählt"
     mode_title: "Modus %{mode}"
     mode_exit: "Esc kehrt zur Auswahl zurück."
     nothing: "Nichts ausgewählt"
