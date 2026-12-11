@@ -124,6 +124,24 @@ pub enum LinkKind {
     Child,
     /// `A < B`: A is a child of B.
     Parent,
+    /// `A ⧉ B`: the two geometries intersect.
+    Intersects,
+    /// `A ∈ B` and `A ⊆ B`: A lies within B.
+    Within,
+    /// `A ⊇ B`: B lies within A.
+    Contains,
+    /// `A ⊈ B`: A does not lie within B.
+    NotWithin,
+    /// `A ⊉ B`: B does not lie within A.
+    NotContains,
+}
+
+impl LinkKind {
+    /// A geometric relation (`⧉ ∈ ⊆ ⊇ ⊈ ⊉`), as opposed to a parent/child
+    /// link.
+    pub fn is_spatial(self) -> bool {
+        !matches!(self, LinkKind::Child | LinkKind::Parent)
+    }
 }
 
 #[derive(Debug)]
@@ -247,6 +265,15 @@ pub const FUNCTIONS: &[&str] = &[
     "to_double",
     "to_int",
     "to_string",
+    "parent_tag",
+    "parent_tags",
+    "split",
+    "siunit_length",
+    "areasize",
+    "waylength",
+    "URL_decode",
+    "round",
+    "println",
 ];
 
 // ------------------------------------------------------- tag tests
@@ -262,6 +289,18 @@ pub fn tag_test(key: &KeyMatch, op: &Op, tags: &Tags) -> bool {
         KeyMatch::Regex(re) if matches!(op, Op::NotRe(_)) => {
             let Op::NotRe(vre) = op else { unreachable!() };
             !tags.iter().any(|(k, v)| re.is_match(k) && vre.is_match(v))
+        }
+        // `[/k/!=v]` and `[/k/!=*other]` likewise: no tag with a matching
+        // key has that value.
+        KeyMatch::Regex(re) if matches!(op, Op::Ne(_) | Op::NeTag(_)) => {
+            !tags.iter().any(|(k, v)| {
+                re.is_match(k)
+                    && match op {
+                        Op::Ne(want) => v == want,
+                        Op::NeTag(other) => tags.get(other) == Some(v.as_str()),
+                        _ => false,
+                    }
+            })
         }
         KeyMatch::Regex(re) => tags
             .iter()
@@ -689,11 +728,11 @@ pub fn parse_selector(text: &str) -> Res<Option<Selector>> {
         let kind = match c {
             '>' => Some(LinkKind::Child),
             '<' => Some(LinkKind::Parent),
-            '∈' | '⊆' | '⊇' | '⊈' | '⊉' | '⧉' => {
-                return Err(SelErr::unsupported(format!(
-                    "the '{c}' operator is not supported"
-                )))
-            }
+            '⧉' => Some(LinkKind::Intersects),
+            '∈' | '⊆' => Some(LinkKind::Within),
+            '⊇' => Some(LinkKind::Contains),
+            '⊈' => Some(LinkKind::NotWithin),
+            '⊉' => Some(LinkKind::NotContains),
             _ => None,
         };
         let mut tests = Vec::new();
@@ -1047,13 +1086,6 @@ pub fn parse_test(content: &str) -> Res<Test> {
             )
         }
     };
-    if matches!(key, KeyMatch::Regex(_))
-        && !matches!(op, Op::Eq(_) | Op::Re(_) | Op::NotRe(_) | Op::Present)
-    {
-        return Err(SelErr::unsupported(
-            "a regular-expression key only works with =, =~, !~ or no operator",
-        ));
-    }
     Ok(Test::Tag(key, op))
 }
 

@@ -4,6 +4,8 @@ use super::*;
 use crate::osm::{OsmMember, OsmNode};
 use std::sync::Arc;
 
+mod more;
+
 fn node(id: i64, lon: f64, lat: f64, pairs: &[(&str, &str)]) -> OsmNode {
     OsmNode {
         id: NodeId(id),
@@ -471,7 +473,7 @@ fn unsupported_rules_are_skipped_and_reported_without_losing_the_rest() {
         @import url("other.mapcss");
         node[a] { throwWarning: "kept"; }
         way:area-style { throwWarning: "pseudo"; }
-        way[a] ⧉ way[b] { throwWarning: "overlap"; }
+        way[a]:sameTags { throwWarning: "same"; }
         node[a=~/(?=x)/] { throwWarning: "lookahead"; }
         node[a] { throwWarning: inside("DE"); }
         node[b] { throwWarning: "also kept"; }
@@ -482,7 +484,7 @@ fn unsupported_rules_are_skipped_and_reported_without_losing_the_rest() {
     assert_eq!(reasons.len(), 5, "{reasons:?}");
     assert!(reasons.iter().any(|r| r.contains("@-rules")));
     assert!(reasons.iter().any(|r| r.contains("area-style")));
-    assert!(reasons.iter().any(|r| r.contains("⧉")));
+    assert!(reasons.iter().any(|r| r.contains("sameTags")));
     assert!(reasons.iter().any(|r| r.contains("regular expression")));
     assert!(reasons.iter().any(|r| r.contains("inside")));
     let lines: Vec<usize> = set.skipped.iter().map(|s| s.line).collect();
