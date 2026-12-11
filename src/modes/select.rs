@@ -124,6 +124,7 @@ pub(super) fn cursor(hovering: bool) -> CursorStyle {
 
 /// Midpoint handles on the selected ways, on top of the usual highlights.
 pub(super) fn paint_preview(view: &MapViewer, frame: &PreviewFrame<'_>, window: &mut Window) {
+    view.paint_selected_lane(frame.bounds.origin, window);
     view.paint_midpoints(frame, window);
 }
 

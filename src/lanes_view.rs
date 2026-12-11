@@ -429,34 +429,22 @@ impl MapViewer {
         is_road(&tags).then_some((feature.layer_id, WayId(feature.id), tags))
     }
 
-    /// After a click on the map at `screen_pt`: if one road is selected and
-    /// its lanes are drawn there, pick the traffic lane under the point, so
-    /// the Lanes section shows it chosen. A click on the road but not on a
-    /// lane (a parking bay, say) keeps whatever lane was chosen.
-    pub(crate) fn select_lane_at(&mut self, screen_pt: gpui::Point<gpui::Pixels>) {
-        use osm_gpui::map_lanes as lanes;
+    /// The selected road's way id, tags and centre line in map-local screen
+    /// pixels, when its lanes are drawn: the lanes-on-map setting is on, no
+    /// overlay covers the map, and the zoom shows lanes. Also the scale.
+    fn drawn_selected_road(&self) -> Option<(WayId, Tags, Vec<V>, f32)> {
         if !crate::settings_store::snapshot().show_lanes_on_map
             || osm_gpui::map_overlay::active().is_some()
         {
-            return;
+            return None;
         }
-        let px_per_m = lanes::px_per_ground_metre(&self.viewport);
+        let px_per_m = osm_gpui::map_lanes::px_per_ground_metre(&self.viewport);
         if !osm_gpui::map_paths::visible(px_per_m) {
-            return;
+            return None;
         }
-        let Some((layer_id, way, tags)) = self.selected_road() else {
-            return;
-        };
-        let Some(layer) = self
-            .layer_manager
-            .find_layer(layer_id)
-            .and_then(|l| l.as_editable())
-        else {
-            return;
-        };
-        let Some(nodes) = layer.way_node_ids(way).filter(|n| n.len() >= 2) else {
-            return;
-        };
+        let (layer_id, way, tags) = self.selected_road()?;
+        let layer = self.layer_manager.find_layer(layer_id)?.as_editable()?;
+        let nodes = layer.way_node_ids(way).filter(|n| n.len() >= 2)?;
         let centre: Vec<V> = nodes
             .iter()
             .filter_map(|n| layer.node_lat_lon(*n))
@@ -465,10 +453,61 @@ impl MapViewer {
                 V(p.x.as_f32(), p.y.as_f32())
             })
             .collect();
+        Some((way, tags, centre, px_per_m))
+    }
+
+    /// After a click on the map at `screen_pt`: if one road is selected and
+    /// its lanes are drawn there, pick the traffic lane under the point and
+    /// open the Lanes section to show it. A click on the road but not on a
+    /// lane (a parking bay, say) keeps whatever lane was chosen.
+    pub(crate) fn select_lane_at(&mut self, screen_pt: gpui::Point<gpui::Pixels>) {
+        let Some((way, tags, centre, px_per_m)) = self.drawn_selected_road() else {
+            return;
+        };
         let at = V(screen_pt.x.as_f32(), screen_pt.y.as_f32());
         let cfg = LaneConfig::read(&tags);
-        if let Some((group, lane)) = lanes::lane_at(&centre, &cfg, false, px_per_m, at) {
+        if let Some((group, lane)) =
+            osm_gpui::map_lanes::lane_at(&centre, &cfg, false, px_per_m, at)
+        {
             self.lane_selected = Some((way, group, lane));
+            self.side_panel_open.set(SidePanelSection::Lanes, true);
+        }
+    }
+
+    /// Tint the chosen lane of the selected road on the map.
+    pub(crate) fn paint_selected_lane(&self, o: Point<Pixels>, window: &mut Window) {
+        use osm_gpui::map_lanes as lanes;
+        let Some((way, group, lane)) = self.lane_selected else {
+            return;
+        };
+        let Some((sel_way, tags, centre, px_per_m)) = self.drawn_selected_road() else {
+            return;
+        };
+        if sel_way != way {
+            return;
+        }
+        let cfg = LaneConfig::read(&tags);
+        let Some(band) = lanes::bands(&cfg, false).into_iter().find(|b| {
+            matches!(b.kind, lanes::BandKind::Lane { .. }) && b.group == group && b.lane == lane
+        }) else {
+            return;
+        };
+        let mut poly = lanes::offset_polyline(&centre, band.from * px_per_m);
+        let mut back = lanes::offset_polyline(&centre, band.to * px_per_m);
+        back.reverse();
+        poly.extend(back);
+        let mut b = gpui::PathBuilder::fill();
+        for (i, p) in poly.iter().enumerate() {
+            let pt = point(o.x + px(p.0), o.y + px(p.1));
+            if i == 0 {
+                b.move_to(pt);
+            } else {
+                b.line_to(pt);
+            }
+        }
+        b.close();
+        if let Ok(path) = b.build() {
+            window.paint_path(path, gpui::rgba(0x3B82F68C));
         }
     }
 
