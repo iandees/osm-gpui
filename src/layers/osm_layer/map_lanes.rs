@@ -23,12 +23,7 @@ impl OsmLayer {
         };
         let view = viewport.mercator_view_bounds();
         let proj = viewport.projector();
-        let (ppm_x, _) = proj.pixels_per_meter();
-        // Pixels per ground metre: a Mercator metre is 1/cos(lat) ground
-        // metres long.
-        let mid_y = (view.2 + view.3) / 2.0;
-        let lat = (mid_y / 6_378_137.0).sinh().atan();
-        let px_per_m = (ppm_x / lat.cos()) as f32;
+        let px_per_m = lanes::px_per_ground_metre(viewport);
         if !paths::visible(px_per_m) {
             return;
         }

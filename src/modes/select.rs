@@ -88,6 +88,7 @@ pub(crate) fn click(
     }
     view.selected = osm_gpui::selection::apply_click_selection(&view.selected, hit, shift_held);
     view.overlay_after_click(screen_pt);
+    view.select_lane_at(screen_pt);
     view.fields_panel.fields_text_inputs.clear();
     view.fields_panel.fields_text_subscribed.clear();
     view.fields_panel.fields_open_combo = None;

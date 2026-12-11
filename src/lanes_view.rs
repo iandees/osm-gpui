@@ -429,6 +429,49 @@ impl MapViewer {
         is_road(&tags).then_some((feature.layer_id, WayId(feature.id), tags))
     }
 
+    /// After a click on the map at `screen_pt`: if one road is selected and
+    /// its lanes are drawn there, pick the traffic lane under the point, so
+    /// the Lanes section shows it chosen. A click on the road but not on a
+    /// lane (a parking bay, say) keeps whatever lane was chosen.
+    pub(crate) fn select_lane_at(&mut self, screen_pt: gpui::Point<gpui::Pixels>) {
+        use osm_gpui::map_lanes as lanes;
+        if !crate::settings_store::snapshot().show_lanes_on_map
+            || osm_gpui::map_overlay::active().is_some()
+        {
+            return;
+        }
+        let px_per_m = lanes::px_per_ground_metre(&self.viewport);
+        if !osm_gpui::map_paths::visible(px_per_m) {
+            return;
+        }
+        let Some((layer_id, way, tags)) = self.selected_road() else {
+            return;
+        };
+        let Some(layer) = self
+            .layer_manager
+            .find_layer(layer_id)
+            .and_then(|l| l.as_editable())
+        else {
+            return;
+        };
+        let Some(nodes) = layer.way_node_ids(way).filter(|n| n.len() >= 2) else {
+            return;
+        };
+        let centre: Vec<V> = nodes
+            .iter()
+            .filter_map(|n| layer.node_lat_lon(*n))
+            .map(|at| {
+                let p = self.viewport.geo_to_screen(at);
+                V(p.x.as_f32(), p.y.as_f32())
+            })
+            .collect();
+        let at = V(screen_pt.x.as_f32(), screen_pt.y.as_f32());
+        let cfg = LaneConfig::read(&tags);
+        if let Some((group, lane)) = lanes::lane_at(&centre, &cfg, false, px_per_m, at) {
+            self.lane_selected = Some((way, group, lane));
+        }
+    }
+
     /// The A and B badges on the map at the selected road's first and last
     /// nodes, matching the Lanes strip's ends, while that section is open.
     /// Each sits just beyond its end of the way, so it doesn't hide the node.
@@ -1172,5 +1215,53 @@ mod tests {
         let c = LaneConfig::read(&t);
         assert_eq!(strip_height(&c), h0 + PARK_H + CYCLE_H);
         assert_eq!(road_top(&c), MARGIN + PARK_H);
+    }
+
+    /// A click on a lane of the selected road chooses that lane; one off the
+    /// road, or with lanes not drawn, leaves the choice alone.
+    #[gpui::test]
+    fn clicking_a_lane_on_the_map_chooses_it(cx: &mut gpui::TestAppContext) {
+        use crate::test_support::*;
+        use gpui::{point, px};
+        use osm_gpui::edit_mode::EditMode;
+        use osm_gpui::selection::FeatureKind;
+
+        // A two-lane-each-way road due east through the viewport centre.
+        let data = Build::new()
+            .node_at(1, LAT, LON - 0.0003)
+            .node_at(2, LAT, LON + 0.0003)
+            .way(
+                10,
+                &[1, 2],
+                &[("highway", "primary"), ("lanes", "4"), ("oneway", "no")],
+            )
+            .done();
+        osm_gpui::settings_store::init_store(Default::default());
+        osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = true);
+        with_osm(cx, data, EditMode::Select, |view, _w, _cx, layer| {
+            select_features(view, layer, &[(FeatureKind::Way, 10)]);
+            let ppm = osm_gpui::map_lanes::px_per_ground_metre(&view.viewport);
+            // The centre line is at y = 300; the lane width is the same 3 m
+            // everywhere, so the second forward lane is 4.5 m to its right.
+            let click = |view: &mut MapViewer, metres: f32| {
+                let y = 300.0 + metres * ppm;
+                view.select_lane_at(point(px(400.0), px(y)));
+            };
+            let way = WayId(10);
+            click(view, 1.5);
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 0)));
+            click(view, 4.5);
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+            click(view, -1.5);
+            assert_eq!(view.lane_selected, Some((way, Group::Backward, 0)));
+            // Off the road: unchanged.
+            click(view, 30.0);
+            assert_eq!(view.lane_selected, Some((way, Group::Backward, 0)));
+            // Lanes not drawn: unchanged.
+            osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = false);
+            click(view, 1.5);
+            assert_eq!(view.lane_selected, Some((way, Group::Backward, 0)));
+        });
+        osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = false);
     }
 }
