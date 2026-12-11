@@ -75,6 +75,18 @@ pub(crate) fn click(
             .hit_test_interior_all(&view.viewport, screen_pt);
         hit = osm_gpui::selection::resolve_hits(interior);
     }
+    // A click on a drawn lane, metres from the centre line the hit test
+    // measures to, is a click on its road.
+    if hit.is_none() {
+        hit = view
+            .layer_manager
+            .layers()
+            .iter()
+            .filter(|l| l.is_visible())
+            .filter_map(|l| l.as_osm())
+            .rev()
+            .find_map(|o| o.road_body_at(&view.viewport, screen_pt));
+    }
     // Data underneath always wins. A click on nothing but a read-only
     // reference feature (GPX, GeoJSON) shows what it is in the status bar.
     if hit.is_none() && !shift_held {

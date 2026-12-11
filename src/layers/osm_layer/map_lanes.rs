@@ -8,6 +8,80 @@ use crate::map_paths as paths;
 use crate::road_paint::{WindowCanvas, V};
 
 impl OsmLayer {
+    /// The road whose drawn lanes lie under `pt`, when lanes are drawn: a
+    /// click on a lane is a click on its road, though it is metres from the
+    /// centre line the ordinary hit test measures to.
+    pub fn road_body_at(
+        &self,
+        viewport: &Viewport,
+        pt: Point<Pixels>,
+    ) -> Option<crate::selection::FeatureRef> {
+        let data = self.store.osm_data.as_ref()?;
+        let px_per_m = lanes::px_per_ground_metre(viewport);
+        if !paths::visible(px_per_m)
+            || !crate::settings_store::snapshot().show_lanes_on_map
+            || crate::map_overlay::active().is_some()
+        {
+            return None;
+        }
+        let view = viewport.mercator_view_bounds();
+        let proj = viewport.projector();
+        let at = V(f32::from(pt.x), f32::from(pt.y));
+        // The widest road is a few lanes each way plus parking.
+        let reach = 20.0 * px_per_m;
+        let mut centre: Vec<V> = Vec::new();
+        for (i, verts) in self.derived.way_vertices.iter().enumerate() {
+            if self.way_hidden_at(i) {
+                continue;
+            }
+            let Some(bbox) = self.derived.way_bboxes.get(i).and_then(|b| b.as_ref()) else {
+                continue;
+            };
+            if !bbox.intersects(view) {
+                continue;
+            }
+            let Some(way) = self.derived.way_ids.get(i).and_then(|id| data.ways.get(id)) else {
+                continue;
+            };
+            if !lanes::is_candidate(&way.tags) {
+                continue;
+            }
+            centre.clear();
+            for &(_, mx, my) in verts.iter() {
+                let (x, y) = proj.to_screen(mx, my);
+                if !(x.is_finite() && y.is_finite()) {
+                    centre.clear();
+                    break;
+                }
+                centre.push(V(x, y));
+            }
+            if centre.len() < 2 {
+                continue;
+            }
+            let (mut lo, mut hi) = (centre[0], centre[0]);
+            for p in &centre {
+                lo = V(lo.0.min(p.0), lo.1.min(p.1));
+                hi = V(hi.0.max(p.0), hi.1.max(p.1));
+            }
+            if at.0 < lo.0 - reach
+                || at.0 > hi.0 + reach
+                || at.1 < lo.1 - reach
+                || at.1 > hi.1 + reach
+            {
+                continue;
+            }
+            let cfg = LaneConfig::read(&way.tags);
+            if lanes::lane_at(&centre, &cfg, false, px_per_m, at).is_some() {
+                return Some(crate::selection::FeatureRef {
+                    layer_id: self.id,
+                    kind: crate::selection::FeatureKind::Way,
+                    id: self.derived.way_ids[i].0,
+                });
+            }
+        }
+        None
+    }
+
     /// Paint the lanes of every road in view that has lane or sidewalk tags,
     /// and the footways, paths and crossings around them, when the zoom is
     /// high enough for lanes to be at least [`lanes::MIN_LANE_PX`] wide. Does

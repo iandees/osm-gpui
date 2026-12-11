@@ -1254,13 +1254,26 @@ mod tests {
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
             click(view, -1.5);
             assert_eq!(view.lane_selected, Some((way, Group::Backward, 0)));
+            // A real click on a lane of an unselected road, metres from its
+            // centre line, selects the road and the lane.
+            view.set_selection(Vec::new());
+            view.lane_selected = None;
+            crate::modes::select::click(view, point(px(400.0), px(300.0 + 4.5 * ppm)), false, 1);
+            assert_eq!(view.selected.len(), 1);
+            assert_eq!(view.selected[0].id, 10);
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+            // Past the end of the road is not on it.
+            view.set_selection(Vec::new());
+            crate::modes::select::click(view, point(px(790.0), px(300.0 + 1.5 * ppm)), false, 1);
+            assert!(view.selected.is_empty());
+            select_features(view, layer, &[(FeatureKind::Way, 10)]);
             // Off the road: unchanged.
             click(view, 30.0);
-            assert_eq!(view.lane_selected, Some((way, Group::Backward, 0)));
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
             // Lanes not drawn: unchanged.
             osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = false);
             click(view, 1.5);
-            assert_eq!(view.lane_selected, Some((way, Group::Backward, 0)));
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
         });
         osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = false);
     }

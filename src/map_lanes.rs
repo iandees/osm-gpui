@@ -163,6 +163,11 @@ pub fn lane_at(
         let dist = off.0.hypot(off.1);
         let len = len2.sqrt();
         let side = (off.0 * -d.1 + off.1 * d.0) / len;
+        // Past the end of the way (nearest point clamped to the end): the
+        // road's asphalt doesn't reach there.
+        if dist - side.abs() > 1.0 {
+            continue;
+        }
         if best.is_none_or(|(b, _)| dist < b) {
             best = Some((dist, side));
         }
