@@ -44,6 +44,11 @@ impl OsmLayer {
         self.refresh_hidden();
     }
 
+    /// The filters this layer hides features by; each layer has its own.
+    pub fn feature_filters(&self) -> &Arc<FeatureFilterSet> {
+        &self.filter.filters
+    }
+
     /// Per filter of the current set, how many features of this layer belong
     /// to it.
     pub fn feature_filter_counts(&self) -> &[usize] {

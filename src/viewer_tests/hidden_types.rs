@@ -11,9 +11,14 @@ use osm_gpui::tags::Tags;
 /// Hide the Map Features filters keyed `keys`, and show the others.
 fn hide_filters(view: &mut MapViewer, keys: &[&str]) {
     let hidden: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
-    view.layer_manager.set_feature_filters(std::sync::Arc::new(
-        osm_gpui::feature_filters::FeatureFilterSet::new(&[], &hidden),
-    ));
+    let layer = active(view);
+    view.layer_manager
+        .find_layer_mut(layer)
+        .and_then(|l| l.as_osm_mut())
+        .expect("an OSM layer")
+        .set_feature_filters(std::sync::Arc::new(
+            osm_gpui::feature_filters::FeatureFilterSet::new(&[], &hidden),
+        ));
 }
 
 /// Type `key=value` into a new tag row of way 10.

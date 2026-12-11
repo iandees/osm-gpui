@@ -47,7 +47,15 @@ pub(crate) struct Want {
     pub open: bool,
     /// The height its list would have with room to spare.
     pub content: f32,
+    /// Height the list may take beyond its usual cap (only Layers asks, for
+    /// the Map Features lists folded out under its rows; zero otherwise).
+    pub extra: f32,
 }
+
+/// The most height folded-out Map Features lists add to the Layers list.
+pub(crate) const LAYERS_EXTRA_MAX: f32 = 360.0;
+/// The share of the panel the Layers list (with those lists) may take.
+const LAYERS_EXTRA_SHARE: f32 = 0.6;
 
 /// The tallest each list may be (a `max_h`; zero when its section is closed).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,6 +86,14 @@ pub(crate) fn layers_cap(panel_height: f32) -> f32 {
     (panel_height * LAYERS_SHARE).clamp(LAYERS_MIN, LAYERS_MAX)
 }
 
+/// `layers_cap` with the `extra` height folded-out Map Features lists ask for,
+/// which never takes more than [`LAYERS_EXTRA_SHARE`] of the panel (a short
+/// window keeps its room for the selection; the list scrolls instead).
+fn layers_cap_with(panel_height: f32, extra: f32) -> f32 {
+    let base = layers_cap(panel_height);
+    (base + extra.clamp(0.0, LAYERS_EXTRA_MAX)).min((panel_height * LAYERS_EXTRA_SHARE).max(base))
+}
+
 /// The tallest the Validation list may be in a panel `panel_height` high.
 pub(crate) fn validation_cap(panel_height: f32) -> f32 {
     (panel_height * VALIDATION_SHARE).clamp(VALIDATION_MIN, VALIDATION_MAX)
@@ -100,6 +116,7 @@ fn section_height(open: bool, body: f32) -> f32 {
 
 /// How tall each list may be so that, as far as possible, the middle zone
 /// keeps [`MIDDLE_MIN`].
+#[cfg(test)]
 pub(crate) fn plan(
     panel_height: f32,
     layers: Want,
@@ -107,9 +124,23 @@ pub(crate) fn plan(
     validation: Option<Want>,
     history: Want,
 ) -> Plan {
+    plan_with_strip(panel_height, layers, todo, validation, history, true)
+}
+
+/// `plan` for a middle zone with (`strip`) or without its title strip: the
+/// selection alone needs none (see `render_side_panel`).
+pub(crate) fn plan_with_strip(
+    panel_height: f32,
+    layers: Want,
+    todo: Option<Want>,
+    validation: Option<Want>,
+    history: Want,
+    strip: bool,
+) -> Plan {
+    let layers_cap = layers_cap_with(panel_height, layers.extra);
     let layers_body = if layers.open {
         // Layers is never shrunk: it is bounded by its own cap.
-        layers.content.min(layers_cap(panel_height)).max(0.0)
+        layers.content.min(layers_cap).max(0.0)
     } else {
         0.0
     };
@@ -138,7 +169,7 @@ pub(crate) fn plan(
     // Everything but the lists and the middle zone's body: the section
     // chrome (headers, padding) and the middle zone's title strip.
     let fixed = section_height(layers.open, layers_body)
-        + HEADER_HEIGHT
+        + if strip { HEADER_HEIGHT } else { 0.0 }
         + wants
             .iter()
             .flatten()
@@ -182,11 +213,7 @@ pub(crate) fn plan(
     };
     Plan {
         middle: (panel_height - fixed - bodies.iter().sum::<f32>()).max(0.0),
-        layers: if layers.open {
-            layers_cap(panel_height)
-        } else {
-            0.0
-        },
+        layers: if layers.open { layers_cap } else { 0.0 },
         history: limit(0).unwrap_or(0.0),
         todo: limit(1),
         validation: limit(2),
@@ -201,6 +228,7 @@ mod tests {
         Want {
             open: true,
             content,
+            extra: 0.0,
         }
     }
 
@@ -208,7 +236,37 @@ mod tests {
         Want {
             open: false,
             content,
+            extra: 0.0,
         }
+    }
+
+    #[test]
+    fn folded_out_filters_lift_the_layers_cap() {
+        let rows = Want {
+            extra: 200.0,
+            ..open(400.0)
+        };
+        let p = plan(900.0, rows, None, None, closed(0.0));
+        assert_eq!(p.layers, layers_cap(900.0) + 200.0);
+        // But only by so much.
+        let lots = Want {
+            extra: 5000.0,
+            ..open(5000.0)
+        };
+        assert_eq!(
+            plan(900.0, lots, None, None, closed(0.0)).layers,
+            layers_cap(900.0) + LAYERS_EXTRA_MAX
+        );
+        // A short window keeps most of its height for the rest.
+        let short = plan(460.0, lots, None, None, closed(0.0)).layers;
+        assert_eq!(short, 460.0 * LAYERS_EXTRA_SHARE);
+    }
+
+    #[test]
+    fn dropping_the_middle_strip_gives_its_height_to_the_middle_zone() {
+        let with = plan_with_strip(776.0, open(60.0), None, None, closed(0.0), true);
+        let without = plan_with_strip(776.0, open(60.0), None, None, closed(0.0), false);
+        assert_eq!(without.middle, with.middle + HEADER_HEIGHT);
     }
 
     #[test]

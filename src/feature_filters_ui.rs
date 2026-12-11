@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, Context, MouseDownEvent, Window};
+use gpui::{div, prelude::*, px, Context, MouseDownEvent, SharedString, Window};
 use gpui_component::{menu::ContextMenuExt, ActiveTheme, Icon, IconName, Sizable};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use osm_gpui::feature_filters::{
     CustomFilterDef, FeatureFilter, FeatureFilterSet, FilterOrigin, FilterSettings,
 };
-use osm_gpui::layers::MapLayer as _;
+use osm_gpui::layers::LayerId;
 use osm_gpui::settings_store;
 use osm_gpui::ui::date_range_dialog::{DateRangeDialog, DialogEvent as DateRangeEvent};
 use osm_gpui::ui::feature_filter_dialog::{DialogEvent, DialogMode, FeatureFilterDialog};
@@ -26,6 +26,9 @@ use crate::MapViewer;
 #[action(namespace = feature_filters)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ToggleFeatureFilter {
+    /// The layer whose filter it is (0: the layer being edited).
+    #[serde(default)]
+    pub(crate) layer: u64,
     pub(crate) key: String,
 }
 
@@ -34,6 +37,8 @@ pub(crate) struct ToggleFeatureFilter {
 #[action(namespace = feature_filters)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HideOtherFeatureFilters {
+    #[serde(default)]
+    pub(crate) layer: u64,
     pub(crate) key: String,
 }
 
@@ -42,6 +47,8 @@ pub(crate) struct HideOtherFeatureFilters {
 #[action(namespace = feature_filters)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EditFeatureFilter {
+    #[serde(default)]
+    pub(crate) layer: u64,
     pub(crate) key: String,
 }
 
@@ -50,6 +57,8 @@ pub(crate) struct EditFeatureFilter {
 #[action(namespace = feature_filters)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RemoveFeatureFilter {
+    #[serde(default)]
+    pub(crate) layer: u64,
     pub(crate) key: String,
 }
 
@@ -59,6 +68,8 @@ pub(crate) struct RemoveFeatureFilter {
 #[action(namespace = feature_filters)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResetFeatureFilter {
+    #[serde(default)]
+    pub(crate) layer: u64,
     pub(crate) key: String,
 }
 
@@ -69,23 +80,31 @@ pub(crate) fn filters_from_settings() -> Arc<FeatureFilterSet> {
     ))
 }
 
-/// The right-click menu of a Map Features row.
+/// The right-click menu of a row of `layer`'s Map Features.
 fn row_menu(
     menu: gpui_component::menu::PopupMenu,
+    layer: LayerId,
     filter: &FeatureFilter,
 ) -> gpui_component::menu::PopupMenu {
     let key = filter.key.clone();
+    let layer = layer.0;
     let mut menu = menu.menu(
         if filter.hidden {
             tr!("panel.features.menu.show")
         } else {
             tr!("panel.features.menu.hide")
         },
-        Box::new(ToggleFeatureFilter { key: key.clone() }),
+        Box::new(ToggleFeatureFilter {
+            layer,
+            key: key.clone(),
+        }),
     );
     menu = menu.menu(
         tr!("panel.features.menu.hide_all_others"),
-        Box::new(HideOtherFeatureFilters { key: key.clone() }),
+        Box::new(HideOtherFeatureFilters {
+            layer,
+            key: key.clone(),
+        }),
     );
     // "Others" is whatever no other filter takes: nothing to edit or remove.
     if filter.is_others() {
@@ -93,24 +112,29 @@ fn row_menu(
     }
     menu = menu.separator().menu(
         tr!("panel.features.menu.edit"),
-        Box::new(EditFeatureFilter { key: key.clone() }),
+        Box::new(EditFeatureFilter {
+            layer,
+            key: key.clone(),
+        }),
     );
     if filter.edited {
         menu = menu.menu(
             tr!("panel.features.menu.reset"),
-            Box::new(ResetFeatureFilter { key: key.clone() }),
+            Box::new(ResetFeatureFilter {
+                layer,
+                key: key.clone(),
+            }),
         );
     }
     menu.separator().menu(
         tr!("panel.features.menu.remove"),
-        Box::new(RemoveFeatureFilter { key }),
+        Box::new(RemoveFeatureFilter { layer, key }),
     )
 }
 
-/// The saved date range as the panel shows it ("1850 – 1900", "from 1850",
-/// "until 1900"); `None` when there is none.
-fn date_range_label() -> Option<String> {
-    let s = settings_store::snapshot().feature_filters;
+/// The date range `settings` hold as the panel shows it ("1850 – 1900",
+/// "from 1850", "until 1900"); `None` when there is none.
+fn date_range_label(s: &FilterSettings) -> Option<String> {
     let (from, to) = (s.date_from.trim(), s.date_to.trim());
     match (from.is_empty(), to.is_empty()) {
         (true, true) => None,
@@ -158,34 +182,102 @@ fn named_hidden_filter(
 }
 
 impl MapViewer {
-    /// Change the saved filter choices with `f`, then use them everywhere. A
-    /// selected feature the filters now hide is deselected.
-    fn update_feature_filters(
-        &mut self,
-        f: impl FnOnce(&mut FilterSettings),
-        cx: &mut Context<Self>,
-    ) {
-        settings_store::update(true, |s| f(&mut s.feature_filters));
-        self.apply_feature_filters(cx);
+    /// `layer`'s own feature filters; `None` when it is not an OSM layer.
+    pub(crate) fn layer_feature_filters(&self, layer: LayerId) -> Option<&Arc<FeatureFilterSet>> {
+        self.layer_manager
+            .find_layer(layer)?
+            .as_osm()
+            .map(|o| o.feature_filters())
     }
 
-    /// The date filter was turned on or off in Settings (which writes the
-    /// store directly): use the filters it now implies. Cheap when nothing
-    /// changed; called every frame.
-    pub(crate) fn sync_date_filter_setting(&mut self, cx: &mut Context<Self>) {
-        let wanted = settings_store::snapshot()
-            .feature_filters
-            .active_date_range();
-        if self.layer_manager.feature_filters().date_range().copied() != wanted {
-            self.apply_feature_filters(cx);
+    /// The layer a filter command without a layer applies to (scripts, the
+    /// command palette): the one being edited, else the topmost OSM layer.
+    pub(crate) fn filter_target_layer(&self) -> Option<LayerId> {
+        self.active_layer
+            .filter(|id| self.layer_feature_filters(*id).is_some())
+            .or_else(|| {
+                self.layer_manager
+                    .top_first()
+                    .find(|(_, l)| l.as_osm().is_some())
+                    .map(|(_, l)| l.id())
+            })
+    }
+
+    /// The layer an action names, 0 being the default target layer.
+    fn action_layer(&self, layer: u64) -> Option<LayerId> {
+        match layer {
+            0 => self.filter_target_layer(),
+            id => Some(LayerId(id)),
         }
     }
 
-    /// Use the filters the settings ask for everywhere. A selected feature
-    /// they now hide is deselected.
-    fn apply_feature_filters(&mut self, cx: &mut Context<Self>) {
+    /// Change `layer`'s filter choices with `f` and use them at once. The
+    /// definitions (not what is hidden) are also kept in settings, for the
+    /// layers added later to start from. A selected feature the filters now
+    /// hide is deselected.
+    fn update_feature_filters(
+        &mut self,
+        layer: LayerId,
+        f: impl FnOnce(&mut FilterSettings),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(set) = self.layer_feature_filters(layer) else {
+            return;
+        };
+        let mut settings = set.settings().clone();
+        f(&mut settings);
+        self.use_feature_filters(layer, settings, cx);
+    }
+
+    /// Give `layer` the filters `settings` describe.
+    fn use_feature_filters(
+        &mut self,
+        layer: LayerId,
+        mut settings: FilterSettings,
+        cx: &mut Context<Self>,
+    ) {
+        // Whether dates are on offer is the one choice that is app-wide (it
+        // is in Settings > Editing).
+        settings.dates_enabled = settings_store::snapshot().feature_filters.dates_enabled;
+        let definitions = settings.definitions();
+        let set = Arc::new(FeatureFilterSet::from_settings(&settings));
+        if let Some(osm) = self
+            .layer_manager
+            .find_layer_mut(layer)
+            .and_then(|l| l.as_osm_mut())
+        {
+            osm.set_feature_filters(set);
+        }
+        if settings_store::snapshot().feature_filters != definitions {
+            settings_store::update(true, |s| s.feature_filters = definitions);
+        }
         self.layer_manager
-            .set_feature_filters(filters_from_settings());
+            .set_default_feature_filters(filters_from_settings());
+        self.deselect_hidden_features(cx);
+    }
+
+    /// The date filter was turned on or off in Settings (which writes the
+    /// store directly): give every layer the filters that now implies. Cheap
+    /// when nothing changed; called every frame.
+    pub(crate) fn sync_date_filter_setting(&mut self, cx: &mut Context<Self>) {
+        let enabled = settings_store::snapshot().feature_filters.dates_enabled;
+        let stale: Vec<LayerId> = self
+            .layer_manager
+            .layers()
+            .iter()
+            .filter(|l| {
+                l.as_osm()
+                    .is_some_and(|o| o.feature_filters().settings().dates_enabled != enabled)
+            })
+            .map(|l| l.id())
+            .collect();
+        for id in stale {
+            self.update_feature_filters(id, |_| {}, cx);
+        }
+    }
+
+    /// Deselect the selected features the filters now hide.
+    fn deselect_hidden_features(&mut self, cx: &mut Context<Self>) {
         let layers = &self.layer_manager;
         self.selected.retain(|f| {
             let Some(osm) = layers.find_layer(f.layer_id).and_then(|l| l.as_osm()) else {
@@ -211,7 +303,7 @@ impl MapViewer {
         &self,
         target: &osm_gpui::selection::FeatureRef,
     ) -> Option<osm_gpui::ui::preset_picker_dialog::HiddenTypes> {
-        let filters = self.layer_manager.feature_filters().clone();
+        let filters = self.layer_feature_filters(target.layer_id)?.clone();
         if !filters.any_hidden() {
             return None;
         }
@@ -249,12 +341,14 @@ impl MapViewer {
     }
 
     /// Name of the hidden filter a new point of type `preset` would belong
-    /// to, if any.
+    /// to in the layer being edited, if any.
     pub(crate) fn hidden_filter_for_new_point(
         &self,
         preset: &osm_gpui::presets::Preset,
     ) -> Option<gpui::SharedString> {
-        let filters = self.layer_manager.feature_filters().clone();
+        let filters = self
+            .layer_feature_filters(self.filter_target_layer()?)?
+            .clone();
         if !filters.any_hidden() {
             return None;
         }
@@ -277,10 +371,6 @@ impl MapViewer {
         &mut self,
         before: &[(osm_gpui::selection::FeatureRef, osm_gpui::tags::Tags)],
     ) {
-        let filters = self.layer_manager.feature_filters().clone();
-        if !filters.any_hidden() {
-            return;
-        }
         let mut names: Vec<String> = Vec::new();
         for (feature, was) in before {
             let Some(layer) = self.layer_manager.find_layer(feature.layer_id) else {
@@ -289,6 +379,11 @@ impl MapViewer {
             let (Some(osm), Some(editable)) = (layer.as_osm(), layer.as_editable()) else {
                 continue;
             };
+            // Each feature is judged by the filters of its own layer.
+            let filters = osm.feature_filters();
+            if !filters.any_hidden() {
+                continue;
+            }
             let (Some(role), Some(now)) =
                 (osm.filter_role(feature), editable.feature_tags(feature))
             else {
@@ -307,10 +402,17 @@ impl MapViewer {
     }
 
     /// Say so on entering Building mode while the filter that holds new
-    /// buildings is hidden: what is drawn is not shown once the filters next
-    /// change, so the user may draw over buildings they cannot see.
+    /// buildings is hidden in the layer being edited: what is drawn is not
+    /// shown once the filters next change, so the user may draw over
+    /// buildings they cannot see.
     pub(crate) fn warn_if_buildings_hidden(&mut self) {
-        let filters = self.layer_manager.feature_filters().clone();
+        let Some(filters) = self
+            .filter_target_layer()
+            .and_then(|layer| self.layer_feature_filters(layer))
+            .cloned()
+        else {
+            return;
+        };
         if !filters.any_hidden() {
             return;
         }
@@ -335,32 +437,36 @@ impl MapViewer {
         true
     }
 
-    /// Hide the filter `key` if shown, show it if hidden.
-    pub(crate) fn toggle_feature_filter(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// Hide the filter `key` of `layer` if shown, show it if hidden.
+    pub(crate) fn toggle_feature_filter(
+        &mut self,
+        layer: LayerId,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) {
         let hidden = self
-            .layer_manager
-            .feature_filters()
-            .filters()
-            .iter()
-            .any(|f| f.key == key && f.hidden);
-        self.update_feature_filters(|s| s.set_hidden(key, !hidden), cx);
+            .layer_feature_filters(layer)
+            .is_some_and(|set| set.filters().iter().any(|f| f.key == key && f.hidden));
+        self.update_feature_filters(layer, |s| s.set_hidden(key, !hidden), cx);
     }
 
-    /// Show every feature again.
-    pub(crate) fn show_all_features(&mut self, cx: &mut Context<Self>) {
-        self.update_feature_filters(FilterSettings::show_all, cx);
+    /// Show every feature of `layer` again.
+    pub(crate) fn show_all_features(&mut self, layer: LayerId, cx: &mut Context<Self>) {
+        self.update_feature_filters(layer, FilterSettings::show_all, cx);
     }
 
-    /// Show only the filter `key`: hide every other one.
-    pub(crate) fn hide_other_feature_filters(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// Show only the filter `key` of `layer`: hide every other one.
+    pub(crate) fn hide_other_feature_filters(
+        &mut self,
+        layer: LayerId,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) {
         let all: Vec<String> = self
-            .layer_manager
-            .feature_filters()
-            .filters()
-            .iter()
-            .map(|f| f.key.clone())
-            .collect();
-        self.update_feature_filters(|s| s.hide_all_but(&all, key), cx);
+            .layer_feature_filters(layer)
+            .map(|set| set.filters().iter().map(|f| f.key.clone()).collect())
+            .unwrap_or_default();
+        self.update_feature_filters(layer, |s| s.hide_all_but(&all, key), cx);
     }
 
     pub(crate) fn on_hide_other_feature_filters(
@@ -369,36 +475,50 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.hide_other_feature_filters(&action.key, cx);
+        if let Some(layer) = self.action_layer(action.layer) {
+            self.hide_other_feature_filters(layer, &action.key, cx);
+        }
     }
 
-    /// Save a new custom filter and use it.
+    /// Give `layer` a new custom filter.
     pub(crate) fn add_custom_feature_filter(
         &mut self,
+        layer: LayerId,
         def: CustomFilterDef,
         cx: &mut Context<Self>,
     ) {
-        self.update_feature_filters(|s| s.add_custom(def), cx);
+        self.update_feature_filters(layer, |s| s.add_custom(def), cx);
     }
 
-    /// Take the filter `key` off the list (a built-in one can be restored).
-    pub(crate) fn remove_feature_filter(&mut self, key: &str, cx: &mut Context<Self>) {
-        self.update_feature_filters(|s| s.remove(key), cx);
+    /// Take the filter `key` off `layer`'s list (a built-in one can be
+    /// restored).
+    pub(crate) fn remove_feature_filter(
+        &mut self,
+        layer: LayerId,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_feature_filters(layer, |s| s.remove(key), cx);
     }
 
-    /// Use `selector` for the built-in filter `key`.
+    /// Use `selector` for the built-in filter `key` of `layer`.
     pub(crate) fn set_built_in_feature_filter(
         &mut self,
+        layer: LayerId,
         key: &str,
         selector: &str,
         cx: &mut Context<Self>,
     ) {
-        self.update_feature_filters(|s| s.edit_built_in(key, selector), cx);
+        self.update_feature_filters(layer, |s| s.edit_built_in(key, selector), cx);
     }
 
-    /// Bring back the removed built-in filters and undo changes to them.
-    pub(crate) fn restore_built_in_feature_filters(&mut self, cx: &mut Context<Self>) {
-        self.update_feature_filters(FilterSettings::restore_built_ins, cx);
+    /// Bring back `layer`'s removed built-in filters and undo changes to them.
+    pub(crate) fn restore_built_in_feature_filters(
+        &mut self,
+        layer: LayerId,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_feature_filters(layer, FilterSettings::restore_built_ins, cx);
     }
 
     pub(crate) fn on_toggle_feature_filter(
@@ -407,7 +527,9 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.toggle_feature_filter(&action.key, cx);
+        if let Some(layer) = self.action_layer(action.layer) {
+            self.toggle_feature_filter(layer, &action.key, cx);
+        }
     }
 
     pub(crate) fn on_remove_feature_filter(
@@ -416,7 +538,9 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.remove_feature_filter(&action.key, cx);
+        if let Some(layer) = self.action_layer(action.layer) {
+            self.remove_feature_filter(layer, &action.key, cx);
+        }
     }
 
     pub(crate) fn on_reset_feature_filter(
@@ -425,7 +549,9 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.update_feature_filters(|s| s.reset_built_in(&action.key), cx);
+        if let Some(layer) = self.action_layer(action.layer) {
+            self.update_feature_filters(layer, |s| s.reset_built_in(&action.key), cx);
+        }
     }
 
     pub(crate) fn on_edit_feature_filter(
@@ -434,17 +560,22 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.edit_feature_filter(&action.key, window, cx);
+        if let Some(layer) = self.action_layer(action.layer) {
+            self.edit_feature_filter(layer, &action.key, window, cx);
+        }
     }
 
-    /// Open the filter dialog to change the filter `key`.
+    /// Open the filter dialog to change the filter `key` of `layer`.
     pub(crate) fn edit_feature_filter(
         &mut self,
+        layer: LayerId,
         key: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let set = self.layer_manager.feature_filters().clone();
+        let Some(set) = self.layer_feature_filters(layer).cloned() else {
+            return;
+        };
         let Some(filter) = set.filters().iter().find(|f| f.key == key) else {
             return;
         };
@@ -462,20 +593,22 @@ impl MapViewer {
             name: filter.name.clone(),
             selector: filter.selector.clone(),
         };
-        self.open_feature_filter_dialog_for(mode, Some(initial), window, cx);
+        self.open_feature_filter_dialog_for(layer, mode, Some(initial), window, cx);
     }
 
-    /// Open "Add Map Feature Filter…".
+    /// Open "Add Map Feature Filter…" for `layer`.
     pub(crate) fn open_feature_filter_dialog(
         &mut self,
+        layer: LayerId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_feature_filter_dialog_for(DialogMode::Add, None, window, cx);
+        self.open_feature_filter_dialog_for(layer, DialogMode::Add, None, window, cx);
     }
 
     fn open_feature_filter_dialog_for(
         &mut self,
+        layer: LayerId,
         mode: DialogMode,
         initial: Option<CustomFilterDef>,
         window: &mut Window,
@@ -484,15 +617,19 @@ impl MapViewer {
         if self.dialogs.feature_filter_dialog.is_some() {
             return;
         }
+        let Some(set) = self.layer_feature_filters(layer) else {
+            return;
+        };
         // The names the filter may not take: every other custom filter's.
         let editing = match mode {
             DialogMode::EditCustom(i) => Some(i),
             _ => None,
         };
-        let taken: Vec<String> = settings_store::snapshot()
-            .feature_filters
+        let taken: Vec<String> = set
+            .settings()
             .custom
-            .into_iter()
+            .iter()
+            .cloned()
             .enumerate()
             .filter(|(i, _)| Some(*i) != editing)
             .map(|(_, d)| d.name)
@@ -501,16 +638,19 @@ impl MapViewer {
         self.open_dialog(
             |d| &mut d.feature_filter_dialog,
             dialog,
-            |this, _entity, event: &DialogEvent, cx| {
+            move |this, _entity, event: &DialogEvent, cx| {
                 if let DialogEvent::Submitted { mode, def } = event {
                     let def = def.clone();
                     match mode.clone() {
-                        DialogMode::Add => this.add_custom_feature_filter(def, cx),
+                        DialogMode::Add => this.add_custom_feature_filter(layer, def, cx),
                         DialogMode::EditCustom(i) => {
-                            this.update_feature_filters(|s| s.edit_custom(i, def), cx)
+                            this.update_feature_filters(layer, |s| s.edit_custom(i, def), cx)
                         }
-                        DialogMode::EditBuiltIn { key, .. } => this
-                            .update_feature_filters(|s| s.edit_built_in(&key, &def.selector), cx),
+                        DialogMode::EditBuiltIn { key, .. } => this.update_feature_filters(
+                            layer,
+                            |s| s.edit_built_in(&key, &def.selector),
+                            cx,
+                        ),
                     }
                 }
                 true
@@ -519,26 +659,43 @@ impl MapViewer {
         );
     }
 
-    /// Show dated features only from `from` to `to` (both empty: all dates).
-    pub(crate) fn set_feature_date_range(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
-        self.update_feature_filters(|s| s.set_date_range(from, to), cx);
+    /// Show `layer`'s dated features only from `from` to `to` (both empty:
+    /// all dates).
+    pub(crate) fn set_feature_date_range(
+        &mut self,
+        layer: LayerId,
+        from: &str,
+        to: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_feature_filters(layer, |s| s.set_date_range(from, to), cx);
     }
 
-    /// Open the dialog that sets the date range.
-    pub(crate) fn open_date_range_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Open the dialog that sets `layer`'s date range.
+    pub(crate) fn open_date_range_dialog(
+        &mut self,
+        layer: LayerId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.dialogs.date_range_dialog.is_some() {
             return;
         }
-        let saved = settings_store::snapshot().feature_filters;
+        let Some(saved) = self
+            .layer_feature_filters(layer)
+            .map(|set| set.settings().clone())
+        else {
+            return;
+        };
         let dialog =
             cx.new(|cx| DateRangeDialog::new(&saved.date_from, &saved.date_to, window, cx));
         self.open_dialog(
             |d| &mut d.date_range_dialog,
             dialog,
-            |this, _entity, event: &DateRangeEvent, cx| {
+            move |this, _entity, event: &DateRangeEvent, cx| {
                 if let DateRangeEvent::Submitted { from, to } = event {
                     let (from, to) = (from.clone(), to.clone());
-                    this.set_feature_date_range(&from, &to, cx);
+                    this.set_feature_date_range(layer, &from, &to, cx);
                 }
                 true
             },
@@ -546,49 +703,121 @@ impl MapViewer {
         );
     }
 
-    /// How many features the filters hide, across the data layers.
-    pub(crate) fn hidden_feature_total(&self) -> usize {
-        self.layer_manager
-            .layers()
-            .iter()
-            .filter_map(|l| l.as_osm())
-            .filter(|l| l.is_visible())
-            .map(|l| l.hidden_feature_count())
-            .sum()
+    /// Run the scripted command `FeatureFilter:<arg>` (see `script_harness`)
+    /// on the layer being edited, else the topmost OSM layer.
+    pub(crate) fn run_feature_filter_script(
+        &mut self,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        // Settings > Editing > "Filter features by date": app-wide.
+        if let "dates_on" | "dates_off" = arg {
+            let on = arg == "dates_on";
+            settings_store::update(true, |s| s.feature_filters.dates_enabled = on);
+            self.sync_date_filter_setting(cx);
+            return Ok(());
+        }
+        let Some(layer) = self.filter_target_layer() else {
+            return Err(format!("FeatureFilter:{arg}: no OSM layer to filter"));
+        };
+        match arg {
+            "open" => {
+                self.layer_filters_open.insert(layer);
+            }
+            "close" => {
+                self.layer_filters_open.remove(&layer);
+            }
+            "show_all" => self.show_all_features(layer, cx),
+            "restore" => self.restore_built_in_feature_filters(layer, cx),
+            // `dates` opens the date range dialog; `dates:1850..1900` (either
+            // end may be empty) sets the range, `dates:` clears it.
+            "dates" => self.open_date_range_dialog(layer, window, cx),
+            _ if arg.starts_with("dates:") => {
+                let range = &arg["dates:".len()..];
+                let (from, to) = range.split_once("..").unwrap_or((range, range));
+                self.set_feature_date_range(layer, from, to, cx);
+            }
+            _ if arg.starts_with("edit:") => {
+                self.edit_feature_filter(layer, &arg["edit:".len()..], window, cx)
+            }
+            _ if arg.starts_with("only:") => {
+                self.hide_other_feature_filters(layer, &arg["only:".len()..], cx)
+            }
+            _ if arg.starts_with("remove:") => {
+                self.remove_feature_filter(layer, &arg["remove:".len()..], cx)
+            }
+            _ if arg.starts_with("set:") => match arg["set:".len()..].split_once('=') {
+                Some((key, selector)) => self.set_built_in_feature_filter(layer, key, selector, cx),
+                None => return Err(format!("FeatureFilter:{arg}: want set:key=selector")),
+            },
+            _ => match arg.strip_prefix("add:").map(|a| a.split_once('=')) {
+                Some(Some((name, selector))) => self.add_custom_feature_filter(
+                    layer,
+                    CustomFilterDef {
+                        name: name.to_string(),
+                        selector: selector.to_string(),
+                    },
+                    cx,
+                ),
+                Some(None) => return Err(format!("FeatureFilter:{arg}: want add:Name=selector")),
+                None => self.toggle_feature_filter(layer, arg, cx),
+            },
+        }
+        Ok(())
     }
 
-    /// The collapsed Map Features header's note: how many kinds of feature
-    /// are hidden.
-    pub(crate) fn feature_filters_summary(&self) -> Option<String> {
-        let set = self.layer_manager.feature_filters();
+    /// `layer`'s Map Features note: the date range and how many kinds of
+    /// feature are hidden; `None` when nothing is.
+    pub(crate) fn feature_filters_summary(&self, layer: LayerId) -> Option<String> {
+        let set = self.layer_feature_filters(layer)?;
         let n = set.filters().iter().filter(|f| f.hidden).count();
         let kinds = (n > 0).then(|| tr_count!("panel.features.hidden_kinds", n).to_string());
-        let dates = set.date_range().and_then(|_| date_range_label());
+        let dates = set
+            .date_range()
+            .and_then(|_| date_range_label(set.settings()));
         match (kinds, dates) {
             (Some(k), Some(d)) => Some(format!("{d} · {k}")),
             (k, d) => d.or(k),
         }
     }
 
-    /// The Map Features section: one row per filter (eye toggle, name, how
-    /// many loaded features it holds), custom ones removable; then Show All
-    /// and Add Filter.
+    /// How tall `layer`'s expanded Map Features list is about to be, for the
+    /// side panel's layout.
+    pub(crate) fn layer_filters_height(&self, layer: LayerId) -> f32 {
+        let Some(set) = self.layer_feature_filters(layer) else {
+            return 0.0;
+        };
+        let row = osm_gpui::ui::style::PANEL_ROW_HEIGHT + 2.0;
+        // The filters, the date row (when on offer), and the link footer.
+        let rows = set.len() + usize::from(set.settings().dates_enabled) + 2;
+        rows as f32 * row
+    }
+
+    /// The Map Features list of the OSM layer `layer`, expanded under its
+    /// Layers row: one row per filter (eye toggle, name, how many of the
+    /// layer's features it holds), custom ones removable; then Show All and
+    /// Add Filter.
     pub(crate) fn render_feature_filters_section(
         &self,
+        layer: LayerId,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let set = self.layer_manager.feature_filters().clone();
-        let mut counts = vec![0usize; set.len()];
-        for osm in self
+        let Some(set) = self.layer_feature_filters(layer).cloned() else {
+            return div().into_any_element();
+        };
+        let osm = self
             .layer_manager
-            .layers()
-            .iter()
-            .filter_map(|l| l.as_osm())
-        {
-            for (c, n) in counts.iter_mut().zip(osm.feature_filter_counts()) {
-                *c += n;
-            }
-        }
+            .find_layer(layer)
+            .and_then(|l| l.as_osm());
+        let counts: Vec<usize> = (0..set.len())
+            .map(|i| {
+                osm.and_then(|o| o.feature_filter_counts().get(i).copied())
+                    .unwrap_or(0)
+            })
+            .collect();
+        // Rows of different layers need ids of their own.
+        let id = |name: &str, i: usize| (SharedString::from(format!("{name}-{}", layer.0)), i);
         let muted = cx.theme().muted_foreground;
         let foreground = cx.theme().foreground;
 
@@ -623,16 +852,16 @@ impl MapViewer {
             let count = div().flex_shrink_0().child(hint(counts[i].to_string(), cx));
             let remove = custom.map(|_| {
                 let key = key.clone();
-                remove_button(("feature-filter-remove", i), cx).on_mouse_down(
+                remove_button(id("feature-filter-remove", i), cx).on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.remove_feature_filter(&key, cx);
+                        this.remove_feature_filter(layer, &key, cx);
                     }),
                 )
             });
             let menu_filter = f.clone();
-            interactive_row(("feature-filter-row", i), false, cx)
+            interactive_row(id("feature-filter-row", i), false, cx)
                 .gap_2()
                 .child(eye)
                 .child(name)
@@ -642,17 +871,19 @@ impl MapViewer {
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                        this.toggle_feature_filter(&key, cx);
+                        this.toggle_feature_filter(layer, &key, cx);
                     }),
                 )
-                .context_menu(move |menu, _, _| row_menu(menu, &menu_filter))
+                .context_menu(move |menu, _, _| row_menu(menu, layer, &menu_filter))
         });
         // The date range (when turned on in Settings): click to choose, × to
         // show every date again.
-        let dates_enabled = settings_store::snapshot().feature_filters.dates_enabled;
-        let date_label = set.date_range().and_then(|_| date_range_label());
+        let dates_enabled = set.settings().dates_enabled;
+        let date_label = set
+            .date_range()
+            .and_then(|_| date_range_label(set.settings()));
         let date_active = date_label.is_some();
-        let date_row = interactive_row("feature-filter-dates", false, cx)
+        let date_row = interactive_row(id("feature-filter-dates", 0), false, cx)
             .gap_2()
             .child(
                 div().flex_shrink_0().child(
@@ -684,29 +915,27 @@ impl MapViewer {
                     ),
             )
             .children(date_active.then(|| {
-                remove_button("feature-filter-dates-clear", cx).on_mouse_down(
+                remove_button(id("feature-filter-dates-clear", 0), cx).on_mouse_down(
                     gpui::MouseButton::Left,
-                    cx.listener(|this, _ev: &MouseDownEvent, _, cx| {
+                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.set_feature_date_range("", "", cx);
+                        this.set_feature_date_range(layer, "", "", cx);
                     }),
                 )
             }))
             .on_mouse_down(
                 gpui::MouseButton::Left,
-                cx.listener(|this, _ev: &MouseDownEvent, window, cx| {
-                    this.open_date_range_dialog(window, cx)
+                cx.listener(move |this, _ev: &MouseDownEvent, window, cx| {
+                    this.open_date_range_dialog(layer, window, cx)
                 }),
             );
 
-        let built_ins_changed = settings_store::snapshot()
-            .feature_filters
-            .built_ins_changed();
+        let built_ins_changed = set.settings().built_ins_changed();
 
-        let link = |id: &'static str, label: gpui::SharedString| {
-            osm_gpui::ui::style::link(id, label, cx).text_size(muted_text_size())
+        let link = |name: &'static str, label: gpui::SharedString| {
+            osm_gpui::ui::style::link(id(name, 0), label, cx).text_size(muted_text_size())
         };
-        let hidden_total = self.hidden_feature_total();
+        let hidden_total = osm.map_or(0, |o| o.hidden_feature_count());
         let footer = div()
             .flex()
             .flex_row()
@@ -724,23 +953,28 @@ impl MapViewer {
             .children(set.any_hidden().then(|| {
                 link("feature-filters-show-all", tr!("panel.features.show_all")).on_mouse_down(
                     gpui::MouseButton::Left,
-                    cx.listener(|this, _ev: &MouseDownEvent, _, cx| this.show_all_features(cx)),
+                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                        this.show_all_features(layer, cx)
+                    }),
                 )
             }))
             .child(
                 link("feature-filters-add", tr!("panel.features.add")).on_mouse_down(
                     gpui::MouseButton::Left,
-                    cx.listener(|this, _ev: &MouseDownEvent, window, cx| {
-                        this.open_feature_filter_dialog(window, cx)
+                    cx.listener(move |this, _ev: &MouseDownEvent, window, cx| {
+                        this.open_feature_filter_dialog(layer, window, cx)
                     }),
                 ),
             );
 
         div()
-            .id("feature-filters-list")
+            .id(id("feature-filters-list", 0))
             .flex()
             .flex_col()
             .gap_0p5()
+            // Set in under the layer row it belongs to.
+            .pl_4()
+            .pb_1()
             .when(dates_enabled, |d| d.child(date_row))
             .children(rows)
             .child(footer)
@@ -752,8 +986,8 @@ impl MapViewer {
                     )
                     .on_mouse_down(
                         gpui::MouseButton::Left,
-                        cx.listener(|this, _ev: &MouseDownEvent, _, cx| {
-                            this.restore_built_in_feature_filters(cx)
+                        cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                            this.restore_built_in_feature_filters(layer, cx)
                         }),
                     ),
                 )

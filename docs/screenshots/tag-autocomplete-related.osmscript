@@ -43,7 +43,7 @@ click 188,553
 wait_idle 2s
 assert_selected way 3005
 panel history expand
-click 988,407
+click 988,343
 wait 800ms
 capture out/tag-related-04-untagged-empty-key.png
 
