@@ -1006,6 +1006,9 @@ fn build_menus(
                     MenuItem::separator(),
                     MenuItem::action(tr!("menu.edit.select_all"), SelectAll),
                     MenuItem::action(tr!("menu.edit.deselect_all"), DeselectAll),
+                ])
+                .chain(edit_action_items(selection_actions::MenuSlot::EditSelect))
+                .chain(vec![
                     MenuItem::action(tr!("menu.edit.find"), Find),
                     MenuItem::action(tr!("menu.edit.show_history"), ShowObjectHistory),
                     MenuItem::separator(),

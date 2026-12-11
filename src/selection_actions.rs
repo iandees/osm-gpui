@@ -210,6 +210,133 @@ pub(crate) fn ways_using(editable: &dyn EditableLayer, node: NodeId) -> Vec<(i64
         .collect()
 }
 
+/// The selected objects of the active layer (only those of `kind`, if
+/// given) that have an identity Select Connected / Similar can match.
+fn related_seeds(
+    editable: &dyn EditableLayer,
+    layer_id: Option<LayerId>,
+    selection: &[FeatureRef],
+    kind: Option<FeatureKind>,
+) -> Vec<(FeatureRef, Tags)> {
+    let Some(layer_id) = layer_id else {
+        return Vec::new();
+    };
+    selection
+        .iter()
+        .filter(|f| f.layer_id == layer_id && f.kind != FeatureKind::Relation)
+        .filter(|f| kind.is_none_or(|k| f.kind == k))
+        .filter_map(|f| {
+            let tags = editable.feature_tags(f)?;
+            osm_gpui::select_related::Identity::of(&tags)?;
+            Some((*f, tags))
+        })
+        .collect()
+}
+
+/// `selection` plus `found` that it doesn't hold yet, and the status line
+/// naming what was matched (when every seed is the same kind of thing).
+fn grown_selection(
+    selection: &[FeatureRef],
+    found: Vec<FeatureRef>,
+    seeds: &[(FeatureRef, Tags)],
+    done: fn(usize) -> String,
+) -> (Vec<FeatureRef>, String) {
+    let mut out = selection.to_vec();
+    let mut held: std::collections::HashSet<FeatureRef> = selection.iter().copied().collect();
+    out.extend(found.iter().filter(|f| held.insert(**f)));
+    let mut ids: Vec<_> = seeds
+        .iter()
+        .filter_map(|(_, t)| osm_gpui::select_related::Identity::of(t))
+        .collect();
+    ids.dedup();
+    let status = match ids.as_slice() {
+        [one] => format!("{} ({})", done(found.len()), one.describe()),
+        _ => done(found.len()),
+    };
+    (out, status)
+}
+
+/// Select Connected: the ways reachable from the selected ways through
+/// shared nodes and matching ways (see `select_related`).
+fn select_connected(
+    editable: &dyn EditableLayer,
+    layer_id: LayerId,
+    selection: &[FeatureRef],
+) -> Result<(Vec<FeatureRef>, String), String> {
+    let seeds = related_seeds(editable, Some(layer_id), selection, Some(FeatureKind::Way));
+    let way_ref = |id| FeatureRef {
+        layer_id,
+        kind: FeatureKind::Way,
+        id,
+    };
+    let seed_ids: Vec<i64> = seeds.iter().map(|(f, _)| f.id).collect();
+    let ways = osm_gpui::select_related::connected_ways(
+        &seed_ids,
+        |w| editable.feature_tags(&way_ref(w)),
+        |w| {
+            editable
+                .way_node_ids(WayId(w))
+                .map(|n| NodeId::to_raw_vec(&n))
+                .unwrap_or_default()
+        },
+        |n| {
+            editable
+                .ways_using_node(NodeId(n))
+                .into_iter()
+                .map(WayId::get)
+                .collect()
+        },
+    );
+    if ways.is_empty() {
+        return Err(tr!("action.select_connected.hint").to_string());
+    }
+    let found = ways.into_iter().map(way_ref).collect();
+    Ok(grown_selection(selection, found, &seeds, |n| {
+        tr_count!("action.select_connected.done", n).to_string()
+    }))
+}
+
+/// Select Similar: every node or way of the layer (of the kinds selected)
+/// with the identity of a selected one, connected or not.
+fn select_similar(
+    editable: &dyn EditableLayer,
+    layer_id: LayerId,
+    selection: &[FeatureRef],
+) -> Result<(Vec<FeatureRef>, String), String> {
+    let seeds = related_seeds(editable, Some(layer_id), selection, None);
+    let mut found = Vec::new();
+    for kind in [FeatureKind::Node, FeatureKind::Way] {
+        let seed_tags: Vec<Tags> = seeds
+            .iter()
+            .filter(|(f, _)| f.kind == kind)
+            .map(|(_, t)| t.clone())
+            .collect();
+        if seed_tags.is_empty() {
+            continue;
+        }
+        let candidates: Vec<(i64, Tags)> = editable
+            .all_features()
+            .into_iter()
+            .filter(|f| f.kind == kind)
+            .filter_map(|f| Some((f.id, editable.feature_tags(&f)?)))
+            .collect();
+        found.extend(
+            osm_gpui::select_related::similar(
+                &seed_tags,
+                candidates.iter().map(|(id, t)| (*id, t)),
+            )
+            .into_iter()
+            .map(|id| FeatureRef { layer_id, kind, id }),
+        );
+    }
+    if found.is_empty() {
+        return Err(tr!("action.select_similar.hint").to_string());
+    }
+    Ok(grown_selection(selection, found, &seeds, |n| {
+        tr_count!("action.select_similar.done", n).to_string()
+    }))
+}
+
 /// What running an action produced; the caller records `undo` as one step.
 pub(crate) struct ActionOutcome {
     /// The undo step to record; `None` if the action changed no data (Extend
@@ -256,6 +383,8 @@ pub(crate) enum MenuSlot {
     EditClipboard,
     /// Edit menu: Copy Tags, Paste Tags.
     EditTags,
+    /// Edit menu, after Select All: Select Connected, Select Similar.
+    EditSelect,
     None,
 }
 
@@ -315,6 +444,8 @@ pub(crate) enum Run {
     Interactive(Interactive),
     /// Changes the to-do list (never the layers).
     Todo(TodoOp),
+    /// Grows the selection (never the layers).
+    Select(SelectFn),
 }
 
 /// What a to-do action does with the selection.
@@ -328,7 +459,10 @@ impl Run {
     /// Whether running it changes the layers, and so is refused while an
     /// upload runs. Copy only reads.
     pub(crate) fn edits(self) -> bool {
-        !matches!(self, Run::Clipboard(ClipboardOp::Copy) | Run::Todo(_))
+        !matches!(
+            self,
+            Run::Clipboard(ClipboardOp::Copy) | Run::Todo(_) | Run::Select(_)
+        )
     }
 }
 
@@ -369,6 +503,11 @@ pub(crate) type TagClipboardFn = fn(
 /// carries a short message for the status bar and means nothing changed.
 pub(crate) type ApplyFn =
     fn(&mut LayerManager, &[FeatureRef], Option<LayerId>) -> Result<ActionOutcome, String>;
+
+/// Works out a new selection from the current one in the active layer,
+/// without changing any data: `Ok((selection, status))`, or `Err(status)`.
+pub(crate) type SelectFn =
+    fn(&dyn EditableLayer, LayerId, &[FeatureRef]) -> Result<(Vec<FeatureRef>, String), String>;
 
 pub(crate) const ACTIONS: &[SelectionAction] = &[
     SelectionAction {
@@ -833,6 +972,37 @@ pub(crate) const ACTIONS: &[SelectionAction] = &[
             })
         },
         run: Run::Apply(apply_purge),
+    },
+    SelectionAction {
+        id: "select_connected",
+        shortcut_id: None,
+        fixed_shortcut: None,
+        needs_active_layer: true,
+        menu: MenuSlot::EditSelect,
+        destructive: false,
+        problem: None,
+        is_applicable: |env| {
+            env.active_editable().is_some_and(|e| {
+                !related_seeds(e, env.active_layer, env.selection, Some(FeatureKind::Way))
+                    .is_empty()
+            })
+        },
+        run: Run::Select(select_connected),
+    },
+    SelectionAction {
+        id: "select_similar",
+        shortcut_id: None,
+        fixed_shortcut: None,
+        needs_active_layer: true,
+        menu: MenuSlot::EditSelect,
+        destructive: false,
+        problem: None,
+        is_applicable: |env| {
+            env.active_editable().is_some_and(|e| {
+                !related_seeds(e, env.active_layer, env.selection, None).is_empty()
+            })
+        },
+        run: Run::Select(select_similar),
     },
     SelectionAction {
         id: "todo_add",
@@ -4648,6 +4818,60 @@ mod tests {
             .collect()
     }
 
+    /// Main St in three connected pieces (one a bridge), Elm St crossing at
+    /// its middle, and a stretch of Main St elsewhere that doesn't touch it.
+    #[test]
+    fn select_connected_and_similar_grow_to_the_same_road() {
+        let layer_id = LayerId(1);
+        let mut layer = OsmLayer::new(layer_id);
+        let n: Vec<NodeId> = (0..8)
+            .map(|i| layer.add_node(LatLon::new(42.36, -71.06 + 0.001 * i as f64)))
+            .collect();
+        let main = || Tags::from([("highway", "residential"), ("name", "Main St")]);
+        let mut bridge = main();
+        bridge.insert("bridge", "yes");
+        let a = layer.add_way(vec![n[0], n[1]], main()).get();
+        let b = layer.add_way(vec![n[1], n[2]], bridge).get();
+        let c = layer.add_way(vec![n[2], n[3]], main()).get();
+        layer.add_way(
+            vec![n[4], n[1]],
+            Tags::from([("highway", "residential"), ("name", "Elm St")]),
+        );
+        let far = layer.add_way(vec![n[6], n[7]], main()).get();
+        let mut layers = LayerManager::new();
+        layers.add_layer(Box::new(layer));
+        let editable = layers.find_layer(layer_id).unwrap().as_editable().unwrap();
+        let way = |id| FeatureRef {
+            layer_id,
+            kind: FeatureKind::Way,
+            id,
+        };
+        let ids = |sel: Vec<FeatureRef>| {
+            let mut v: Vec<i64> = sel.into_iter().map(|f| f.id).collect();
+            v.sort();
+            v
+        };
+        let sorted = |mut v: Vec<i64>| {
+            v.sort();
+            v
+        };
+
+        let (sel, status) = select_connected(editable, layer_id, &[way(c)]).unwrap();
+        assert_eq!(ids(sel), sorted(vec![a, b, c]));
+        assert!(status.contains("name=Main St"), "{status}");
+
+        let (sel, _) = select_similar(editable, layer_id, &[way(c)]).unwrap();
+        assert_eq!(ids(sel), sorted(vec![a, b, c, far]));
+
+        // An untagged node has nothing to match.
+        let node = FeatureRef {
+            layer_id,
+            kind: FeatureKind::Node,
+            id: n[5].get(),
+        };
+        assert!(select_similar(editable, layer_id, &[node]).is_err());
+    }
+
     #[test]
     fn applicability_follows_the_selection() {
         let f = fixture();
@@ -4669,6 +4893,8 @@ mod tests {
                 "new_relation",
                 "create_multipolygon",
                 "purge",
+                "select_connected",
+                "select_similar",
                 "todo_add",
                 "delete"
             ]

@@ -31,6 +31,9 @@ const NOT_STEPS: &[&str] = &[
     // Change only the to-do list, which has no undo.
     "todo_add",
     "todo_done",
+    // Change only the selection.
+    "select_connected",
+    "select_similar",
 ];
 
 fn point(id: i64, lat: f64, lon: f64) -> (i64, f64, f64) {
