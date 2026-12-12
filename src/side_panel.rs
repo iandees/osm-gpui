@@ -217,16 +217,14 @@ impl MapViewer {
             Some((title, status, body)) => (Some(title), Some(status), Some(body)),
             None => (None, None, None),
         };
-        // The middle zone has a title strip only where its content needs a
-        // label of its own: an open note, or extension panels with nothing
-        // selected. The selection labels itself (the feature's header, the
-        // count line of several, the empty message), and without a strip it
-        // cannot be collapsed, so it is always open.
-        let strip_shown = note_open || (self.selected.is_empty() && extensions_shown);
-        let open_selection = open_selection || !strip_shown;
-        let selection_title = match note_title {
-            Some(title) => title,
-            None => tr!("panel.extensions.title"),
+        // The middle zone always has a title strip, so it can be collapsed
+        // like every other section.
+        let strip_shown = true;
+        let selection_title = match (note_title, self.selected.len()) {
+            (Some(title), _) => title,
+            (None, 0) if extensions_shown => tr!("panel.extensions.title"),
+            (None, 0 | 1) => tr!("panel.selection.title"),
+            (None, n) => tr_count!("panel.selection.title_count", n),
         };
 
         // How tall Layers, Validation and History lists may be (see
@@ -381,22 +379,8 @@ impl MapViewer {
                                                 .when(selected_count > 1, |group| {
                                                     group.child(
                                                         div()
-                                                            .flex()
-                                                            .flex_col()
-                                                            .gap_1()
                                                             .px_2()
                                                             .py_1()
-                                                            .child(
-                                                                Label::new(tr_count!(
-                                                                    "panel.selection.count",
-                                                                    selected_count
-                                                                ))
-                                                                .text_size(muted_text_size())
-                                                                .text_color(cx.theme().foreground)
-                                                                .font_weight(
-                                                                    gpui::FontWeight::SEMIBOLD,
-                                                                ),
-                                                            )
                                                             .child(selection_section),
                                                     )
                                                 })

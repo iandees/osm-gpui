@@ -464,10 +464,10 @@ panel:
     # Tag on an imagery layer that is drawn shifted; the values are metres.
     offset_tag: "offset E %{east}, N %{north}"
   selection:
-    # The first line of the list of several selected features.
-    count:
-      one: "%{count} feature selected"
-      other: "%{count} features selected"
+    title: "Selection"
+    title_count:
+      one: "Selection (%{count} item)"
+      other: "Selection (%{count} items)"
     # Empty state in a drawing mode; `%{mode}` is the mode's name.
     mode_title: "%{mode} mode"
     mode_exit: "Esc returns to Select."
