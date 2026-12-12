@@ -25,6 +25,16 @@ action Undo
 click 409,760
 wait_idle 2s
 
+# Shift-dragging the roof up goes a floor at a time: The Ellory has 5
+# floors in 15 m, so its new height is a whole number of 3 m floors.
+drag 220,676 220,600 button=left shift=true
+assert_status_contains Set building height to 30 m
+wait_idle 2s
+capture out/tilt-handles-00c-floors.png
+action Undo
+click 409,760
+wait_idle 2s
+
 # Option-dragging the roof handle up stacks a new part on the roof.
 drag 220,676 220,560 button=left alt=true
 assert_status_contains Stacked a new part

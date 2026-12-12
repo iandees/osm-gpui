@@ -1,7 +1,8 @@
 //! Editing building heights on the tilted map, as the `building-3d`
-//! extension does: drag a roof up or down to change `height`, Shift-drag it
+//! extension does: drag a roof up or down to change `height`, Cmd-drag it
 //! to lift the whole part, or drag the underside of a raised part to change
-//! `min_height`. Pure: heights in, tags out.
+//! `min_height`; Shift steps any of these a floor at a time. Pure: heights
+//! in, tags out.
 
 use crate::tags::Tags;
 
@@ -82,9 +83,18 @@ pub fn format_height(m: f64) -> String {
     }
 }
 
+/// `raw` moved onto the nearest whole number of `floor`-high storeys from
+/// `origin`: a height drag stepping a floor at a time.
+pub fn snap_to_floors(raw: f64, origin: f64, floor: f64) -> f64 {
+    if floor <= 0.0 {
+        return raw;
+    }
+    origin + ((raw - origin) / floor).round() * floor
+}
+
 /// The storey height `tags` imply: the wall height over `building:levels`,
 /// else the default.
-fn level_height(tags: &Tags, old: Heights) -> f64 {
+pub fn level_height(tags: &Tags, old: Heights) -> f64 {
     tags.get("building:levels")
         .and_then(|v| v.trim().parse::<f64>().ok())
         .filter(|l| *l >= 1.0)
@@ -376,6 +386,15 @@ mod tests {
             t.insert(*k, *v);
         }
         t
+    }
+
+    #[test]
+    fn floor_steps_count_from_their_origin() {
+        assert_eq!(snap_to_floors(13.9, 0.0, 3.0), 15.0);
+        assert_eq!(snap_to_floors(13.4, 0.0, 3.0), 12.0);
+        // From a part's base at 4 m: 4 + 3 floors.
+        assert_eq!(snap_to_floors(12.0, 4.0, 3.0), 13.0);
+        assert_eq!(snap_to_floors(7.3, 1.0, 0.0), 7.3);
     }
 
     #[test]

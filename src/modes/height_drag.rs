@@ -1,9 +1,11 @@
 //! Reshaping a building by dragging it on the tilted map, as in the
 //! `building-3d` extension. In Select mode, on a selected building or part:
 //!
-//! - drag its roof up or down to change its `height`; hold Shift to lift
-//!   the whole part (`min_height` and `height` together);
+//! - drag its roof up or down to change its `height`; hold Cmd (Ctrl) to
+//!   lift the whole part (`min_height` and `height` together);
 //! - drag the underside of a raised part to change its `min_height`;
+//! - hold Shift while dragging up or down to go a floor at a time (the
+//!   building's own storey height, from its `building:levels`, else 3 m);
 //! - drag a wall out or in to push or pull it: its corners slide along the
 //!   walls beside it, which get longer or shorter to meet it (see
 //!   `osm_gpui::extrude::plan_push_face`); hold Cmd (Ctrl) to move its two
@@ -29,8 +31,8 @@ use osm_gpui::layers::osm_layer::BuildingPreview;
 use osm_gpui::layers::LayerId;
 use osm_gpui::map3d::buildings::{Face, SolidId};
 use osm_gpui::map3d::edit::{
-    apply_vertical, drag_height, format_height, grabbed, retag_heights, snap_height, Heights,
-    VerticalEdit,
+    apply_vertical, drag_height, format_height, grabbed, level_height, retag_heights, snap_height,
+    snap_to_floors, Heights, VerticalEdit, LEVEL_HEIGHT_M,
 };
 use osm_gpui::map3d::part_ops;
 use osm_gpui::selection::{FeatureKind, FeatureRef};
@@ -76,6 +78,8 @@ pub(crate) struct HeightDrag {
     /// Option (Alt) was held: the drag pulls a new part out of the face
     /// instead of moving the face.
     split: bool,
+    /// The height of one floor of the building (metres), for Shift.
+    floor_m: f64,
     /// The point grabbed: Mercator x, y and height in Mercator meters.
     anchor: [f64; 3],
     merc_per_m: f64,
@@ -240,12 +244,26 @@ impl MapViewer {
         let merc_per_m = osm.building_merc_per_m();
         // Option pulls a new part out of the roof or a wall of a way.
         let split = modifiers.alt && !id.relation && face != Face::Bottom;
+        // A floor of this building, for Shift's floor-at-a-time steps.
+        let floor_m = self
+            .layer_manager
+            .find_layer(layer_id)
+            .and_then(|l| l.as_editable())
+            .and_then(|e| {
+                e.feature_tags(&FeatureRef {
+                    layer_id,
+                    kind,
+                    id: id.id,
+                })
+            })
+            .map_or(LEVEL_HEIGHT_M, |t| level_height(&t, start));
         let grab = match face {
             Face::Roof if split => Grab::Vertical {
                 edit: VerticalEdit::Top,
                 current: start,
             },
-            Face::Roof if modifiers.shift => Grab::Vertical {
+            // Cmd lifts the whole part (as Cmd moves a wall straight out).
+            Face::Roof if modifiers.secondary() => Grab::Vertical {
                 edit: VerticalEdit::Lift,
                 current: start,
             },
@@ -289,6 +307,7 @@ impl MapViewer {
             way: id,
             grab,
             split,
+            floor_m,
             anchor: at,
             merc_per_m,
             start,
@@ -349,13 +368,14 @@ impl MapViewer {
         // How far the grabbed point has gone up or down, in metres.
         let delta_m = (z - drag.anchor[2]) / drag.merc_per_m;
         let raw = grabbed(drag.start, edit) + delta_m;
-        let (layer_id, way, anchor, merc_per_m, start, split) = (
+        let (layer_id, way, anchor, merc_per_m, start, split, drag_floor_m) = (
             drag.layer_id,
             drag.way,
             drag.anchor,
             drag.merc_per_m,
             drag.start,
             drag.split,
+            drag.floor_m,
         );
         let osm = self
             .layer_manager
@@ -372,7 +392,18 @@ impl MapViewer {
             })
             .unwrap_or_default()
         };
-        let value = (snap_height(raw, &candidates, SNAP_TOLERANCE_M) * 10.0).round() / 10.0;
+        // Shift steps a floor at a time: the roof counts floors from the
+        // part's base, the underside from the ground.
+        let floors_origin = match edit {
+            VerticalEdit::Bottom => 0.0,
+            VerticalEdit::Top | VerticalEdit::Lift => start.min,
+        };
+        let value = if modifiers.shift {
+            let stepped = snap_to_floors(raw, floors_origin, drag_floor_m);
+            (stepped * 100.0).round() / 100.0
+        } else {
+            (snap_height(raw, &candidates, SNAP_TOLERANCE_M) * 10.0).round() / 10.0
+        };
         let current = apply_vertical(start, edit, value);
         if let Some(osm) = osm {
             // A split leaves the building as it is until the release; its
@@ -394,7 +425,11 @@ impl MapViewer {
             self.set_status(split_label(start, current));
             return;
         }
+        let floors = ((current.top - current.min) / drag_floor_m).round();
         self.set_status(match edit {
+            VerticalEdit::Top if modifiers.shift => {
+                format!("height {} m · {floors} floors", format_height(current.top))
+            }
             VerticalEdit::Top => format!("height {} m", format_height(current.top)),
             VerticalEdit::Bottom => format!("min_height {} m", format_height(current.min)),
             VerticalEdit::Lift => format!(
