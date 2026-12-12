@@ -8529,6 +8529,9 @@ impl MapViewer {
             .text_size(osm_gpui::ui::style::current_text_scale().body)
             .flex()
             .flex_col()
+            // First in paint order, so its capture-phase listeners see each
+            // mouse event before the rest of the window does.
+            .child(script_harness::stray_mouse_guard())
             // Seen in the capture phase, before the open menu dismisses
             // itself on this same press.
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, _| {
@@ -8645,6 +8648,9 @@ fn main() {
 
         if !cli_background {
             cx.activate(true);
+        }
+        if script_harness::SCRIPT_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+            script_harness::ignore_stray_keystrokes(cx);
         }
 
         register_global_actions(cx);
