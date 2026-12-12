@@ -24,10 +24,12 @@
 //! [`max_nodes`].
 
 use crate::coordinates::GeoBounds;
+use crate::edit_meta::ElementEdit;
 use crate::ids::{NodeId, RelationId, WayId};
 use crate::osm::{
     FileEdits, MemberType, OsmData, OsmMember, OsmNode, OsmParser, OsmRelation, OsmWay,
 };
+use crate::selection::FeatureKind;
 use crate::tags::Tags;
 use crate::tr;
 use crate::transfer::{CountingReader, Throttle, TransferHandle, REPORT_INTERVAL};
@@ -267,6 +269,27 @@ struct Block {
     relations: Vec<OsmRelation>,
     unversioned: usize,
     invisible: usize,
+    /// Who made each object's version, for `edit_meta`.
+    metas: Vec<(FeatureKind, i64, i64, ElementEdit)>,
+}
+
+impl Block {
+    fn note_edit(&mut self, kind: FeatureKind, id: i64, version: i32, info: &osmpbf::Info) {
+        self.metas.push((
+            kind,
+            id,
+            version as i64,
+            ElementEdit {
+                user: info
+                    .user()
+                    .and_then(Result::ok)
+                    .filter(|u| !u.is_empty())
+                    .map(Into::into),
+                changeset: info.changeset(),
+                timestamp: info.milli_timestamp().map(|ms| ms / 1000),
+            },
+        ));
+    }
 }
 
 fn pbf_err(e: osmpbf::Error) -> OpenError {
@@ -313,6 +336,7 @@ fn decode_blob(blob: &osmpbf::Blob) -> Result<Block, OpenError> {
                     }
                     let version = info.version().unwrap_or(0);
                     out.unversioned += (version <= 0) as usize;
+                    out.note_edit(FeatureKind::Node, n.id(), version, &info);
                     out.nodes.push(OsmNode {
                         id: NodeId(n.id()),
                         lat: degrees(n.nano_lat()),
@@ -329,6 +353,18 @@ fn decode_blob(blob: &osmpbf::Blob) -> Result<Block, OpenError> {
                     }
                     let version = info.map_or(0, |i| i.version());
                     out.unversioned += (version <= 0) as usize;
+                    if let Some(i) = info {
+                        out.metas.push((
+                            FeatureKind::Node,
+                            n.id(),
+                            version as i64,
+                            ElementEdit {
+                                user: i.user().ok().filter(|u| !u.is_empty()).map(Into::into),
+                                changeset: Some(i.changeset()),
+                                timestamp: Some(i.milli_timestamp() / 1000),
+                            },
+                        ));
+                    }
                     out.nodes.push(OsmNode {
                         id: NodeId(n.id()),
                         lat: degrees(n.nano_lat()),
@@ -345,6 +381,7 @@ fn decode_blob(blob: &osmpbf::Blob) -> Result<Block, OpenError> {
                     }
                     let version = info.version().unwrap_or(0);
                     out.unversioned += (version <= 0) as usize;
+                    out.note_edit(FeatureKind::Way, w.id(), version, &info);
                     out.ways.push(OsmWay {
                         id: WayId(w.id()),
                         nodes: w.refs().map(NodeId).collect(),
@@ -360,6 +397,7 @@ fn decode_blob(blob: &osmpbf::Blob) -> Result<Block, OpenError> {
                     }
                     let version = info.version().unwrap_or(0);
                     out.unversioned += (version <= 0) as usize;
+                    out.note_edit(FeatureKind::Relation, r.id(), version, &info);
                     out.relations.push(OsmRelation {
                         id: RelationId(r.id()),
                         members: r
@@ -403,6 +441,7 @@ fn read_pbf<R: Read + Send>(reader: R, max: usize) -> Result<(OsmData, LoadRepor
     let mut data = OsmData::default();
     let mut unversioned = 0;
     let mut invisible = 0;
+    let server = crate::settings_store::api_base_url();
     let mut batch = Vec::with_capacity(BATCH);
     loop {
         batch.clear();
@@ -431,6 +470,7 @@ fn read_pbf<R: Read + Send>(reader: R, max: usize) -> Result<(OsmData, LoadRepor
                 data.ways.insert(w.id, w);
             }
             data.relations.extend(block.relations);
+            crate::edit_meta::record_all(&server, block.metas);
             unversioned += block.unversioned;
             invisible += block.invisible;
         }

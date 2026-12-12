@@ -1457,6 +1457,10 @@ impl MapViewer {
         let visible_rows = self.selected.len().min(Self::SELECTION_MAX_VISIBLE_ROWS);
         let list_height = px(visible_rows as f32 * PANEL_ROW_HEIGHT);
         let hidden = self.selected.len().saturating_sub(Self::SELECTION_LIST_CAP);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let last_edit_summary = osm_gpui::ui::object_history_view::last_edit_summary;
 
         div()
             .id("selection-list")
@@ -1540,6 +1544,10 @@ impl MapViewer {
                         ));
 
                         let muted = cx.theme().muted_foreground;
+                        let last_edit = self
+                            .last_edit_for(feat)
+                            .map(|edit| last_edit_summary(&edit, now));
+                        // (a row is one line: user and age, cut to fit)
                         row.child(
                             div()
                                 .flex_shrink_0()
@@ -1561,6 +1569,16 @@ impl MapViewer {
                                     .child(row_detail),
                             )
                         })
+                        .children(last_edit.map(|summary| {
+                            div()
+                                .flex_shrink_0()
+                                .max_w(px(150.0))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_color(muted)
+                                .child(summary)
+                        }))
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {

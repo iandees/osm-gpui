@@ -242,46 +242,35 @@ impl MapViewer {
         changeset: u64,
         now: i64,
     ) {
-        self.reset_last_edits_for_server();
-        let user =
-            auth::stored_display_name(&auth::oauth_base_for(&settings_store::api_base_url()));
-        let changeset = i64::try_from(changeset).ok();
-        let mut uploaded: Vec<((FeatureKind, i64), i32)> = Vec::new();
-        uploaded.extend(
-            result
-                .node_id_remap
-                .values()
-                .map(|&(id, v)| ((FeatureKind::Node, id.get()), v)),
-        );
-        uploaded.extend(
-            result
-                .way_id_remap
-                .values()
-                .map(|&(id, v)| ((FeatureKind::Way, id.get()), v)),
-        );
-        uploaded.extend(
-            result
-                .relation_id_remap
-                .values()
-                .map(|&(id, v)| ((FeatureKind::Relation, id.get()), v)),
-        );
-        for (key, version) in uploaded {
-            let Ok(version) = u32::try_from(version) else {
-                continue;
-            };
-            let edits = self.object_history.last_edits.entry(key).or_default();
-            edits.retain(|e| e.version != version);
-            edits.push(LastEdit {
-                version,
-                user: user.clone(),
-                changeset,
-                timestamp: Some(now),
-            });
-        }
+        let server = settings_store::api_base_url();
+        let edit = osm_gpui::edit_meta::ElementEdit {
+            user: auth::stored_display_name(&auth::oauth_base_for(&server)).map(Into::into),
+            changeset: i64::try_from(changeset).ok(),
+            timestamp: Some(now),
+        };
+        let uploaded = result
+            .node_id_remap
+            .values()
+            .map(|&(id, v)| (FeatureKind::Node, id.get(), v))
+            .chain(
+                result
+                    .way_id_remap
+                    .values()
+                    .map(|&(id, v)| (FeatureKind::Way, id.get(), v)),
+            )
+            .chain(
+                result
+                    .relation_id_remap
+                    .values()
+                    .map(|&(id, v)| (FeatureKind::Relation, id.get(), v)),
+            )
+            .map(|(kind, id, version)| (kind, id, i64::from(version), edit.clone()));
+        osm_gpui::edit_meta::record_all(&server, uploaded);
     }
 
-    /// What the server said about the version of `feat` this layer holds,
-    /// if its history has been fetched. Never starts a request.
+    /// Who made the version of `feat` this layer holds: from its fetched
+    /// history if there is one, else from what the download or upload
+    /// recorded (`edit_meta`). Never starts a request.
     pub(crate) fn last_edit_for(&self, feat: &FeatureRef) -> Option<LastEdit> {
         if feat.id < 0 {
             return None;
@@ -291,12 +280,26 @@ impl MapViewer {
             .find_layer(feat.layer_id)?
             .as_editable()?;
         let version = u32::try_from(editable.feature_version(feat.kind, feat.id)?).ok()?;
-        self.object_history
+        let fetched = self
+            .object_history
             .last_edits
-            .get(&(feat.kind, feat.id))?
-            .iter()
-            .find(|e| e.version == version)
-            .cloned()
+            .get(&(feat.kind, feat.id))
+            .and_then(|edits| edits.iter().find(|e| e.version == version))
+            .cloned();
+        fetched.or_else(|| {
+            let edit = osm_gpui::edit_meta::get(
+                &settings_store::api_base_url(),
+                feat.kind,
+                feat.id,
+                version,
+            )?;
+            Some(LastEdit {
+                version,
+                user: edit.user.as_deref().map(str::to_string),
+                changeset: edit.changeset,
+                timestamp: edit.timestamp,
+            })
+        })
     }
 
     /// The website matching the API server in use, for the header's links.
@@ -578,19 +581,27 @@ mod tests {
         let window = setup(cx);
         window
             .update(cx, |view, _window, _cx| {
-                let feat = select_way(view, 3001);
+                // A node no other test looks at: the store is shared by the
+                // whole process.
+                let feat = FeatureRef {
+                    layer_id: view.active_layer.unwrap(),
+                    kind: FeatureKind::Node,
+                    id: 1001,
+                };
+                view.set_selection(vec![feat]);
                 assert_eq!(view.last_edit_for(&feat), None);
 
-                // The layer holds the way at version 5; an upload that
+                // The layer holds the node at version 2; an upload that
                 // accepted it at that version names the changeset.
                 let mut result = osm_gpui::osm_upload::UploadResult::default();
-                result
-                    .way_id_remap
-                    .insert(osm_gpui::ids::WayId(3001), (osm_gpui::ids::WayId(3001), 5));
+                result.node_id_remap.insert(
+                    osm_gpui::ids::NodeId(1001),
+                    (osm_gpui::ids::NodeId(1001), 2),
+                );
                 view.remember_uploaded_edits(&result, 777, 1_700_000_000);
 
                 let edit = view.last_edit_for(&feat).expect("uploaded version known");
-                assert_eq!(edit.version, 5);
+                assert_eq!(edit.version, 2);
                 assert_eq!(edit.changeset, Some(777));
                 assert_eq!(edit.timestamp, Some(1_700_000_000));
 

@@ -104,6 +104,22 @@ pub fn changeset_text(label: &str, changeset: i64) -> String {
     format!("{label}\u{a0}{changeset}")
 }
 
+/// The short form of a last edit for a row in the multi-selection list:
+/// `Name · 3 months ago`.
+pub fn last_edit_summary(edit: &LastEdit, now: i64) -> String {
+    let user = edit
+        .user
+        .clone()
+        .unwrap_or_else(|| tr!("object_history.unknown_user").to_string());
+    match edit.timestamp {
+        Some(ts) => format!(
+            "{user} · {}",
+            age_phrase(now.max(0) as u64, ts.max(0) as u64)
+        ),
+        None => user,
+    }
+}
+
 /// The Selection header's muted "last edit" line: `v7 · Name · 3 months ago
 /// · changeset 123`, with the user and the changeset as links to the
 /// website. Each part is a unit that never splits, so the line wraps between
