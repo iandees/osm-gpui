@@ -123,6 +123,37 @@ fn files_without_metadata_get_version_zero_and_are_counted() {
 }
 
 #[test]
+fn pbf_metadata_is_kept_for_the_selection_panel() {
+    let xml = xml_data();
+    for dense in [true, false] {
+        load_bytes(encode(
+            &xml,
+            Options {
+                dense,
+                ..Options::default()
+            },
+            &[],
+        ))
+        .unwrap();
+        let server = crate::settings_store::api_base_url();
+        for (kind, id, version) in [
+            (crate::selection::FeatureKind::Node, 1, 3),
+            (
+                crate::selection::FeatureKind::Way,
+                xml.ways.keys().next().unwrap().get(),
+                { xml.ways.values().next().unwrap().version as u32 },
+            ),
+        ] {
+            let edit = crate::edit_meta::get(&server, kind, id, version)
+                .unwrap_or_else(|| panic!("{kind:?} {id} v{version} has no edit info"));
+            assert_eq!(edit.user.as_deref(), Some("tester"));
+            assert_eq!(edit.changeset, Some(12345));
+            assert_eq!(edit.timestamp, Some(1_700_000_000));
+        }
+    }
+}
+
+#[test]
 fn invisible_objects_are_skipped() {
     let xml = xml_data();
     let loaded = load_bytes(encode(&xml, Options::default(), &[(99, 49.0, 6.0)])).unwrap();

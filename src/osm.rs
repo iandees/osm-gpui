@@ -1,5 +1,7 @@
 use crate::coordinates::{GeoBounds, LatLon};
+use crate::edit_meta::ElementEdit;
 use crate::ids::{NodeId, RelationId, WayId};
+use crate::selection::FeatureKind;
 use crate::tags::Tags;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -331,8 +333,14 @@ impl OsmParser {
         let mut current_way: Option<OsmWay> = None;
         let mut current_relation: Option<OsmRelation> = None;
 
+        let mut metas: Vec<(FeatureKind, i64, i64, ElementEdit)> = Vec::new();
+
         loop {
-            match xml_reader.read_event_into(&mut buf) {
+            let event = xml_reader.read_event_into(&mut buf);
+            if let Ok(Event::Start(e) | Event::Empty(e)) = &event {
+                Self::note_edit(e, &mut metas)?;
+            }
+            match event {
                 Ok(Event::Start(ref e)) => match e.name().as_ref() {
                     "bounds" => {
                         osm_data.bounds.push(Self::parse_bounds(e)?);
@@ -414,7 +422,49 @@ impl OsmParser {
             buf.clear();
         }
 
+        crate::edit_meta::record_all(&crate::settings_store::api_base_url(), metas);
         Ok((osm_data, edits))
+    }
+
+    /// For a `node`/`way`/`relation` start tag: who made the version it
+    /// describes (`user`, `changeset`, `timestamp`), kept for the Selection
+    /// panel; see `edit_meta`.
+    fn note_edit(
+        e: &BytesStart,
+        out: &mut Vec<(FeatureKind, i64, i64, ElementEdit)>,
+    ) -> Result<(), OsmParseError> {
+        let kind = match e.name().as_ref() {
+            "node" => FeatureKind::Node,
+            "way" => FeatureKind::Way,
+            "relation" => FeatureKind::Relation,
+            _ => return Ok(()),
+        };
+        let (mut id, mut version) = (None, None);
+        let mut edit = ElementEdit {
+            user: None,
+            changeset: None,
+            timestamp: None,
+        };
+        for attr in e.attributes() {
+            let attr = attr.map_err(OsmParseError::AttrError)?;
+            match attr_str(attr.key.as_ref())? {
+                "id" => id = attr_str(&attr.value)?.parse::<i64>().ok(),
+                "version" => version = attr_str(&attr.value)?.parse::<i64>().ok(),
+                "changeset" => edit.changeset = attr_str(&attr.value)?.parse().ok(),
+                "timestamp" => {
+                    edit.timestamp = crate::object_history::parse_timestamp(attr_str(&attr.value)?)
+                }
+                "user" => {
+                    let user = Self::unescaped(&attr)?;
+                    edit.user = (!user.is_empty()).then(|| user.into());
+                }
+                _ => {}
+            }
+        }
+        if let (Some(id), Some(version)) = (id, version) {
+            out.push((kind, id, version, edit));
+        }
+        Ok(())
     }
 
     pub fn parse_file(file_path: &str) -> Result<OsmData, OsmParseError> {
@@ -774,6 +824,30 @@ mod tests {
             osm_data.ways[&WayId(10)].nodes,
             vec![NodeId(1), NodeId(2)],
             "way node refs do not match"
+        );
+    }
+
+    #[test]
+    fn parse_str_records_who_made_each_version() {
+        // Ids unlikely to collide with other tests sharing the store.
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6">
+  <node id="9100001" version="4" changeset="55" timestamp="2020-01-02T03:04:05Z" user="Zo&#235; &amp; Co" uid="7" lat="1.0" lon="2.0"/>
+  <way id="9100002" version="2" changeset="56" timestamp="2021-01-01T00:00:00Z" user="bob" uid="8"><nd ref="9100001"/></way>
+  <relation id="9100003" version="1"><member type="way" ref="9100002" role=""/></relation>
+</osm>"#;
+        OsmParser::parse_str(xml).unwrap();
+        let server = crate::settings_store::api_base_url();
+        let node = crate::edit_meta::get(&server, FeatureKind::Node, 9100001, 4).unwrap();
+        assert_eq!(node.user.as_deref(), Some("Zoë & Co"));
+        assert_eq!(node.changeset, Some(55));
+        assert_eq!(node.timestamp, Some(1_577_934_245));
+        let way = crate::edit_meta::get(&server, FeatureKind::Way, 9100002, 2).unwrap();
+        assert_eq!(way.user.as_deref(), Some("bob"));
+        // A relation with no editor info records nothing.
+        assert_eq!(
+            crate::edit_meta::get(&server, FeatureKind::Relation, 9100003, 1),
+            None
         );
     }
 

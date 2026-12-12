@@ -23,6 +23,7 @@ pub mod crossings;
 pub mod custom_imagery_store;
 pub mod discardable_tags;
 pub mod download_bounds;
+pub mod edit_meta;
 pub mod edit_mode;
 pub mod edit_ops;
 pub mod edtf;

@@ -6528,6 +6528,12 @@ impl MapViewer {
                             // To-do entries for created objects follow them
                             // to their new ids.
                             this.todo.list.remap_uploaded(&layer_ids, &done.result);
+                            // The uploaded objects were last edited by the
+                            // signed-in user, just now.
+                            let now = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |d| d.as_secs() as i64);
+                            this.remember_uploaded_edits(&done.result, done.changeset_id, now);
                             // History that names objects the server has now
                             // created or deleted can't be replayed (it holds
                             // placeholder ids or deleted objects).

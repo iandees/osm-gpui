@@ -211,11 +211,7 @@ impl MapViewer {
     /// Keep who edited each version, for the Selection header's last-edit
     /// line.
     fn remember_last_edits(&mut self, history: &ObjectHistory) {
-        let server = settings_store::api_base_url();
-        if self.object_history.last_edits_server != server {
-            self.object_history.last_edits.clear();
-            self.object_history.last_edits_server = server;
-        }
+        self.reset_last_edits_for_server();
         let edits = history
             .versions
             .iter()
@@ -227,8 +223,54 @@ impl MapViewer {
             .insert((history.kind, history.id), edits);
     }
 
-    /// What the server said about the version of `feat` this layer holds,
-    /// if its history has been fetched. Never starts a request.
+    /// Forget the remembered edits if they came from another API server.
+    fn reset_last_edits_for_server(&mut self) {
+        let server = settings_store::api_base_url();
+        if self.object_history.last_edits_server != server {
+            self.object_history.last_edits.clear();
+            self.object_history.last_edits_server = server;
+        }
+    }
+
+    /// An accepted upload chunk made the signed-in user the last editor of
+    /// every object it sent: remember that at each object's new version, so
+    /// the Selection header shows it without a history fetch. A later fetch
+    /// of the real history replaces it.
+    pub(crate) fn remember_uploaded_edits(
+        &mut self,
+        result: &osm_gpui::osm_upload::UploadResult,
+        changeset: u64,
+        now: i64,
+    ) {
+        let server = settings_store::api_base_url();
+        let edit = osm_gpui::edit_meta::ElementEdit {
+            user: auth::stored_display_name(&auth::oauth_base_for(&server)).map(Into::into),
+            changeset: i64::try_from(changeset).ok(),
+            timestamp: Some(now),
+        };
+        let uploaded = result
+            .node_id_remap
+            .values()
+            .map(|&(id, v)| (FeatureKind::Node, id.get(), v))
+            .chain(
+                result
+                    .way_id_remap
+                    .values()
+                    .map(|&(id, v)| (FeatureKind::Way, id.get(), v)),
+            )
+            .chain(
+                result
+                    .relation_id_remap
+                    .values()
+                    .map(|&(id, v)| (FeatureKind::Relation, id.get(), v)),
+            )
+            .map(|(kind, id, version)| (kind, id, i64::from(version), edit.clone()));
+        osm_gpui::edit_meta::record_all(&server, uploaded);
+    }
+
+    /// Who made the version of `feat` this layer holds: from its fetched
+    /// history if there is one, else from what the download or upload
+    /// recorded (`edit_meta`). Never starts a request.
     pub(crate) fn last_edit_for(&self, feat: &FeatureRef) -> Option<LastEdit> {
         if feat.id < 0 {
             return None;
@@ -238,12 +280,26 @@ impl MapViewer {
             .find_layer(feat.layer_id)?
             .as_editable()?;
         let version = u32::try_from(editable.feature_version(feat.kind, feat.id)?).ok()?;
-        self.object_history
+        let fetched = self
+            .object_history
             .last_edits
-            .get(&(feat.kind, feat.id))?
-            .iter()
-            .find(|e| e.version == version)
-            .cloned()
+            .get(&(feat.kind, feat.id))
+            .and_then(|edits| edits.iter().find(|e| e.version == version))
+            .cloned();
+        fetched.or_else(|| {
+            let edit = osm_gpui::edit_meta::get(
+                &settings_store::api_base_url(),
+                feat.kind,
+                feat.id,
+                version,
+            )?;
+            Some(LastEdit {
+                version,
+                user: edit.user.as_deref().map(str::to_string),
+                changeset: edit.changeset,
+                timestamp: edit.timestamp,
+            })
+        })
     }
 
     /// The website matching the API server in use, for the header's links.
@@ -516,6 +572,43 @@ mod tests {
                 assert_eq!(edit.version, 5);
                 assert_eq!(edit.user.as_deref(), Some("Joe Mapper"));
                 assert_eq!(edit.changeset, Some(134_000_005));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn an_upload_makes_the_header_name_the_uploader(cx: &mut TestAppContext) {
+        let window = setup(cx);
+        window
+            .update(cx, |view, _window, _cx| {
+                // A node no other test looks at: the store is shared by the
+                // whole process.
+                let feat = FeatureRef {
+                    layer_id: view.active_layer.unwrap(),
+                    kind: FeatureKind::Node,
+                    id: 1001,
+                };
+                view.set_selection(vec![feat]);
+                assert_eq!(view.last_edit_for(&feat), None);
+
+                // The layer holds the node at version 2; an upload that
+                // accepted it at that version names the changeset.
+                let mut result = osm_gpui::osm_upload::UploadResult::default();
+                result.node_id_remap.insert(
+                    osm_gpui::ids::NodeId(1001),
+                    (osm_gpui::ids::NodeId(1001), 2),
+                );
+                view.remember_uploaded_edits(&result, 777, 1_700_000_000);
+
+                let edit = view.last_edit_for(&feat).expect("uploaded version known");
+                assert_eq!(edit.version, 2);
+                assert_eq!(edit.changeset, Some(777));
+                assert_eq!(edit.timestamp, Some(1_700_000_000));
+
+                // A second upload of the same version replaces the record.
+                view.remember_uploaded_edits(&result, 778, 1_700_000_100);
+                let edit = view.last_edit_for(&feat).unwrap();
+                assert_eq!(edit.changeset, Some(778));
             })
             .unwrap();
     }
