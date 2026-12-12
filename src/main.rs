@@ -1048,6 +1048,9 @@ struct MapViewer {
     junction_from: Option<(NodeId, usize)>,
     /// The Lanes editor's chosen lane: `(way, group, lane from the left)`.
     lane_selected: Option<(WayId, osm_gpui::lanes::Group, usize)>,
+    /// A parking bay or cycle lane chosen on the map instead of a lane (only
+    /// one of the two is set at a time).
+    side_selected: Option<(WayId, lanes_view::SideBand)>,
     /// What each entry of the open lane right-click menu does.
     lane_menu_edits: Vec<lanes_view::LaneMenuEdit>,
     /// Access values new lanes start with, one per `Category`, "" for none.
@@ -1297,6 +1300,7 @@ impl MapViewer {
             layer_filters_open: Default::default(),
             junction_from: None,
             lane_selected: None,
+            side_selected: None,
             lane_menu_edits: Vec::new(),
             lane_defaults: Default::default(),
             focus_handle,
