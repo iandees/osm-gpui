@@ -20,6 +20,7 @@ pub(crate) mod circle;
 #[cfg(test)]
 mod escape_tests;
 pub(crate) mod extrude;
+pub(crate) mod face_handles;
 pub(crate) mod fillet;
 pub(crate) mod height_drag;
 pub(crate) mod improve;
@@ -494,6 +495,8 @@ impl crate::MapViewer {
                 select::paint_preview(self, frame, window);
                 paint_snap(window);
                 self.paint_part_tool_preview(frame, window);
+                self.paint_face_handles(frame, window);
+                self.paint_split_preview(frame, window);
             }
             ModeState::Building(_) => {
                 building::paint_preview(self, frame, window);

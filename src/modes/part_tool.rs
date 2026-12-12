@@ -287,7 +287,7 @@ impl MapViewer {
     /// Run a part edit as one undo step labelled `label`, select what it
     /// returns and drop the tool; a refusal is shown in the status bar and
     /// keeps the tool armed.
-    fn run_part_edit(
+    pub(crate) fn run_part_edit(
         &mut self,
         layer_id: LayerId,
         label: String,

@@ -7,7 +7,13 @@
 //! - drag a wall out or in to push or pull that side of its footprint (as
 //!   Extrude mode does: a whole side of a rectangle stays a rectangle, part
 //!   of a longer side becomes a bump or a notch); hold Cmd (Ctrl) to slide
-//!   the side's two corners without adding nodes.
+//!   the side's two corners without adding nodes;
+//! - hold Option (Alt) to pull a new part out of the face instead: up from
+//!   the roof stacks a part on top (down cuts the building at that height);
+//!   out from a wall adds a wing on that wall (in cuts off a slice).
+//!
+//! Each face the camera sees has a handle (see `face_handles`) to grab it
+//! by.
 //!
 //! The part is drawn in its new shape while dragging, and the release
 //! writes the change as one undo step.
@@ -24,6 +30,7 @@ use osm_gpui::map3d::edit::{
     apply_vertical, drag_height, format_height, grabbed, retag_heights, snap_height, Heights,
     VerticalEdit,
 };
+use osm_gpui::map3d::part_ops;
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 
 use crate::selection_actions::{record_edit, refused};
@@ -53,6 +60,9 @@ enum Grab {
         /// The extrude for the pointer's current position, and how far it
         /// moves the wall (metres, + outward along the segment normal).
         plan: Option<(ExtrudePlan, f64)>,
+        /// For a split drag: how far the wall is pulled (Mercator vector)
+        /// and that distance in metres, + outward.
+        pull: Option<((f64, f64), f64)>,
     },
 }
 
@@ -61,6 +71,9 @@ pub(crate) struct HeightDrag {
     layer_id: LayerId,
     way: SolidId,
     grab: Grab,
+    /// Option (Alt) was held: the drag pulls a new part out of the face
+    /// instead of moving the face.
+    split: bool,
     /// The point grabbed: Mercator x, y and height in Mercator meters.
     anchor: [f64; 3],
     merc_per_m: f64,
@@ -137,6 +150,29 @@ fn wall_label(moved_m: f64) -> String {
     }
 }
 
+/// What a split drag of the roof from `start` to `current` does: stack a
+/// part on top, or cut the building at the lower height.
+fn split_label(start: Heights, current: Heights) -> String {
+    if current.top >= start.top {
+        osm_gpui::tr!("parts.stacked", height = format_height(current.top)).to_string()
+    } else {
+        osm_gpui::tr!(
+            "parts.done_split_height",
+            height = format_height(current.top)
+        )
+        .to_string()
+    }
+}
+
+/// What a split drag of a wall `moved_m` metres (+ outward) does.
+fn pull_label(moved_m: f64) -> String {
+    if moved_m >= 0.0 {
+        osm_gpui::tr!("parts.pulled_out", distance = format_height(moved_m)).to_string()
+    } else {
+        osm_gpui::tr!("parts.cut_off", distance = format_height(-moved_m)).to_string()
+    }
+}
+
 /// The ring the way would have after `plan` (closed, Mercator).
 fn planned_ring(plan: &ExtrudePlan, nodes: &[SegmentNode]) -> Vec<[f64; 2]> {
     plan.nodes
@@ -177,22 +213,36 @@ impl MapViewer {
         else {
             return false;
         };
-        let Some(pick) = osm.pick_building(&self.viewport, position) else {
+        // A face's handle, or else the face under the pointer.
+        let hit = self
+            .face_handle_at(position)
+            .map(|h| (h.id, h.face, h.at))
+            .or_else(|| {
+                osm.pick_building(&self.viewport, position)
+                    .map(|p| (p.id(), p.face, p.at))
+            });
+        let Some((id, face, at)) = hit else {
             return false;
         };
-        let kind = solid_kind(pick.id());
+        let kind = solid_kind(id);
         let selected = self
             .selected
             .iter()
-            .any(|f| f.layer_id == layer_id && f.kind == kind && f.id == pick.way);
+            .any(|f| f.layer_id == layer_id && f.kind == kind && f.id == id.id);
         if !selected {
             return false;
         }
-        let Some(start) = osm.building_heights(pick.id()) else {
+        let Some(start) = osm.building_heights(id) else {
             return false;
         };
         let merc_per_m = osm.building_merc_per_m();
-        let grab = match pick.face {
+        // Option pulls a new part out of the roof or a wall of a way.
+        let split = modifiers.alt && !id.relation && face != Face::Bottom;
+        let grab = match face {
+            Face::Roof if split => Grab::Vertical {
+                edit: VerticalEdit::Top,
+                current: start,
+            },
             Face::Roof if modifiers.shift => Grab::Vertical {
                 edit: VerticalEdit::Lift,
                 current: start,
@@ -207,15 +257,15 @@ impl MapViewer {
             },
             // A multipolygon's rings are assembled from its member ways:
             // its walls are reshaped by editing those, not dragged here.
-            Face::Wall(_) if pick.relation => return false,
+            Face::Wall(_) if id.relation => return false,
             Face::Wall(_) => {
-                let Some(nodes) = self.extrude_nodes(layer_id, WayId(pick.way), |ll| {
+                let Some(nodes) = self.extrude_nodes(layer_id, WayId(id.id), |ll| {
                     let m = lat_lon_to_mercator(ll);
                     (m.x, m.y)
                 }) else {
                     return false;
                 };
-                let Some(segment) = nearest_segment(&nodes, (pick.at[0], pick.at[1])) else {
+                let Some(segment) = nearest_segment(&nodes, (at[0], at[1])) else {
                     return false;
                 };
                 Grab::Wall {
@@ -227,15 +277,17 @@ impl MapViewer {
                     },
                     nodes,
                     plan: None,
+                    pull: None,
                 }
             }
         };
         self.pointer.interaction = osm_gpui::interaction::Interaction::Idle;
         self.pointer.height_drag = Some(HeightDrag {
             layer_id,
-            way: pick.id(),
+            way: id,
             grab,
-            anchor: pick.at,
+            split,
+            anchor: at,
             merc_per_m,
             start,
             down: position,
@@ -295,18 +347,22 @@ impl MapViewer {
         // How far the grabbed point has gone up or down, in metres.
         let delta_m = (z - drag.anchor[2]) / drag.merc_per_m;
         let raw = grabbed(drag.start, edit) + delta_m;
-        let (layer_id, way, anchor, merc_per_m, start) = (
+        let (layer_id, way, anchor, merc_per_m, start, split) = (
             drag.layer_id,
             drag.way,
             drag.anchor,
             drag.merc_per_m,
             drag.start,
+            drag.split,
         );
         let osm = self
             .layer_manager
             .find_layer(layer_id)
             .and_then(|l| l.as_osm());
-        let candidates = if osm_gpui::snap::snapping_disabled(modifiers.alt, modifiers.control) {
+        // Option is the split modifier here, not "no snapping".
+        let snap_off =
+            osm_gpui::snap::snapping_disabled(modifiers.alt && !split, modifiers.control);
+        let candidates = if snap_off {
             Vec::new()
         } else {
             osm.map(|o| {
@@ -314,10 +370,12 @@ impl MapViewer {
             })
             .unwrap_or_default()
         };
-        let value = snap_height(raw, &candidates, SNAP_TOLERANCE_M);
+        let value = (snap_height(raw, &candidates, SNAP_TOLERANCE_M) * 10.0).round() / 10.0;
         let current = apply_vertical(start, edit, value);
         if let Some(osm) = osm {
-            osm.set_building_preview(Some(BuildingPreview {
+            // A split leaves the building as it is until the release; its
+            // new part is drawn as an outline (see `paint_split_preview`).
+            osm.set_building_preview((!split).then_some(BuildingPreview {
                 way,
                 heights: current,
                 ring: None,
@@ -329,6 +387,10 @@ impl MapViewer {
         }) = self.pointer.height_drag.as_mut()
         {
             *c = current;
+        }
+        if split {
+            self.set_status(split_label(start, current));
+            return;
         }
         self.set_status(match edit {
             VerticalEdit::Top => format!("height {} m", format_height(current.top)),
@@ -345,18 +407,20 @@ impl MapViewer {
         let Some(drag) = self.pointer.height_drag.as_mut() else {
             return;
         };
-        let (anchor, merc_per_m, way, start, layer_id) = (
+        let (anchor, merc_per_m, way, start, layer_id, split) = (
             drag.anchor,
             drag.merc_per_m,
             drag.way,
             drag.start,
             drag.layer_id,
+            drag.split,
         );
         let Grab::Wall {
             segment,
             kind,
             nodes,
             plan,
+            pull,
         } = &mut drag.grab
         else {
             return;
@@ -380,6 +444,15 @@ impl MapViewer {
             .sum::<f64>()
             > 0.0;
         let outward = if ccw { -1.0 } else { 1.0 };
+        if split {
+            // The footprint stays; the new part is drawn as an outline.
+            *pull = stepped
+                .filter(|(_, t)| t.abs() > 0.0)
+                .map(|(offset, t)| (offset, outward * t / merc_per_m));
+            let moved_m = pull.map_or(0.0, |(_, m)| m);
+            self.set_status(pull_label(moved_m));
+            return;
+        }
         *plan = stepped.and_then(|(offset, t)| {
             plan_extrude(nodes, *segment, offset, *kind).map(|p| (p, outward * t / merc_per_m))
         });
@@ -449,6 +522,11 @@ impl MapViewer {
             cx.notify();
             return true;
         }
+        if drag.split {
+            self.commit_split(&drag);
+            cx.notify();
+            return true;
+        }
         match drag.grab {
             Grab::Vertical { current, .. } => {
                 self.commit_heights(drag.layer_id, drag.way, drag.start, current);
@@ -473,6 +551,120 @@ impl MapViewer {
         }
         cx.notify();
         true
+    }
+
+    /// The part a split drag would make, drawn as a blue wireframe: a box
+    /// stacked on the roof or pulled out of the wall, or the cut through
+    /// the building.
+    pub(crate) fn paint_split_preview(
+        &self,
+        frame: &super::preview::PreviewFrame<'_>,
+        window: &mut gpui::Window,
+    ) {
+        use super::preview::{blue, line_width, stroke_polyline};
+        let Some(drag) = self
+            .pointer
+            .height_drag
+            .as_ref()
+            .filter(|d| d.split && d.moved)
+        else {
+            return;
+        };
+        let Some(osm) = self
+            .layer_manager
+            .find_layer(drag.layer_id)
+            .and_then(|l| l.as_osm())
+        else {
+            return;
+        };
+        let m = drag.merc_per_m;
+        let proj = self.viewport.projector();
+        let screen = |p: (f64, f64), z_m: f64| {
+            let (x, y) = proj.to_screen_3d(p.0, p.1, z_m * m);
+            frame.pixels((f64::from(x), f64::from(y)))
+        };
+        // A box over `ring` (open) from `lo` to `hi` metres; just the ring
+        // at `lo` when `hi` is `None`.
+        let mut wire = |ring: &[(f64, f64)], lo: f64, hi: Option<f64>| {
+            let at = |z: f64| ring.iter().chain(ring.first()).map(move |&p| screen(p, z));
+            stroke_polyline(window, at(lo), line_width(), blue());
+            if let Some(hi) = hi {
+                stroke_polyline(window, at(hi), line_width(), blue());
+                for &p in ring {
+                    stroke_polyline(window, [screen(p, lo), screen(p, hi)], line_width(), blue());
+                }
+            }
+        };
+        let h = drag.start;
+        match &drag.grab {
+            Grab::Vertical { current, .. } => {
+                let Some(solid) = osm.building_solids(drag.way).into_iter().next() else {
+                    return;
+                };
+                let ring: Vec<(f64, f64)> = solid.ring.iter().map(|p| (p[0], p[1])).collect();
+                if current.top > h.top {
+                    wire(&ring, h.top, Some(current.top));
+                } else {
+                    wire(&ring, current.top, None);
+                }
+            }
+            Grab::Wall {
+                segment,
+                nodes,
+                pull: Some((off, _)),
+                ..
+            } => {
+                let (a, b) = (nodes[*segment].pos, nodes[*segment + 1].pos);
+                let (a2, b2) = ((a.0 + off.0, a.1 + off.1), (b.0 + off.0, b.1 + off.1));
+                wire(&[a, b, b2, a2], h.min, Some(h.top));
+            }
+            Grab::Wall { pull: None, .. } => {}
+        }
+    }
+
+    /// Write a split drag (Option held) as one undo step: a part stacked on
+    /// the roof or cut off below it, or a part pulled out of a wall or cut
+    /// off inside it.
+    fn commit_split(&mut self, drag: &HeightDrag) {
+        let way = WayId(drag.way.id);
+        let (layer_id, start) = (drag.layer_id, drag.start);
+        match &drag.grab {
+            Grab::Vertical { current, .. } => {
+                let label = split_label(start, *current);
+                if current.top > start.top + 0.05 {
+                    self.run_part_edit(layer_id, label, |rec| {
+                        part_ops::stack_part(rec, way, start, current.top)
+                    });
+                } else if current.top < start.top - 0.05 {
+                    self.run_part_edit(layer_id, label, |rec| {
+                        part_ops::split_at(rec, way, start, current.top)
+                    });
+                }
+            }
+            Grab::Wall {
+                segment,
+                nodes,
+                pull: Some((offset, moved_m)),
+                ..
+            } => {
+                let label = pull_label(*moved_m);
+                let (segment, offset) = (*segment, *offset);
+                if *moved_m > 0.0 {
+                    self.run_part_edit(layer_id, label, |rec| {
+                        part_ops::pull_out_wall(rec, way, segment, offset)
+                    });
+                } else {
+                    let (a, b) = (nodes[segment].pos, nodes[segment + 1].pos);
+                    let p = (a.0 + offset.0, a.1 + offset.1);
+                    let q = (b.0 + offset.0, b.1 + offset.1);
+                    let snap = 0.05 * drag.merc_per_m;
+                    self.run_part_edit(layer_id, label, |rec| {
+                        part_ops::split_across(rec, way, p, q, snap)
+                    });
+                }
+            }
+            Grab::Wall { pull: None, .. } => {}
+        }
     }
 
     /// Write `current` heights onto the way or relation `way` (from

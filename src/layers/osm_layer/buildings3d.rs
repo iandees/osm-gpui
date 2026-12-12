@@ -402,6 +402,22 @@ impl OsmLayer {
             })
     }
 
+    /// The solids drawn for a building way or relation (one per polygon),
+    /// as last meshed.
+    pub fn building_solids(&self, way: SolidId) -> Vec<buildings::Solid> {
+        let state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state
+            .solids
+            .iter()
+            .filter(|s| s.id() == way)
+            .cloned()
+            .collect()
+    }
+
     /// Other buildings' tops and bottoms near Mercator (`mx`, `my`), within
     /// `reach` Mercator meters, for a height drag to snap to.
     pub fn building_heights_near(&self, way: SolidId, mx: f64, my: f64, reach: f64) -> Vec<f64> {

@@ -1,0 +1,32 @@
+# Face handles on the tilted map: a selected building shows a handle on its
+# roof and on each wall facing the camera. Dragging a face pushes or pulls
+# it; Option-dragging pulls a new part out of it: up from the roof stacks a
+# part on top, out from a wall adds a wing.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-handles.osmscript --window-size 1400x900
+# Captures go to out/ (not committed).
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 19
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+
+click 409,760
+wait_idle 2s
+capture out/tilt-handles-00-selected.png
+
+# Option-dragging the roof handle up stacks a new part on the roof.
+drag 220,676 220,560 button=left alt=true
+assert_status_contains Stacked a new part
+wait_idle 2s
+capture out/tilt-handles-01-stacked.png
+
+# Option-dragging the front wall's handle toward the camera pulls a wing
+# out of that wall.
+action Undo
+click 409,760
+wait_idle 2s
+drag 313,786 313,850 button=left alt=true
+assert_status_contains Pulled a new part out
+wait_idle 2s
+capture out/tilt-handles-02-wing.png

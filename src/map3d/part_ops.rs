@@ -10,7 +10,8 @@ use crate::coordinates::{lat_lon_to_mercator, mercator_to_lat_lon, Mercator};
 use crate::edit_ops::Recording;
 use crate::ids::{NodeId, WayId};
 use crate::map3d::edit::{
-    format_height, part_tags_from, split_at_height, split_ring, Heights, Pt, RingVertex, SplitError,
+    format_height, part_tags_from, retag_heights, split_at_height, split_ring, Heights, Pt,
+    RingVertex, SplitError,
 };
 use crate::osm::{MemberType, OsmMember};
 use crate::selection::{FeatureKind, FeatureRef};
@@ -288,6 +289,81 @@ pub fn new_part(
     Ok(part)
 }
 
+/// Stack a new part on top of `way` (drawn with heights `h`), on the same
+/// footprint, reaching `top_m`: `way` stays as the lower part, flat-roofed,
+/// and the new upper part takes its roof. A building outline without parts
+/// gets both as new parts and is raised to `top_m`. Returns the upper part.
+pub fn stack_part(
+    rec: &mut Recording<'_>,
+    way: WayId,
+    h: Heights,
+    top_m: f64,
+) -> Result<WayId, PartError> {
+    let (ids, _) = ring_of(rec, way)?;
+    let tags = way_tags(rec, way).ok_or(PartError::NotAClosedWay)?;
+    let outline = is_outline(&tags);
+    let grown = Heights {
+        min: h.min,
+        top: top_m,
+    };
+    let base = retag_heights(&part_tags_from(&tags, outline), h, grown);
+    let (lower, upper) = split_at_height(&base, grown, h.top).ok_or(PartError::HeightOutside)?;
+    let created = if outline {
+        set_tags(rec, way, &retag_heights(&tags, h, grown))?;
+        let low = rec.add_way(ids.clone(), lower);
+        let up = rec.add_way(ids, upper);
+        vec![low, up]
+    } else {
+        set_tags(rec, way, &lower)?;
+        vec![rec.add_way(ids, upper)]
+    };
+    add_to_building_relations(rec, way, &created)?;
+    Ok(*created.last().expect("one part made at least"))
+}
+
+/// Pull a new part out of the wall along segment `segment` of `way` (from
+/// its node `segment` to the next), `offset` (Mercator) outward: a box on
+/// that wall, sharing its two nodes, with the same heights and look. A
+/// building outline without parts grows around it (the wall pushed out), and
+/// its old footprint becomes a part too. Returns the new part.
+pub fn pull_out_wall(
+    rec: &mut Recording<'_>,
+    way: WayId,
+    segment: usize,
+    offset: Pt,
+) -> Result<WayId, PartError> {
+    let (ids, ring) = ring_of(rec, way)?;
+    let n = ring.len();
+    if segment >= n {
+        return Err(PartError::NotAClosedWay);
+    }
+    let tags = way_tags(rec, way).ok_or(PartError::NotAClosedWay)?;
+    let outline = is_outline(&tags);
+    let (a, b) = (ids[segment], ids[segment + 1]);
+    let (pa, pb) = (ring[segment], ring[(segment + 1) % n]);
+    let a2 = rec
+        .create_node(to_lat_lon((pa.0 + offset.0, pa.1 + offset.1)), None)
+        .map_err(refused)?;
+    let b2 = rec
+        .create_node(to_lat_lon((pb.0 + offset.0, pb.1 + offset.1)), None)
+        .map_err(refused)?;
+    let wing_nodes = vec![a, a2, b2, b, a];
+    let created = if outline {
+        let look = part_tags_from(&tags, true);
+        let old = rec.add_way(ids.clone(), look.clone());
+        let wing = rec.add_way(wing_nodes, look);
+        let mut grown = ids[..=segment].to_vec();
+        grown.extend([a2, b2]);
+        grown.extend_from_slice(&ids[segment + 1..]);
+        rec.set_way_nodes(way, grown).map_err(refused)?;
+        vec![old, wing]
+    } else {
+        vec![rec.add_way(wing_nodes, tags)]
+    };
+    add_to_building_relations(rec, way, &created)?;
+    Ok(*created.last().expect("one part made at least"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,5 +521,83 @@ mod tests {
         // The outline, which had no parts, got one of its own shape so it
         // is still drawn.
         assert_eq!(l.ways_using_node(NodeId(1)).len(), 2);
+    }
+
+    #[test]
+    fn stacking_a_part_on_an_outline_and_on_a_part() {
+        let h = Heights {
+            min: 0.0,
+            top: 12.0,
+        };
+        let mut l = layer(
+            &[
+                ("building", "yes"),
+                ("height", "12"),
+                ("roof:shape", "gabled"),
+            ],
+            true,
+        );
+        let mut rec = Recording::new(LayerId(1), &mut l);
+        let upper = stack_part(&mut rec, WayId(10), h, 18.0).unwrap();
+        drop(rec);
+        assert_eq!(way_tag(&l, upper, "min_height").as_deref(), Some("12"));
+        assert_eq!(way_tag(&l, upper, "height").as_deref(), Some("18"));
+        assert_eq!(way_tag(&l, upper, "roof:shape").as_deref(), Some("gabled"));
+        // The outline is as tall as its parts now, and lists both.
+        assert_eq!(way_tag(&l, WayId(10), "height").as_deref(), Some("18"));
+        let rel = l.relation(RelationId(50)).unwrap();
+        assert_eq!(rel.members.iter().filter(|m| m.role == "part").count(), 2);
+
+        let mut l = layer(&[("building:part", "yes"), ("height", "12")], false);
+        let mut rec = Recording::new(LayerId(1), &mut l);
+        let upper = stack_part(&mut rec, WayId(10), h, 15.0).unwrap();
+        assert_eq!(
+            stack_part(
+                &mut rec,
+                upper,
+                Heights {
+                    min: 12.0,
+                    top: 15.0
+                },
+                15.1
+            ),
+            Err(PartError::HeightOutside)
+        );
+        drop(rec);
+        assert_eq!(way_tag(&l, WayId(10), "height").as_deref(), Some("12"));
+        assert_eq!(way_tag(&l, upper, "height").as_deref(), Some("15"));
+    }
+
+    #[test]
+    fn pulling_a_wall_out_of_an_outline_grows_it_around_a_new_wing() {
+        let mut l = layer(
+            &[("building", "yes"), ("height", "12"), ("name", "X")],
+            false,
+        );
+        let mut rec = Recording::new(LayerId(1), &mut l);
+        // The south wall (nodes 1 → 2), pulled 10 m (Mercator) south.
+        let wing = pull_out_wall(&mut rec, WayId(10), 0, (0.0, -10.0)).unwrap();
+        drop(rec);
+        let wing_nodes = l.way_node_ids(wing).unwrap();
+        assert_eq!(wing_nodes.len(), 5);
+        assert_eq!((wing_nodes[0], wing_nodes[3]), (NodeId(1), NodeId(2)));
+        assert_eq!(way_tag(&l, wing, "building:part").as_deref(), Some("yes"));
+        assert_eq!(way_tag(&l, wing, "height").as_deref(), Some("12"));
+        assert_eq!(way_tag(&l, wing, "name"), None);
+        // The outline runs round the wing: 1, new, new, 2, 3, 4, 1.
+        let outline = l.way_node_ids(WayId(10)).unwrap();
+        assert_eq!(outline.len(), 7);
+        assert_eq!(outline[1], wing_nodes[1]);
+        assert_eq!(outline[2], wing_nodes[2]);
+        // And its old footprint is a part of its own.
+        assert_eq!(l.ways_using_node(NodeId(3)).len(), 2);
+
+        // A part just gets the wing, with its tags.
+        let mut l = layer(&[("building:part", "yes"), ("height", "9")], false);
+        let mut rec = Recording::new(LayerId(1), &mut l);
+        let wing = pull_out_wall(&mut rec, WayId(10), 3, (-10.0, 0.0)).unwrap();
+        drop(rec);
+        assert_eq!(l.way_node_ids(WayId(10)).unwrap().len(), 5);
+        assert_eq!(way_tag(&l, wing, "height").as_deref(), Some("9"));
     }
 }

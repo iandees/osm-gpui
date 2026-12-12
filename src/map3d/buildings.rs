@@ -206,6 +206,30 @@ fn point_in_ring(p: [f64; 2], ring: &[[f64; 2]]) -> bool {
     inside
 }
 
+/// A point inside the open `ring`, even when its centroid is not (an L or
+/// U shape): the centre of its largest triangle.
+fn inner_point(ring: &[[f64; 2]]) -> [f64; 2] {
+    let n = ring.len() as f64;
+    let centroid = [
+        ring.iter().map(|p| p[0]).sum::<f64>() / n,
+        ring.iter().map(|p| p[1]).sum::<f64>() / n,
+    ];
+    let flat: Vec<f64> = ring.iter().flat_map(|p| [p[0], p[1]]).collect();
+    let Ok(tris) = earcutr::earcut(&flat, &[], 2) else {
+        return centroid;
+    };
+    tris.chunks(3)
+        .map(|t| [ring[t[0]], ring[t[1]], ring[t[2]]])
+        .max_by(|a, b| tri_area(a).total_cmp(&tri_area(b)))
+        .map_or(centroid, |[a, b, c]| {
+            [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0]
+        })
+}
+
+fn tri_area([a, b, c]: &[[f64; 2]; 3]) -> f64 {
+    ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs()
+}
+
 /// An open ring (no repeated closing point) of at least three points, or
 /// `None` for a way that is not a closed area.
 fn open_ring(ring: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
@@ -293,11 +317,7 @@ pub fn solids_with(ways: &[WayInput], relations: &[RelationInput]) -> Vec<Solid>
     let mut centroids: Vec<[f64; 2]> = Vec::new();
     for s in sources.iter().filter(|s| is_part(s.tags)) {
         for (ring, holes) in &s.polygons {
-            let n = ring.len() as f64;
-            centroids.push([
-                ring.iter().map(|p| p[0]).sum::<f64>() / n,
-                ring.iter().map(|p| p[1]).sum::<f64>() / n,
-            ]);
+            centroids.push(inner_point(ring));
             out.push(make(s, ring, holes));
         }
     }
@@ -1088,6 +1108,38 @@ mod tests {
                 relation: true
             }]
         );
+    }
+
+    #[test]
+    fn a_u_shaped_outline_with_a_part_of_its_own_shape_is_drawn_as_the_part() {
+        // A U opening north: its centroid is in the open notch.
+        let u = vec![
+            [0.0, 0.0],
+            [30.0, 0.0],
+            [30.0, 30.0],
+            [20.0, 30.0],
+            [20.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 30.0],
+            [0.0, 30.0],
+            [0.0, 0.0],
+        ];
+        let b = tags(&[("building", "yes")]);
+        let p = tags(&[("building:part", "yes")]);
+        let ways = [
+            WayInput {
+                id: 1,
+                tags: &b,
+                ring: u.clone(),
+            },
+            WayInput {
+                id: 2,
+                tags: &p,
+                ring: u,
+            },
+        ];
+        let ids: Vec<i64> = solids(&ways).iter().map(|s| s.way).collect();
+        assert_eq!(ids, vec![2]);
     }
 
     #[test]
