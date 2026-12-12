@@ -1044,8 +1044,6 @@ struct MapViewer {
     lane_selected: Option<(WayId, osm_gpui::lanes::Group, usize)>,
     /// What each entry of the open lane right-click menu does.
     lane_menu_edits: Vec<lanes_view::LaneMenuEdit>,
-    /// The Lanes diagram draws left-hand traffic (display only).
-    lane_left_hand: bool,
     /// Access values new lanes start with, one per `Category`, "" for none.
     lane_defaults: [String; 4],
     /// Focus handle for the map area, so it can receive key events (e.g.
@@ -1294,7 +1292,6 @@ impl MapViewer {
             junction_from: None,
             lane_selected: None,
             lane_menu_edits: Vec::new(),
-            lane_left_hand: false,
             lane_defaults: Default::default(),
             focus_handle,
             undo_stack: UndoStack::default(),
@@ -1342,6 +1339,7 @@ impl MapViewer {
                     .position(|o| o.id == active.id)
             }),
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
+            left_hand_traffic: osm_gpui::settings_store::snapshot().left_hand_traffic,
             can_upload: self.has_uploadable_changes(),
         }
     }
@@ -5896,9 +5894,13 @@ impl MapViewer {
     /// this runs during a render, only when the toggles differ from the ones
     /// they were last built for.
     fn sync_label_menu(&mut self, cx: &mut Context<Self>) {
-        let vis = osm_gpui::settings_store::snapshot().label_visibility();
-        if vis != self.menu_sync.label_visibility {
+        let settings = osm_gpui::settings_store::snapshot();
+        let vis = settings.label_visibility();
+        if vis != self.menu_sync.label_visibility
+            || settings.left_hand_traffic != self.menu_sync.left_hand_traffic
+        {
             self.menu_sync.label_visibility = vis;
+            self.menu_sync.left_hand_traffic = settings.left_hand_traffic;
             cx.defer(menu::rebuild_menus_for_live_viewer);
         }
     }

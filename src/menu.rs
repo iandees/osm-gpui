@@ -419,6 +419,8 @@ pub(crate) struct MenuToggles {
     pub(crate) overlay: Option<usize>,
     /// The View > Show Labels / POI Icons / Street Names / Area Labels checks.
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
+    /// The View > Left-Hand Traffic check.
+    pub(crate) left_hand_traffic: bool,
     pub(crate) can_upload: bool,
 }
 
@@ -431,6 +433,7 @@ impl Default for MenuToggles {
             show_todo: false,
             overlay: None,
             labels: Default::default(),
+            left_hand_traffic: false,
             can_upload: false,
         }
     }
@@ -1095,6 +1098,8 @@ fn build_menus(
                     ],
                     disabled: false,
                 }),
+                MenuItem::action(tr!("menu.view.left_hand_traffic"), ToggleLeftHandTraffic)
+                    .checked(toggles.left_hand_traffic),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.command_palette"), ShowCommandPalette),
             ])
@@ -1187,6 +1192,14 @@ pub(crate) fn register_app_actions(cx: &mut App) {
         osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = action.on);
         cx.refresh_windows();
     });
+    cx.on_action(|_: &ToggleLeftHandTraffic, cx: &mut App| {
+        osm_gpui::settings_store::update(true, |s| s.left_hand_traffic = !s.left_hand_traffic);
+        cx.refresh_windows();
+    });
+    cx.on_action(|action: &SetLeftHandTraffic, cx: &mut App| {
+        osm_gpui::settings_store::update(true, |s| s.left_hand_traffic = action.on);
+        cx.refresh_windows();
+    });
 }
 
 // View > Show Labels / POI Icons / Street Names / Area Labels: flip the
@@ -1200,6 +1213,9 @@ actions!(
         ToggleAreaLabels
     ]
 );
+
+// View > Left-Hand Traffic: flip the setting (also in Settings > Appearance).
+actions!(osm_gpui, [ToggleLeftHandTraffic]);
 
 // Run-only theme switches with no menu item: reachable from the script
 // harness (`action SetThemeDark`) and mirrored by the `--theme` flag. They
@@ -1269,6 +1285,16 @@ fn overlay_submenu(active: Option<usize>) -> MenuItem {
 #[action(namespace = osm_gpui)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetLanesOnMap {
+    pub on: bool,
+}
+
+/// Script/harness action (`action SetLeftHandTraffic {"on":true}`), shown in
+/// no menu (View > Left-Hand Traffic flips it). In script mode it changes the
+/// in-memory setting only, never the settings file.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+#[action(namespace = osm_gpui)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetLeftHandTraffic {
     pub on: bool,
 }
 
