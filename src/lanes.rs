@@ -619,6 +619,18 @@ pub enum LaneEdit {
         group: Group,
         defaults: Vec<(Category, String)>,
     },
+    /// Add a lane to a group as lane `at` (0 puts it on the driver's far
+    /// left, the group's lane count on the far right), giving it the
+    /// `defaults` access values. The lanes from `at` on shift over by one.
+    Insert {
+        group: Group,
+        at: usize,
+        defaults: Vec<(Category, String)>,
+    },
+    /// Remove lane `lane` of a group, with its turn arrows and access
+    /// values; the lanes after it shift over by one. A direction keeps at
+    /// least one lane.
+    Remove { group: Group, lane: usize },
     /// Give every lane of every group these access values; when they all
     /// have a value already, clear it instead.
     SetAll(Vec<(Category, String)>),
@@ -979,6 +991,49 @@ impl LaneConfig {
                 let n = d.count as usize;
                 for (cat, value) in defaults.into_iter().filter(|(_, v)| !v.is_empty()) {
                     d.attrs.entry(cat).or_insert_with(|| vec![String::new(); n])[n - 1] = value;
+                }
+                true
+            }
+            LaneEdit::Insert {
+                group,
+                at,
+                defaults,
+            } => {
+                let Some(d) = self.group_mut(group) else {
+                    return false;
+                };
+                if at > d.count as usize {
+                    return false;
+                }
+                d.count += 1;
+                if let Some(a) = &mut d.arrows {
+                    a.insert(at, Vec::new());
+                }
+                for v in d.attrs.values_mut() {
+                    v.insert(at, String::new());
+                }
+                let n = d.count as usize;
+                for (cat, value) in defaults.into_iter().filter(|(_, v)| !v.is_empty()) {
+                    d.attrs.entry(cat).or_insert_with(|| vec![String::new(); n])[at] = value;
+                }
+                true
+            }
+            LaneEdit::Remove { group, lane } => {
+                let min = if group == Group::BothWays { 0 } else { 1 };
+                let Some(d) = self.group_mut(group) else {
+                    return false;
+                };
+                if lane >= d.count as usize || d.count <= min {
+                    return false;
+                }
+                d.count -= 1;
+                if let Some(a) = &mut d.arrows {
+                    a.remove(lane);
+                }
+                for v in d.attrs.values_mut() {
+                    if lane < v.len() {
+                        v.remove(lane);
+                    }
                 }
                 true
             }
@@ -1731,6 +1786,94 @@ mod tests {
             ("cycleway:right", "lane"),
         ]);
         assert_eq!((l, r), (None, lane(CycleDir::Forward)));
+    }
+
+    #[test]
+    fn removing_a_lane_takes_its_arrows_and_access_with_it() {
+        let tags = [
+            ("highway", "primary"),
+            ("oneway", "yes"),
+            ("lanes", "3"),
+            ("turn:lanes", "left|through|right"),
+            ("bicycle:lanes", "|designated|"),
+        ];
+        let t = Tags::from(&tags[..]);
+        let mut c = LaneConfig::read(&t);
+        assert!(c.apply(LaneEdit::Remove {
+            group: Group::Forward,
+            lane: 1
+        }));
+        let d = c.forward.as_ref().unwrap();
+        assert_eq!(d.count, 2);
+        assert_eq!(d.arrows.as_ref().unwrap().len(), 2);
+        assert_eq!(d.arrows.as_ref().unwrap()[0], vec![Arrow::Left]);
+        assert_eq!(d.arrows.as_ref().unwrap()[1], vec![Arrow::Right]);
+        assert_eq!(d.attr(Category::Bicycle, 0), "");
+        assert_eq!(d.attr(Category::Bicycle, 1), "");
+        let out = c.tag_changes(&t);
+        assert!(out.contains(&set("lanes", "2")));
+        assert!(out.contains(&set("turn:lanes", "left|right")));
+        assert!(out.contains(&("bicycle:lanes".to_string(), None)));
+        // The last lane of a direction stays; so do out-of-range ones.
+        let mut one =
+            LaneConfig::read(&Tags::from([("highway", "residential"), ("oneway", "yes")]));
+        assert!(!one.apply(LaneEdit::Remove {
+            group: Group::Forward,
+            lane: 0
+        }));
+        assert!(!c.apply(LaneEdit::Remove {
+            group: Group::Forward,
+            lane: 5
+        }));
+    }
+
+    #[test]
+    fn inserting_a_lane_shifts_the_ones_after_it() {
+        let tags = [
+            ("highway", "primary"),
+            ("oneway", "yes"),
+            ("lanes", "2"),
+            ("turn:lanes", "left|right"),
+            ("bicycle:lanes", "designated|"),
+        ];
+        let t = Tags::from(&tags[..]);
+        let mut c = LaneConfig::read(&t);
+        assert!(c.apply(LaneEdit::Insert {
+            group: Group::Forward,
+            at: 1,
+            defaults: vec![(Category::Bus, "designated".to_string())],
+        }));
+        let d = c.forward.as_ref().unwrap();
+        assert_eq!(d.count, 3);
+        let arrows = d.arrows.as_ref().unwrap();
+        assert_eq!(
+            (&arrows[0], &arrows[1], &arrows[2]),
+            (&vec![Arrow::Left], &vec![], &vec![Arrow::Right])
+        );
+        assert_eq!(d.attr(Category::Bicycle, 0), "designated");
+        assert_eq!(d.attr(Category::Bicycle, 1), "");
+        assert_eq!(d.attr(Category::Bus, 1), "designated");
+        assert_eq!(d.attr(Category::Bus, 2), "");
+        let out = c.tag_changes(&t);
+        assert!(out.contains(&set("lanes", "3")));
+        assert!(out.contains(&set("turn:lanes", "left|none|right")));
+        // Either end is allowed; past the end is not.
+        let n = d.count as usize;
+        assert!(c.apply(LaneEdit::Insert {
+            group: Group::Forward,
+            at: 0,
+            defaults: vec![]
+        }));
+        assert!(c.apply(LaneEdit::Insert {
+            group: Group::Forward,
+            at: n + 1,
+            defaults: vec![]
+        }));
+        assert!(!c.apply(LaneEdit::Insert {
+            group: Group::Forward,
+            at: 99,
+            defaults: vec![]
+        }));
     }
 
     #[test]
