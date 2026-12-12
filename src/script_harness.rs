@@ -1383,6 +1383,24 @@ impl MapViewer {
                     ))
                 }
             }
+            Check::Camera {
+                pitch,
+                bearing,
+                tolerance,
+            } => {
+                let (got_pitch, got_bearing) = (self.viewport.pitch(), self.viewport.bearing());
+                // Bearings compare round the circle: 359.99 is near 0.
+                let bearing_off = (got_bearing - bearing).rem_euclid(360.0);
+                let bearing_off = bearing_off.min(360.0 - bearing_off);
+                if (got_pitch - pitch).abs() <= *tolerance && bearing_off <= *tolerance {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "expected pitch {pitch} bearing {bearing} (within {tolerance}), \
+                         found pitch {got_pitch:.2} bearing {got_bearing:.2}"
+                    ))
+                }
+            }
             Check::ImageryOffset {
                 east,
                 north,

@@ -76,6 +76,16 @@ menu:
     zoom_to_data: "Zoom to Data"
     zoom_to_selection: "Zoom to Selection"
     go_to_place: "Go to Place…"
+    # Turn the map back so north is up, keeping any tilt.
+    reset_north: "Reset North"
+    # Lay a tilted map flat again (looking straight down), keeping any turn.
+    reset_tilt: "Reset Tilt"
+    # Turn the map anticlockwise / clockwise by 15°.
+    rotate_left: "Rotate Left"
+    rotate_right: "Rotate Right"
+    # Tilt the map 15° further toward the horizon / back toward straight down.
+    tilt_up: "Tilt Up"
+    tilt_down: "Tilt Down"
     show_downloaded_area: "Show Downloaded Area"
     show_lanes: "Show Lanes on Map"
     labels: "Labels"
@@ -1263,6 +1273,17 @@ shortcut_category:
   view: "View"
   modes: "Modes"
   actions: "Selection Actions"
+
+# Hover text of the camera control in the map's top-right corner.
+camera:
+  # The compass while the map is turned; %{bearing} is in degrees.
+  compass_north: "Turned %{bearing}°. Click to put north up (Alt-click also lays the map flat)"
+  # The compass while north is up but the map is tilted.
+  compass_flat: "Tilted %{pitch}°. Click to lay the map flat"
+  # The compass while the map is flat with north up.
+  compass_idle: "North is up"
+  tilt_up_tip: "Tilt Up (toward the horizon)"
+  tilt_down_tip: "Tilt Down (toward straight down)"
 
 # A layer protected by a Remote Control request (locked, do not upload).
 layer_protection:

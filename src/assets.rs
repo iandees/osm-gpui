@@ -1,9 +1,30 @@
 //! The app's GPUI asset source: gpui-component's own assets plus the preset
 //! icons, which are embedded in the binary (see `presets::PRESET_ICONS`) and
-//! served from memory under `preset-icons/<name>.svg`.
+//! served from memory under `preset-icons/<name>.svg`, and the app's own
+//! few icons under `app-icons/<name>.svg`.
 
 use gpui::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
+
+/// Where the app's own icons are served.
+pub const APP_ICON_DIR: &str = "app-icons/";
+
+/// The north half of the camera control's compass needle.
+pub const COMPASS_NORTH_ICON: &str = "app-icons/compass-north.svg";
+/// The south half of the compass needle.
+pub const COMPASS_SOUTH_ICON: &str = "app-icons/compass-south.svg";
+
+/// The app's own icons, by served path.
+const APP_ICONS: &[(&str, &str)] = &[
+    (
+        COMPASS_NORTH_ICON,
+        include_str!("../assets/icons/compass-north.svg"),
+    ),
+    (
+        COMPASS_SOUTH_ICON,
+        include_str!("../assets/icons/compass-south.svg"),
+    ),
+];
 
 pub struct AppAssets;
 
@@ -11,6 +32,12 @@ impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if path.starts_with(crate::presets::ICON_ASSET_DIR) {
             return Ok(crate::presets::icon_asset(path).map(Cow::Borrowed));
+        }
+        if path.starts_with(APP_ICON_DIR) {
+            return Ok(APP_ICONS
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map(|(_, svg)| Cow::Borrowed(svg.as_bytes())));
         }
         gpui_component_assets::Assets.load(path)
     }
@@ -21,6 +48,9 @@ impl AssetSource for AppAssets {
                 .iter()
                 .map(|(name, _)| format!("{}{name}.svg", crate::presets::ICON_ASSET_DIR).into())
                 .collect());
+        }
+        if path.starts_with(APP_ICON_DIR) {
+            return Ok(APP_ICONS.iter().map(|(p, _)| (*p).into()).collect());
         }
         gpui_component_assets::Assets.list(path)
     }
@@ -44,6 +74,16 @@ mod tests {
     fn lists_every_preset_icon() {
         let all = AppAssets.list("preset-icons/").unwrap();
         assert_eq!(all.len(), crate::presets::PRESET_ICONS.len());
+    }
+
+    #[test]
+    fn serves_the_app_icons() {
+        for path in [COMPASS_NORTH_ICON, COMPASS_SOUTH_ICON] {
+            let bytes = AppAssets.load(path).unwrap().expect("app icon");
+            assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));
+        }
+        assert!(AppAssets.load("app-icons/nope.svg").unwrap().is_none());
+        assert_eq!(AppAssets.list(APP_ICON_DIR).unwrap().len(), 2);
     }
 
     #[test]

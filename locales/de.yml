@@ -73,6 +73,12 @@ menu:
     zoom_to_data: "Auf Daten zoomen"
     zoom_to_selection: "Auf Auswahl zoomen"
     go_to_place: "Gehe zu Ort …"
+    reset_north: "Nach Norden ausrichten"
+    reset_tilt: "Neigung zurücksetzen"
+    rotate_left: "Nach links drehen"
+    rotate_right: "Nach rechts drehen"
+    tilt_up: "Stärker neigen"
+    tilt_down: "Weniger neigen"
     show_downloaded_area: "Heruntergeladenes Gebiet anzeigen"
     show_lanes: "Fahrspuren auf der Karte anzeigen"
     labels: "Beschriftungen"
@@ -1227,6 +1233,14 @@ shortcut_category:
   view: "Darstellung"
   modes: "Modi"
   actions: "Auswahlaktionen"
+
+# Hinweistexte der Kamerasteuerung oben rechts auf der Karte.
+camera:
+  compass_north: "Um %{bearing}° gedreht. Klicken, um nach Norden auszurichten (Alt-Klick legt die Karte auch flach)"
+  compass_flat: "Um %{pitch}° geneigt. Klicken, um die Karte flach zu legen"
+  compass_idle: "Norden ist oben"
+  tilt_up_tip: "Stärker neigen (zum Horizont)"
+  tilt_down_tip: "Weniger neigen (senkrecht nach unten)"
 
 # Eine durch eine Fernsteuerungsanfrage geschützte Ebene (gesperrt, nicht hochladen).
 layer_protection:
