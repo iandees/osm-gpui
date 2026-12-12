@@ -544,8 +544,7 @@ panel:
     cat_bus: "Buses (psv:lanes)"
     contraflow: "Cycling against the oneway: lane type and side"
     parking: "On-street parking"
-    # Buttons above the strip. Left-hand traffic only changes the drawing.
-    left_hand: "Left-hand traffic"
+    # Buttons above the strip.
     copy: "Copy lane tags"
     paste: "Paste lane tags"
     copied: "Copied the lane tags"
@@ -691,6 +690,8 @@ settings:
     lanes_asphalt_opacity: "Road surface opacity"
     lanes_asphalt_opacity_description: "Make the road surface under the lanes see-through so the imagery shows beneath while you check lane tags."
     show_lanes_on_map_description: "Draw lanes, sidewalks and crossings at their real widths when zoomed in."
+    left_hand_traffic: "Left-hand traffic"
+    left_hand_traffic_description: "Traffic drives on the left: the lanes are drawn and edited that way, and the lane tags that depend on it (such as which side a contraflow bike lane is on) are read accordingly."
     scroll_group: "Scrolling"
     invert_scroll_zoom: "Invert scroll zoom"
     invert_scroll_zoom_description: "Scroll up to zoom out instead of in. Also applies to Cmd/Ctrl + trackpad scroll."

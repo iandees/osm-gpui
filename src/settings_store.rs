@@ -159,6 +159,12 @@ pub struct AppSettings {
     /// How opaque the road surface is when lanes are drawn on the map, so the
     /// imagery shows through (see [`AppSettings::lanes_asphalt_opacity`]).
     pub lanes_asphalt_opacity: f32,
+    /// Traffic drives on the left where the lanes are drawn and edited:
+    /// two-way roads put the forward lanes on the way's left, and the sides
+    /// that lane tags leave to the traffic's handedness (a contraflow bike
+    /// lane, the direction of an untagged two-way cycle lane) flip. Off by
+    /// default (right-hand traffic).
+    pub left_hand_traffic: bool,
     /// The `source` text of the last upload, prefilled in the next upload
     /// dialog.
     pub last_source: String,
@@ -328,6 +334,7 @@ impl Default for AppSettings {
             show_area_labels: true,
             show_lanes_on_map: false,
             lanes_asphalt_opacity: 1.0,
+            left_hand_traffic: false,
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: default_suggest_from_taginfo(),
@@ -887,6 +894,7 @@ mod tests {
             show_area_labels: false,
             show_lanes_on_map: true,
             lanes_asphalt_opacity: 0.4,
+            left_hand_traffic: true,
             last_source: "survey; GPS".into(),
             recent_comments: vec!["Add a cafe".into(), "Fix \"quotes\" #tag".into()],
             suggest_from_taginfo: false,
@@ -1186,6 +1194,7 @@ mod tests {
             show_area_labels: true,
             show_lanes_on_map: false,
             lanes_asphalt_opacity: 1.0,
+            left_hand_traffic: false,
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: true,

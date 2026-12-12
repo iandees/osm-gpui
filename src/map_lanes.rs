@@ -841,6 +841,7 @@ fn reversed_cfg(c: &LaneConfig) -> LaneConfig {
         cycle_right: c.cycle_left.map(reversed_cycle),
         parking_left: c.parking_right.clone(),
         parking_right: c.parking_left.clone(),
+        left_hand: c.left_hand,
     }
 }
 

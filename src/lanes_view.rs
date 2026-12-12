@@ -540,9 +540,10 @@ impl MapViewer {
             return false;
         };
         let at = V(screen_pt.x.as_f32(), screen_pt.y.as_f32());
-        let cfg = LaneConfig::read(&tags);
+        let left_hand = osm_gpui::settings_store::snapshot().left_hand_traffic;
+        let cfg = LaneConfig::read_hand(&tags, left_hand);
         if let Some((group, lane)) =
-            osm_gpui::map_lanes::lane_at(&centre, &cfg, false, px_per_m, at)
+            osm_gpui::map_lanes::lane_at(&centre, &cfg, left_hand, px_per_m, at)
         {
             self.lane_selected = Some((way, group, lane));
             self.side_panel_open.set(SidePanelSection::Lanes, true);
@@ -572,7 +573,10 @@ impl MapViewer {
         if sel_way != way {
             return None;
         }
-        let config = LaneConfig::read(&tags);
+        let config = LaneConfig::read_hand(
+            &tags,
+            osm_gpui::settings_store::snapshot().left_hand_traffic,
+        );
         let d = config.group(group)?;
         let mut edits: Vec<LaneMenuEdit> = Vec::new();
         let mut push = |edit: LaneEdit, select_lane: Option<usize>| {
@@ -682,8 +686,9 @@ impl MapViewer {
         if sel_way != way {
             return;
         }
-        let cfg = LaneConfig::read(&tags);
-        let Some(band) = lanes::bands(&cfg, false).into_iter().find(|b| {
+        let left_hand = osm_gpui::settings_store::snapshot().left_hand_traffic;
+        let cfg = LaneConfig::read_hand(&tags, left_hand);
+        let Some(band) = lanes::bands(&cfg, left_hand).into_iter().find(|b| {
             matches!(b.kind, lanes::BandKind::Lane { .. }) && b.group == group && b.lane == lane
         }) else {
             return;
@@ -769,7 +774,10 @@ impl MapViewer {
         let Some((layer_id, way, tags)) = self.selected_road() else {
             return;
         };
-        let mut config = LaneConfig::read(&tags);
+        let mut config = LaneConfig::read_hand(
+            &tags,
+            osm_gpui::settings_store::snapshot().left_hand_traffic,
+        );
         if !config.apply(edit) {
             return;
         }
@@ -856,8 +864,8 @@ impl MapViewer {
     pub(crate) fn render_lanes_section(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (layer_id, way, tags) = self.selected_road()?;
         let layer = self.layer_manager.find_layer(layer_id)?.as_editable()?;
-        let config = LaneConfig::read(&tags);
-        let left_hand = self.lane_left_hand;
+        let left_hand = osm_gpui::settings_store::snapshot().left_hand_traffic;
+        let config = LaneConfig::read_hand(&tags, left_hand);
         let rows = rows(&config, left_hand);
         let nodes = layer.way_node_ids(way)?;
         let (first, last) = (*nodes.first()?, *nodes.last()?);
@@ -1281,15 +1289,6 @@ impl MapViewer {
             .flex()
             .flex_wrap()
             .gap_1()
-            .child(
-                tool(0, tr!("panel.lanes.left_hand"), left_hand).on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.lane_left_hand = !this.lane_left_hand;
-                        cx.notify();
-                    }),
-                ),
-            )
             .child(tool(1, tr!("panel.lanes.copy"), false).on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {

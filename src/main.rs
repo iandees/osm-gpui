@@ -1046,8 +1046,6 @@ struct MapViewer {
     lane_selected: Option<(WayId, osm_gpui::lanes::Group, usize)>,
     /// What each entry of the open lane right-click menu does.
     lane_menu_edits: Vec<lanes_view::LaneMenuEdit>,
-    /// The Lanes diagram draws left-hand traffic (display only).
-    lane_left_hand: bool,
     /// Access values new lanes start with, one per `Category`, "" for none.
     lane_defaults: [String; 4],
     /// Focus handle for the map area, so it can receive key events (e.g.
@@ -1296,7 +1294,6 @@ impl MapViewer {
             junction_from: None,
             lane_selected: None,
             lane_menu_edits: Vec::new(),
-            lane_left_hand: false,
             lane_defaults: Default::default(),
             focus_handle,
             undo_stack: UndoStack::default(),
