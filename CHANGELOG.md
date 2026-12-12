@@ -12,9 +12,9 @@ file.
 ### Editing
 
 - Click or right-click a lane on the map to choose it and edit its attributes, and add or remove a specific lane from the lane right-click menu. ([#623](https://github.com/iandees/osm-gpui/pull/623), [#634](https://github.com/iandees/osm-gpui/pull/634))
-- A quick lane toggle (`⇧⌘L`) and a road surface opacity slider. ([#631](https://github.com/iandees/osm-gpui/pull/631))
+- A quick lane rendering toggle (`⇧⌘L`) and a road surface opacity slider makes it easier to see imagery while editing lanes. ([#631](https://github.com/iandees/osm-gpui/pull/631))
 - Deleting features, or cutting a piece out of a way with Delete Way Segment, asks for confirmation when it takes them out of relations. ([#624](https://github.com/iandees/osm-gpui/pull/624), [#630](https://github.com/iandees/osm-gpui/pull/630))
-- The selection shows who last edited each object, from downloads and uploads. ([#633](https://github.com/iandees/osm-gpui/pull/633))
+- The selection shows who last edited selected objects. ([#633](https://github.com/iandees/osm-gpui/pull/633))
 - Import JOSM tagging preset files. ([#610](https://github.com/iandees/osm-gpui/pull/610))
 - The address field is laid out on a compact grid in postal order, and a field's regional variant is chosen by the feature's country. ([#617](https://github.com/iandees/osm-gpui/pull/617), [#581](https://github.com/iandees/osm-gpui/pull/581))
 - Three-state checkbox fields, clearable radios and select boxes for radios with three or more options. ([#584](https://github.com/iandees/osm-gpui/pull/584), [#585](https://github.com/iandees/osm-gpui/pull/585))
@@ -24,7 +24,7 @@ file.
 
 ### Map
 
-- Parking lanes are drawn on the map, each kind where it stands, kept back from junctions, and the old `parking:lane` keys are read. ([#607](https://github.com/iandees/osm-gpui/pull/607), [#627](https://github.com/iandees/osm-gpui/pull/627))
+- Parking lanes are drawn on the map, kept back from junctions, and the old `parking:lane` keys are read. ([#607](https://github.com/iandees/osm-gpui/pull/607), [#627](https://github.com/iandees/osm-gpui/pull/627))
 - A Left-Hand Traffic setting flips the lanes drawn on the map and in the Lanes panel. ([#629](https://github.com/iandees/osm-gpui/pull/629))
 - A scale bar on the map. ([#556](https://github.com/iandees/osm-gpui/pull/556))
 - Each OSM layer has its own feature filters, folded out under its Layers row, and the Map Features and Selection bands are gone. Hidden feature types are greyed out, skipped in the pickers, and a warning appears when other paths put a feature in a hidden filter. ([#625](https://github.com/iandees/osm-gpui/pull/625), [#618](https://github.com/iandees/osm-gpui/pull/618), [#621](https://github.com/iandees/osm-gpui/pull/621))
@@ -32,7 +32,9 @@ file.
 ### Interface
 
 - Offer iD-like and JOSM-like keymap presets. ([#555](https://github.com/iandees/osm-gpui/pull/555))
-- Yes/no settings can be toggled from the command palette, a tag's OSM wiki page opens from it, and colon-separated keys like `ref:xyz` work in Find and the palette. ([#626](https://github.com/iandees/osm-gpui/pull/626), [#602](https://github.com/iandees/osm-gpui/pull/602), [#601](https://github.com/iandees/osm-gpui/pull/601))
+- Yes/no settings can be toggled from the command palette. ([#626](https://github.com/iandees/osm-gpui/pull/626))
+- Open a tag's OSM wiki page opens from the command palette. ([#602](https://github.com/iandees/osm-gpui/pull/602))
+- Colon-separated keys like `ref:xyz` work in Find and the command palette. ([#601](https://github.com/iandees/osm-gpui/pull/601))
 - The map context menu is grouped into blocks and the generic More overflow is replaced with named submenus. ([#608](https://github.com/iandees/osm-gpui/pull/608), [#605](https://github.com/iandees/osm-gpui/pull/605))
 - The side panel is tighter: Fields and Tags share one compact grid, section headers are 24px, the Selection header collapses with a chevron, text-field buttons sit inside the input frame, and Layers rows get a hover ⋯ actions button with tooltips. ([#572](https://github.com/iandees/osm-gpui/pull/572), [#583](https://github.com/iandees/osm-gpui/pull/583), [#586](https://github.com/iandees/osm-gpui/pull/586), [#573](https://github.com/iandees/osm-gpui/pull/573), [#575](https://github.com/iandees/osm-gpui/pull/575), [#635](https://github.com/iandees/osm-gpui/pull/635))
 - The status bar shows mode hints and an upload button, the welcome card has a Go to Place button, and menu shortcuts are right-aligned with ellipses on dialog items. ([#579](https://github.com/iandees/osm-gpui/pull/579), [#571](https://github.com/iandees/osm-gpui/pull/571), [#557](https://github.com/iandees/osm-gpui/pull/557))
