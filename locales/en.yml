@@ -77,6 +77,7 @@ menu:
     zoom_to_selection: "Zoom to Selection"
     go_to_place: "Go to Place…"
     show_downloaded_area: "Show Downloaded Area"
+    show_lanes: "Show Lanes on Map"
     labels: "Labels"
     show_labels: "Show Labels"
     show_poi_icons: "Show POI Icons"

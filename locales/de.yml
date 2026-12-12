@@ -74,6 +74,7 @@ menu:
     zoom_to_selection: "Auf Auswahl zoomen"
     go_to_place: "Gehe zu Ort …"
     show_downloaded_area: "Heruntergeladenes Gebiet anzeigen"
+    show_lanes: "Fahrspuren auf der Karte anzeigen"
     labels: "Beschriftungen"
     show_labels: "Beschriftungen anzeigen"
     show_poi_icons: "POI-Symbole anzeigen"

@@ -419,6 +419,8 @@ pub(crate) struct MenuToggles {
     pub(crate) overlay: Option<usize>,
     /// The View > Show Labels / POI Icons / Street Names / Area Labels checks.
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
+    /// The View > Show Lanes on Map check.
+    pub(crate) lanes: bool,
     pub(crate) can_upload: bool,
 }
 
@@ -431,6 +433,7 @@ impl Default for MenuToggles {
             show_todo: false,
             overlay: None,
             labels: Default::default(),
+            lanes: false,
             can_upload: false,
         }
     }
@@ -1080,6 +1083,7 @@ fn build_menus(
             .chain([
                 MenuItem::separator(),
                 overlay_submenu(toggles.overlay),
+                MenuItem::action(tr!("menu.view.show_lanes"), ToggleLanes).checked(toggles.lanes),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: tr!("menu.view.labels"),
@@ -1180,6 +1184,12 @@ pub(crate) fn register_app_actions(cx: &mut App) {
         osm_gpui::settings_store::set_show_area_labels(on, true);
         cx.refresh_windows();
     });
+    // View > Show Lanes on Map: a quick peek at the imagery under the lanes.
+    cx.on_action(|_: &ToggleLanes, cx: &mut App| {
+        let on = !osm_gpui::settings_store::snapshot().show_lanes_on_map;
+        osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = on);
+        cx.refresh_windows();
+    });
     cx.on_action(|action: &SetInvertScrollZoom, _cx: &mut App| {
         osm_gpui::settings_store::set_invert_scroll_zoom(action.on, true);
     });
@@ -1197,7 +1207,8 @@ actions!(
         ToggleLabels,
         TogglePoiIcons,
         ToggleStreetNames,
-        ToggleAreaLabels
+        ToggleAreaLabels,
+        ToggleLanes
     ]
 );
 
