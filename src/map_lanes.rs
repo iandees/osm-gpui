@@ -57,15 +57,25 @@ pub const PARKING_DIAGONAL_M: f32 = 4.0;
 pub const PARKING_PERPENDICULAR_M: f32 = 5.0;
 /// Spacing of the stall ticks along a bay, in metres.
 const STALL_M: f32 = 5.5;
+/// Fewest pixels between stall ticks: zoomed out further than this a bay is
+/// drawn plain, as ticks would only be a comb of noise.
+const MIN_STALL_PX: f32 = 18.0;
+/// How far parking stops short of a junction, in metres: the usual no-parking
+/// zone before a corner, which keeps the crossing in view.
+pub const PARKING_SETBACK_M: f32 = 5.0;
 
 /// Fill of a parking bay: asphalt a shade lighter than the traffic lanes.
 pub const PARKING_TINT: u32 = 0x6B7279;
+/// A `street_side` bay: paved apart from the carriageway, lighter again.
+pub const PARKING_BAY_TINT: u32 = 0x868B91;
+/// Parking on the pavement (`on_kerb`, `half_on_kerb`): the pavement's colour.
+pub const PARKING_KERB_TINT: u32 = crate::map_paths::CONCRETE;
 
 /// What a [`Band`] across the road is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BandKind {
     /// A side's parking bay (`parking:<side>`), by orientation.
-    Parking(ParkingShape),
+    Parking(ParkingShape, Place),
     /// A lane of the band's group; `bike` when its per-lane tags make it a
     /// cycle lane (drawn narrower, behind a solid line).
     Lane { bike: bool },
@@ -93,21 +103,52 @@ impl ParkingShape {
     }
 }
 
+/// Where a parking bay stands relative to the carriageway (`parking:<side>`
+/// values).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// `lane`, `shoulder`, `yes`: on the asphalt, inside the road's width.
+    Road,
+    /// `street_side`: a paved bay beside the carriageway, set off by a kerb.
+    Bay,
+    /// `half_on_kerb`: straddles the carriageway's edge, half on the pavement.
+    HalfKerb,
+    /// `on_kerb`: entirely on the pavement.
+    Kerb,
+}
+
+impl Place {
+    fn of(kind: &str) -> Place {
+        match kind {
+            "street_side" => Place::Bay,
+            "half_on_kerb" => Place::HalfKerb,
+            "on_kerb" => Place::Kerb,
+            _ => Place::Road,
+        }
+    }
+}
+
 /// The bay a side's parking tags draw, if vehicles stand beside the road.
-fn parking_shape(p: &ParkingSide) -> Option<ParkingShape> {
+fn parking_bay(p: &ParkingSide) -> Option<(ParkingShape, Place)> {
     if !parking_is_physical(&p.kind) {
         return None;
     }
-    Some(match p.orientation.as_str() {
+    let shape = match p.orientation.as_str() {
         "diagonal" => ParkingShape::Diagonal,
         "perpendicular" => ParkingShape::Perpendicular,
         _ => ParkingShape::Parallel,
-    })
+    };
+    Some((shape, Place::of(&p.kind)))
+}
+
+/// How deep a side's parking bay is on the map, in metres, if it has one.
+pub fn parking_depth_m(p: &ParkingSide) -> Option<f32> {
+    parking_bay(p).map(|(shape, _)| shape.depth_m())
 }
 
 impl BandKind {
     fn is_parking(self) -> bool {
-        matches!(self, BandKind::Parking(_))
+        matches!(self, BandKind::Parking(..))
     }
 
     fn is_bike(self) -> bool {
@@ -128,6 +169,22 @@ pub struct Band {
     pub from: f32,
     pub to: f32,
     pub kind: BandKind,
+}
+
+/// Where the asphalt ends on each side, in metres right of the centre line
+/// (the left edge is negative). The outermost band's outer edge, except that
+/// parking on the pavement stands outside the road: `on_kerb` parking does
+/// not widen it, and `half_on_kerb` parking widens it by half its depth.
+pub fn asphalt_edges(bands: &[Band]) -> (f32, f32) {
+    let edge = |b: &Band, outer: f32, inner: f32| match b.kind {
+        BandKind::Parking(_, Place::Kerb) => inner,
+        BandKind::Parking(_, Place::HalfKerb) => (outer + inner) / 2.0,
+        _ => outer,
+    };
+    match (bands.first(), bands.last()) {
+        (Some(f), Some(l)) => (edge(f, f.from, f.to), edge(l, l.to, l.from)),
+        _ => (0.0, 0.0),
+    }
 }
 
 /// The traffic lane of `cfg` under screen point `p`, as its direction group
@@ -209,8 +266,8 @@ fn cycle_stack(side: Option<CycleSide>, parking: &ParkingSide) -> Vec<Band> {
         to: width,
         kind,
     };
-    let park =
-        parking_shape(parking).map(|s| band(BandKind::Parking(s), s.depth_m(), Group::Forward));
+    let park = parking_bay(parking)
+        .map(|(s, place)| band(BandKind::Parking(s, place), s.depth_m(), Group::Forward));
     let Some(cs) = side else {
         return park.into_iter().collect();
     };
@@ -739,8 +796,8 @@ const NO_NODE: NodeId = NodeId(i64::MIN);
 /// Whether two layouts draw the same lanes (contraflow is drawn as the
 /// side's cycle lane).
 fn same_lanes(a: &LaneConfig, b: &LaneConfig) -> bool {
-    parking_shape(&a.parking_left) == parking_shape(&b.parking_left)
-        && parking_shape(&a.parking_right) == parking_shape(&b.parking_right)
+    parking_bay(&a.parking_left) == parking_bay(&b.parking_left)
+        && parking_bay(&a.parking_right) == parking_bay(&b.parking_right)
         && a.forward == b.forward
         && a.backward == b.backward
         && a.both_ways == b.both_ways
@@ -2142,9 +2199,9 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
     // turn lane makes one side reach further.)
     let ext: Vec<Ext> = all_bands
         .iter()
-        .map(|b| match (b.first(), b.last()) {
-            (Some(f), Some(l)) => ((-f.from * px_per_m).max(0.0), (l.to * px_per_m).max(0.0)),
-            _ => (0.0, 0.0),
+        .map(|b| {
+            let (l, r) = asphalt_edges(b);
+            ((-l * px_per_m).max(0.0), (r * px_per_m).max(0.0))
         })
         .collect();
     let half_px: Vec<f32> = ext.iter().map(|e| e.0.max(e.1)).collect();
@@ -2352,11 +2409,12 @@ pub fn paint_all_on(c: &mut dyn Canvas, ways: &[LaneWay], left_hand: bool, px_pe
 
 /// The way's asphalt, edge to edge.
 fn paint_asphalt(cv: &mut dyn Canvas, centre: &[V], bands: &[Band], px_per_m: f32) {
-    let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
+    if bands.is_empty() {
         return;
-    };
+    }
+    let (left, right) = asphalt_edges(bands);
     let px = |m: f32| m * px_per_m;
-    cv.fill(&strip(centre, px(first.from), px(last.to)), ASPHALT);
+    cv.fill(&strip(centre, px(left), px(right)), ASPHALT);
 }
 
 /// A band's fill, if it has one.
@@ -2366,7 +2424,11 @@ fn band_tint(c: &LaneConfig, b: &Band) -> Option<u32> {
         // An advisory lane is open to cars: no colour of its own.
         BandKind::Cycle(cs) => (!cs.advisory).then_some(BIKE_TINT),
         BandKind::Kerb => Some(KERB_STRIP),
-        BandKind::Parking(_) => Some(PARKING_TINT),
+        BandKind::Parking(_, place) => Some(match place {
+            Place::Road => PARKING_TINT,
+            Place::Bay => PARKING_BAY_TINT,
+            Place::HalfKerb | Place::Kerb => PARKING_KERB_TINT,
+        }),
     }
 }
 
@@ -2417,11 +2479,23 @@ fn paint_tints(
         let hw = px(if sign < 0.0 { -first.from } else { last.to });
         let (edge, along) = edge_line(centre, sign, hw.max(0.0), tapers);
         let pieces = without(&edge, &along, &ranges(sign));
+        // Parking stops short of each junction.
+        let setback = px(PARKING_SETBACK_M);
+        let parking_cuts: Vec<(f32, f32)> = ranges(sign)
+            .into_iter()
+            .map(|(a, e)| (a - setback, e + setback))
+            .collect();
+        let parking_pieces = without(&edge, &along, &parking_cuts);
         let mut depth = 0.0;
         for b in stack {
             let w = px(b.to - b.from);
             if let Some(t) = band_tint(c, b) {
-                for piece in &pieces {
+                let pieces = if b.kind.is_parking() {
+                    &parking_pieces
+                } else {
+                    &pieces
+                };
+                for piece in pieces {
                     let mut poly = offset_polyline(piece, -sign * depth);
                     let mut inner = offset_polyline(piece, -sign * (depth + w));
                     inner.reverse();
@@ -2464,9 +2538,9 @@ fn paint_markings(
     tapers: &[&Taper],
     edge_cuts: &[(f32, f32, f32)],
 ) {
-    let (Some(first), Some(last)) = (bands.first(), bands.last()) else {
+    if bands.is_empty() {
         return;
-    };
+    }
     let px = |m: f32| m * px_per_m;
     let cum = cumulative(centre);
     // A marking line at `m` metres from the centre, as the pieces left after
@@ -2547,7 +2621,7 @@ fn paint_markings(
     // for parallel ones. Not through junctions or tapers, where the bay's
     // edge moves.
     for b in bands {
-        let BandKind::Parking(shape) = b.kind else {
+        let BandKind::Parking(shape, _) = b.kind else {
             continue;
         };
         let taper_cut: Vec<(f32, f32)> = tapers
@@ -2563,12 +2637,16 @@ fn paint_markings(
         let kerb_side = if b.from + b.to < 0.0 { b.from } else { b.to };
         let inner_side = if b.from + b.to < 0.0 { b.to } else { b.from };
         let step = px(STALL_M);
+        if step < MIN_STALL_PX {
+            continue;
+        }
+        let setback = px(PARKING_SETBACK_M);
         let mut s = step / 2.0;
         while s < total - step / 4.0 {
             let blocked = cut
                 .iter()
-                .chain(&taper_cut)
-                .any(|&(a, e)| s >= a - 1.0 && s <= e + 1.0);
+                .any(|&(a, e)| s >= a - 1.0 - setback && s <= e + 1.0 + setback)
+                || taper_cut.iter().any(|&(a, e)| s >= a - 1.0 && s <= e + 1.0);
             if !blocked {
                 let p = point_at(centre, &cum, s);
                 let q = point_at(centre, &cum, (s + 2.0).min(total));
@@ -2594,10 +2672,11 @@ fn paint_markings(
     // Road edges follow any flare and stop at other roads' asphalt.
     for sign in [-1.0f32, 1.0] {
         // Distance of this edge from the centre line.
+        let (left_edge, right_edge) = asphalt_edges(bands);
         let hw = if sign < 0.0 {
-            -first.from * px_per_m
+            -left_edge * px_per_m
         } else {
-            last.to * px_per_m
+            right_edge * px_per_m
         };
         let (line, along) = edge_line(centre, sign, hw.max(0.0), tapers);
         let drop: Vec<(f32, f32)> = edge_cuts
@@ -2910,10 +2989,16 @@ mod tests {
         let b = bands(&c, false);
         // parking, lane, lane, bike lane, parking
         assert_eq!(b.len(), 5);
-        assert_eq!(b[0].kind, BandKind::Parking(ParkingShape::Parallel));
+        assert_eq!(
+            b[0].kind,
+            BandKind::Parking(ParkingShape::Parallel, Place::Road)
+        );
         assert_eq!(b[0].to - b[0].from, PARKING_PARALLEL_M);
         assert!(matches!(b[3].kind, BandKind::Cycle(_)));
-        assert_eq!(b[4].kind, BandKind::Parking(ParkingShape::Diagonal));
+        assert_eq!(
+            b[4].kind,
+            BandKind::Parking(ParkingShape::Diagonal, Place::Road)
+        );
         assert_eq!(b[4].to - b[4].from, PARKING_DIAGONAL_M);
         // The traffic lanes stay centred.
         assert_eq!((b[1].from, b[2].to), (-3.0, 3.0));
@@ -2942,6 +3027,91 @@ mod tests {
         assert!(matches!(b[0].kind, BandKind::Cycle(_)));
         assert_eq!(b[1].kind, BandKind::Kerb);
         assert!(b[2].kind.is_parking());
+    }
+
+    fn parking_places(kind: &str) -> Place {
+        let c = cfg(&[
+            ("highway", "residential"),
+            ("lanes", "2"),
+            ("parking:right", kind),
+        ]);
+        match bands(&c, false).last().unwrap().kind {
+            BandKind::Parking(_, place) => place,
+            k => panic!("not parking: {k:?}"),
+        }
+    }
+
+    #[test]
+    fn parking_kinds_stand_in_different_places() {
+        for (kind, place) in [
+            ("lane", Place::Road),
+            ("shoulder", Place::Road),
+            ("yes", Place::Road),
+            ("street_side", Place::Bay),
+            ("half_on_kerb", Place::HalfKerb),
+            ("on_kerb", Place::Kerb),
+        ] {
+            assert_eq!(parking_places(kind), place, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_asphalt_stops_where_pavement_parking_starts() {
+        let edges = |kind: &str| {
+            let c = cfg(&[
+                ("highway", "residential"),
+                ("lanes", "2"),
+                ("parking:right", kind),
+            ]);
+            asphalt_edges(&bands(&c, false))
+        };
+        // Two lanes are 6 m wide; parallel parking is 2 m deep.
+        assert_eq!(edges("lane"), (-3.0, 5.0));
+        assert_eq!(edges("street_side"), (-3.0, 5.0));
+        assert_eq!(edges("half_on_kerb"), (-3.0, 4.0));
+        assert_eq!(edges("on_kerb"), (-3.0, 3.0));
+        assert_eq!(edges("no"), (-3.0, 3.0));
+    }
+
+    /// Records every fill, to see where each colour went.
+    #[derive(Default)]
+    struct Fills(Vec<(u32, Vec<V>)>);
+
+    impl Canvas for Fills {
+        fn fill(&mut self, pts: &[V], colour: u32) {
+            self.0.push((colour, pts.to_vec()));
+        }
+        fn stroke(&mut self, _: &[V], _: f32, _: u32) {}
+    }
+
+    #[test]
+    fn parking_stops_short_of_a_junction() {
+        let mut main = way(&[1, 2, 3], &[(0.0, 100.0), (100.0, 100.0), (200.0, 100.0)]);
+        main.cfg = cfg(&[
+            ("highway", "residential"),
+            ("lanes", "2"),
+            ("parking:both", "lane"),
+        ]);
+        let cross = way(&[4, 2, 5], &[(100.0, 0.0), (100.0, 100.0), (100.0, 200.0)]);
+        let ppm = 4.0;
+        let mut canvas = Fills::default();
+        paint_all_on(&mut canvas, &[main, cross], false, ppm);
+        let xs: Vec<f32> = canvas
+            .0
+            .iter()
+            .filter(|(c, _)| *c == PARKING_TINT)
+            .flat_map(|(_, pts)| pts.iter().map(|p| p.0))
+            .collect();
+        assert!(!xs.is_empty(), "parking is drawn");
+        // The junction clears about 32 px each side of x=100 (the crossing
+        // road's half-width and the corner), and parking stays another 5 m
+        // (20 px) back from that. Without the setback it would reach 68.
+        let clear = 32.0 + 5.0 * ppm;
+        assert!(
+            xs.iter()
+                .all(|&x| x <= 100.0 - clear + 1.0 || x >= 100.0 + clear - 1.0),
+            "parking reaches the junction: {xs:?}"
+        );
     }
 
     #[test]

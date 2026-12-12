@@ -109,9 +109,16 @@ fn rows(c: &LaneConfig, left_hand: bool) -> Vec<Row> {
 
 /// Height of a parking band beside the road, of a cycle lane or track, and
 /// of the kerb strip between a track and the road.
-const PARK_H: f32 = 22.0;
 const CYCLE_H: f32 = 16.0;
 const KERB_H: f32 = 4.0;
+
+/// Height of a side's parking band in the strip: the map's depth for its
+/// orientation, at the strip's scale (a lane is `LANE_H` tall and 3 m wide),
+/// or 0 when it has none.
+fn park_h(p: &ParkingSide) -> f32 {
+    osm_gpui::map_lanes::parking_depth_m(p)
+        .map_or(0.0, |m| m * LANE_H / osm_gpui::map_lanes::LANE_WIDTH_M)
+}
 
 fn parking_band(p: &ParkingSide) -> bool {
     parking_is_physical(&p.kind)
@@ -142,7 +149,7 @@ fn side_extra(c: &LaneConfig, side: Side) -> f32 {
                 0.0
             }
     });
-    cycle + parking_band(p) as u8 as f32 * PARK_H
+    cycle + park_h(p)
 }
 
 /// Top of the first lane row.
@@ -287,7 +294,7 @@ fn paint_strip(c: &LaneConfig, left_hand: bool, width: f32, o: Point<Pixels>, wi
             edge = far;
         }
         if parking_band(p) {
-            let far = edge + dir * PARK_H;
+            let far = edge + dir * park_h(p);
             paint_parking(p, (x0, x1), (edge.min(far), edge.max(far)), window, o);
         }
     }
@@ -1437,8 +1444,27 @@ mod tests {
         t.insert("oneway:bicycle", "no");
         t.insert("cycleway:right", "lane");
         let c = LaneConfig::read(&t);
-        assert_eq!(strip_height(&c), h0 + PARK_H + CYCLE_H);
-        assert_eq!(road_top(&c), MARGIN + PARK_H);
+        // Parallel parking is 2 m deep, a lane 3 m.
+        let park = LANE_H * 2.0 / 3.0;
+        assert!((strip_height(&c) - (h0 + park + CYCLE_H)).abs() < 1e-3);
+        assert!((road_top(&c) - (MARGIN + park)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_strips_parking_is_as_deep_as_the_maps_for_its_orientation() {
+        let tall = |o: &str| {
+            let mut t = Tags::from([("highway", "residential"), ("lanes", "2")]);
+            t.insert("parking:right", "lane");
+            if !o.is_empty() {
+                t.insert("parking:right:orientation", o);
+            }
+            side_extra(&LaneConfig::read(&t), Side::Right)
+        };
+        let (par, dia, perp) = (tall("parallel"), tall("diagonal"), tall("perpendicular"));
+        // Depths 2 : 4 : 5 m.
+        assert!((dia / par - 2.0).abs() < 1e-3);
+        assert!((perp / par - 2.5).abs() < 1e-3);
+        assert!((tall("") - par).abs() < 1e-3);
     }
 
     /// The lane menu's entries edit the chosen lane's tags as one undo step,
