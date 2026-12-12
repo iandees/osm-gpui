@@ -150,7 +150,6 @@ pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> An
                 .on_click(move |_, _, _| {
                     let _ = open::that(&url);
                 })
-                .child(full)
                 .into_any_element()
         }
         None => div()

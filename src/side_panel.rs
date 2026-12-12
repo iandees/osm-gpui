@@ -1572,7 +1572,7 @@ impl MapViewer {
                         .children(last_edit.map(|summary| {
                             div()
                                 .flex_shrink_0()
-                                .max_w(px(150.0))
+                                .max_w(px(190.0))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()

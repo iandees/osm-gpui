@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="handwritten">
+  <bounds minlat="40.7080" minlon="-74.0100" maxlat="40.7160" maxlon="-74.0000"/>
+
+  <!-- Objects with the editor info the API sends with every version. -->
+  <node id="1001" version="2" changeset="100001" timestamp="2024-03-02T10:00:00Z" user="Joe Mapper" uid="7" lat="40.7110" lon="-74.0075"/>
+  <node id="1003" version="1" changeset="100001" timestamp="2024-03-02T10:00:00Z" user="Joe Mapper" uid="7" lat="40.7122" lon="-74.0060"/>
+  <node id="1002" version="3" changeset="100002" timestamp="2025-11-20T08:30:00Z" user="Zoë Surveyor" uid="9" lat="40.7130" lon="-74.0040"/>
+
+  <way id="3001" version="5" changeset="134000005" timestamp="2025-06-01T12:00:00Z" user="Joe Mapper" uid="7">
+    <nd ref="1001"/>
+    <nd ref="1003"/>
+    <nd ref="1002"/>
+    <tag k="highway" v="tertiary"/>
+    <tag k="name" v="Fixture Street"/>
+  </way>
+
+  <node id="1010" version="4" changeset="100003" timestamp="2026-12-10T09:00:00Z" user="a-very-long-mapper-name-that-gets-cut" uid="11" lat="40.7126" lon="-74.0068">
+    <tag k="amenity" v="cafe"/>
+    <tag k="name" v="Corner Cafe"/>
+  </node>
+
+  <node id="1020" version="1" changeset="100004" timestamp="2023-01-15T15:00:00Z" user="Zoë Surveyor" uid="9" lat="40.7116" lon="-74.0052"/>
+  <node id="1021" version="1" changeset="100004" timestamp="2023-01-15T15:00:00Z" user="Zoë Surveyor" uid="9" lat="40.7116" lon="-74.0048"/>
+  <node id="1022" version="1" changeset="100004" timestamp="2023-01-15T15:00:00Z" user="Zoë Surveyor" uid="9" lat="40.7112" lon="-74.0048"/>
+  <node id="1023" version="1" changeset="100004" timestamp="2023-01-15T15:00:00Z" user="Zoë Surveyor" uid="9" lat="40.7112" lon="-74.0052"/>
+  <way id="3002" version="2" changeset="100005" timestamp="2024-08-09T18:00:00Z" user="Pat Local" uid="12">
+    <nd ref="1020"/>
+    <nd ref="1021"/>
+    <nd ref="1022"/>
+    <nd ref="1023"/>
+    <nd ref="1020"/>
+    <tag k="building" v="yes"/>
+    <tag k="name" v="Fixture Hall"/>
+  </way>
+</osm>

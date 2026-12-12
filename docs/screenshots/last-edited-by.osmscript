@@ -1,0 +1,24 @@
+# Last edited by: the Selection panel names who made the version of each
+# selected object, taken from the downloaded data (no history fetch).
+#
+# Viewport (zoom 18, centered on 40.7120, -74.0060): the window center is
+# (488, 388); the street runs from node 1001 to 1003 to 1002.
+
+window 1260 800
+load_osm docs/screenshots/fixtures/last-edited-by.osm
+viewport 40.7120 -74.0060 18
+wait_idle 5s
+
+# One object: the header shows the full line.
+click 675,240
+wait_idle 2s
+assert_selection way
+capture out/last-edited-by-1-single.png
+
+# Several objects: each row ends with its editor and age.
+key escape
+wait_idle 1s
+drag 150,80 900,700 button=left
+wait_idle 2s
+assert_selected_count 3
+capture out/last-edited-by-2-multi.png
