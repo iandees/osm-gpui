@@ -242,25 +242,29 @@ pub struct Chunk {
     pub solids: usize,
 }
 
+/// The chunk (z16 tile) solid `s` is meshed into: the tile of its first
+/// point.
+pub fn chunk_tile(s: &Solid) -> TileCoord {
+    let n = 2f64.powi(CHUNK_ZOOM as i32);
+    let half = crate::coordinates::MERCATOR_HALF_WORLD_M;
+    let p = s.ring[0];
+    let x = ((p[0] + half) / (2.0 * half) * n)
+        .floor()
+        .clamp(0.0, n - 1.0) as u32;
+    let y = ((half - p[1]) / (2.0 * half) * n)
+        .floor()
+        .clamp(0.0, n - 1.0) as u32;
+    TileCoord::new(x, y, CHUNK_ZOOM)
+}
+
 /// Mesh `solids` into chunks of the z16 tile grid, positions relative to
 /// `origin` (Mercator), heights scaled to Mercator meters by `merc_per_m`.
 pub fn mesh_chunks(solids: &[Solid], origin: [f64; 2], merc_per_m: f64) -> Vec<Chunk> {
-    let n = 2f64.powi(CHUNK_ZOOM as i32);
-    let half = crate::coordinates::MERCATOR_HALF_WORLD_M;
-    let tile_of = |p: [f64; 2]| {
-        let x = ((p[0] + half) / (2.0 * half) * n)
-            .floor()
-            .clamp(0.0, n - 1.0) as u32;
-        let y = ((half - p[1]) / (2.0 * half) * n)
-            .floor()
-            .clamp(0.0, n - 1.0) as u32;
-        TileCoord::new(x, y, CHUNK_ZOOM)
-    };
     let mut chunks: HashMap<TileCoord, Chunk> = HashMap::new();
     for s in solids {
-        let c = s.ring[0];
-        let chunk = chunks.entry(tile_of(c)).or_insert_with(|| Chunk {
-            tile: tile_of(c),
+        let tile = chunk_tile(s);
+        let chunk = chunks.entry(tile).or_insert_with(|| Chunk {
+            tile,
             min: [f64::MAX; 2],
             max: [f64::MIN; 2],
             top_m: 0.0,

@@ -21,6 +21,7 @@ pub(crate) mod circle;
 mod escape_tests;
 pub(crate) mod extrude;
 pub(crate) mod fillet;
+pub(crate) mod height_drag;
 pub(crate) mod improve;
 pub(crate) mod keys;
 pub(crate) mod midpoint;
@@ -292,7 +293,8 @@ impl crate::MapViewer {
     /// press; for any other the shared select/box-select/move gesture starts.
     pub(crate) fn mode_press(&mut self, position: Point<Pixels>, modifiers: gpui::Modifiers) {
         if matches!(self.mode_state, ModeState::Select(_))
-            && self.midpoint_press(position, modifiers)
+            && (self.height_drag_press(position, modifiers)
+                || self.midpoint_press(position, modifiers))
         {
             return;
         }

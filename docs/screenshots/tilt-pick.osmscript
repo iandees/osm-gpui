@@ -16,3 +16,9 @@ capture out/tilt-pick-00-hover.png
 click 409,760
 wait_idle 2s
 capture out/tilt-pick-01-selected.png
+
+# Dragging the selected building's roof up raises it (one undo step).
+drag 351,702 351,600 button=left
+wait_idle 2s
+capture out/tilt-pick-02-raised.png
+assert_status_contains Set building height

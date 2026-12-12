@@ -12,6 +12,7 @@ use gpui::{Bounds, Corners, Pixels, RenderImage, Window};
 use super::OsmLayer;
 use crate::coordinates::{mercator_to_lat_lon, Mercator};
 use crate::map3d::buildings::{self, Chunk, WayInput};
+use crate::map3d::edit::Heights;
 use crate::map3d::gpu::ViewUniform;
 use crate::selection::FeatureKind;
 use crate::viewport::Viewport;
@@ -91,6 +92,15 @@ impl Tint {
     }
 }
 
+/// A part being dragged: drawn at `heights` (in the highlight mesh) while
+/// its chunk is swapped for one meshed without it.
+struct Preview {
+    way: i64,
+    heights: Heights,
+    /// The chunk key replaced, and the key of its stand-in.
+    swap: Option<(u64, u64)>,
+}
+
 /// A chunk on the GPU: its key there and its extent (its vertices are
 /// dropped once uploaded).
 struct GpuChunk {
@@ -114,6 +124,11 @@ pub(super) struct Buildings3d {
     /// their tinted mesh on the GPU (0: none).
     highlight: Vec<(i64, Tint)>,
     highlight_key: u64,
+    /// The heights the highlight mesh was built with for a part being
+    /// dragged, if any.
+    highlight_preview: Option<(i64, Heights)>,
+    /// A part being dragged to new heights (see `set_building_preview`).
+    preview: Option<Preview>,
     /// The last picture and the key of what it shows.
     picture_key: u64,
     picture: Option<Arc<RenderImage>>,
@@ -183,6 +198,14 @@ impl OsmLayer {
         if old_highlight != 0 {
             crate::map3d::with_renderer(|r| r.remove_mesh(old_highlight));
         }
+        // A drag preview was of the old meshes; its owner sets it again.
+        if let Some(Preview {
+            swap: Some((_, temp)),
+            ..
+        }) = state.preview.take()
+        {
+            crate::map3d::with_renderer(|r| r.remove_mesh(temp));
+        }
         state.origin = origin;
         state.merc_per_m = merc_per_m;
         state.picture_key = 0;
@@ -230,8 +253,19 @@ impl OsmLayer {
     /// Put the tinted mesh of the `want` solids on the GPU, if it is not
     /// there already. Drawn after the chunks with the same depth, it covers
     /// those solids' own faces exactly.
-    fn update_highlight_mesh(&self, state: &mut Buildings3d, want: Vec<(i64, Tint)>) {
-        if want == state.highlight && (want.is_empty() || state.highlight_key != 0) {
+    fn update_highlight_mesh(&self, state: &mut Buildings3d, mut want: Vec<(i64, Tint)>) {
+        let preview = state.preview.as_ref().map(|p| (p.way, p.heights));
+        // A part being dragged is drawn from the highlight mesh (its chunk
+        // is swapped for one without it), so it is in there, selected.
+        if let Some((way, _)) = preview {
+            if !want.iter().any(|&(w, _)| w == way) {
+                want.push((way, Tint::Selected));
+            }
+        }
+        if want == state.highlight
+            && preview == state.highlight_preview
+            && (want.is_empty() || state.highlight_key != 0)
+        {
             return;
         }
         let mut tinted: Vec<buildings::Solid> = Vec::new();
@@ -240,9 +274,14 @@ impl OsmLayer {
                 let mut s = s.clone();
                 s.wall = tint.apply(s.wall);
                 s.roof = tint.apply(s.roof);
+                if let Some((_, h)) = preview.filter(|&(w, _)| w == way) {
+                    s.min_m = h.min;
+                    s.top_m = h.top;
+                }
                 tinted.push(s);
             }
         }
+        state.highlight_preview = preview;
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         for c in buildings::mesh_chunks(&tinted, state.origin, state.merc_per_m) {
@@ -256,6 +295,9 @@ impl OsmLayer {
         } else {
             let mut h = DefaultHasher::new();
             (self.id, "highlight", self.store.revision, &want).hash(&mut h);
+            preview
+                .map(|(w, hs)| (w, hs.min.to_bits(), hs.top.to_bits()))
+                .hash(&mut h);
             h.finish()
         };
         crate::map3d::with_renderer(|r| {
@@ -268,6 +310,110 @@ impl OsmLayer {
         });
         state.highlight = want;
         state.highlight_key = key;
+    }
+
+    /// The heights a building way is drawn with on the tilted map (its
+    /// solid as last meshed), if it is drawn as one.
+    pub fn building_heights(&self, way: i64) -> Option<Heights> {
+        let state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state.solids.iter().find(|s| s.way == way).map(|s| Heights {
+            min: s.min_m,
+            top: s.top_m,
+        })
+    }
+
+    /// Other buildings' tops and bottoms near Mercator (`mx`, `my`), within
+    /// `reach` Mercator meters, for a height drag to snap to.
+    pub fn building_heights_near(&self, way: i64, mx: f64, my: f64, reach: f64) -> Vec<f64> {
+        let state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state
+            .solids
+            .iter()
+            .filter(|s| s.way != way)
+            .filter(|s| {
+                s.ring
+                    .iter()
+                    .any(|p| (p[0] - mx).abs() < reach && (p[1] - my).abs() < reach)
+            })
+            .flat_map(|s| [s.min_m, s.top_m])
+            .filter(|h| *h > 0.0)
+            .collect()
+    }
+
+    /// Mercator meters per real metre where the buildings are drawn.
+    pub fn building_merc_per_m(&self) -> f64 {
+        self.render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .merc_per_m
+    }
+
+    /// Draw building way `way` at `heights` instead of its tagged ones, for
+    /// a drag in progress; `None` ends the preview. Nothing is edited.
+    pub fn set_building_preview(&self, preview: Option<(i64, Heights)>) {
+        let mut state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some((way, heights)) = preview else {
+            if let Some(Preview {
+                swap: Some((_, temp)),
+                ..
+            }) = state.preview.take()
+            {
+                crate::map3d::with_renderer(|r| r.remove_mesh(temp));
+            }
+            return;
+        };
+        if let Some(p) = state.preview.as_mut().filter(|p| p.way == way) {
+            p.heights = heights;
+            return;
+        }
+        // A new part: swap its chunk for one meshed without it.
+        if let Some(Preview {
+            swap: Some((_, temp)),
+            ..
+        }) = state.preview.take()
+        {
+            crate::map3d::with_renderer(|r| r.remove_mesh(temp));
+        }
+        let swap = state
+            .solids
+            .iter()
+            .find(|s| s.way == way)
+            .map(buildings::chunk_tile)
+            .and_then(|tile| {
+                let orig = state.chunks.iter().find(|c| c.chunk.tile == tile)?.key;
+                let others: Vec<buildings::Solid> = state
+                    .solids
+                    .iter()
+                    .filter(|s| s.way != way && buildings::chunk_tile(s) == tile)
+                    .cloned()
+                    .collect();
+                let mut vertices = Vec::new();
+                let mut indices = Vec::new();
+                for c in buildings::mesh_chunks(&others, state.origin, state.merc_per_m) {
+                    let base = vertices.len() as u32;
+                    vertices.extend(c.vertices);
+                    indices.extend(c.indices.iter().map(|i| i + base));
+                }
+                let mut h = DefaultHasher::new();
+                (self.id, "preview-swap", self.store.revision, way).hash(&mut h);
+                let temp = h.finish();
+                crate::map3d::with_renderer(|r| r.upload_mesh(temp, &vertices, &indices));
+                Some((orig, temp))
+            });
+        state.preview = Some(Preview { way, heights, swap });
     }
 
     /// `hits` (ground hit candidates at `pt`) as the tilted map shows them:
@@ -301,7 +447,7 @@ impl OsmLayer {
 
     /// The building face under the view-relative screen point `pt`, when
     /// the view is tilted and buildings are drawn.
-    pub(crate) fn pick_building(
+    pub fn pick_building(
         &self,
         viewport: &Viewport,
         pt: gpui::Point<Pixels>,
@@ -427,6 +573,12 @@ impl OsmLayer {
         if keys.is_empty() {
             state.release(window);
             return;
+        }
+        // A part being dragged: its chunk without it.
+        if let Some((orig, temp)) = state.preview.as_ref().and_then(|p| p.swap) {
+            for k in keys.iter_mut().filter(|k| **k == orig) {
+                *k = temp;
+            }
         }
         // Selected and hovered buildings, tinted, over their own faces.
         self.update_highlight_mesh(&mut state, self.building_highlight());

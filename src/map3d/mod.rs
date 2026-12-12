@@ -3,6 +3,7 @@
 //! images. The flat map does not use any of it.
 
 pub mod buildings;
+pub mod edit;
 pub mod gpu;
 pub mod ground;
 pub mod tiles;

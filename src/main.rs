@@ -4639,6 +4639,9 @@ impl MapViewer {
             return;
         }
 
+        if self.height_drag_move(adjusted_position, event.modifiers, left_pressed) {
+            return;
+        }
         if self.midpoint_move(adjusted_position, event.modifiers, left_pressed) {
             return;
         }
@@ -4716,6 +4719,9 @@ impl MapViewer {
             return;
         }
 
+        if self.height_drag_release(event, up_pos, cx) {
+            return;
+        }
         if self.midpoint_release(event, up_pos, cx) {
             return;
         }
