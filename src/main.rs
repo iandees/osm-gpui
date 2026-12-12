@@ -394,6 +394,16 @@ struct ClearLayerProtection {
     index: usize,
 }
 
+/// Tilt the map `pitch` degrees from straight down and turn it so the top
+/// faces `bearing` degrees from north.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = map)]
+#[serde(deny_unknown_fields)]
+struct SetCamera {
+    pitch: f64,
+    bearing: f64,
+}
+
 /// Action to run the selection action (see `selection_actions::ACTIONS`)
 /// with the given id on the current selection. Carried by the Tools menu and
 /// the right-click context menu.
@@ -3699,6 +3709,12 @@ impl MapViewer {
         let center = gpui::point(size.width / 2.0, size.height / 2.0);
         self.viewport.transform.zoom_at_point(center, delta);
         cx.notify();
+    }
+
+    fn on_set_camera(&mut self, a: &SetCamera, _: &mut Window, cx: &mut Context<Self>) {
+        if self.viewport.set_camera(a.pitch, a.bearing) {
+            cx.notify();
+        }
     }
 
     fn on_zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
@@ -7923,6 +7939,8 @@ impl MapViewer {
                             }
                             let position = this.window_to_map(ev.position);
                             this.start_pan_drag(position, cx);
+                            // Alt-drag tilts and turns the map.
+                            this.viewport.orbiting = ev.modifiers.alt;
                         }),
                     )
                     .on_mouse_up(
@@ -8004,6 +8022,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_show_object_history))
             .on_action(cx.listener(Self::on_delete_selection))
             .on_action(cx.listener(Self::on_zoom_in))
+            .on_action(cx.listener(Self::on_set_camera))
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_to_data))
             .on_action(cx.listener(Self::on_zoom_to_selection))

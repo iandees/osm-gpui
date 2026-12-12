@@ -1,0 +1,26 @@
+# Tilted map: the Mill District fixture at pitch 0, 45 and 60, and turned.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt.osmscript --window-size 1400x900
+# Captures go to out/ (not committed). Needs the network for the base tiles.
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 17.5
+wait_idle 15s
+capture out/tilt-00-flat.png
+
+action map::SetCamera {"pitch":45,"bearing":0}
+wait_idle 10s
+capture out/tilt-01-pitch45.png
+
+action map::SetCamera {"pitch":60,"bearing":0}
+wait_idle 10s
+capture out/tilt-02-pitch60.png
+
+action map::SetCamera {"pitch":60,"bearing":35}
+wait_idle 10s
+capture out/tilt-03-pitch60-bearing35.png
+
+# Selecting while tilted: a click picks the building on the ground under it.
+click geo:44.980565,-93.25989
+wait_idle 2s
+capture out/tilt-04-select.png
