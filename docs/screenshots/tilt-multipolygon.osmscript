@@ -1,0 +1,30 @@
+# Multipolygon buildings on the tilted map: Courtyard Hall (relation 7002,
+# building=yes, outer way 6003 and inner way 6004) stands as a solid with
+# an open courtyard; hovering and clicking it pick the relation, and
+# dragging its roof sets the relation's height.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-multipolygon.osmscript --window-size 1200x800
+# Captures go to out/ (not committed).
+
+window 1200 800
+load_osm docs/screenshots/fixtures/multipolygon.osm
+viewport 40.7120 -74.0060 18
+action map::SetCamera {"pitch":50,"bearing":15}
+wait_idle 10s
+capture out/tilt-multipolygon-00.png
+
+# Hovering the roof tints the relation's solid.
+hover 459,245
+wait_idle 2s
+capture out/tilt-multipolygon-01-hover.png
+
+# Clicking the roof selects the relation, not a member way.
+click 459,245
+wait_idle 2s
+assert_selected relation 7002
+capture out/tilt-multipolygon-02-selected.png
+
+# Dragging its roof up sets the relation's height (one undo step).
+drag 459,245 459,180 button=left
+assert_status_contains Set building height
+wait_idle 2s
+capture out/tilt-multipolygon-03-raised.png

@@ -207,7 +207,7 @@ struct ViewState {
     preview_way: Option<WayId>,
     /// The way under the pointer in Select mode, at any zoom (the tilted
     /// map tints it when it is a building). Set by `update_vertex_preview`.
-    hovered_way: Option<WayId>,
+    hovered_way: Option<crate::map3d::buildings::SolidId>,
     /// Transient screen-space offset applied to the given node ids while
     /// rendering, for live drag feedback. Never touches `osm_data`.
     drag_preview: Option<(HashSet<NodeId>, Point<Pixels>)>,

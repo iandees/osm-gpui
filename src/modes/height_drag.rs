@@ -19,7 +19,7 @@ use osm_gpui::ids::WayId;
 use osm_gpui::interaction::DRAG_THRESHOLD;
 use osm_gpui::layers::osm_layer::BuildingPreview;
 use osm_gpui::layers::LayerId;
-use osm_gpui::map3d::buildings::Face;
+use osm_gpui::map3d::buildings::{Face, SolidId};
 use osm_gpui::map3d::edit::{
     apply_vertical, drag_height, format_height, grabbed, retag_heights, snap_height, Heights,
     VerticalEdit,
@@ -59,7 +59,7 @@ enum Grab {
 /// A grabbed roof, underside or wall.
 pub(crate) struct HeightDrag {
     layer_id: LayerId,
-    way: i64,
+    way: SolidId,
     grab: Grab,
     /// The point grabbed: Mercator x, y and height in Mercator meters.
     anchor: [f64; 3],
@@ -67,6 +67,15 @@ pub(crate) struct HeightDrag {
     start: Heights,
     down: Point<Pixels>,
     moved: bool,
+}
+
+/// The kind of feature a solid is drawn for.
+pub(crate) fn solid_kind(id: SolidId) -> FeatureKind {
+    if id.relation {
+        FeatureKind::Relation
+    } else {
+        FeatureKind::Way
+    }
 }
 
 /// Distance from `p` to segment `a`–`b`.
@@ -171,14 +180,15 @@ impl MapViewer {
         let Some(pick) = osm.pick_building(&self.viewport, position) else {
             return false;
         };
+        let kind = solid_kind(pick.id());
         let selected = self
             .selected
             .iter()
-            .any(|f| f.layer_id == layer_id && f.kind == FeatureKind::Way && f.id == pick.way);
+            .any(|f| f.layer_id == layer_id && f.kind == kind && f.id == pick.way);
         if !selected {
             return false;
         }
-        let Some(start) = osm.building_heights(pick.way) else {
+        let Some(start) = osm.building_heights(pick.id()) else {
             return false;
         };
         let merc_per_m = osm.building_merc_per_m();
@@ -195,6 +205,9 @@ impl MapViewer {
                 edit: VerticalEdit::Bottom,
                 current: start,
             },
+            // A multipolygon's rings are assembled from its member ways:
+            // its walls are reshaped by editing those, not dragged here.
+            Face::Wall(_) if pick.relation => return false,
             Face::Wall(_) => {
                 let Some(nodes) = self.extrude_nodes(layer_id, WayId(pick.way), |ll| {
                     let m = lat_lon_to_mercator(ll);
@@ -220,7 +233,7 @@ impl MapViewer {
         self.pointer.interaction = osm_gpui::interaction::Interaction::Idle;
         self.pointer.height_drag = Some(HeightDrag {
             layer_id,
-            way: pick.way,
+            way: pick.id(),
             grab,
             anchor: pick.at,
             merc_per_m,
@@ -447,7 +460,7 @@ impl MapViewer {
                 let label = wall_label(moved_m);
                 let committed = self.commit_extrude_plan(
                     drag.layer_id,
-                    WayId(drag.way),
+                    WayId(drag.way.id),
                     &plan,
                     |(x, y)| mercator_to_lat_lon(Mercator::new(x, y)),
                     label.clone(),
@@ -462,9 +475,16 @@ impl MapViewer {
         true
     }
 
-    /// Write `current` heights onto way `way` (from `start`) as one undo
-    /// step.
-    fn commit_heights(&mut self, layer_id: LayerId, way: i64, start: Heights, current: Heights) {
+    /// Write `current` heights onto the way or relation `way` (from
+    /// `start`) as one undo step.
+    fn commit_heights(
+        &mut self,
+        layer_id: LayerId,
+        way: SolidId,
+        start: Heights,
+        current: Heights,
+    ) {
+        let (kind, way) = (solid_kind(way), way.id);
         if current == start {
             return;
         }
@@ -477,7 +497,7 @@ impl MapViewer {
         };
         let feature = FeatureRef {
             layer_id,
-            kind: FeatureKind::Way,
+            kind,
             id: way,
         };
         let Some(before) = editable.feature_tags(&feature) else {
@@ -490,12 +510,10 @@ impl MapViewer {
             keys.dedup();
             for key in keys {
                 match (before.get(key), after.get(key)) {
-                    (a, Some(b)) if a != Some(b) => rec
-                        .set_tag(FeatureKind::Way, way, key, b)
-                        .map_err(refused)?,
-                    (Some(_), None) => rec
-                        .remove_tag(FeatureKind::Way, way, key)
-                        .map_err(refused)?,
+                    (a, Some(b)) if a != Some(b) => {
+                        rec.set_tag(kind, way, key, b).map_err(refused)?
+                    }
+                    (Some(_), None) => rec.remove_tag(kind, way, key).map_err(refused)?,
                     _ => {}
                 }
             }

@@ -192,6 +192,8 @@ mod tests {
                             [x0, y0 + 10.0],
                             [x0, y0],
                         ],
+                        relation: false,
+                        holes: Vec::new(),
                         min_m: 0.0,
                         top_m: 20.0,
                         wall: [0.0; 4],

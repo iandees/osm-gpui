@@ -23,12 +23,43 @@ pub const MIN_BUILDING_ZOOM: f64 = 14.5;
 /// from `min_m` to `top_m` real meters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Solid {
+    /// The OSM id it is drawn for: a way, or a multipolygon relation when
+    /// `relation`.
     pub way: i64,
+    pub relation: bool,
+    /// The outer ring, open (no repeated closing point).
     pub ring: Vec<[f64; 2]>,
+    /// Courtyards: inner rings, open, of a multipolygon building.
+    pub holes: Vec<Vec<[f64; 2]>>,
     pub min_m: f64,
     pub top_m: f64,
     pub wall: [f32; 4],
     pub roof: [f32; 4],
+}
+
+/// Which feature a solid is drawn for: a way, or a multipolygon relation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SolidId {
+    pub id: i64,
+    pub relation: bool,
+}
+
+impl SolidId {
+    pub fn way(id: i64) -> Self {
+        Self {
+            id,
+            relation: false,
+        }
+    }
+}
+
+impl Solid {
+    pub fn id(&self) -> SolidId {
+        SolidId {
+            id: self.way,
+            relation: self.relation,
+        }
+    }
 }
 
 /// One way the layer knows: its id, tags and ring (Mercator meters, as the
@@ -37,6 +68,17 @@ pub struct WayInput<'a> {
     pub id: i64,
     pub tags: &'a Tags,
     pub ring: Vec<[f64; 2]>,
+}
+
+/// An outer ring and its holes (Mercator meters, open).
+pub type Polygon = (Vec<[f64; 2]>, Vec<Vec<[f64; 2]>>);
+
+/// One multipolygon relation the layer assembled: its id, tags and
+/// polygons, each an outer ring and its holes (Mercator meters, open).
+pub struct RelationInput<'a> {
+    pub id: i64,
+    pub tags: &'a Tags,
+    pub polygons: Vec<Polygon>,
 }
 
 fn tag<'a>(tags: &'a Tags, key: &str) -> Option<&'a str> {
@@ -178,17 +220,69 @@ fn open_ring(ring: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
 /// building outline with no part inside it (an outline with parts is
 /// modelled by its parts, as Simple 3D Buildings says).
 pub fn solids(ways: &[WayInput]) -> Vec<Solid> {
-    let make = |w: &WayInput, ring: Vec<[f64; 2]>| {
-        let (min_m, top_m) = heights(w.tags);
-        let wall = tag(w.tags, "building:colour")
+    solids_with(ways, &[])
+}
+
+/// A building or part to draw, whichever kind of feature it comes from:
+/// one solid per polygon (outer ring with its holes).
+struct Source<'a> {
+    id: i64,
+    relation: bool,
+    tags: &'a Tags,
+    polygons: Vec<Polygon>,
+}
+
+/// `solids`, with multipolygon relations too: a relation tagged
+/// `building:part` is a part, and one tagged `building` an outline, with
+/// its inner rings as courtyards.
+pub fn solids_with(ways: &[WayInput], relations: &[RelationInput]) -> Vec<Solid> {
+    let mut sources: Vec<Source> = Vec::new();
+    for w in ways {
+        if let Some(ring) = open_ring(&w.ring) {
+            sources.push(Source {
+                id: w.id,
+                relation: false,
+                tags: w.tags,
+                polygons: vec![(ring, Vec::new())],
+            });
+        }
+    }
+    for r in relations {
+        let polygons: Vec<_> = r
+            .polygons
+            .iter()
+            .filter(|(outer, _)| outer.len() >= 3 && signed_area(outer).abs() > 1e-3)
+            .map(|(outer, holes)| {
+                let holes = holes
+                    .iter()
+                    .filter(|h| h.len() >= 3 && signed_area(h).abs() > 1e-3)
+                    .cloned()
+                    .collect();
+                (outer.clone(), holes)
+            })
+            .collect();
+        if !polygons.is_empty() {
+            sources.push(Source {
+                id: r.id,
+                relation: true,
+                tags: r.tags,
+                polygons,
+            });
+        }
+    }
+    let make = |s: &Source, ring: &[[f64; 2]], holes: &[Vec<[f64; 2]>]| {
+        let (min_m, top_m) = heights(s.tags);
+        let wall = tag(s.tags, "building:colour")
             .and_then(colour)
             .unwrap_or(DEFAULT_WALL);
-        let roof = tag(w.tags, "roof:colour")
+        let roof = tag(s.tags, "roof:colour")
             .and_then(colour)
             .unwrap_or(DEFAULT_ROOF);
         Solid {
-            way: w.id,
-            ring,
+            way: s.id,
+            relation: s.relation,
+            ring: ring.to_vec(),
+            holes: holes.to_vec(),
             min_m,
             top_m,
             wall,
@@ -197,34 +291,35 @@ pub fn solids(ways: &[WayInput]) -> Vec<Solid> {
     };
     let mut out = Vec::new();
     let mut centroids: Vec<[f64; 2]> = Vec::new();
-    for w in ways.iter().filter(|w| is_part(w.tags)) {
-        if let Some(ring) = open_ring(&w.ring) {
+    for s in sources.iter().filter(|s| is_part(s.tags)) {
+        for (ring, holes) in &s.polygons {
             let n = ring.len() as f64;
             centroids.push([
                 ring.iter().map(|p| p[0]).sum::<f64>() / n,
                 ring.iter().map(|p| p[1]).sum::<f64>() / n,
             ]);
-            out.push(make(w, ring));
+            out.push(make(s, ring, holes));
         }
     }
     let parts = RTree::bulk_load(centroids);
-    for w in ways
+    for s in sources
         .iter()
-        .filter(|w| is_building(w.tags) && !is_part(w.tags))
+        .filter(|s| is_building(s.tags) && !is_part(s.tags))
     {
-        let Some(ring) = open_ring(&w.ring) else {
-            continue;
-        };
-        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-        for p in &ring {
-            lo = [lo[0].min(p[0]), lo[1].min(p[1])];
-            hi = [hi[0].max(p[0]), hi[1].max(p[1])];
-        }
-        let has_parts = parts
-            .locate_in_envelope(AABB::from_corners(lo, hi))
-            .any(|c| point_in_ring(*c, &ring));
+        let has_parts = s.polygons.iter().any(|(ring, _)| {
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in ring {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            parts
+                .locate_in_envelope(AABB::from_corners(lo, hi))
+                .any(|c| point_in_ring(*c, ring))
+        });
         if !has_parts {
-            out.push(make(w, ring));
+            for (ring, holes) in &s.polygons {
+                out.push(make(s, ring, holes));
+            }
         }
     }
     out
@@ -286,31 +381,49 @@ pub fn mesh_chunks(solids: &[Solid], origin: [f64; 2], merc_per_m: f64) -> Vec<C
 fn push_solid(chunk: &mut Chunk, s: &Solid, origin: [f64; 2], merc_per_m: f64) {
     let (z0, z1) = ((s.min_m * merc_per_m) as f32, (s.top_m * merc_per_m) as f32);
     let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
-    let n = s.ring.len();
-    for i in 0..n {
-        let (a, b) = (local(s.ring[i]), local(s.ring[(i + 1) % n]));
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let len = (dx * dx + dy * dy).sqrt();
-        if len <= 0.0 {
-            continue;
+    // Walls around the outer ring and around each courtyard (shading uses
+    // the normal's absolute direction, so a hole's winding does not
+    // matter, and nothing is culled).
+    for ring in std::iter::once(&s.ring).chain(&s.holes) {
+        let n = ring.len();
+        for i in 0..n {
+            let (a, b) = (local(ring[i]), local(ring[(i + 1) % n]));
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = (dx * dx + dy * dy).sqrt();
+            if len <= 0.0 {
+                continue;
+            }
+            let normal = [dy / len, -dx / len, 0.0];
+            let base = chunk.vertices.len() as u32;
+            for (p, z) in [(a, z0), (b, z0), (b, z1), (a, z1)] {
+                chunk.vertices.push(MeshVertex {
+                    pos: [p[0], p[1], z],
+                    normal,
+                    color: s.wall,
+                });
+            }
+            chunk
+                .indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
         }
-        let normal = [dy / len, -dx / len, 0.0];
-        let base = chunk.vertices.len() as u32;
-        for (p, z) in [(a, z0), (b, z0), (b, z1), (a, z1)] {
-            chunk.vertices.push(MeshVertex {
-                pos: [p[0], p[1], z],
-                normal,
-                color: s.wall,
-            });
-        }
-        chunk
-            .indices
-            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
-    let flat: Vec<f64> = s.ring.iter().flat_map(|p| [p[0], p[1]]).collect();
-    if let Ok(tris) = earcutr::earcut(&flat, &[], 2) {
+    // The roof: the outer ring less its courtyards.
+    let all: Vec<[f64; 2]> = s
+        .ring
+        .iter()
+        .chain(s.holes.iter().flatten())
+        .copied()
+        .collect();
+    let mut hole_starts = Vec::with_capacity(s.holes.len());
+    let mut at = s.ring.len();
+    for h in &s.holes {
+        hole_starts.push(at);
+        at += h.len();
+    }
+    let flat: Vec<f64> = all.iter().flat_map(|p| [p[0], p[1]]).collect();
+    if let Ok(tris) = earcutr::earcut(&flat, &hole_starts, 2) {
         let base = chunk.vertices.len() as u32;
-        for p in &s.ring {
+        for p in &all {
             let q = local(*p);
             chunk.vertices.push(MeshVertex {
                 pos: [q[0], q[1], z1],
@@ -369,11 +482,37 @@ pub fn chunk_visible(
 /// height range in Mercator meters.
 struct Prism {
     way: i64,
+    relation: bool,
     /// The chunk it is meshed in (see `chunk_tile`).
     tile: TileCoord,
-    ring: Vec<[f64; 2]>,
+    /// Closed rings: the outer one, then each courtyard.
+    rings: Vec<Vec<[f64; 2]>>,
     min_z: f64,
     top_z: f64,
+}
+
+impl Prism {
+    /// Whether the ground point `p` is under its roof (even-odd over all
+    /// rings, so a courtyard is outside).
+    fn holds(&self, p: [f64; 2]) -> bool {
+        self.rings.iter().filter(|r| inside(r, p)).count() % 2 == 1
+    }
+
+    /// Its walls, numbered along the outer ring first, then each hole.
+    fn walls(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
+        self.rings
+            .iter()
+            .flat_map(|r| r.windows(2).map(|w| (w[0], w[1])))
+    }
+}
+
+/// `ring` (open or closed) as a closed ring.
+fn closed(ring: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut r = ring.to_vec();
+    if r.first() != r.last() {
+        r.extend(r.first().copied());
+    }
+    r
 }
 
 /// Which face of a building a pick ray hit.
@@ -389,13 +528,24 @@ pub enum Face {
 /// What a ray from the eye hits first among the buildings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pick {
-    /// The way drawn as the solid hit (a part, or an outline without parts).
+    /// The way drawn as the solid hit (a part, or an outline without
+    /// parts), or the multipolygon relation when `relation`.
     pub way: i64,
+    pub relation: bool,
     pub face: Face,
     /// The point hit: Mercator x, y and height in Mercator meters.
     pub at: [f64; 3],
     /// Distance along the ray (in units of its direction).
     pub t: f64,
+}
+
+impl Pick {
+    pub fn id(&self) -> SolidId {
+        SolidId {
+            id: self.way,
+            relation: self.relation,
+        }
+    }
 }
 
 type PrismEntry = rstar::primitives::GeomWithData<rstar::primitives::Rectangle<[f64; 2]>, u32>;
@@ -416,15 +566,15 @@ impl Occluders {
         let mut entries = Vec::with_capacity(solids.len());
         let mut tallest_z: f64 = 0.0;
         for s in solids {
-            // Solids' rings are open (see `open_ring`); the prism's is
+            // Solids' rings are open (see `open_ring`); the prism's are
             // closed, so every wall is a window of two points.
-            let mut ring = s.ring.clone();
-            if ring.first() != ring.last() {
-                ring.extend(ring.first().copied());
-            }
+            let ring = closed(&s.ring);
             if ring.len() < 4 {
                 continue;
             }
+            let rings: Vec<Vec<[f64; 2]>> = std::iter::once(ring)
+                .chain(s.holes.iter().map(|h| closed(h)).filter(|h| h.len() >= 4))
+                .collect();
             let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
             for p in &s.ring {
                 lo = [lo[0].min(p[0]), lo[1].min(p[1])];
@@ -438,8 +588,9 @@ impl Occluders {
             ));
             prisms.push(Prism {
                 way: s.way,
+                relation: s.relation,
                 tile: chunk_tile(s),
-                ring,
+                rings,
                 min_z: s.min_m * merc_per_m,
                 top_z,
             });
@@ -510,21 +661,23 @@ impl Occluders {
                 let t = t_at(z);
                 let p = at(t);
                 let facing = (face == Face::Roof) == (origin[2] > z);
-                if facing && inside(&prism.ring, [p[0], p[1]]) {
+                if facing && prism.holds([p[0], p[1]]) {
                     consider(Pick {
                         way: prism.way,
+                        relation: prism.relation,
                         face,
                         at: p,
                         t,
                     });
                 }
             }
-            for (i, w) in prism.ring.windows(2).enumerate() {
-                if let Some(t) = segment_cross(o2, d2, w[0], w[1]) {
+            for (i, (a, b)) in prism.walls().enumerate() {
+                if let Some(t) = segment_cross(o2, d2, a, b) {
                     let p = at(t);
                     if p[2] >= prism.min_z && p[2] <= prism.top_z {
                         consider(Pick {
                             way: prism.way,
+                            relation: prism.relation,
                             face: Face::Wall(i),
                             at: p,
                             t,
@@ -542,7 +695,7 @@ impl Occluders {
         self.tree
             .locate_all_at_point(p)
             .map(|e| &self.prisms[e.data as usize])
-            .filter(|prism| inside(&prism.ring, p))
+            .filter(|prism| prism.holds(p))
             .map(|prism| prism.top_z)
             .reduce(f64::max)
     }
@@ -568,13 +721,14 @@ impl Occluders {
             .locate_in_envelope_intersecting(AABB::from_corners(lo, hi))
         {
             let prism = &self.prisms[e.data as usize];
-            if inside(&prism.ring, p) {
+            if prism.holds(p) {
                 continue;
             }
-            // Where the ray's ground track crosses the footprint's edges.
+            // Where the ray's ground track crosses the footprint's edges
+            // (courtyard walls included).
             let mut ts: Vec<f64> = Vec::new();
-            for w in prism.ring.windows(2) {
-                if let Some(t) = segment_cross(p, dir, w[0], w[1]) {
+            for (a, b) in prism.walls() {
+                if let Some(t) = segment_cross(p, dir, a, b) {
                     if t > 0.0 && t <= t_max {
                         ts.push(t);
                     }
@@ -638,6 +792,8 @@ mod tests {
         let solid = Solid {
             way: 1,
             ring: square(-5.0, 10.0, 10.0),
+            relation: false,
+            holes: Vec::new(),
             min_m: 0.0,
             top_m: 20.0,
             wall: [0.0; 4],
@@ -689,6 +845,8 @@ mod tests {
         let solid = |way, ring, min_m, top_m| Solid {
             way,
             ring,
+            relation: false,
+            holes: Vec::new(),
             min_m,
             top_m,
             wall: [0.0; 4],
@@ -723,6 +881,8 @@ mod tests {
         let solid = |top_m: f64, ring| Solid {
             way: 1,
             ring,
+            relation: false,
+            holes: Vec::new(),
             min_m: 0.0,
             top_m,
             wall: [0.0; 4],
@@ -828,11 +988,115 @@ mod tests {
         assert_eq!(ids, vec![2, 3]);
     }
 
+    /// A 100 m square relation building, 20 m tall, with a 40 m courtyard in
+    /// the middle.
+    fn courtyard_building(t: &Tags) -> RelationInput<'_> {
+        RelationInput {
+            id: 9,
+            tags: t,
+            polygons: vec![(
+                square(0.0, 0.0, 100.0)[..4].to_vec(),
+                vec![square(30.0, 30.0, 40.0)[..4].to_vec()],
+            )],
+        }
+    }
+
+    #[test]
+    fn a_multipolygon_building_is_a_solid_with_its_courtyard() {
+        let t = tags(&[("building", "yes"), ("height", "20")]);
+        let out = solids_with(&[], &[courtyard_building(&t)]);
+        assert_eq!(out.len(), 1);
+        let s = &out[0];
+        assert_eq!(
+            s.id(),
+            SolidId {
+                id: 9,
+                relation: true
+            }
+        );
+        assert_eq!((s.min_m, s.top_m), (0.0, 20.0));
+        assert_eq!(s.holes.len(), 1);
+        let c = &mesh_chunks(&out, [0.0, 0.0], 1.0)[0];
+        // Walls outside and around the courtyard; a roof of eight
+        // triangles (a square frame), none over the courtyard.
+        assert_eq!(c.indices.len(), 8 * 6 + 8 * 3);
+        let roof_tris: Vec<[f32; 2]> = c
+            .indices
+            .chunks(3)
+            .filter(|t| {
+                t.iter()
+                    .all(|&i| c.vertices[i as usize].normal == [0.0, 0.0, 1.0])
+            })
+            .map(|t| {
+                let v = |k: usize| c.vertices[t[k] as usize].pos;
+                [
+                    (v(0)[0] + v(1)[0] + v(2)[0]) / 3.0,
+                    (v(0)[1] + v(1)[1] + v(2)[1]) / 3.0,
+                ]
+            })
+            .collect();
+        assert_eq!(roof_tris.len(), 8);
+        assert!(roof_tris
+            .iter()
+            .all(|p| !(30.0..70.0).contains(&p[0]) || !(30.0..70.0).contains(&p[1])));
+    }
+
+    #[test]
+    fn a_courtyard_is_seen_through_and_stood_in() {
+        let t = tags(&[("building", "yes"), ("height", "20")]);
+        let occ = Occluders::new(&solids_with(&[], &[courtyard_building(&t)]), 1.0);
+        // Straight down onto the roof, then into the courtyard.
+        let roof = occ.pick([15.0, 50.0, 500.0], [0.0, 0.0, -1.0]).unwrap();
+        assert_eq!(
+            (roof.id(), roof.face),
+            (
+                SolidId {
+                    id: 9,
+                    relation: true
+                },
+                Face::Roof
+            )
+        );
+        assert_eq!(occ.pick([50.0, 50.0, 500.0], [0.0, 0.0, -1.0]), None);
+        // Looking down into the courtyard slantwise, the ray meets its wall
+        // (walls 0–3 are the outer ring's, the courtyard's come after).
+        let wall = occ.pick([50.0, 50.0, 30.0], [0.0, -1.0, -1.0]).unwrap();
+        assert!(matches!(wall.face, Face::Wall(i) if i >= 4), "{wall:?}");
+        assert!((wall.at[1] - 30.0).abs() < 1e-9 && (wall.at[2] - 10.0).abs() < 1e-9);
+        assert_eq!(occ.roof_at([15.0, 50.0]), Some(20.0));
+        assert_eq!(occ.roof_at([50.0, 50.0]), None);
+        // A marker in the courtyard is hidden by the wing between it and a
+        // low eye, and not by anything from straight above.
+        assert!(occ.hides([50.0, 50.0], 0.0, (50.0, -100.0, 10.0)));
+        assert!(!occ.hides([50.0, 50.0], 0.0, (50.0, 50.0, 500.0)));
+    }
+
+    #[test]
+    fn a_multipolygon_part_hides_its_outline_way() {
+        let outline = tags(&[("building", "yes")]);
+        let part = tags(&[("building:part", "yes"), ("height", "20")]);
+        let ways = [WayInput {
+            id: 1,
+            tags: &outline,
+            ring: square(-10.0, -10.0, 120.0),
+        }];
+        let out = solids_with(&ways, &[courtyard_building(&part)]);
+        assert_eq!(
+            out.iter().map(Solid::id).collect::<Vec<_>>(),
+            vec![SolidId {
+                id: 9,
+                relation: true
+            }]
+        );
+    }
+
     #[test]
     fn a_box_meshes_into_walls_and_a_roof() {
         let s = Solid {
             way: 1,
             ring: square(0.0, 0.0, 10.0)[..4].to_vec(),
+            relation: false,
+            holes: Vec::new(),
             min_m: 0.0,
             top_m: 9.0,
             wall: DEFAULT_WALL,

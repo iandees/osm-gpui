@@ -238,11 +238,18 @@ impl EditableLayer for OsmLayer {
                 }),
             }
         };
-        // The hovered way itself, whatever the zoom: the tilted map tints a
-        // hovered building from as far out as it draws them.
+        // The hovered way or relation itself, whatever the zoom: the tilted
+        // map tints a hovered building from as far out as it draws them.
         let hovered_way = hovered
-            .filter(|h| enabled && h.layer_id == self.id && h.kind == FeatureKind::Way)
-            .map(|h| WayId(h.id));
+            .filter(|h| enabled && h.layer_id == self.id)
+            .and_then(|h| match h.kind {
+                FeatureKind::Way => Some(crate::map3d::buildings::SolidId::way(h.id)),
+                FeatureKind::Relation => Some(crate::map3d::buildings::SolidId {
+                    id: h.id,
+                    relation: true,
+                }),
+                FeatureKind::Node => None,
+            });
         // Only the preview way counts as a change (its vertices just became
         // targets); the map repaints on every pointer move anyway.
         let changed = next != self.view.preview_way;

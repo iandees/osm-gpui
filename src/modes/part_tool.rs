@@ -16,7 +16,7 @@ use osm_gpui::coordinates::lat_lon_to_mercator;
 use osm_gpui::ids::WayId;
 use osm_gpui::interaction::DRAG_THRESHOLD;
 use osm_gpui::layers::LayerId;
-use osm_gpui::map3d::buildings::Face;
+use osm_gpui::map3d::buildings::{Face, SolidId};
 use osm_gpui::map3d::edit::{dominant_angle, format_height, rectangle, Pt};
 use osm_gpui::map3d::part_ops::{self, PartError};
 use osm_gpui::selection::{FeatureKind, FeatureRef};
@@ -81,7 +81,8 @@ impl MapViewer {
             return None;
         }
         let osm = self.layer_manager.find_layer(layer_id)?.as_osm()?;
-        osm.building_heights(f.id).map(|_| (layer_id, f.id))
+        osm.building_heights(SolidId::way(f.id))
+            .map(|_| (layer_id, f.id))
     }
 
     /// Arm `kind` on the selected building or part.
@@ -171,7 +172,7 @@ impl MapViewer {
             return;
         };
         let merc_per_m = osm.building_merc_per_m();
-        let Some(heights) = osm.building_heights(way) else {
+        let Some(heights) = osm.building_heights(SolidId::way(way)) else {
             self.cancel_part_tool();
             return;
         };
@@ -198,7 +199,8 @@ impl MapViewer {
                 }
             }
             PartToolKind::SplitHeight => {
-                let Some(p) = pick.filter(|p| p.way == way && matches!(p.face, Face::Wall(_)))
+                let Some(p) =
+                    pick.filter(|p| p.id() == SolidId::way(way) && matches!(p.face, Face::Wall(_)))
                 else {
                     self.set_status(tr!("parts.hint_split_height_wall"));
                     return;
@@ -215,7 +217,9 @@ impl MapViewer {
                     // On a roof the part stands on it; anywhere else, on
                     // the ground.
                     let (z, on) = match pick {
-                        Some(p) if p.face == Face::Roof => (p.at[2], Some(p.way)),
+                        Some(p) if p.face == Face::Roof => {
+                            (p.at[2], (!p.relation).then_some(p.way))
+                        }
                         _ => (0.0, None),
                     };
                     let Some(at) = on_plane(self, pt, z) else {
@@ -442,10 +446,9 @@ impl MapViewer {
                 }
             }
             PartToolKind::SplitHeight => {
-                let Some(pick) = osm
-                    .pick_building(&self.viewport, mouse)
-                    .filter(|p| p.way == tool.way && matches!(p.face, Face::Wall(_)))
-                else {
+                let Some(pick) = osm.pick_building(&self.viewport, mouse).filter(|p| {
+                    p.id() == SolidId::way(tool.way) && matches!(p.face, Face::Wall(_))
+                }) else {
                     return;
                 };
                 let z = (pick.at[2] / merc_per_m * 10.0).round() / 10.0 * merc_per_m;

@@ -11,7 +11,7 @@ use gpui::{Bounds, Corners, Pixels, RenderImage, Window};
 
 use super::OsmLayer;
 use crate::coordinates::{mercator_to_lat_lon, Mercator};
-use crate::map3d::buildings::{self, Chunk, WayInput};
+use crate::map3d::buildings::{self, Chunk, RelationInput, SolidId, WayInput};
 use crate::map3d::edit::Heights;
 use crate::map3d::gpu::ViewUniform;
 use crate::selection::FeatureKind;
@@ -97,7 +97,7 @@ impl Tint {
 /// Mercator points).
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildingPreview {
-    pub way: i64,
+    pub way: SolidId,
     pub heights: Heights,
     pub ring: Option<Vec<[f64; 2]>>,
 }
@@ -105,7 +105,8 @@ pub struct BuildingPreview {
 impl BuildingPreview {
     fn hash_into(&self, h: &mut DefaultHasher) {
         (
-            self.way,
+            self.way.id,
+            self.way.relation,
             self.heights.min.to_bits(),
             self.heights.top.to_bits(),
         )
@@ -147,7 +148,7 @@ pub(super) struct Buildings3d {
     solids: Vec<buildings::Solid>,
     /// The highlighted solids' ways (selected, hovered) and the key of
     /// their tinted mesh on the GPU (0: none).
-    highlight: Vec<(i64, Tint)>,
+    highlight: Vec<(SolidId, Tint)>,
     highlight_key: u64,
     /// The shape the highlight mesh was built with for a part being
     /// dragged, if any.
@@ -211,7 +212,34 @@ impl OsmLayer {
                 ring: geom.verts.iter().map(|&(_, x, y)| [x, y]).collect(),
             });
         }
-        let solids = buildings::solids(&inputs);
+        // Multipolygon buildings and parts, as the multipolygon cache
+        // assembled them (outer rings with their courtyards).
+        let relations: Vec<RelationInput> = self
+            .derived
+            .mp
+            .entries
+            .iter()
+            .filter(|(_, e)| e.tagged)
+            .filter(|(_, e)| {
+                e.tags.get("building").is_some_and(|v| v != "no")
+                    || e.tags.get("building:part").is_some_and(|v| v != "no")
+            })
+            .map(|(id, e)| RelationInput {
+                id: id.0,
+                tags: &e.tags,
+                polygons: e
+                    .polygons
+                    .iter()
+                    .map(|p| {
+                        let ring = |k: usize| -> Vec<[f64; 2]> {
+                            p.ring(k).iter().map(|&(_, x, y)| [x, y]).collect()
+                        };
+                        (ring(0), (1..p.ring_count()).map(ring).collect())
+                    })
+                    .collect(),
+            })
+            .collect();
+        let solids = buildings::solids_with(&inputs, &relations);
         let origin = match &self.derived.layer_bbox {
             Some(b) => [(b.min_x + b.max_x) * 0.5, (b.min_y + b.max_y) * 0.5],
             None => [0.0, 0.0],
@@ -262,17 +290,25 @@ impl OsmLayer {
 
     /// The building ways to tint and how: the selected ones, then the one
     /// under the pointer.
-    fn building_highlight(&self) -> Vec<(i64, Tint)> {
-        let mut out: Vec<(i64, Tint)> = self
+    fn building_highlight(&self) -> Vec<(SolidId, Tint)> {
+        let mut out: Vec<(SolidId, Tint)> = self
             .view
             .highlight
             .iter()
-            .filter(|f| f.layer_id == self.id && f.kind == FeatureKind::Way)
-            .map(|f| (f.id, Tint::Selected))
+            .filter(|f| f.layer_id == self.id)
+            .filter_map(|f| match f.kind {
+                FeatureKind::Way => Some(SolidId::way(f.id)),
+                FeatureKind::Relation => Some(SolidId {
+                    id: f.id,
+                    relation: true,
+                }),
+                FeatureKind::Node => None,
+            })
+            .map(|id| (id, Tint::Selected))
             .collect();
         if let Some(w) = self.view.hovered_way {
-            if !out.iter().any(|&(id, _)| id == w.0) {
-                out.push((w.0, Tint::Hovered));
+            if !out.iter().any(|&(id, _)| id == w) {
+                out.push((w, Tint::Hovered));
             }
         }
         out
@@ -281,7 +317,7 @@ impl OsmLayer {
     /// Put the tinted mesh of the `want` solids on the GPU, if it is not
     /// there already. Drawn after the chunks with the same depth, it covers
     /// those solids' own faces exactly.
-    fn update_highlight_mesh(&self, state: &mut Buildings3d, mut want: Vec<(i64, Tint)>) {
+    fn update_highlight_mesh(&self, state: &mut Buildings3d, mut want: Vec<(SolidId, Tint)>) {
         let preview = state.preview.as_ref().map(|p| p.shape.clone());
         // A part being dragged is drawn from the highlight mesh (its chunk
         // is swapped for one without it), so it is in there, selected.
@@ -298,7 +334,7 @@ impl OsmLayer {
         }
         let mut tinted: Vec<buildings::Solid> = Vec::new();
         for &(way, tint) in &want {
-            for s in state.solids.iter().filter(|s| s.way == way) {
+            for s in state.solids.iter().filter(|s| s.id() == way) {
                 let mut s = s.clone();
                 s.wall = tint.apply(s.wall);
                 s.roof = tint.apply(s.roof);
@@ -350,21 +386,7 @@ impl OsmLayer {
 
     /// The heights a building way is drawn with on the tilted map (its
     /// solid as last meshed), if it is drawn as one.
-    pub fn building_heights(&self, way: i64) -> Option<Heights> {
-        let state = self
-            .render
-            .buildings3d
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        state.solids.iter().find(|s| s.way == way).map(|s| Heights {
-            min: s.min_m,
-            top: s.top_m,
-        })
-    }
-
-    /// Other buildings' tops and bottoms near Mercator (`mx`, `my`), within
-    /// `reach` Mercator meters, for a height drag to snap to.
-    pub fn building_heights_near(&self, way: i64, mx: f64, my: f64, reach: f64) -> Vec<f64> {
+    pub fn building_heights(&self, way: SolidId) -> Option<Heights> {
         let state = self
             .render
             .buildings3d
@@ -373,7 +395,25 @@ impl OsmLayer {
         state
             .solids
             .iter()
-            .filter(|s| s.way != way)
+            .find(|s| s.id() == way)
+            .map(|s| Heights {
+                min: s.min_m,
+                top: s.top_m,
+            })
+    }
+
+    /// Other buildings' tops and bottoms near Mercator (`mx`, `my`), within
+    /// `reach` Mercator meters, for a height drag to snap to.
+    pub fn building_heights_near(&self, way: SolidId, mx: f64, my: f64, reach: f64) -> Vec<f64> {
+        let state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state
+            .solids
+            .iter()
+            .filter(|s| s.id() != way)
             .filter(|s| {
                 s.ring
                     .iter()
@@ -427,14 +467,14 @@ impl OsmLayer {
         let swap = state
             .solids
             .iter()
-            .find(|s| s.way == way)
+            .find(|s| s.id() == way)
             .map(buildings::chunk_tile)
             .and_then(|tile| {
                 let orig = state.chunks.iter().find(|c| c.chunk.tile == tile)?.key;
                 let others: Vec<buildings::Solid> = state
                     .solids
                     .iter()
-                    .filter(|s| s.way != way && buildings::chunk_tile(s) == tile)
+                    .filter(|s| s.id() != way && buildings::chunk_tile(s) == tile)
                     .cloned()
                     .collect();
                 let mut vertices = Vec::new();
@@ -470,13 +510,18 @@ impl OsmLayer {
             .into_iter()
             .filter(|h| h.kind == FeatureKind::Node)
             .collect();
+        let kind = if pick.relation {
+            FeatureKind::Relation
+        } else {
+            FeatureKind::Way
+        };
         out.push(crate::selection::HitCandidate {
             feature: crate::selection::FeatureRef {
                 layer_id: self.id,
-                kind: FeatureKind::Way,
+                kind,
                 id: pick.way,
             },
-            kind: FeatureKind::Way,
+            kind,
             dist_px: 0.0,
         });
         out
