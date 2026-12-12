@@ -169,6 +169,7 @@ impl MapViewer {
             || self.close_extension_canvas(cx)
             || self.cancel_transform()
             || self.cancel_armed_note()
+            || self.cancel_part_tool()
         {
             cx.notify();
             return;

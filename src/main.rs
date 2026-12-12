@@ -428,6 +428,11 @@ struct RunLaneMenuItem {
 // way's history.
 actions!(osm_gpui, [SplitWayHere]);
 
+// Arm a building-part tool on the selected building (tilted map only; see
+// `modes::part_tool`): cut it across its roof, cut it at a height, or draw a
+// new part.
+actions!(map, [SplitPartAcross, SplitPartAtHeight, AddBuildingPart]);
+
 // Opens the Remote Control consent dialog with an example request, answered
 // without effect, so scripts can look at it (the harness runs no listener).
 actions!(osm_gpui, [ShowRemoteConsentPreview]);
@@ -4719,6 +4724,10 @@ impl MapViewer {
             return;
         }
 
+        if self.part_tool_release(up_pos) {
+            cx.notify();
+            return;
+        }
         if self.height_drag_release(event, up_pos, cx) {
             return;
         }
@@ -8039,6 +8048,18 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_delete_selection))
             .on_action(cx.listener(Self::on_zoom_in))
             .on_action(cx.listener(Self::on_set_camera))
+            .on_action(cx.listener(|this, _: &SplitPartAcross, _, cx| {
+                this.arm_part_tool(modes::part_tool::PartToolKind::SplitAcross);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SplitPartAtHeight, _, cx| {
+                this.arm_part_tool(modes::part_tool::PartToolKind::SplitHeight);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &AddBuildingPart, _, cx| {
+                this.arm_part_tool(modes::part_tool::PartToolKind::AddPart);
+                cx.notify();
+            }))
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_to_data))
             .on_action(cx.listener(Self::on_zoom_to_selection))

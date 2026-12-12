@@ -122,9 +122,9 @@ fn stepped_normal_drag(
 /// What a wall drag of `moved_m` metres (+ outward) is called.
 fn wall_label(moved_m: f64) -> String {
     if moved_m >= 0.0 {
-        format!("Pushed wall out {} m", format_height(moved_m))
+        osm_gpui::tr!("parts.wall_out", distance = format_height(moved_m)).to_string()
     } else {
-        format!("Pulled wall in {} m", format_height(-moved_m))
+        osm_gpui::tr!("parts.wall_in", distance = format_height(-moved_m)).to_string()
     }
 }
 
@@ -503,7 +503,8 @@ impl MapViewer {
         });
         match result {
             Ok(((), ops)) if !ops.is_empty() => {
-                let label = format!("Set building height to {} m", format_height(current.top));
+                let label = osm_gpui::tr!("parts.set_height", height = format_height(current.top))
+                    .to_string();
                 self.undo_stack.push(UndoableAction::edit(
                     layer_id,
                     EditLabel::Text(label.clone()),

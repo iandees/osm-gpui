@@ -208,6 +208,8 @@ impl MapViewer {
             div().child(rotating)
         } else if let Some((message, _)) = self.status_message.clone() {
             div().text_color(foreground).child(message)
+        } else if let Some(hint) = self.part_tool_hint() {
+            div().child(hint)
         } else if self.offset_adjust.is_some() {
             div().child(tr!("status.hint.adjust_offset"))
         } else if self.photo_adjust.is_some() {

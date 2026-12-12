@@ -1,0 +1,49 @@
+# The building-part tools on the tilted map (the side panel's Split across,
+# Split at height and Add part, or the map:: actions below): cut The Ellory
+# across its west arm, cut the piece selected at 7 m, then add a part on
+# its roof. Each is one undo step.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-parts.osmscript --window-size 1400x900
+# Captures go to out/ (not committed).
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 19
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+click 409,760
+wait_idle 2s
+
+# Split across: two clicks on the roof, the cut drawn as the pointer moves.
+action map::SplitPartAcross
+wait 300ms
+click 260,600
+hover 360,614
+wait 300ms
+capture out/tilt-parts-00-cut-line.png
+click 360,614
+assert_status_contains Split building part
+wait_idle 2s
+capture out/tilt-parts-01-split.png
+
+# Split at height: click a wall at the height to cut at.
+action map::SplitPartAtHeight
+wait 300ms
+hover 330,790
+wait 300ms
+capture out/tilt-parts-02-cut-height.png
+click 330,790
+assert_status_contains Split building part at
+wait_idle 2s
+capture out/tilt-parts-03-split-height.png
+
+# Add part: two opposite corners on the roof.
+action map::AddBuildingPart
+wait 300ms
+click 240,690
+hover 340,740
+wait 300ms
+capture out/tilt-parts-04-new-part.png
+click 340,740
+assert_status_contains Added building part
+wait_idle 2s
+capture out/tilt-parts-05-added.png

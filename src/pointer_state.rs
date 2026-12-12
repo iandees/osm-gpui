@@ -31,6 +31,8 @@ pub(crate) struct PointerState {
     /// A selected building's roof or underside grabbed on the tilted map
     /// (see `modes::height_drag`).
     pub(crate) height_drag: Option<crate::modes::height_drag::HeightDrag>,
+    /// An armed building-part tool (see `modes::part_tool`).
+    pub(crate) part_tool: Option<crate::modes::part_tool::PartTool>,
     /// Improve Way mode: the node Shift has locked as the one being improved
     /// (layer, way, node), kept until Shift is released.
     pub(crate) improve_lock: Option<(osm_gpui::layers::LayerId, osm_gpui::ids::WayId, i64)>,
@@ -63,6 +65,7 @@ impl Default for PointerState {
             vertex_grab: None,
             midpoint_drag: None,
             height_drag: None,
+            part_tool: None,
             improve_lock: None,
             transform_session: None,
             rotate_chord_spent: false,

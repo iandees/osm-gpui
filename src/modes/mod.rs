@@ -25,6 +25,7 @@ pub(crate) mod height_drag;
 pub(crate) mod improve;
 pub(crate) mod keys;
 pub(crate) mod midpoint;
+pub(crate) mod part_tool;
 pub(crate) mod pointer;
 mod preview;
 pub(crate) mod select;
@@ -286,6 +287,7 @@ impl crate::MapViewer {
     /// things a user's mode switch does (see `on_set_mode`).
     pub(crate) fn enter_mode(&mut self, mode: EditMode) {
         self.mode_state = ModeState::fresh(mode);
+        self.pointer.part_tool = None;
     }
 
     /// A left press on the map that no cross-mode owner took (see
@@ -293,7 +295,8 @@ impl crate::MapViewer {
     /// press; for any other the shared select/box-select/move gesture starts.
     pub(crate) fn mode_press(&mut self, position: Point<Pixels>, modifiers: gpui::Modifiers) {
         if matches!(self.mode_state, ModeState::Select(_))
-            && (self.height_drag_press(position, modifiers)
+            && (self.part_tool_press(position)
+                || self.height_drag_press(position, modifiers)
                 || self.midpoint_press(position, modifiers))
         {
             return;
@@ -490,6 +493,7 @@ impl crate::MapViewer {
             ModeState::Select(_) => {
                 select::paint_preview(self, frame, window);
                 paint_snap(window);
+                self.paint_part_tool_preview(frame, window);
             }
             ModeState::Building(_) => {
                 building::paint_preview(self, frame, window);
