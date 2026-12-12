@@ -171,29 +171,10 @@ impl MapViewer {
             let at = frame.pixels((f64::from(x), f64::from(y)));
             let big = hovered.is_some_and(|o| o == h);
             let half = px(if big { 7.0 } else { 5.0 });
-            match h.face {
-                Face::Wall(_) => {
-                    fill_square(window, at, half + px(1.5), gpui::rgb(0xffffff));
-                    fill_square(window, at, half, blue());
-                }
-                Face::Roof | Face::Bottom => {
-                    // A white disc with a blue rim and centre: plain to see
-                    // on a tinted roof.
-                    let r = half + px(3.0);
-                    window.paint_quad(gpui::quad(
-                        gpui::Bounds {
-                            origin: gpui::point(at.x - r, at.y - r),
-                            size: gpui::size(r * 2.0, r * 2.0),
-                        },
-                        r,
-                        gpui::rgb(0xffffff),
-                        px(2.5),
-                        blue(),
-                        gpui::BorderStyle::default(),
-                    ));
-                    fill_square(window, at, px(2.5), blue());
-                }
-            }
+            // Every face's handle looks the same: a blue square with a white
+            // rim, plain to see on a tinted wall or roof.
+            fill_square(window, at, half + px(2.0), gpui::rgb(0xffffff));
+            fill_square(window, at, half, blue());
         }
     }
 }

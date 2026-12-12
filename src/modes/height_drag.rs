@@ -4,10 +4,10 @@
 //! - drag its roof up or down to change its `height`; hold Shift to lift
 //!   the whole part (`min_height` and `height` together);
 //! - drag the underside of a raised part to change its `min_height`;
-//! - drag a wall out or in to push or pull that side of its footprint (as
-//!   Extrude mode does: a whole side of a rectangle stays a rectangle, part
-//!   of a longer side becomes a bump or a notch); hold Cmd (Ctrl) to slide
-//!   the side's two corners without adding nodes;
+//! - drag a wall out or in to push or pull it: its corners slide along the
+//!   walls beside it, which get longer or shorter to meet it (see
+//!   `osm_gpui::extrude::plan_push_face`); hold Cmd (Ctrl) to move its two
+//!   corners straight out instead;
 //! - hold Option (Alt) to pull a new part out of the face instead: up from
 //!   the roof stacks a part on top (down cuts the building at that height);
 //!   out from a wall adds a wing on that wall (in cuts off a slice).
@@ -20,7 +20,9 @@
 
 use gpui::{Pixels, Point};
 use osm_gpui::coordinates::{lat_lon_to_mercator, mercator_to_lat_lon, Mercator};
-use osm_gpui::extrude::{plan_extrude, ExtrudeKind, ExtrudePlan, PlanNode, SegmentNode};
+use osm_gpui::extrude::{
+    plan_extrude, plan_push_face, ExtrudeKind, ExtrudePlan, PlanNode, SegmentNode,
+};
 use osm_gpui::ids::WayId;
 use osm_gpui::interaction::DRAG_THRESHOLD;
 use osm_gpui::layers::osm_layer::BuildingPreview;
@@ -453,8 +455,21 @@ impl MapViewer {
             self.set_status(pull_label(moved_m));
             return;
         }
+        let (a_id, a_pos) = (nodes[*segment].id, a);
         *plan = stepped.and_then(|(offset, t)| {
-            plan_extrude(nodes, *segment, offset, *kind).map(|p| (p, outward * t / merc_per_m))
+            let p = match kind {
+                // The face moves and the walls beside it shorten or
+                // lengthen to meet it.
+                ExtrudeKind::Reshape => plan_push_face(nodes, *segment, offset)?,
+                // Cmd: the two corners slide straight out.
+                ExtrudeKind::Move => plan_extrude(nodes, *segment, offset, *kind)?,
+            };
+            // How far the face really went (a push in may be held back).
+            let len = offset.0.hypot(offset.1);
+            let moved = p.moved.iter().find(|m| m.0 == a_id).map_or(t.abs(), |m| {
+                ((m.1 .0 - a_pos.0) * offset.0 + (m.1 .1 - a_pos.1) * offset.1) / len
+            });
+            Some((p, outward * t.signum() * moved / merc_per_m))
         });
         let ring = plan.as_ref().map(|(p, _)| planned_ring(p, nodes));
         let moved_m = plan.as_ref().map_or(0.0, |(_, m)| *m);

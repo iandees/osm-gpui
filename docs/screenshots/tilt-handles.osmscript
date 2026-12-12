@@ -15,6 +15,16 @@ click 409,760
 wait_idle 2s
 capture out/tilt-handles-00-selected.png
 
+# Dragging the front wall's handle in pushes that face in: the walls on
+# either side of it get shorter to meet it (no notch).
+drag 313,786 313,745 button=left
+assert_status_contains Pulled wall in
+wait_idle 2s
+capture out/tilt-handles-00b-pushed-in.png
+action Undo
+click 409,760
+wait_idle 2s
+
 # Option-dragging the roof handle up stacks a new part on the roof.
 drag 220,676 220,560 button=left alt=true
 assert_status_contains Stacked a new part
