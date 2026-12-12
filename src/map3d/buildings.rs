@@ -414,17 +414,30 @@ impl Occluders {
         }
     }
 
-    /// Whether a building stands between the ground point `p` and the eye
-    /// (Mercator x, y, height). A building whose footprint holds `p` does
-    /// not count: a shop inside it is drawn on it, not hidden by it.
-    pub fn hides(&self, p: [f64; 2], eye: (f64, f64, f64)) -> bool {
-        if self.prisms.is_empty() || eye.2 <= 0.0 {
+    /// The roof height (Mercator meters) over the ground point `p`: the
+    /// highest top of the buildings whose footprints hold it, if any.
+    pub fn roof_at(&self, p: [f64; 2]) -> Option<f64> {
+        self.tree
+            .locate_all_at_point(p)
+            .map(|e| &self.prisms[e.data as usize])
+            .filter(|prism| inside(&prism.ring, p))
+            .map(|prism| prism.top_z)
+            .reduce(f64::max)
+    }
+
+    /// Whether a building stands between the point `p`, `z` Mercator meters
+    /// up, and the eye (Mercator x, y, height). Buildings whose footprints
+    /// hold `p` do not count: a point lifted onto a roof (see `roof_at`)
+    /// is on them, not behind them.
+    pub fn hides(&self, p: [f64; 2], z: f64, eye: (f64, f64, f64)) -> bool {
+        let climb = eye.2 - z;
+        if self.prisms.is_empty() || climb <= 0.0 || z >= self.tallest_z {
             return false;
         }
         let dir = [eye.0 - p[0], eye.1 - p[1]];
-        // The ray climbs `eye.2` over t = 0..1; past the tallest roof
-        // nothing can stand in its way.
-        let t_max = (self.tallest_z / eye.2).min(1.0);
+        // The ray climbs from `z` to the eye over t = 0..1; past the
+        // tallest roof nothing can stand in its way.
+        let t_max = ((self.tallest_z - z) / climb).min(1.0);
         let end = [p[0] + dir[0] * t_max, p[1] + dir[1] * t_max];
         let lo = [p[0].min(end[0]), p[1].min(end[1])];
         let hi = [p[0].max(end[0]), p[1].max(end[1])];
@@ -450,11 +463,11 @@ impl Occluders {
             }
             ts.sort_by(f64::total_cmp);
             // `p` is outside, so crossings pair up as enter/leave; the ray is
-            // inside the footprint between them, at heights t·eye.2.
+            // inside the footprint between them, at heights z + t·climb.
             for pair in ts.chunks(2) {
                 let t0 = pair[0];
                 let t1 = pair.get(1).copied().unwrap_or(t_max);
-                let (z0, z1) = (t0 * eye.2, t1 * eye.2);
+                let (z0, z1) = (z + t0 * climb, z + t1 * climb);
                 if z0 < prism.top_z && z1 > prism.min_z {
                     return true;
                 }
@@ -510,13 +523,48 @@ mod tests {
         };
         let occ = Occluders::new(&[solid], 1.0);
         let eye = (0.0, 100.0, 100.0);
-        assert!(occ.hides([0.0, 0.0], eye), "right behind the block");
-        assert!(!occ.hides([30.0, 0.0], eye), "off to the side");
-        assert!(!occ.hides([0.0, 30.0], eye), "in front of it");
-        assert!(!occ.hides([0.0, 15.0], eye), "inside it");
+        assert!(occ.hides([0.0, 0.0], 0.0, eye), "right behind the block");
+        assert!(!occ.hides([30.0, 0.0], 0.0, eye), "off to the side");
+        assert!(!occ.hides([0.0, 30.0], 0.0, eye), "in front of it");
+        assert!(!occ.hides([0.0, 15.0], 0.0, eye), "inside it");
         // Far behind, the ray clears the roof: at t where it is over the
         // block it is already above 20 m.
-        assert!(!occ.hides([0.0, -200.0], eye), "seen over the roof");
+        assert!(!occ.hides([0.0, -200.0], 0.0, eye), "seen over the roof");
+        // Raised to 25 m just behind it, the point is seen over it.
+        assert!(!occ.hides([0.0, 0.0], 25.0, eye), "raised over the roof");
+    }
+
+    #[test]
+    fn a_point_in_a_footprint_stands_on_the_tallest_roof_over_it() {
+        let solid = |top_m: f64, ring| Solid {
+            way: 1,
+            ring,
+            min_m: 0.0,
+            top_m,
+            wall: [0.0; 4],
+            roof: [0.0; 4],
+        };
+        let occ = Occluders::new(
+            &[
+                solid(10.0, square(0.0, 0.0, 20.0)),
+                solid(30.0, square(5.0, 5.0, 5.0)),
+            ],
+            2.0,
+        );
+        assert_eq!(occ.roof_at([1.0, 1.0]), Some(20.0));
+        assert_eq!(occ.roof_at([6.0, 6.0]), Some(60.0));
+        assert_eq!(occ.roof_at([50.0, 50.0]), None);
+        // A 60 m (Mercator) tower in front hides a point on a lower roof
+        // behind it.
+        let tower = Occluders::new(
+            &[
+                solid(10.0, square(0.0, 0.0, 10.0)),
+                solid(60.0, square(0.0, 15.0, 5.0)),
+            ],
+            1.0,
+        );
+        assert!(tower.hides([5.0, 5.0], 10.0, (2.5, 100.0, 100.0)));
+        assert!(!tower.hides([5.0, 5.0], 10.0, (60.0, 100.0, 100.0)));
     }
 
     fn tags(kv: &[(&str, &str)]) -> Tags {

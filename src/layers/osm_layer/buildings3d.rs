@@ -40,12 +40,24 @@ impl GroundCull<'_> {
         }
     }
 
-    /// Whether a building hides the ground at Mercator (`mx`, `my`).
+    /// How high (Mercator meters) a point marker at (`mx`, `my`) stands: on
+    /// the roof of the building it is in, so a shop inside a building shows
+    /// on top of it rather than painted on its walls; 0 elsewhere, and flat.
     #[inline]
-    pub(super) fn occluded(&self, mx: f64, my: f64) -> bool {
+    pub(super) fn lift(&self, mx: f64, my: f64) -> f64 {
         self.buildings
             .as_ref()
-            .is_some_and(|b| b.occluders.hides([mx, my], self.eye))
+            .and_then(|b| b.occluders.roof_at([mx, my]))
+            .unwrap_or(0.0)
+    }
+
+    /// Whether a building hides the point `z` Mercator meters above
+    /// (`mx`, `my`).
+    #[inline]
+    pub(super) fn occluded(&self, mx: f64, my: f64, z: f64) -> bool {
+        self.buildings
+            .as_ref()
+            .is_some_and(|b| b.occluders.hides([mx, my], z, self.eye))
     }
 }
 
@@ -151,6 +163,40 @@ impl OsmLayer {
             t.buildings_mesh_ms = ms;
             t.buildings = solids.len();
         });
+    }
+
+    /// How high node `id` at (`mx`, `my`) is drawn (see
+    /// [`GroundCull::lift`]): only a standalone point is lifted; a vertex of
+    /// a way (an entrance on a wall, a crossing) stays on the ground with
+    /// its way.
+    pub(super) fn marker_height(
+        &self,
+        cull: &GroundCull<'_>,
+        id: crate::ids::NodeId,
+        mx: f64,
+        my: f64,
+    ) -> f64 {
+        if cull.buildings.is_none() || self.derived.node_to_ways.in_any_way(id) {
+            return 0.0;
+        }
+        cull.lift(mx, my)
+    }
+
+    /// Screen position (view-relative) of a marker `z` Mercator meters
+    /// above (`mx`, `my`).
+    pub(super) fn marker_screen(
+        viewport: &Viewport,
+        mx: f64,
+        my: f64,
+        z: f64,
+    ) -> gpui::Point<Pixels> {
+        if z > 0.0 && viewport.is_perspective() {
+            let (x, y) = viewport.projector().to_screen_3d(mx, my, z);
+            if x.is_finite() && y.is_finite() {
+                return gpui::point(gpui::px(x), gpui::px(y));
+            }
+        }
+        viewport.mercator_to_screen(Mercator::new(mx, my))
     }
 
     /// How markers on the ground are culled in this view (see

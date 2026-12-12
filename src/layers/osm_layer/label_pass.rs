@@ -417,11 +417,12 @@ impl OsmLayer {
             if !style.tagged {
                 continue;
             }
-            let sp = viewport.mercator_to_screen(Mercator::new(mx, my));
+            let z = self.marker_height(&cull, id, mx, my);
+            let sp = Self::marker_screen(viewport, mx, my, z);
             if !is_point_valid(sp) {
                 continue;
             }
-            if cull.occluded(mx, my) && !selected.contains(&id.get()) {
+            if cull.occluded(mx, my, z) && !selected.contains(&id.get()) {
                 continue;
             }
             let c = (f32::from(sp.x), f32::from(sp.y));
@@ -540,7 +541,9 @@ impl OsmLayer {
                         _ => None,
                     };
                     by_id.insert(id.get(), placed.len());
-                    placed.push(labels::PlacedLabel::new(id.get(), mx, my, icon, text));
+                    let z = self.marker_height(&cull, id, mx, my);
+                    placed
+                        .push(labels::PlacedLabel::new(id.get(), mx, my, icon, text).at_height(z));
                 }
             }
         }
@@ -643,7 +646,10 @@ impl OsmLayer {
                 (f32::from(sp.x), f32::from(sp.y))
             };
             if let Some(p) = &cache.placement {
-                space.take(&p.occupied(to_screen));
+                space.take(&p.occupied(|mx, my, z| {
+                    let sp = Self::marker_screen(viewport, mx, my, z);
+                    (f32::from(sp.x), f32::from(sp.y))
+                }));
             }
             let lines = self
                 .render
@@ -696,7 +702,7 @@ impl OsmLayer {
             } else {
                 Point::default()
             };
-            let sp = viewport.mercator_to_screen(Mercator::new(l.mx, l.my)) + drag;
+            let sp = Self::marker_screen(viewport, l.mx, l.my, l.z) + drag;
             if !on_screen(f32::from(sp.x), f32::from(sp.y)) {
                 continue;
             }

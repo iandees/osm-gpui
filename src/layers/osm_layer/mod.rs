@@ -773,11 +773,13 @@ impl MapLayer for OsmLayer {
             if form == NodeForm::Hidden {
                 continue;
             }
-            if cull.occluded(mx, my) {
+            // A POI inside a building stands on its roof.
+            let z = self.marker_height(&cull, id, mx, my);
+            if cull.occluded(mx, my, z) {
                 occluded += 1;
                 continue;
             }
-            let mut sp = viewport.mercator_to_screen(Mercator::new(mx, my));
+            let mut sp = Self::marker_screen(viewport, mx, my, z);
             if !is_point_valid(sp) {
                 continue;
             }

@@ -33,6 +33,15 @@ action map::SetCamera {"pitch":55,"bearing":20}
 wait_idle 10s
 capture out/tilt-05-lanes.png
 
+# Choosing a lane while tilted: the first click selects Portland Avenue,
+# the second picks the lane under it, tinted on the ground.
+click geo:44.979184,-93.25924
+wait_idle 2s
+click geo:44.979184,-93.25924
+wait_idle 2s
+capture out/tilt-07-lane-selected.png
+key escape
+
 # The same spot flat, to compare.
 action map::SetCamera {"pitch":0,"bearing":0}
 wait_idle 5s
