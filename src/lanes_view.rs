@@ -406,6 +406,13 @@ fn names_at(layer: &dyn EditableLayer, layer_id: LayerId, node: NodeId, way: Way
     }
 }
 
+/// A side's parking bay or cycle lane chosen on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SideBand {
+    Parking(Side),
+    Cycle(Side),
+}
+
 /// What a lane-menu entry does: the edit, and the lane to keep chosen after
 /// it (moving a lane changes its index).
 #[derive(Clone)]
@@ -418,9 +425,89 @@ pub(crate) struct LaneMenuEdit {
 /// `MapViewer::lane_menu_edits`.
 type LaneMenuEntry = (String, bool, usize);
 
+/// The entries of the right-click menu for what was chosen on the map: a
+/// lane, or a side's parking bay or cycle lane.
+#[derive(Clone)]
+pub(crate) enum LaneMenuPlan {
+    Lane(LanePlan),
+    Side(SidePlan),
+}
+
+impl LaneMenuPlan {
+    /// The plan for a lane (tests).
+    #[cfg(test)]
+    pub(crate) fn lane(self) -> LanePlan {
+        match self {
+            LaneMenuPlan::Lane(plan) => plan,
+            LaneMenuPlan::Side(_) => panic!("the menu is for a parking bay or cycle lane"),
+        }
+    }
+
+    /// The plan for a parking bay or cycle lane (tests).
+    #[cfg(test)]
+    pub(crate) fn side(self) -> SidePlan {
+        match self {
+            LaneMenuPlan::Side(plan) => plan,
+            LaneMenuPlan::Lane(_) => panic!("the menu is for a lane"),
+        }
+    }
+
+    /// Add the entries to `menu`.
+    pub(crate) fn add_to(
+        &self,
+        menu: gpui_component::menu::PopupMenu,
+        window: &mut Window,
+        cx: &mut Context<gpui_component::menu::PopupMenu>,
+    ) -> gpui_component::menu::PopupMenu {
+        match self {
+            LaneMenuPlan::Lane(plan) => plan.add_to(menu, window, cx),
+            LaneMenuPlan::Side(plan) => plan.add_to(menu, window, cx),
+        }
+    }
+}
+
+/// The entries of the right-click menu for a parking bay or cycle lane: a
+/// submenu per setting, then removing it.
+#[derive(Clone)]
+pub(crate) struct SidePlan {
+    sections: Vec<(String, Vec<LaneMenuEntry>)>,
+    /// The label and edit of the entry that removes the bay or lane.
+    remove: Option<(String, usize)>,
+}
+
+impl SidePlan {
+    fn add_to(
+        &self,
+        mut menu: gpui_component::menu::PopupMenu,
+        window: &mut Window,
+        cx: &mut Context<gpui_component::menu::PopupMenu>,
+    ) -> gpui_component::menu::PopupMenu {
+        use crate::RunLaneMenuItem;
+        for (title, entries) in &self.sections {
+            let entries = entries.clone();
+            menu = menu.submenu(title.clone(), window, cx, move |mut m, _, _| {
+                for (label, checked, index) in &entries {
+                    m = m.menu_with_check(
+                        label.clone(),
+                        *checked,
+                        Box::new(RunLaneMenuItem { index: *index }),
+                    );
+                }
+                m
+            });
+        }
+        if let Some((label, index)) = &self.remove {
+            menu = menu
+                .separator()
+                .menu(label.clone(), Box::new(RunLaneMenuItem { index: *index }));
+        }
+        menu
+    }
+}
+
 /// The entries of the right-click menu for one lane.
 #[derive(Clone)]
-pub(crate) struct LaneMenuPlan {
+pub(crate) struct LanePlan {
     arrows: Vec<LaneMenuEntry>,
     cats: Vec<(String, Vec<LaneMenuEntry>)>,
     move_left: Option<usize>,
@@ -431,10 +518,10 @@ pub(crate) struct LaneMenuPlan {
     remove: Option<usize>,
 }
 
-impl LaneMenuPlan {
+impl LanePlan {
     /// Add the lane entries to `menu`: a submenu for the turn arrows and one
     /// per access category, then the move entries.
-    pub(crate) fn add_to(
+    fn add_to(
         &self,
         menu: gpui_component::menu::PopupMenu,
         window: &mut Window,
@@ -549,24 +636,38 @@ impl MapViewer {
     }
 
     /// After a click on the map at `screen_pt`: if one road is selected and
-    /// its lanes are drawn there, pick the traffic lane under the point and
-    /// open the Lanes section to show it. A click on the road but not on a
-    /// lane (a parking bay, say) keeps whatever lane was chosen.
+    /// its lanes are drawn there, pick what is under the point (a traffic
+    /// lane, a parking bay or a cycle lane or track) and open the Lanes
+    /// section to show it. A click on the road but on none of those (the
+    /// kerb beside a cycle track, say) keeps whatever was chosen.
     pub(crate) fn select_lane_at(&mut self, screen_pt: gpui::Point<gpui::Pixels>) -> bool {
+        use osm_gpui::map_lanes::Pick;
         let Some((way, tags, centre, px_per_m)) = self.drawn_selected_road() else {
             return false;
         };
         let at = V(screen_pt.x.as_f32(), screen_pt.y.as_f32());
         let left_hand = osm_gpui::settings_store::snapshot().left_hand_traffic;
         let cfg = LaneConfig::read_hand(&tags, left_hand);
-        if let Some((group, lane)) =
-            osm_gpui::map_lanes::lane_at(&centre, &cfg, left_hand, px_per_m, at)
-        {
-            self.lane_selected = Some((way, group, lane));
-            self.side_panel_open.set(SidePanelSection::Lanes, true);
-            return true;
+        let Some(pick) = osm_gpui::map_lanes::pick_at(&centre, &cfg, left_hand, px_per_m, at)
+        else {
+            return false;
+        };
+        match pick {
+            Pick::Lane(group, lane) => {
+                self.lane_selected = Some((way, group, lane));
+                self.side_selected = None;
+            }
+            Pick::Parking(side) => {
+                self.side_selected = Some((way, SideBand::Parking(side)));
+                self.lane_selected = None;
+            }
+            Pick::Cycle(side) => {
+                self.side_selected = Some((way, SideBand::Cycle(side)));
+                self.lane_selected = None;
+            }
         }
-        false
+        self.side_panel_open.set(SidePanelSection::Lanes, true);
+        true
     }
 
     /// The road under a click on a drawn lane that the ordinary hit test (which
@@ -585,6 +686,9 @@ impl MapViewer {
     /// road: turn arrows, each access category's values, and moving the lane
     /// sideways. Remembers what each entry does for `run_lane_menu_item`.
     pub(crate) fn lane_menu_plan(&mut self) -> Option<LaneMenuPlan> {
+        if let Some((way, band)) = self.side_selected {
+            return self.side_menu_plan(way, band).map(LaneMenuPlan::Side);
+        }
         let (way, group, lane) = self.lane_selected?;
         let (_, sel_way, tags) = self.selected_road()?;
         if sel_way != way {
@@ -701,7 +805,7 @@ impl MapViewer {
             )
         });
         self.lane_menu_edits = edits;
-        Some(LaneMenuPlan {
+        Some(LaneMenuPlan::Lane(LanePlan {
             add_left,
             add_right,
             remove,
@@ -709,7 +813,102 @@ impl MapViewer {
             cats,
             move_left,
             move_right,
-        })
+        }))
+    }
+
+    /// The right-click menu entries for the chosen parking bay or cycle lane
+    /// of the selected road: its type, a parking bay's orientation, and
+    /// removing it. Remembers what each entry does for `run_lane_menu_item`.
+    fn side_menu_plan(&mut self, way: WayId, band: SideBand) -> Option<SidePlan> {
+        let (_, sel_way, tags) = self.selected_road()?;
+        if sel_way != way {
+            return None;
+        }
+        let config = LaneConfig::read_hand(
+            &tags,
+            osm_gpui::settings_store::snapshot().left_hand_traffic,
+        );
+        let mut edits: Vec<LaneMenuEdit> = Vec::new();
+        let mut push = |edit: LaneEdit| {
+            edits.push(LaneMenuEdit {
+                edit,
+                select_lane: None,
+            });
+            edits.len() - 1
+        };
+        let mut sections = Vec::new();
+        let mut remove = None;
+        match band {
+            SideBand::Parking(side) => {
+                let now = match side {
+                    Side::Left => &config.parking_left,
+                    Side::Right => &config.parking_right,
+                };
+                let kinds = PARKING_KINDS
+                    .iter()
+                    .map(|&kind| {
+                        // Choosing the current type clears the parking.
+                        let i = push(LaneEdit::Parking {
+                            side,
+                            kind: kind.to_string(),
+                            orientation: String::new(),
+                        });
+                        (kind.to_string(), now.kind == kind, i)
+                    })
+                    .collect();
+                sections.push((tr!("panel.lanes.menu_parking_type").to_string(), kinds));
+                if parking_is_physical(&now.kind) {
+                    let orientations = PARKING_ORIENTATIONS
+                        .iter()
+                        .map(|&o| {
+                            let i = push(LaneEdit::Parking {
+                                side,
+                                kind: String::new(),
+                                orientation: o.to_string(),
+                            });
+                            (o.to_string(), now.orientation == o, i)
+                        })
+                        .collect();
+                    sections.push((
+                        tr!("panel.lanes.menu_parking_orientation").to_string(),
+                        orientations,
+                    ));
+                }
+                if !now.kind.is_empty() {
+                    let i = push(LaneEdit::Parking {
+                        side,
+                        kind: now.kind.clone(),
+                        orientation: String::new(),
+                    });
+                    remove = Some((tr!("panel.lanes.menu_parking_remove").to_string(), i));
+                }
+            }
+            SideBand::Cycle(side) => {
+                let now = config.cycle(side).map(|c| c.kind);
+                let kinds = [
+                    CycleKind::Lane,
+                    CycleKind::Track,
+                    CycleKind::SharedLane,
+                    CycleKind::ShareBusway,
+                ]
+                .into_iter()
+                .map(|kind| {
+                    let i = push(LaneEdit::Cycleway {
+                        side,
+                        kind: Some(kind),
+                    });
+                    (kind.tag().to_string(), now == Some(kind), i)
+                })
+                .collect();
+                sections.push((tr!("panel.lanes.menu_cycle_type").to_string(), kinds));
+                if now.is_some() {
+                    let i = push(LaneEdit::Cycleway { side, kind: None });
+                    remove = Some((tr!("panel.lanes.menu_cycle_remove").to_string(), i));
+                }
+            }
+        }
+        self.lane_menu_edits = edits;
+        Some(SidePlan { sections, remove })
     }
 
     /// Carry out entry `index` of the lane menu last opened.
@@ -717,20 +916,24 @@ impl MapViewer {
         let Some(item) = self.lane_menu_edits.get(index).cloned() else {
             return;
         };
-        let Some((way, group, _)) = self.lane_selected else {
-            return;
-        };
-        self.apply_lane_edit(item.edit);
-        if let Some(lane) = item.select_lane {
-            self.lane_selected = Some((way, group, lane));
+        if let Some((way, group, _)) = self.lane_selected {
+            self.apply_lane_edit(item.edit);
+            if let Some(lane) = item.select_lane {
+                self.lane_selected = Some((way, group, lane));
+            }
+        } else if self.side_selected.is_some() {
+            self.apply_lane_edit(item.edit);
         }
     }
 
     /// Tint the chosen lane of the selected road on the map.
     pub(crate) fn paint_selected_lane(&self, o: Point<Pixels>, window: &mut Window) {
         use osm_gpui::map_lanes as lanes;
-        let Some((way, group, lane)) = self.lane_selected else {
-            return;
+        let (way, chosen) = match (self.lane_selected, self.side_selected) {
+            (Some((way, group, lane)), _) => (way, lanes::Pick::Lane(group, lane)),
+            (None, Some((way, SideBand::Parking(side)))) => (way, lanes::Pick::Parking(side)),
+            (None, Some((way, SideBand::Cycle(side)))) => (way, lanes::Pick::Cycle(side)),
+            (None, None) => return,
         };
         let Some((sel_way, tags, centre, px_per_m)) = self.drawn_selected_road() else {
             return;
@@ -740,9 +943,10 @@ impl MapViewer {
         }
         let left_hand = osm_gpui::settings_store::snapshot().left_hand_traffic;
         let cfg = LaneConfig::read_hand(&tags, left_hand);
-        let Some(band) = lanes::bands(&cfg, left_hand).into_iter().find(|b| {
-            matches!(b.kind, lanes::BandKind::Lane { .. }) && b.group == group && b.lane == lane
-        }) else {
+        let Some(band) = lanes::bands(&cfg, left_hand)
+            .into_iter()
+            .find(|b| b.pick() == Some(chosen))
+        else {
             return;
         };
         let mut poly = lanes::offset_polyline(&centre, band.from * px_per_m);
@@ -973,6 +1177,7 @@ impl MapViewer {
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         this.lane_selected = Some((way, group, lane));
+                        this.side_selected = None;
                         cx.notify();
                     }),
                 )
@@ -1439,6 +1644,14 @@ impl MapViewer {
 mod tests {
     use super::*;
 
+    /// Held by the tests that turn `show_lanes_on_map` on: the settings store
+    /// is shared by the whole test process, so they must not overlap.
+    static LANES_ON_MAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lanes_on_map() -> std::sync::MutexGuard<'static, ()> {
+        LANES_ON_MAP.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn r(group: Group, lane: usize) -> Row {
         Row { group, lane }
     }
@@ -1542,7 +1755,7 @@ mod tests {
             select_features(view, layer, &[(FeatureKind::Way, 10)]);
             let way = WayId(10);
             view.lane_selected = Some((way, Group::Forward, 0));
-            let plan = view.lane_menu_plan().expect("a lane is chosen");
+            let plan = view.lane_menu_plan().expect("a lane is chosen").lane();
             // Forward lane 0 of 2: can move right, not left.
             assert!(plan.move_left.is_none());
             let right = plan.move_right.expect("can move right");
@@ -1568,7 +1781,7 @@ mod tests {
                 before
             );
             // Moving the lane right keeps it chosen at its new place.
-            let plan = view.lane_menu_plan().unwrap();
+            let plan = view.lane_menu_plan().unwrap().lane();
             let _ = right;
             view.run_lane_menu_item(plan.move_right.unwrap());
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
@@ -1604,16 +1817,16 @@ mod tests {
             };
             assert_eq!(lanes(view).as_deref(), Some("4"));
             view.lane_selected = Some((way, Group::Forward, 0));
-            let plan = view.lane_menu_plan().unwrap();
+            let plan = view.lane_menu_plan().unwrap().lane();
             view.run_lane_menu_item(plan.add_right);
             assert_eq!(lanes(view).as_deref(), Some("5"));
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
-            let plan = view.lane_menu_plan().unwrap();
+            let plan = view.lane_menu_plan().unwrap().lane();
             view.run_lane_menu_item(plan.add_left);
             assert_eq!(lanes(view).as_deref(), Some("6"));
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
             // Removing the chosen lane keeps a neighbour chosen.
-            let plan = view.lane_menu_plan().unwrap();
+            let plan = view.lane_menu_plan().unwrap().lane();
             view.run_lane_menu_item(plan.remove.expect("three lanes can lose one"));
             assert_eq!(lanes(view).as_deref(), Some("5"));
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
@@ -1621,12 +1834,12 @@ mod tests {
             assert_eq!(lanes(view).as_deref(), Some("6"));
             // A direction's last lane can't be removed from the menu.
             view.lane_selected = Some((way, Group::Forward, 0));
-            while let Some(i) = view.lane_menu_plan().unwrap().remove {
+            while let Some(i) = view.lane_menu_plan().unwrap().lane().remove {
                 view.run_lane_menu_item(i);
             }
             // Down to one forward lane (and the two backward ones).
             assert_eq!(lanes(view).as_deref(), Some("3"));
-            assert!(view.lane_menu_plan().unwrap().remove.is_none());
+            assert!(view.lane_menu_plan().unwrap().lane().remove.is_none());
         });
     }
 
@@ -1634,6 +1847,7 @@ mod tests {
     /// road, or with lanes not drawn, leaves the choice alone.
     #[gpui::test]
     fn clicking_a_lane_on_the_map_chooses_it(cx: &mut gpui::TestAppContext) {
+        let _lanes_on_map = lanes_on_map();
         use crate::test_support::*;
         use gpui::{point, px};
         use osm_gpui::edit_mode::EditMode;
@@ -1689,5 +1903,209 @@ mod tests {
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
         });
         osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = false);
+    }
+
+    /// A road with a parking bay on its right and a cycle lane on its left,
+    /// due east through the viewport centre.
+    fn parked_road() -> crate::test_support::Build {
+        use crate::test_support::*;
+        Build::new()
+            .node_at(1, LAT, LON - 0.0003)
+            .node_at(2, LAT, LON + 0.0003)
+            .way(
+                10,
+                &[1, 2],
+                &[
+                    ("highway", "primary"),
+                    ("lanes", "2"),
+                    ("parking:right", "lane"),
+                    ("cycleway:left", "lane"),
+                ],
+            )
+    }
+
+    /// Where the middle of a road's parking bay and cycle lane are, in metres
+    /// right of its centre line.
+    fn band_mids() -> (f32, f32) {
+        use osm_gpui::map_lanes::{bands, BandKind};
+        let cfg = LaneConfig::read(&Tags::from([
+            ("highway", "primary"),
+            ("lanes", "2"),
+            ("parking:right", "lane"),
+            ("cycleway:left", "lane"),
+        ]));
+        let b = bands(&cfg, false);
+        let mid = |f: &dyn Fn(&BandKind) -> bool| {
+            let band = b.iter().find(|b| f(&b.kind)).unwrap();
+            (band.from + band.to) / 2.0
+        };
+        (
+            mid(&|k| matches!(k, BandKind::Parking(..))),
+            mid(&|k| matches!(k, BandKind::Cycle(_))),
+        )
+    }
+
+    /// A click on a parking bay or cycle lane of the selected road chooses it
+    /// in place of the lane that was chosen, and a click on a lane chooses
+    /// the lane again.
+    #[gpui::test]
+    fn clicking_parking_or_a_cycle_lane_on_the_map_chooses_it(cx: &mut gpui::TestAppContext) {
+        let _lanes_on_map = lanes_on_map();
+        use crate::test_support::*;
+        use gpui::{point, px};
+        use osm_gpui::edit_mode::EditMode;
+        use osm_gpui::selection::FeatureKind;
+
+        osm_gpui::settings_store::init_store(Default::default());
+        osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = true);
+        with_osm(
+            cx,
+            parked_road().done(),
+            EditMode::Select,
+            |view, _w, _cx, layer| {
+                select_features(view, layer, &[(FeatureKind::Way, 10)]);
+                let ppm = osm_gpui::map_lanes::px_per_ground_metre(&view.viewport);
+                let (parking, cycle) = band_mids();
+                let at = |metres: f32| point(px(400.0), px(300.0 + metres * ppm));
+                let way = WayId(10);
+                view.lane_selected = Some((way, Group::Forward, 0));
+                view.select_lane_at(at(parking));
+                assert_eq!(
+                    view.side_selected,
+                    Some((way, SideBand::Parking(Side::Right)))
+                );
+                assert_eq!(view.lane_selected, None);
+                view.select_lane_at(at(cycle));
+                assert_eq!(view.side_selected, Some((way, SideBand::Cycle(Side::Left))));
+                view.select_lane_at(at(1.5));
+                assert_eq!(view.lane_selected, Some((way, Group::Forward, 0)));
+                assert_eq!(view.side_selected, None);
+                // A real click on the bay of an unselected road selects the road
+                // and the bay.
+                view.set_selection(Vec::new());
+                view.lane_selected = None;
+                crate::modes::select::click(view, at(parking), false, 1);
+                assert_eq!(view.selected.len(), 1);
+                assert_eq!(view.selected[0].id, 10);
+                assert_eq!(
+                    view.side_selected,
+                    Some((way, SideBand::Parking(Side::Right)))
+                );
+                // Off the road: unchanged.
+                view.select_lane_at(at(40.0));
+                assert_eq!(
+                    view.side_selected,
+                    Some((way, SideBand::Parking(Side::Right)))
+                );
+            },
+        );
+        osm_gpui::settings_store::update(false, |s| s.show_lanes_on_map = false);
+    }
+
+    /// The parking menu sets the type and orientation and removes the bay,
+    /// each as one undo step.
+    #[gpui::test]
+    fn the_parking_menu_edits_the_chosen_bay(cx: &mut gpui::TestAppContext) {
+        use crate::test_support::*;
+        use osm_gpui::edit_mode::EditMode;
+        use osm_gpui::selection::FeatureKind;
+
+        with_osm(
+            cx,
+            parked_road().done(),
+            EditMode::Select,
+            |view, _w, _cx, layer| {
+                select_features(view, layer, &[(FeatureKind::Way, 10)]);
+                let way = WayId(10);
+                let tag = |view: &MapViewer, key: &str| {
+                    sorted_tags(view, layer, FeatureKind::Way, 10)
+                        .unwrap()
+                        .into_iter()
+                        .find(|(k, _)| k == key)
+                        .map(|(_, v)| v)
+                };
+                let entry = |view: &mut MapViewer, section: &str, label: &str| {
+                    let plan = view.lane_menu_plan().unwrap().side();
+                    let (_, entries) = plan
+                        .sections
+                        .iter()
+                        .find(|(title, _)| title == section)
+                        .unwrap_or_else(|| panic!("no {section} section"));
+                    entries.iter().find(|(l, _, _)| l == label).unwrap().2
+                };
+                view.side_selected = Some((way, SideBand::Parking(Side::Right)));
+                let plan = view.lane_menu_plan().unwrap().side();
+                // The current type is the one checked.
+                let (_, kinds) = &plan.sections[0];
+                assert!(kinds.iter().any(|(l, checked, _)| l == "lane" && *checked));
+                let i = entry(view, "Parking type", "street_side");
+                view.run_lane_menu_item(i);
+                assert_eq!(tag(view, "parking:right").as_deref(), Some("street_side"));
+                let i = entry(view, "Parking orientation", "diagonal");
+                view.run_lane_menu_item(i);
+                assert_eq!(
+                    tag(view, "parking:right:orientation").as_deref(),
+                    Some("diagonal")
+                );
+                // The bay stays chosen, and removing it takes both tags away.
+                assert_eq!(
+                    view.side_selected,
+                    Some((way, SideBand::Parking(Side::Right)))
+                );
+                let plan = view.lane_menu_plan().unwrap().side();
+                let (_, i) = plan.remove.expect("a bay can be removed");
+                view.run_lane_menu_item(i);
+                assert_eq!(tag(view, "parking:right"), None);
+                assert_eq!(tag(view, "parking:right:orientation"), None);
+                // Nothing to orient or remove any more.
+                let plan = view.lane_menu_plan().unwrap().side();
+                assert!(plan.remove.is_none());
+                assert_eq!(plan.sections.len(), 1);
+                undo_step(view);
+                assert_eq!(
+                    tag(view, "parking:right:orientation").as_deref(),
+                    Some("diagonal")
+                );
+            },
+        );
+    }
+
+    /// The cycleway menu changes the chosen side's type and removes it.
+    #[gpui::test]
+    fn the_cycleway_menu_edits_the_chosen_side(cx: &mut gpui::TestAppContext) {
+        use crate::test_support::*;
+        use osm_gpui::edit_mode::EditMode;
+        use osm_gpui::selection::FeatureKind;
+
+        with_osm(
+            cx,
+            parked_road().done(),
+            EditMode::Select,
+            |view, _w, _cx, layer| {
+                select_features(view, layer, &[(FeatureKind::Way, 10)]);
+                let way = WayId(10);
+                let tag = |view: &MapViewer, key: &str| {
+                    sorted_tags(view, layer, FeatureKind::Way, 10)
+                        .unwrap()
+                        .into_iter()
+                        .find(|(k, _)| k == key)
+                        .map(|(_, v)| v)
+                };
+                view.side_selected = Some((way, SideBand::Cycle(Side::Left)));
+                let plan = view.lane_menu_plan().unwrap().side();
+                let (_, kinds) = &plan.sections[0];
+                assert!(kinds.iter().any(|(l, checked, _)| l == "lane" && *checked));
+                let track = kinds.iter().find(|(l, _, _)| l == "track").unwrap().2;
+                view.run_lane_menu_item(track);
+                assert_eq!(tag(view, "cycleway:left").as_deref(), Some("track"));
+                let plan = view.lane_menu_plan().unwrap().side();
+                let (_, i) = plan.remove.expect("a cycleway can be removed");
+                view.run_lane_menu_item(i);
+                assert_eq!(tag(view, "cycleway:left"), None);
+                assert!(view.lane_menu_plan().unwrap().side().remove.is_none());
+                undo_step(view);
+                assert_eq!(tag(view, "cycleway:left").as_deref(), Some("track"));
+            },
+        );
     }
 }

@@ -561,6 +561,11 @@ panel:
     menu_add_left: "Add lane to the left"
     menu_add_right: "Add lane to the right"
     menu_remove: "Remove this lane"
+    menu_parking_type: "Parking type"
+    menu_parking_orientation: "Parking orientation"
+    menu_parking_remove: "Remove parking"
+    menu_cycle_type: "Cycleway type"
+    menu_cycle_remove: "Remove cycleway"
     # `%{lane}` counts from the left as the driver sees it; A and B are the
     # way's ends as the badges mark them.
     arrows_forward: "Arrows for lane %{lane} from the left, driving A → B"

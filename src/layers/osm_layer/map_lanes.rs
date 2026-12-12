@@ -8,9 +8,9 @@ use crate::map_paths as paths;
 use crate::road_paint::{WindowCanvas, V};
 
 impl OsmLayer {
-    /// The road whose drawn lanes lie under `pt`, when lanes are drawn: a
-    /// click on a lane is a click on its road, though it is metres from the
-    /// centre line the ordinary hit test measures to.
+    /// The road whose drawn lanes, parking bays or cycle lanes lie under `pt`,
+    /// when lanes are drawn: a click on one is a click on its road, though it
+    /// is metres from the centre line the ordinary hit test measures to.
     pub fn road_body_at(
         &self,
         viewport: &Viewport,
@@ -73,7 +73,7 @@ impl OsmLayer {
                 continue;
             }
             let cfg = LaneConfig::read_hand(&way.tags, left_hand);
-            if lanes::lane_at(&centre, &cfg, left_hand, px_per_m, at).is_some() {
+            if lanes::pick_at(&centre, &cfg, left_hand, px_per_m, at).is_some() {
                 return Some(crate::selection::FeatureRef {
                     layer_id: self.id,
                     kind: crate::selection::FeatureKind::Way,
