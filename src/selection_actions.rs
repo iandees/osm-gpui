@@ -3682,6 +3682,52 @@ pub(crate) fn relations_losing_members(
     names
 }
 
+/// The display names of the relations Delete Way Segment would cut a piece
+/// out of: those the way being cut belongs to. When the selection isn't a
+/// segment that can be deleted this is empty, and the action explains itself.
+pub(crate) fn relations_cut_by_segment_delete(
+    layers: &LayerManager,
+    selection: &[FeatureRef],
+    active: Option<LayerId>,
+) -> Vec<String> {
+    let Some(layer_id) = active else {
+        return Vec::new();
+    };
+    let Some(editable) = layers.find_layer(layer_id).and_then(|l| l.as_editable()) else {
+        return Vec::new();
+    };
+    let Ok((way_id, _)) = segment_plan(editable, layer_id, selection) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for relation_id in editable.relations_containing_way(WayId(way_id)) {
+        let Some(relation) = editable.relation(relation_id) else {
+            continue;
+        };
+        let name = osm_gpui::relations::display_name(&relation);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// The relations the action `id` is about to change in a way worth asking
+/// the user about first: the ones a Delete removes features from, or a
+/// Delete Way Segment cuts a piece out of. Empty for every other action.
+pub(crate) fn relations_to_confirm(
+    id: &str,
+    layers: &LayerManager,
+    selection: &[FeatureRef],
+    active: Option<LayerId>,
+) -> Vec<String> {
+    match id {
+        "delete" => relations_losing_members(layers, selection),
+        "delete_segment" => relations_cut_by_segment_delete(layers, selection, active),
+        _ => Vec::new(),
+    }
+}
+
 /// Apply planned relation edits through `rec`. On a refusal the edits made so
 /// far stay recorded, for the caller to roll back.
 fn apply_member_edits(

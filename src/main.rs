@@ -2602,12 +2602,18 @@ impl MapViewer {
         }
         // Deleting features that belong to relations changes those relations:
         // ask first (once confirmed, the action comes back with the flag set).
-        if id == "delete" && !self.relation_delete_confirmed {
-            let names =
-                selection_actions::relations_losing_members(&self.layer_manager, &self.selected);
+        if !self.relation_delete_confirmed {
+            let names = selection_actions::relations_to_confirm(
+                id,
+                &self.layer_manager,
+                &self.selected,
+                self.active_layer,
+            );
             if !names.is_empty() {
                 self.dialogs
-                    .request(dialogs::PendingOpen::ConfirmRelationDelete(names));
+                    .request(dialogs::PendingOpen::ConfirmRelationDelete(
+                        action.id, names,
+                    ));
                 cx.notify();
                 return;
             }
@@ -2968,8 +2974,8 @@ impl MapViewer {
                     self.open_download_object_dialog(answer, window, cx)
                 }
                 PendingOpen::Notice(title, message) => self.open_notice(title, message, window, cx),
-                PendingOpen::ConfirmRelationDelete(names) => {
-                    self.open_relation_delete_confirm(names, window, cx)
+                PendingOpen::ConfirmRelationDelete(action, names) => {
+                    self.open_relation_delete_confirm(action, names, window, cx)
                 }
             }
         }
@@ -7350,11 +7356,13 @@ impl MapViewer {
         }
     }
 
-    /// Ask whether to delete the selection although that removes features
-    /// from `names` (relations). Cancel is the default; only the confirm
-    /// button deletes, and it skips this question the second time round.
+    /// Ask whether to run `action` (Delete, or Delete Way Segment) although
+    /// that changes `names` (relations). Cancel is the default; only the
+    /// confirm button runs it, and it skips this question the second time
+    /// round.
     fn open_relation_delete_confirm(
         &mut self,
+        action: &'static str,
         names: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -7373,23 +7381,30 @@ impl MapViewer {
         } else {
             tr_count!("action.relation_count", names.len()).to_string()
         };
-        let message = tr!("action.delete.confirm.message", relations = relations);
-        let dialog = cx.new(|cx| {
-            LayerProtectionDialog::new(
-                tr!("action.delete.confirm.title"),
-                message,
-                tr!("action.delete.confirm.button"),
-                window,
-                cx,
+        let (title, message, button) = if action == "delete_segment" {
+            (
+                tr!("action.delete_segment.confirm.title"),
+                tr!(
+                    "action.delete_segment.confirm.message",
+                    relations = relations
+                ),
+                tr!("action.delete_segment.confirm.button"),
             )
-        });
+        } else {
+            (
+                tr!("action.delete.confirm.title"),
+                tr!("action.delete.confirm.message", relations = relations),
+                tr!("action.delete.confirm.button"),
+            )
+        };
+        let dialog = cx.new(|cx| LayerProtectionDialog::new(title, message, button, window, cx));
         self.open_dialog(
             |d| &mut d.relation_delete_dialog,
             dialog,
             |this, _entity, event: &DialogEvent, cx| {
                 if matches!(event, DialogEvent::Confirmed) {
                     this.relation_delete_confirmed = true;
-                    this.run_selection_action("delete", cx);
+                    this.run_selection_action(action, cx);
                     this.relation_delete_confirmed = false;
                 }
                 true

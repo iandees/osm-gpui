@@ -581,6 +581,52 @@ fn a_shortened_way_stays_in_its_relations_unchanged(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn deleting_a_segment_of_a_relation_member_asks_first_and_changes_nothing_until_confirmed(
+    cx: &mut TestAppContext,
+) {
+    let data = five()
+        .nodes(&[6, 7, 8])
+        .way(11, &[6, 7, 8], &road())
+        .relation(
+            900,
+            &[("type", "route"), ("route", "bus"), ("name", "Bus 9")],
+            &[wm(10, "a")],
+        )
+        .done();
+    with_session(cx, data, |s| {
+        let before = s.snap();
+        s.select(&[(N, 2), (N, 3)]);
+        assert!(!s.act_unconfirmed("delete_segment"));
+        assert_eq!(s.pending_relation_delete(), Some(vec!["Bus 9".to_string()]));
+        assert_eq!(s.snap(), before, "nothing changes until it is confirmed");
+        assert_eq!(s.steps(), 0);
+        // Confirmed, the same action goes ahead.
+        assert!(s.act("delete_segment"), "{}", s.status());
+        assert_eq!(s.way_nodes(10), Some(vec![3, 4, 5]));
+        // A way in no relation is cut without asking.
+        s.select(&[(N, 6), (N, 7)]);
+        assert!(s.act_unconfirmed("delete_segment"), "{}", s.status());
+    });
+}
+
+#[gpui::test]
+fn a_segment_that_cannot_be_deleted_is_not_asked_about(cx: &mut TestAppContext) {
+    // Nodes 1 and 3 are not neighbours, so the action says why instead.
+    let data = five()
+        .relation(
+            900,
+            &[("type", "route"), ("route", "bus"), ("name", "Bus 9")],
+            &[wm(10, "a")],
+        )
+        .done();
+    with_session(cx, data, |s| {
+        s.select(&[(N, 1), (N, 3)]);
+        assert!(!s.act_unconfirmed("delete_segment"));
+        assert_eq!(s.pending_relation_delete(), None);
+    });
+}
+
+#[gpui::test]
 fn a_restriction_whose_via_node_stays_with_one_part_follows_that_part(cx: &mut TestAppContext) {
     let data = restriction(10, 1, 11)
         .nodes(&[1, 2, 3, 4, 5, 6])
