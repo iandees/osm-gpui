@@ -57,6 +57,8 @@ pub fn initial_side_panel_width(saved: Option<f32>) -> f32 {
 
 /// Fixed height of one list row in the side panel sections.
 pub const PANEL_ROW_HEIGHT: f32 = 24.0;
+/// The height of a section header and of the middle zone's title strip.
+pub const SECTION_HEADER_HEIGHT: f32 = 24.0;
 
 /// Pixel sizes for the app's two text roles (normal body text and secondary/
 /// muted text), derived from the user's [`TextSizePreset`] setting.
@@ -198,7 +200,7 @@ pub fn section_header(
         .flex_row()
         .items_center()
         .gap_1()
-        .h(px(32.))
+        .h(px(SECTION_HEADER_HEIGHT))
         .cursor_pointer()
         .when(document_level, |this| {
             this.px_2()

@@ -1136,37 +1136,12 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let section = SidePanelSection::Selection;
-        div()
-            .id(("section-header", section as usize))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
+        section_header(("section-header", section as usize), title, open, true, cx)
             .flex_shrink_0()
-            .h(px(32.))
-            .px_2()
-            .bg(cx.theme().secondary)
-            .hover(|this| this.bg(cx.theme().secondary_hover))
-            .cursor_pointer()
             .on_click(cx.listener(move |this, _ev, _window, cx| {
                 this.side_panel_open.toggle(section);
                 cx.notify();
             }))
-            .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-            )
-            .child(
-                Label::new(title)
-                    .text_size(muted_text_size())
-                    .text_color(cx.theme().foreground)
-                    .font_weight(gpui::FontWeight::SEMIBOLD),
-            )
     }
 
     /// A single collapsible section: a clickable header (chevron + title) that
