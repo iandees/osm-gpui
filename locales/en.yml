@@ -1045,6 +1045,12 @@ action:
     label: "Delete Way Segment"
     hint: "Select two nodes that are next to each other in a way to delete the segment between them"
     done: "Deleted a way segment"
+    # Asked before the segment is cut out of a way that relations list;
+    # `%{relations}` lists their names (or says how many there are).
+    confirm:
+      title: "Delete Segment and Change Relations?"
+      message: "This way is part of %{relations}, which will lose the deleted segment. Delete anyway?"
+      button: "Delete"
     error:
       several_ways: "Can't delete the segment: several ways run along it, select the way too"
       twice: "Can't delete the segment: the way runs along it more than once"

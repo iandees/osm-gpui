@@ -420,7 +420,7 @@ impl Session<'_, '_> {
             .pending_opens
             .iter()
             .find_map(|o| match o {
-                crate::dialogs::PendingOpen::ConfirmRelationDelete(names) => Some(names.clone()),
+                crate::dialogs::PendingOpen::ConfirmRelationDelete(_, names) => Some(names.clone()),
                 _ => None,
             })
     }

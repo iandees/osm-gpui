@@ -108,9 +108,9 @@ pub(crate) enum PendingOpen {
     DownloadObject(Option<String>),
     /// A notice (title, message) a background task wants shown.
     Notice(String, String),
-    /// Ask before a Delete that takes features out of these relations (their
-    /// display names).
-    ConfirmRelationDelete(Vec<String>),
+    /// Ask before a Delete or Delete Way Segment (the action id) that changes
+    /// these relations (their display names).
+    ConfirmRelationDelete(&'static str, Vec<String>),
 }
 
 impl Dialogs {
