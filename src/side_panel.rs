@@ -1371,6 +1371,8 @@ impl MapViewer {
             .gap_2()
             .px_2()
             .py_1p5()
+            // The last-edit line follows right below: no gap to it.
+            .when(last_edit.is_some(), |row| row.pb_0())
             .rounded_md()
             // The icon slot is always reserved (empty when even the geometry
             // fallback is missing) so the title never shifts between features.
