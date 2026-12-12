@@ -1,8 +1,9 @@
 //! The tilted map's extruded buildings for one OSM layer: meshes built from
-//! the layer's buildings and parts once per data revision and kept on the
-//! GPU, then each frame the chunks in view drawn into one picture painted
-//! over the layer's ground features.
+//! the layer's buildings and parts and kept on the GPU, then each frame the
+//! chunks in view drawn into one picture painted over the layer's ground
+//! features. An edit re-meshes only the chunks of the buildings it changed.
 
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
@@ -11,14 +12,25 @@ use gpui::{Bounds, Corners, Pixels, RenderImage, Window};
 
 use super::OsmLayer;
 use crate::coordinates::{mercator_to_lat_lon, Mercator};
-use crate::map3d::buildings::{self, Chunk, RelationInput, SolidId, WayInput};
+use crate::map3d::buildings::{self, BuildingSet, Chunk, RelationInput, SolidId, WayInput};
 use crate::map3d::edit::Heights;
 use crate::map3d::gpu::ViewUniform;
 use crate::selection::FeatureKind;
+use crate::tags::Tags;
+use crate::tiles::TileCoord;
 use crate::viewport::Viewport;
 
 /// Buildings are not drawn below this zoom at the view centre.
 const MIN_ZOOM: f64 = 14.0;
+
+/// More ways than this changed since the last frame drawn tilted: mesh
+/// everything again rather than patch.
+const MAX_PATCH_WAYS: usize = 5000;
+
+/// Whether `tags` has `key` set to anything but `no`.
+fn is_building_tag(tags: &Tags, key: &str) -> bool {
+    tags.get(key).is_some_and(|v| v != "no")
+}
 
 /// What decides, on the tilted map, whether a marker standing on the
 /// ground is drawn: the zoom its spot is effectively drawn at (far ground is
@@ -138,14 +150,21 @@ struct GpuChunk {
 pub(super) struct Buildings3d {
     /// The layer revision the meshes were built for (`None`: never built).
     revision: Option<u64>,
+    /// The filters' generation they were built for (hidden ways are not
+    /// drawn).
+    generation: u64,
+    /// The ways each edit since `revision` may have changed, by the
+    /// revision it made (see `note_buildings_change`).
+    pending: Vec<(u64, Vec<i64>)>,
     origin: [f64; 2],
     merc_per_m: f64,
     chunks: Vec<GpuChunk>,
     /// The same buildings as prisms, for hiding markers behind them.
     occluders: buildings::Occluders,
-    /// The solids the meshes were built from, for re-meshing the
-    /// highlighted ones.
-    solids: Vec<buildings::Solid>,
+    /// The buildings and parts the meshes were built from, by feature and
+    /// by chunk, for re-meshing the highlighted ones and the chunks an
+    /// edit changes.
+    set: BuildingSet,
     /// The highlighted solids' ways (selected, hovered) and the key of
     /// their tinted mesh on the GPU (0: none).
     highlight: Vec<(SolidId, Tint)>,
@@ -178,51 +197,267 @@ impl Buildings3d {
 }
 
 impl OsmLayer {
-    /// Mesh the layer's buildings for its current revision and put the
-    /// chunks on the GPU, replacing the last revision's.
-    fn rebuild_buildings_3d(&self, state: &mut Buildings3d) {
-        let start = Instant::now();
+    /// Whether the meshes are of other data or filters than the layer's.
+    fn buildings_stale(&self, state: &Buildings3d) -> bool {
+        state.revision != Some(self.store.revision) || state.generation != self.filter.generation
+    }
+
+    /// Note which ways an edit (`change`, just applied as revision
+    /// `store.revision`) may have changed as buildings, so the next frame
+    /// re-meshes only their chunks (see `update_buildings_3d`).
+    pub(super) fn note_buildings_change(&mut self, change: &super::change::Change) {
         let revision = self.store.revision;
-        let old_keys: Vec<u64> = state.chunks.drain(..).map(|c| c.key).collect();
-        state.revision = Some(revision);
-        let Some(data) = self.store.osm_data.as_ref() else {
-            crate::map3d::with_renderer(|r| old_keys.iter().for_each(|k| r.remove_mesh(*k)));
-            return;
-        };
-        let mut inputs: Vec<WayInput> = Vec::new();
-        for (i, id) in self.derived.way_ids.iter().enumerate() {
-            if self.way_hidden_at(i) {
-                continue;
+        // The ways whose building input (tags, vertices, being there) can
+        // have changed: the ones the change names, and to be safe every
+        // way through a node it moved or brought back.
+        let mut ways: Vec<i64> = change
+            .ways_added
+            .iter()
+            .chain(&change.ways_removed)
+            .chain(change.way_nodes.iter().map(|(id, _)| id))
+            .chain(&change.ways_reprojected)
+            .map(|id| id.0)
+            .chain(
+                change
+                    .retagged
+                    .iter()
+                    .filter(|(kind, _)| *kind == FeatureKind::Way)
+                    .map(|&(_, id)| id),
+            )
+            .collect();
+        for &node in change
+            .nodes_moved
+            .iter()
+            .chain(&change.nodes_added)
+            .chain(&change.nodes_restored)
+        {
+            for i in self.derived.node_to_ways.ways(node) {
+                if let Some(id) = self.derived.way_ids.get(i) {
+                    ways.push(id.0);
+                }
             }
-            let Some(way) = data.ways.get(id) else {
-                continue;
-            };
-            let tags = &way.tags;
-            let building = tags.get("building").is_some_and(|v| v != "no")
-                || tags.get("building:part").is_some_and(|v| v != "no");
-            if !building {
-                continue;
-            }
-            let Some(geom) = self.derived.way_vertices.get(i) else {
-                continue;
-            };
-            inputs.push(WayInput {
-                id: id.0,
-                tags,
-                ring: geom.verts.iter().map(|&(_, x, y)| [x, y]).collect(),
-            });
         }
-        // Multipolygon buildings and parts, as the multipolygon cache
-        // assembled them (outer rings with their courtyards).
-        let relations: Vec<RelationInput> = self
-            .derived
+        let state = self
+            .render
+            .buildings3d
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.revision.is_none() {
+            return;
+        }
+        state.pending.push((revision, ways));
+        // Too many edits since the last frame drawn tilted: the next one
+        // meshes everything again anyway, so stop keeping track.
+        if state.pending.iter().map(|(_, w)| w.len()).sum::<usize>() > MAX_PATCH_WAYS {
+            state.pending.clear();
+        }
+    }
+
+    /// Bring the meshes up to the layer's current revision: re-mesh only
+    /// the chunks of the buildings edits changed when every revision since
+    /// the meshes were built is an edit noted by `note_buildings_change`,
+    /// and everything otherwise (a load, a download merged, a filter or
+    /// style change, too many edits).
+    fn update_buildings_3d(&self, state: &mut Buildings3d) {
+        let start = Instant::now();
+        let (tiles, _) = self.refresh_building_set(state);
+        self.upload_building_chunks(state, &tiles);
+        // The highlight mesh is of the old solids: build it again.
+        let old_highlight = std::mem::take(&mut state.highlight_key);
+        state.highlight.clear();
+        if old_highlight != 0 {
+            crate::map3d::with_renderer(|r| r.remove_mesh(old_highlight));
+        }
+        // A drag preview was of the old meshes; its owner sets it again.
+        if let Some(Preview {
+            swap: Some((_, temp)),
+            ..
+        }) = state.preview.take()
+        {
+            crate::map3d::with_renderer(|r| r.remove_mesh(temp));
+        }
+        state.picture_key = 0;
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        let solids = state.set.len();
+        crate::map3d::record_times(|t| {
+            t.buildings_mesh_ms = ms;
+            t.buildings = solids;
+        });
+    }
+
+    /// The CPU side of `update_buildings_3d`: bring the set and the
+    /// occluders up to date. Returns the chunks to mesh again, and whether
+    /// everything was gathered afresh.
+    fn refresh_building_set(&self, state: &mut Buildings3d) -> (HashSet<TileCoord>, bool) {
+        let pending = std::mem::take(&mut state.pending);
+        let incremental = state.revision.is_some_and(|built| {
+            pending
+                .iter()
+                .map(|(r, _)| *r)
+                .eq(built + 1..=self.store.revision)
+        }) && state.generation == self.filter.generation
+            && self.store.osm_data.is_some();
+        let (tiles, full) = if incremental {
+            let mut ways: Vec<i64> = pending.into_iter().flat_map(|(_, w)| w).collect();
+            ways.sort_unstable();
+            ways.dedup();
+            (self.patch_buildings_3d(state, &ways), false)
+        } else {
+            (self.rebuild_buildings_3d(state), true)
+        };
+        state.revision = Some(self.store.revision);
+        state.generation = self.filter.generation;
+        if full {
+            state.occluders = buildings::Occluders::of_set(&state.set, state.merc_per_m);
+        } else {
+            state
+                .occluders
+                .replace_tiles(&state.set, &tiles, state.merc_per_m);
+        }
+        (tiles, full)
+    }
+
+    /// Test-only: bring the buildings up to date as a frame drawn tilted
+    /// would, without the GPU. Returns whether everything was gathered
+    /// afresh, and the chunks that changed.
+    #[cfg(test)]
+    pub(crate) fn refresh_buildings_for_test(&self) -> (bool, HashSet<TileCoord>) {
+        let mut state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (tiles, full) = self.refresh_building_set(&mut state);
+        (full, tiles)
+    }
+
+    /// Test-only: whether the buildings as patched mesh, and pick, as a
+    /// full rebuild of the layer's current data does; `Err` says how not.
+    #[cfg(test)]
+    pub(crate) fn buildings_match_full_rebuild(&self) -> Result<(), String> {
+        let state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut fresh = Buildings3d::default();
+        self.rebuild_buildings_3d(&mut fresh);
+        let (origin, merc) = (state.origin, state.merc_per_m);
+        let patched = state.set.mesh_bytes(origin, merc);
+        let full = fresh.set.mesh_bytes(origin, merc);
+        if patched != full {
+            let tiles = |m: &[(TileCoord, Vec<u8>, Vec<u32>)]| -> Vec<TileCoord> {
+                m.iter().map(|c| c.0).collect()
+            };
+            return Err(format!(
+                "meshes differ: patched chunks {:?}, full {:?}",
+                tiles(&patched),
+                tiles(&full)
+            ));
+        }
+        let occ = buildings::Occluders::of_set(&fresh.set, merc);
+        if occ.len() != state.occluders.len() {
+            return Err(format!(
+                "{} prisms patched, {} in full",
+                state.occluders.len(),
+                occ.len()
+            ));
+        }
+        for s in fresh.set.all_drawn() {
+            let n = s.ring.len() as f64;
+            let c = [
+                s.ring.iter().map(|p| p[0]).sum::<f64>() / n,
+                s.ring.iter().map(|p| p[1]).sum::<f64>() / n,
+            ];
+            let down = [0.0, 0.0, -1.0];
+            let pick = |o: &buildings::Occluders| o.pick([c[0], c[1], 1e4], down).map(|p| p.id());
+            if pick(&occ) != pick(&state.occluders) {
+                return Err(format!("picks differ above {:?}", s.id()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Gather every building and part afresh (and the scene origin);
+    /// returns the chunks to mesh: all of them, and the old ones to drop.
+    fn rebuild_buildings_3d(&self, state: &mut Buildings3d) -> HashSet<TileCoord> {
+        let mut tiles: HashSet<TileCoord> = state.chunks.iter().map(|c| c.chunk.tile).collect();
+        let Some(data) = self.store.osm_data.as_ref() else {
+            state.set = BuildingSet::default();
+            return tiles;
+        };
+        let ways: Vec<WayInput> = (0..self.derived.way_ids.len())
+            .filter_map(|i| self.building_way_input(data, i))
+            .collect();
+        state.set = BuildingSet::new(&ways, &self.building_relation_inputs());
+        tiles.extend(state.set.tiles());
+        let origin = match &self.derived.layer_bbox {
+            Some(b) => [(b.min_x + b.max_x) * 0.5, (b.min_y + b.max_y) * 0.5],
+            None => [0.0, 0.0],
+        };
+        let lat = mercator_to_lat_lon(Mercator::new(origin[0], origin[1])).lat;
+        state.origin = origin;
+        state.merc_per_m = 1.0 / lat.to_radians().cos().max(0.01);
+        tiles
+    }
+
+    /// Replace the ways `ways` (ids; gone ones too) and every multipolygon
+    /// building in the set with what they are now; returns the chunks that
+    /// changed. The scene origin stays: the meshes kept are relative to it.
+    fn patch_buildings_3d(&self, state: &mut Buildings3d, ways: &[i64]) -> HashSet<TileCoord> {
+        let Some(data) = self.store.osm_data.as_ref() else {
+            return HashSet::new();
+        };
+        let inputs: Vec<WayInput> = ways
+            .iter()
+            .filter_map(|id| self.derived.way_id_to_index.get(&crate::ids::WayId(*id)))
+            .filter_map(|&i| self.building_way_input(data, i))
+            .collect();
+        // Relations are few: take them all again (the set keeps the ones
+        // that did not change as they are).
+        let stale: Vec<SolidId> = ways
+            .iter()
+            .map(|&id| SolidId::way(id))
+            .chain(state.set.relation_ids())
+            .collect();
+        state
+            .set
+            .update(&stale, &inputs, &self.building_relation_inputs())
+    }
+
+    /// The way at index `i` as a building input, if it is a building or a
+    /// part and not hidden.
+    fn building_way_input<'a>(
+        &'a self,
+        data: &'a crate::osm::OsmData,
+        i: usize,
+    ) -> Option<WayInput<'a>> {
+        if self.way_hidden_at(i) {
+            return None;
+        }
+        let id = self.derived.way_ids.get(i)?;
+        let tags = &data.ways.get(id)?.tags;
+        if !(is_building_tag(tags, "building") || is_building_tag(tags, "building:part")) {
+            return None;
+        }
+        let geom = self.derived.way_vertices.get(i)?;
+        Some(WayInput {
+            id: id.0,
+            tags,
+            ring: geom.verts.iter().map(|&(_, x, y)| [x, y]).collect(),
+        })
+    }
+
+    /// Multipolygon buildings and parts, as the multipolygon cache
+    /// assembled them (outer rings with their courtyards).
+    fn building_relation_inputs(&self) -> Vec<RelationInput<'_>> {
+        self.derived
             .mp
             .entries
             .iter()
             .filter(|(_, e)| e.tagged)
             .filter(|(_, e)| {
-                e.tags.get("building").is_some_and(|v| v != "no")
-                    || e.tags.get("building:part").is_some_and(|v| v != "no")
+                is_building_tag(&e.tags, "building") || is_building_tag(&e.tags, "building:part")
             })
             .map(|(id, e)| RelationInput {
                 id: id.0,
@@ -238,54 +473,43 @@ impl OsmLayer {
                     })
                     .collect(),
             })
+            .collect()
+    }
+
+    /// Mesh the chunks `tiles` from the set and put them on the GPU in
+    /// place of their old meshes (a chunk left empty is dropped).
+    fn upload_building_chunks(&self, state: &mut Buildings3d, tiles: &HashSet<TileCoord>) {
+        let mut old_keys = Vec::new();
+        state.chunks.retain(|c| {
+            let keep = !tiles.contains(&c.chunk.tile);
+            if !keep {
+                old_keys.push(c.key);
+            }
+            keep
+        });
+        let mut tiles: Vec<TileCoord> = tiles.iter().copied().collect();
+        tiles.sort_by_key(|t| (t.x, t.y));
+        let chunks: Vec<Chunk> = tiles
+            .into_iter()
+            .filter_map(|t| state.set.mesh_tile(t, state.origin, state.merc_per_m))
             .collect();
-        let solids = buildings::solids_with(&inputs, &relations);
-        let origin = match &self.derived.layer_bbox {
-            Some(b) => [(b.min_x + b.max_x) * 0.5, (b.min_y + b.max_y) * 0.5],
-            None => [0.0, 0.0],
+        let key_of = |tile: TileCoord| {
+            let mut h = DefaultHasher::new();
+            (self.id, self.store.revision, self.filter.generation, tile).hash(&mut h);
+            h.finish()
         };
-        let lat = mercator_to_lat_lon(Mercator::new(origin[0], origin[1])).lat;
-        let merc_per_m = 1.0 / lat.to_radians().cos().max(0.01);
-        let chunks = buildings::mesh_chunks(&solids, origin, merc_per_m);
-        state.occluders = buildings::Occluders::new(&solids, merc_per_m);
-        // The highlight mesh is of the old solids: build it again.
-        let old_highlight = std::mem::take(&mut state.highlight_key);
-        state.highlight.clear();
-        if old_highlight != 0 {
-            crate::map3d::with_renderer(|r| r.remove_mesh(old_highlight));
-        }
-        // A drag preview was of the old meshes; its owner sets it again.
-        if let Some(Preview {
-            swap: Some((_, temp)),
-            ..
-        }) = state.preview.take()
-        {
-            crate::map3d::with_renderer(|r| r.remove_mesh(temp));
-        }
-        state.origin = origin;
-        state.merc_per_m = merc_per_m;
-        state.picture_key = 0;
-        let layer = self.id;
         crate::map3d::with_renderer(|r| {
             for k in &old_keys {
                 r.remove_mesh(*k);
             }
             for mut chunk in chunks {
-                let mut h = DefaultHasher::new();
-                (layer, revision, chunk.tile).hash(&mut h);
-                let key = h.finish();
+                let key = key_of(chunk.tile);
                 r.upload_mesh(key, &chunk.vertices, &chunk.indices);
                 chunk.vertices = Vec::new();
                 chunk.indices = Vec::new();
                 state.chunks.push(GpuChunk { key, chunk });
             }
         });
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        crate::map3d::record_times(|t| {
-            t.buildings_mesh_ms = ms;
-            t.buildings = solids.len();
-        });
-        state.solids = solids;
     }
 
     /// The building ways to tint and how: the selected ones, then the one
@@ -334,7 +558,7 @@ impl OsmLayer {
         }
         let mut tinted: Vec<buildings::Solid> = Vec::new();
         for &(way, tint) in &want {
-            for s in state.solids.iter().filter(|s| s.id() == way) {
+            for s in state.set.drawn(way) {
                 let mut s = s.clone();
                 s.wall = tint.apply(s.wall);
                 s.roof = tint.apply(s.roof);
@@ -392,14 +616,10 @@ impl OsmLayer {
             .buildings3d
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        state
-            .solids
-            .iter()
-            .find(|s| s.id() == way)
-            .map(|s| Heights {
-                min: s.min_m,
-                top: s.top_m,
-            })
+        state.set.drawn(way).first().map(|s| Heights {
+            min: s.min_m,
+            top: s.top_m,
+        })
     }
 
     /// The solids drawn for a building way or relation (one per polygon),
@@ -410,12 +630,7 @@ impl OsmLayer {
             .buildings3d
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        state
-            .solids
-            .iter()
-            .filter(|s| s.id() == way)
-            .cloned()
-            .collect()
+        state.set.drawn(way).to_vec()
     }
 
     /// Other buildings' tops and bottoms near Mercator (`mx`, `my`), within
@@ -427,8 +642,8 @@ impl OsmLayer {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         state
-            .solids
-            .iter()
+            .set
+            .all_drawn()
             .filter(|s| s.id() != way)
             .filter(|s| {
                 s.ring
@@ -481,16 +696,16 @@ impl OsmLayer {
             crate::map3d::with_renderer(|r| r.remove_mesh(temp));
         }
         let swap = state
-            .solids
-            .iter()
-            .find(|s| s.id() == way)
+            .set
+            .drawn(way)
+            .first()
             .map(buildings::chunk_tile)
             .and_then(|tile| {
                 let orig = state.chunks.iter().find(|c| c.chunk.tile == tile)?.key;
                 let others: Vec<buildings::Solid> = state
-                    .solids
-                    .iter()
-                    .filter(|s| s.id() != way && buildings::chunk_tile(s) == tile)
+                    .set
+                    .tile_solids(tile)
+                    .filter(|s| s.id() != way)
                     .cloned()
                     .collect();
                 let mut vertices = Vec::new();
@@ -558,7 +773,7 @@ impl OsmLayer {
             .buildings3d
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if state.revision != Some(self.store.revision) {
+        if self.buildings_stale(&state) {
             return None;
         }
         let (origin, dir) = viewport.projector().ray(f32::from(pt.x), f32::from(pt.y));
@@ -653,8 +868,8 @@ impl OsmLayer {
         for old in state.retired.drain(..) {
             let _ = window.drop_image(old);
         }
-        if state.revision != Some(self.store.revision) {
-            self.rebuild_buildings_3d(&mut state);
+        if self.buildings_stale(&state) {
+            self.update_buildings_3d(&mut state);
         }
 
         let proj = viewport.projector();

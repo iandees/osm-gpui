@@ -38,7 +38,7 @@ pub struct Solid {
 }
 
 /// Which feature a solid is drawn for: a way, or a multipolygon relation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SolidId {
     pub id: i64,
     pub relation: bool,
@@ -247,32 +247,90 @@ pub fn solids(ways: &[WayInput]) -> Vec<Solid> {
     solids_with(ways, &[])
 }
 
-/// A building or part to draw, whichever kind of feature it comes from:
-/// one solid per polygon (outer ring with its holes).
-struct Source<'a> {
-    id: i64,
-    relation: bool,
-    tags: &'a Tags,
-    polygons: Vec<Polygon>,
-}
-
 /// `solids`, with multipolygon relations too: a relation tagged
 /// `building:part` is a part, and one tagged `building` an outline, with
 /// its inner rings as courtyards.
 pub fn solids_with(ways: &[WayInput], relations: &[RelationInput]) -> Vec<Solid> {
-    let mut sources: Vec<Source> = Vec::new();
-    for w in ways {
-        if let Some(ring) = open_ring(&w.ring) {
-            sources.push(Source {
-                id: w.id,
-                relation: false,
-                tags: w.tags,
-                polygons: vec![(ring, Vec::new())],
-            });
+    let set = BuildingSet::new(ways, relations);
+    let mut ids: Vec<&SolidId> = set.sources.keys().collect();
+    ids.sort();
+    ids.into_iter()
+        .flat_map(|id| set.drawn(*id))
+        .cloned()
+        .collect()
+}
+
+/// One building or part, from a way or a multipolygon relation: the solids
+/// of its polygons (outer ring with its holes), whether or not they are
+/// drawn.
+#[derive(Debug, Clone, PartialEq)]
+struct Entry {
+    /// A `building:part` (always drawn); otherwise a building outline,
+    /// drawn only when no part stands inside it.
+    part: bool,
+    solids: Vec<Solid>,
+    /// For a part: a point inside each polygon, which puts it inside an
+    /// outline. Follows from `solids`.
+    centroids: Vec<[f64; 2]>,
+    /// The ground box of its outer rings. Follows from `solids`.
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+
+impl Entry {
+    /// `polygons` of the feature `id` with `tags`, if it is a building or a
+    /// part with an area.
+    fn new(id: SolidId, tags: &Tags, polygons: &[Polygon]) -> Option<Self> {
+        let part = is_part(tags);
+        if polygons.is_empty() || !(part || is_building(tags)) {
+            return None;
         }
+        let (min_m, top_m) = heights(tags);
+        let wall = tag(tags, "building:colour")
+            .and_then(colour)
+            .unwrap_or(DEFAULT_WALL);
+        let roof = tag(tags, "roof:colour")
+            .and_then(colour)
+            .unwrap_or(DEFAULT_ROOF);
+        let solids: Vec<Solid> = polygons
+            .iter()
+            .map(|(ring, holes)| Solid {
+                way: id.id,
+                relation: id.relation,
+                ring: ring.clone(),
+                holes: holes.clone(),
+                min_m,
+                top_m,
+                wall,
+                roof,
+            })
+            .collect();
+        let centroids = if part {
+            solids.iter().map(|s| inner_point(&s.ring)).collect()
+        } else {
+            Vec::new()
+        };
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in solids.iter().flat_map(|s| &s.ring) {
+            lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+            hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+        }
+        Some(Self {
+            part,
+            solids,
+            centroids,
+            lo,
+            hi,
+        })
     }
-    for r in relations {
-        let polygons: Vec<_> = r
+
+    fn of_way(w: &WayInput) -> Option<Self> {
+        let ring = open_ring(&w.ring)?;
+        Self::new(SolidId::way(w.id), w.tags, &[(ring, Vec::new())])
+    }
+
+    fn of_relation(r: &RelationInput) -> Option<Self> {
+        let polygons: Vec<Polygon> = r
             .polygons
             .iter()
             .filter(|(outer, _)| outer.len() >= 3 && signed_area(outer).abs() > 1e-3)
@@ -285,64 +343,291 @@ pub fn solids_with(ways: &[WayInput], relations: &[RelationInput]) -> Vec<Solid>
                 (outer.clone(), holes)
             })
             .collect();
-        if !polygons.is_empty() {
-            sources.push(Source {
+        Self::new(
+            SolidId {
                 id: r.id,
                 relation: true,
-                tags: r.tags,
-                polygons,
-            });
-        }
+            },
+            r.tags,
+            &polygons,
+        )
     }
-    let make = |s: &Source, ring: &[[f64; 2]], holes: &[Vec<[f64; 2]>]| {
-        let (min_m, top_m) = heights(s.tags);
-        let wall = tag(s.tags, "building:colour")
-            .and_then(colour)
-            .unwrap_or(DEFAULT_WALL);
-        let roof = tag(s.tags, "roof:colour")
-            .and_then(colour)
-            .unwrap_or(DEFAULT_ROOF);
-        Solid {
-            way: s.id,
-            relation: s.relation,
-            ring: ring.to_vec(),
-            holes: holes.to_vec(),
-            min_m,
-            top_m,
-            wall,
-            roof,
-        }
-    };
-    let mut out = Vec::new();
-    let mut centroids: Vec<[f64; 2]> = Vec::new();
-    for s in sources.iter().filter(|s| is_part(s.tags)) {
-        for (ring, holes) in &s.polygons {
-            centroids.push(inner_point(ring));
-            out.push(make(s, ring, holes));
-        }
-    }
-    let parts = RTree::bulk_load(centroids);
-    for s in sources
-        .iter()
-        .filter(|s| is_building(s.tags) && !is_part(s.tags))
-    {
-        let has_parts = s.polygons.iter().any(|(ring, _)| {
+
+    /// Whether a part's point (in `parts`) stands inside one of its outer
+    /// rings: then an outline is drawn as its parts instead.
+    fn has_parts(&self, parts: &RTree<PartPoint>) -> bool {
+        self.solids.iter().any(|s| {
             let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-            for p in ring {
+            for p in &s.ring {
                 lo = [lo[0].min(p[0]), lo[1].min(p[1])];
                 hi = [hi[0].max(p[0]), hi[1].max(p[1])];
             }
             parts
                 .locate_in_envelope(AABB::from_corners(lo, hi))
-                .any(|c| point_in_ring(*c, ring))
-        });
-        if !has_parts {
-            for (ring, holes) in &s.polygons {
-                out.push(make(s, ring, holes));
+                .any(|c| point_in_ring(*c.geom(), &s.ring))
+        })
+    }
+}
+
+/// A part's inner point, and the part.
+type PartPoint = rstar::primitives::GeomWithData<[f64; 2], SolidId>;
+
+/// Every building and part of a layer, kept by the feature it comes from so
+/// an edit replaces only the features it touched (see `update`), and the
+/// solids drawn, by chunk.
+#[derive(Default)]
+pub struct BuildingSet {
+    sources: HashMap<SolidId, Entry>,
+    /// The parts' inner points.
+    parts: RTree<PartPoint>,
+    /// The outlines drawn (no part inside them).
+    outlines_drawn: std::collections::HashSet<SolidId>,
+    /// The solids drawn in each chunk, as (feature, polygon index), in the
+    /// order they are meshed.
+    tiles: HashMap<TileCoord, std::collections::BTreeSet<(SolidId, u32)>>,
+}
+
+impl BuildingSet {
+    /// The buildings and parts among `ways` and `relations`.
+    pub fn new(ways: &[WayInput], relations: &[RelationInput]) -> Self {
+        let mut set = Self::default();
+        let entries = ways
+            .iter()
+            .filter_map(|w| Some((SolidId::way(w.id), Entry::of_way(w)?)))
+            .chain(relations.iter().filter_map(|r| {
+                Some((
+                    SolidId {
+                        id: r.id,
+                        relation: true,
+                    },
+                    Entry::of_relation(r)?,
+                ))
+            }));
+        let mut points = Vec::new();
+        for (id, e) in entries {
+            points.extend(e.centroids.iter().map(|c| PartPoint::new(*c, id)));
+            set.sources.insert(id, e);
+        }
+        set.parts = RTree::bulk_load(points);
+        let ids: Vec<SolidId> = set.sources.keys().copied().collect();
+        let mut tiles = std::collections::HashSet::new();
+        for id in ids {
+            set.place(id, &mut tiles);
+        }
+        set
+    }
+
+    /// Whether the feature `id`'s solids are drawn: a part always, an
+    /// outline when no part stands inside it.
+    fn is_drawn(&self, id: SolidId) -> bool {
+        self.sources
+            .get(&id)
+            .is_some_and(|e| e.part || self.outlines_drawn.contains(&id))
+    }
+
+    /// Put the feature `id`'s solids in their chunks if it is drawn (an
+    /// outline: if no part stands inside it now), adding those chunks to
+    /// `changed`.
+    fn place(&mut self, id: SolidId, changed: &mut std::collections::HashSet<TileCoord>) {
+        let Some(e) = self.sources.get(&id) else {
+            return;
+        };
+        if !e.part {
+            if e.has_parts(&self.parts) {
+                return;
             }
+            self.outlines_drawn.insert(id);
+        }
+        for (i, s) in e.solids.iter().enumerate() {
+            let tile = chunk_tile(s);
+            self.tiles.entry(tile).or_default().insert((id, i as u32));
+            changed.insert(tile);
         }
     }
-    out
+
+    /// Take the feature `id`'s solids out of their chunks (if drawn),
+    /// adding those chunks to `changed`.
+    fn unplace(&mut self, id: SolidId, changed: &mut std::collections::HashSet<TileCoord>) {
+        if !self.is_drawn(id) {
+            return;
+        }
+        self.outlines_drawn.remove(&id);
+        let Some(e) = self.sources.get(&id) else {
+            return;
+        };
+        for (i, s) in e.solids.iter().enumerate() {
+            let tile = chunk_tile(s);
+            if let Some(set) = self.tiles.get_mut(&tile) {
+                set.remove(&(id, i as u32));
+                if set.is_empty() {
+                    self.tiles.remove(&tile);
+                }
+            }
+            changed.insert(tile);
+        }
+    }
+
+    /// Replace the features `stale` and those of `ways` and `relations`
+    /// with what `ways` and `relations` say now (a feature in `stale` but in
+    /// neither is gone, or no longer a building). Returns the chunks whose
+    /// drawn solids changed, including ones left empty: a building that
+    /// changed, one that moved out of a chunk, and an outline that started
+    /// or stopped being drawn because a part inside it came or went.
+    pub fn update(
+        &mut self,
+        stale: &[SolidId],
+        ways: &[WayInput],
+        relations: &[RelationInput],
+    ) -> std::collections::HashSet<TileCoord> {
+        let mut fresh: HashMap<SolidId, Option<Entry>> =
+            stale.iter().map(|&id| (id, None)).collect();
+        for w in ways {
+            fresh.insert(SolidId::way(w.id), Entry::of_way(w));
+        }
+        for r in relations {
+            fresh.insert(
+                SolidId {
+                    id: r.id,
+                    relation: true,
+                },
+                Entry::of_relation(r),
+            );
+        }
+        let mut changed = std::collections::HashSet::new();
+        // Where parts came or went: an outline around one may change.
+        let mut probes: Vec<[f64; 2]> = Vec::new();
+        let mut added: Vec<SolidId> = Vec::new();
+        for (id, new) in fresh {
+            if self.sources.get(&id) == new.as_ref() {
+                continue;
+            }
+            self.unplace(id, &mut changed);
+            if let Some(old) = self.sources.remove(&id) {
+                for c in &old.centroids {
+                    self.parts.remove(&PartPoint::new(*c, id));
+                }
+                probes.extend(old.centroids);
+            }
+            if let Some(new) = new {
+                for c in &new.centroids {
+                    self.parts.insert(PartPoint::new(*c, id));
+                }
+                probes.extend(new.centroids.iter().copied());
+                self.sources.insert(id, new);
+                added.push(id);
+            }
+        }
+        // Placed once every part is in: a new outline is drawn only if
+        // none stands inside it.
+        for id in added {
+            self.place(id, &mut changed);
+        }
+        if probes.is_empty() {
+            return changed;
+        }
+        // Outlines around a part that came or went: drawn or not again.
+        let flips: Vec<SolidId> = self
+            .sources
+            .iter()
+            .filter(|(_, e)| {
+                !e.part
+                    && probes.iter().any(|p| {
+                        p[0] >= e.lo[0] && p[0] <= e.hi[0] && p[1] >= e.lo[1] && p[1] <= e.hi[1]
+                    })
+            })
+            .filter(|(id, e)| e.has_parts(&self.parts) == self.outlines_drawn.contains(id))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in flips {
+            if self.outlines_drawn.contains(&id) {
+                self.unplace(id, &mut changed);
+            } else {
+                self.place(id, &mut changed);
+            }
+        }
+        changed
+    }
+
+    /// The solids drawn for the feature `id` (none for an outline drawn as
+    /// its parts).
+    pub fn drawn(&self, id: SolidId) -> &[Solid] {
+        match self.sources.get(&id) {
+            Some(e) if self.is_drawn(id) => &e.solids,
+            _ => &[],
+        }
+    }
+
+    /// Every solid drawn.
+    pub fn all_drawn(&self) -> impl Iterator<Item = &Solid> + '_ {
+        self.tiles
+            .values()
+            .flatten()
+            .map(|&(id, i)| self.solid(id, i))
+    }
+
+    fn solid(&self, id: SolidId, i: u32) -> &Solid {
+        &self.sources[&id].solids[i as usize]
+    }
+
+    /// The chunks with solids drawn in them.
+    pub fn tiles(&self) -> impl Iterator<Item = TileCoord> + '_ {
+        self.tiles.keys().copied()
+    }
+
+    /// The solids drawn in chunk `tile`, in the order they are meshed.
+    pub fn tile_solids(&self, tile: TileCoord) -> impl Iterator<Item = &Solid> + '_ {
+        self.tiles
+            .get(&tile)
+            .into_iter()
+            .flatten()
+            .map(|&(id, i)| self.solid(id, i))
+    }
+
+    /// How many solids are drawn.
+    pub fn len(&self) -> usize {
+        self.tiles.values().map(|t| t.len()).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+
+    /// The mesh of chunk `tile` (see `mesh_chunks`); `None` when nothing
+    /// is drawn in it.
+    pub fn mesh_tile(&self, tile: TileCoord, origin: [f64; 2], merc_per_m: f64) -> Option<Chunk> {
+        let mut solids = self.tile_solids(tile).peekable();
+        solids.peek()?;
+        Some(mesh_chunk(tile, solids, origin, merc_per_m))
+    }
+
+    /// Test-only: every chunk's mesh (vertices as bytes), in tile order,
+    /// for comparing sets.
+    #[cfg(test)]
+    pub fn mesh_bytes(
+        &self,
+        origin: [f64; 2],
+        merc_per_m: f64,
+    ) -> Vec<(TileCoord, Vec<u8>, Vec<u32>)> {
+        let mut tiles: Vec<TileCoord> = self.tiles().collect();
+        tiles.sort_by_key(|t| (t.x, t.y));
+        tiles
+            .into_iter()
+            .filter_map(|t| self.mesh_tile(t, origin, merc_per_m))
+            .map(|c| {
+                let bytes = bytemuck::cast_slice::<MeshVertex, u8>(&c.vertices).to_vec();
+                (c.tile, bytes, c.indices)
+            })
+            .collect()
+    }
+
+    /// The relations among the features.
+    pub fn relation_ids(&self) -> Vec<SolidId> {
+        self.sources
+            .keys()
+            .filter(|id| id.relation)
+            .copied()
+            .collect()
+    }
 }
 
 /// One chunk's mesh: vertices relative to the scene origin, and its extent.
@@ -375,27 +660,42 @@ pub fn chunk_tile(s: &Solid) -> TileCoord {
 /// Mesh `solids` into chunks of the z16 tile grid, positions relative to
 /// `origin` (Mercator), heights scaled to Mercator meters by `merc_per_m`.
 pub fn mesh_chunks(solids: &[Solid], origin: [f64; 2], merc_per_m: f64) -> Vec<Chunk> {
-    let mut chunks: HashMap<TileCoord, Chunk> = HashMap::new();
+    let mut by_tile: HashMap<TileCoord, Vec<&Solid>> = HashMap::new();
     for s in solids {
-        let tile = chunk_tile(s);
-        let chunk = chunks.entry(tile).or_insert_with(|| Chunk {
-            tile,
-            min: [f64::MAX; 2],
-            max: [f64::MIN; 2],
-            top_m: 0.0,
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            solids: 0,
-        });
+        by_tile.entry(chunk_tile(s)).or_default().push(s);
+    }
+    by_tile
+        .into_iter()
+        .map(|(tile, solids)| mesh_chunk(tile, solids.into_iter(), origin, merc_per_m))
+        .collect()
+}
+
+/// The mesh of chunk `tile` holding `solids`, in that order.
+fn mesh_chunk<'a>(
+    tile: TileCoord,
+    solids: impl Iterator<Item = &'a Solid>,
+    origin: [f64; 2],
+    merc_per_m: f64,
+) -> Chunk {
+    let mut chunk = Chunk {
+        tile,
+        min: [f64::MAX; 2],
+        max: [f64::MIN; 2],
+        top_m: 0.0,
+        vertices: Vec::new(),
+        indices: Vec::new(),
+        solids: 0,
+    };
+    for s in solids {
         for p in &s.ring {
             chunk.min = [chunk.min[0].min(p[0]), chunk.min[1].min(p[1])];
             chunk.max = [chunk.max[0].max(p[0]), chunk.max[1].max(p[1])];
         }
         chunk.top_m = chunk.top_m.max(s.top_m);
         chunk.solids += 1;
-        push_solid(chunk, s, origin, merc_per_m);
+        push_solid(&mut chunk, s, origin, merc_per_m);
     }
-    chunks.into_values().collect()
+    chunk
 }
 
 fn push_solid(chunk: &mut Chunk, s: &Solid, origin: [f64; 2], merc_per_m: f64) {
@@ -509,6 +809,9 @@ struct Prism {
     rings: Vec<Vec<[f64; 2]>>,
     min_z: f64,
     top_z: f64,
+    /// Its ground box (the outer ring's), as it is in the R-tree.
+    lo: [f64; 2],
+    hi: [f64; 2],
 }
 
 impl Prism {
@@ -574,52 +877,130 @@ type PrismEntry = rstar::primitives::GeomWithData<rstar::primitives::Rectangle<[
 /// point on the ground and the eye: what hides markers behind buildings.
 #[derive(Default)]
 pub struct Occluders {
-    prisms: Vec<Prism>,
+    /// `None`: a slot freed by `replace_tiles`, listed in `free`.
+    prisms: Vec<Option<Prism>>,
+    free: Vec<u32>,
+    /// The prisms of each chunk.
+    by_tile: HashMap<TileCoord, Vec<u32>>,
     tree: RTree<PrismEntry>,
     tallest_z: f64,
 }
 
+/// `s` as a prism, with its ground box, if its ring has an area.
+fn prism_of(s: &Solid, merc_per_m: f64) -> Option<(Prism, PrismBox)> {
+    // Solids' rings are open (see `open_ring`); the prism's are closed, so
+    // every wall is a window of two points.
+    let ring = closed(&s.ring);
+    if ring.len() < 4 {
+        return None;
+    }
+    let rings: Vec<Vec<[f64; 2]>> = std::iter::once(ring)
+        .chain(s.holes.iter().map(|h| closed(h)).filter(|h| h.len() >= 4))
+        .collect();
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in &s.ring {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    let prism = Prism {
+        way: s.way,
+        relation: s.relation,
+        tile: chunk_tile(s),
+        rings,
+        min_z: s.min_m * merc_per_m,
+        top_z: s.top_m * merc_per_m,
+        lo,
+        hi,
+    };
+    Some((prism, rstar::primitives::Rectangle::from_corners(lo, hi)))
+}
+
+type PrismBox = rstar::primitives::Rectangle<[f64; 2]>;
+
 impl Occluders {
     /// From `solids`, heights scaled to Mercator meters by `merc_per_m`.
     pub fn new(solids: &[Solid], merc_per_m: f64) -> Self {
-        let mut prisms = Vec::with_capacity(solids.len());
-        let mut entries = Vec::with_capacity(solids.len());
-        let mut tallest_z: f64 = 0.0;
+        Self::from_solids(solids.iter(), merc_per_m)
+    }
+
+    /// From the solids drawn in `set`.
+    pub fn of_set(set: &BuildingSet, merc_per_m: f64) -> Self {
+        Self::from_solids(set.all_drawn(), merc_per_m)
+    }
+
+    fn from_solids<'a>(solids: impl Iterator<Item = &'a Solid>, merc_per_m: f64) -> Self {
+        let mut occ = Self::default();
+        let mut entries = Vec::new();
         for s in solids {
-            // Solids' rings are open (see `open_ring`); the prism's are
-            // closed, so every wall is a window of two points.
-            let ring = closed(&s.ring);
-            if ring.len() < 4 {
+            let Some((prism, rect)) = prism_of(s, merc_per_m) else {
                 continue;
-            }
-            let rings: Vec<Vec<[f64; 2]>> = std::iter::once(ring)
-                .chain(s.holes.iter().map(|h| closed(h)).filter(|h| h.len() >= 4))
-                .collect();
-            let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-            for p in &s.ring {
-                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
-                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
-            }
-            let top_z = s.top_m * merc_per_m;
-            tallest_z = tallest_z.max(top_z);
-            entries.push(PrismEntry::new(
-                rstar::primitives::Rectangle::from_corners(lo, hi),
-                prisms.len() as u32,
-            ));
-            prisms.push(Prism {
-                way: s.way,
-                relation: s.relation,
-                tile: chunk_tile(s),
-                rings,
-                min_z: s.min_m * merc_per_m,
-                top_z,
-            });
+            };
+            let i = occ.prisms.len() as u32;
+            occ.tallest_z = occ.tallest_z.max(prism.top_z);
+            occ.by_tile.entry(prism.tile).or_default().push(i);
+            entries.push(PrismEntry::new(rect, i));
+            occ.prisms.push(Some(prism));
         }
-        Self {
-            prisms,
-            tree: RTree::bulk_load(entries),
-            tallest_z,
+        occ.tree = RTree::bulk_load(entries);
+        occ
+    }
+
+    /// Replace the prisms of the chunks `tiles` with the solids `set` draws
+    /// in them now, so the prisms stay the solids drawn after
+    /// `BuildingSet::update` changed those chunks.
+    pub fn replace_tiles(
+        &mut self,
+        set: &BuildingSet,
+        tiles: &std::collections::HashSet<TileCoord>,
+        merc_per_m: f64,
+    ) {
+        for tile in tiles {
+            for i in self.by_tile.remove(tile).unwrap_or_default() {
+                if let Some(p) = self.prisms[i as usize].take() {
+                    let rect = PrismBox::from_corners(p.lo, p.hi);
+                    self.tree.remove(&PrismEntry::new(rect, i));
+                    self.free.push(i);
+                }
+            }
         }
+        for tile in tiles {
+            for s in set.tile_solids(*tile) {
+                let Some((prism, rect)) = prism_of(s, merc_per_m) else {
+                    continue;
+                };
+                // A solid is meshed in the chunk of its first point, so it
+                // is one of this chunk's.
+                let i = match self.free.pop() {
+                    Some(i) => i,
+                    None => {
+                        self.prisms.push(None);
+                        (self.prisms.len() - 1) as u32
+                    }
+                };
+                self.by_tile.entry(prism.tile).or_default().push(i);
+                self.tree.insert(PrismEntry::new(rect, i));
+                self.prisms[i as usize] = Some(prism);
+            }
+        }
+        self.tallest_z = self
+            .prisms
+            .iter()
+            .flatten()
+            .map(|p| p.top_z)
+            .fold(0.0, f64::max);
+    }
+
+    fn prism(&self, i: u32) -> Option<&Prism> {
+        self.prisms.get(i as usize).and_then(Option::as_ref)
+    }
+
+    /// How many prisms there are.
+    pub fn len(&self) -> usize {
+        self.prisms.len() - self.free.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// The first building face the ray `origin + t·dir` (t > 0; Mercator
@@ -636,7 +1017,7 @@ impl Occluders {
         dir: [f64; 3],
         drawn: impl Fn(TileCoord) -> bool,
     ) -> Option<Pick> {
-        if self.prisms.is_empty() || dir[2] >= 0.0 {
+        if self.is_empty() || dir[2] >= 0.0 {
             return None;
         }
         // Only the stretch of ray below the tallest roof can hit anything:
@@ -669,7 +1050,9 @@ impl Occluders {
             .tree
             .locate_in_envelope_intersecting(AABB::from_corners(lo, hi))
         {
-            let prism = &self.prisms[e.data as usize];
+            let Some(prism) = self.prism(e.data) else {
+                continue;
+            };
             if !drawn(prism.tile) {
                 continue;
             }
@@ -714,7 +1097,7 @@ impl Occluders {
     pub fn roof_at(&self, p: [f64; 2]) -> Option<f64> {
         self.tree
             .locate_all_at_point(p)
-            .map(|e| &self.prisms[e.data as usize])
+            .filter_map(|e| self.prism(e.data))
             .filter(|prism| prism.holds(p))
             .map(|prism| prism.top_z)
             .reduce(f64::max)
@@ -726,7 +1109,7 @@ impl Occluders {
     /// is on them, not behind them.
     pub fn hides(&self, p: [f64; 2], z: f64, eye: (f64, f64, f64)) -> bool {
         let climb = eye.2 - z;
-        if self.prisms.is_empty() || climb <= 0.0 || z >= self.tallest_z {
+        if self.is_empty() || climb <= 0.0 || z >= self.tallest_z {
             return false;
         }
         let dir = [eye.0 - p[0], eye.1 - p[1]];
@@ -740,7 +1123,9 @@ impl Occluders {
             .tree
             .locate_in_envelope_intersecting(AABB::from_corners(lo, hi))
         {
-            let prism = &self.prisms[e.data as usize];
+            let Some(prism) = self.prism(e.data) else {
+                continue;
+            };
             if prism.holds(p) {
                 continue;
             }
@@ -1164,6 +1549,265 @@ mod tests {
             .iter()
             .any(|v| v.pos[2] == 9.0 && v.normal == [0.0, 0.0, 1.0]));
         assert_eq!(c.top_m, 9.0);
+    }
+
+    /// A chunk (z16 tile) is about 611 m wide, and x = 0 and y = 0 are tile
+    /// edges: the chunk of a building with its first point at (x, y).
+    fn tile_at(x: f64, y: f64) -> TileCoord {
+        chunk_tile(&Solid {
+            way: 0,
+            relation: false,
+            ring: vec![[x, y]],
+            holes: Vec::new(),
+            min_m: 0.0,
+            top_m: 1.0,
+            wall: [0.0; 4],
+            roof: [0.0; 4],
+        })
+    }
+
+    fn meshes(set: &BuildingSet) -> Vec<(TileCoord, Vec<u8>, Vec<u32>)> {
+        set.mesh_bytes([100.0, 50.0], 1.3)
+    }
+
+    #[test]
+    fn an_edit_to_one_building_changes_only_its_chunk() {
+        let low = tags(&[("building", "yes"), ("height", "10")]);
+        let high = tags(&[("building", "yes"), ("height", "30")]);
+        let way = |id, t, x| WayInput {
+            id,
+            tags: t,
+            ring: square(x, 100.0, 20.0),
+        };
+        // Three buildings, each in a chunk of its own.
+        let mut set = BuildingSet::new(
+            &[
+                way(1, &low, 100.0),
+                way(2, &low, 800.0),
+                way(3, &low, 1500.0),
+            ],
+            &[],
+        );
+        assert_eq!(set.tiles().count(), 3);
+        // Nothing changed: nothing to re-mesh.
+        assert!(set
+            .update(&[SolidId::way(2)], &[way(2, &low, 800.0)], &[])
+            .is_empty());
+        // Building 2 made taller: only its chunk.
+        let changed = set.update(&[SolidId::way(2)], &[way(2, &high, 800.0)], &[]);
+        assert_eq!(
+            changed.into_iter().collect::<Vec<_>>(),
+            vec![tile_at(800.0, 100.0)]
+        );
+        assert_eq!(set.drawn(SolidId::way(2))[0].top_m, 30.0);
+        // Building 3 deleted: its chunk, now empty.
+        let changed = set.update(&[SolidId::way(3)], &[], &[]);
+        assert_eq!(
+            changed.into_iter().collect::<Vec<_>>(),
+            vec![tile_at(1500.0, 100.0)]
+        );
+        assert!(set
+            .mesh_tile(tile_at(1500.0, 100.0), [0.0; 2], 1.0)
+            .is_none());
+        assert_eq!(set.len(), 2);
+    }
+
+    #[test]
+    fn a_building_moved_across_a_chunk_boundary_changes_both_chunks() {
+        let t = tags(&[("building", "yes")]);
+        let other = WayInput {
+            id: 2,
+            tags: &t,
+            ring: square(-300.0, 100.0, 20.0),
+        };
+        let mut set = BuildingSet::new(
+            &[
+                WayInput {
+                    id: 1,
+                    tags: &t,
+                    ring: square(10.0, 100.0, 20.0),
+                },
+                other,
+            ],
+            &[],
+        );
+        let (east, west) = (tile_at(10.0, 100.0), tile_at(-30.0, 100.0));
+        assert_ne!(east, west);
+        let moved = WayInput {
+            id: 1,
+            tags: &t,
+            ring: square(-30.0, 100.0, 20.0),
+        };
+        let changed = set.update(&[SolidId::way(1)], &[moved], &[]);
+        let mut changed: Vec<TileCoord> = changed.into_iter().collect();
+        changed.sort_by_key(|t| t.x);
+        assert_eq!(changed, vec![west, east]);
+        assert!(set.mesh_tile(east, [0.0; 2], 1.0).is_none());
+        assert_eq!(set.mesh_tile(west, [0.0; 2], 1.0).unwrap().solids, 2);
+    }
+
+    #[test]
+    fn a_part_added_or_removed_inside_an_outline_hides_or_shows_it() {
+        let b = tags(&[("building", "yes")]);
+        let p = tags(&[("building:part", "yes"), ("height", "40")]);
+        // The outline starts west of x = 0, the part east of it: different
+        // chunks.
+        let outline = WayInput {
+            id: 1,
+            tags: &b,
+            ring: square(-50.0, 100.0, 100.0),
+        };
+        let part = WayInput {
+            id: 2,
+            tags: &p,
+            ring: square(10.0, 110.0, 30.0),
+        };
+        let mut set = BuildingSet::new(&[outline], &[]);
+        assert_eq!(set.drawn(SolidId::way(1)).len(), 1);
+        let changed = set.update(&[], &[part], &[]);
+        assert!(set.drawn(SolidId::way(1)).is_empty());
+        assert_eq!(set.drawn(SolidId::way(2)).len(), 1);
+        let (west, east) = (tile_at(-50.0, 100.0), tile_at(10.0, 110.0));
+        assert_eq!(changed, [west, east].into_iter().collect());
+        // The part retagged as something else: the outline is back.
+        let shed = tags(&[("amenity", "shelter")]);
+        let changed = set.update(
+            &[SolidId::way(2)],
+            &[WayInput {
+                id: 2,
+                tags: &shed,
+                ring: square(10.0, 110.0, 30.0),
+            }],
+            &[],
+        );
+        assert_eq!(set.drawn(SolidId::way(1)).len(), 1);
+        assert_eq!(changed, [west, east].into_iter().collect());
+    }
+
+    #[test]
+    fn edits_patched_in_mesh_and_pick_as_a_full_rebuild_does() {
+        let leak = |kv: &[(&str, &str)]| -> &'static Tags { Box::leak(Box::new(tags(kv))) };
+        let b = leak(&[("building", "yes")]);
+        let b2 = leak(&[("building", "yes"), ("building:levels", "7")]);
+        let p = leak(&[("building:part", "yes"), ("height", "40")]);
+        let rel_b = leak(&[("building", "yes"), ("height", "20")]);
+        let rel_p = leak(&[("building:part", "yes"), ("height", "25")]);
+        // Ways 1..=40 on a grid across four chunks; way 100 an outline with
+        // part 101 inside; relation 9 a courtyard building.
+        let grid: Vec<(i64, Vec<[f64; 2]>)> = (0..40)
+            .map(|k| {
+                let (x, y) = ((k % 8) as f64 * 90.0 - 350.0, (k / 8) as f64 * 90.0 - 200.0);
+                (k as i64 + 1, square(x, y, 30.0))
+            })
+            .collect();
+        struct World {
+            ways: Vec<(i64, &'static Tags, Vec<[f64; 2]>)>,
+            rel: Option<(&'static Tags, Vec<Polygon>)>,
+        }
+        impl World {
+            fn ways(&self) -> Vec<WayInput<'_>> {
+                self.ways
+                    .iter()
+                    .map(|(id, t, ring)| WayInput {
+                        id: *id,
+                        tags: t,
+                        ring: ring.clone(),
+                    })
+                    .collect()
+            }
+            fn rels(&self) -> Vec<RelationInput<'_>> {
+                self.rel
+                    .iter()
+                    .map(|(t, polygons)| RelationInput {
+                        id: 9,
+                        tags: t,
+                        polygons: polygons.clone(),
+                    })
+                    .collect()
+            }
+        }
+        let courtyard = |x: f64| {
+            vec![(
+                square(x, 400.0, 100.0)[..4].to_vec(),
+                vec![square(x + 30.0, 430.0, 40.0)[..4].to_vec()],
+            )]
+        };
+        let mut world = World {
+            ways: grid.iter().map(|(id, r)| (*id, b, r.clone())).collect(),
+            rel: Some((rel_b, courtyard(-50.0))),
+        };
+        world.ways.push((100, b, square(700.0, 700.0, 200.0)));
+        world.ways.push((101, p, square(750.0, 750.0, 50.0)));
+        let mut set = BuildingSet::new(&world.ways(), &world.rels());
+        let mut occ = Occluders::of_set(&set, 1.3);
+
+        // Each edit: the ways it touches, and what it does to the world.
+        type Edit = (Vec<i64>, Box<dyn Fn(&mut World)>);
+        let set_way = |id: i64, t: &'static Tags, ring: Vec<[f64; 2]>| -> Box<dyn Fn(&mut World)> {
+            Box::new(move |w: &mut World| {
+                w.ways.retain(|(i, _, _)| *i != id);
+                w.ways.push((id, t, ring.clone()));
+            })
+        };
+        let moved_rel = courtyard(-150.0);
+        let edits: Vec<Edit> = vec![
+            // Retag one.
+            (vec![5], set_way(5, b2, grid[4].1.clone())),
+            // Move one across x = 0.
+            (vec![4], set_way(4, b, square(20.0, -200.0, 30.0))),
+            // Delete the part: the outline shows.
+            (
+                vec![101],
+                Box::new(|w: &mut World| w.ways.retain(|(i, _, _)| *i != 101)),
+            ),
+            // A new part inside a grid building: it hides.
+            (vec![200], set_way(200, p, square(-345.0, -195.0, 10.0))),
+            // The relation becomes a part and moves.
+            (
+                vec![],
+                Box::new(move |w: &mut World| w.rel = Some((rel_p, moved_rel.clone()))),
+            ),
+            // The new part moves out to open ground: the grid one shows.
+            (vec![200], set_way(200, p, square(-900.0, 900.0, 10.0))),
+            // The relation is deleted.
+            (vec![], Box::new(|w: &mut World| w.rel = None)),
+        ];
+        for (k, (touched, edit)) in edits.into_iter().enumerate() {
+            edit(&mut world);
+            let ways: Vec<WayInput> = world
+                .ways()
+                .into_iter()
+                .filter(|w| touched.contains(&w.id))
+                .collect();
+            let stale: Vec<SolidId> = touched
+                .iter()
+                .map(|&id| SolidId::way(id))
+                .chain(set.relation_ids())
+                .collect();
+            let changed = set.update(&stale, &ways, &world.rels());
+            occ.replace_tiles(&set, &changed, 1.3);
+            // The edits do what they say.
+            let outline_shown = !set.drawn(SolidId::way(100)).is_empty();
+            let grid_one_shown = !set.drawn(SolidId::way(1)).is_empty();
+            assert_eq!(outline_shown, k >= 2, "edit {k}: outline 100");
+            assert_eq!(grid_one_shown, k != 3 && k != 4, "edit {k}: way 1");
+            let full = BuildingSet::new(&world.ways(), &world.rels());
+            assert_eq!(meshes(&set), meshes(&full), "edit {k}: meshes");
+            // The same buildings are picked from above and from the side.
+            let full_occ = Occluders::of_set(&full, 1.3);
+            assert_eq!(occ.len(), full_occ.len(), "edit {k}: prisms");
+            for i in 0..60 {
+                for j in 0..60 {
+                    let (x, y) = (i as f64 * 35.0 - 1000.0, j as f64 * 35.0 - 1000.0);
+                    for dir in [[0.0, 0.0, -1.0], [0.3, -1.0, -0.4]] {
+                        let at = [x, y, 300.0];
+                        let ids = |o: &Occluders| o.pick(at, dir).map(|p| (p.id(), p.face));
+                        assert_eq!(ids(&occ), ids(&full_occ), "edit {k}: pick at {x},{y}");
+                    }
+                    assert_eq!(occ.roof_at([x, y]), full_occ.roof_at([x, y]));
+                }
+            }
+        }
     }
 
     #[test]
