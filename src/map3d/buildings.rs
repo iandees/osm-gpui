@@ -369,6 +369,8 @@ pub fn chunk_visible(
 /// height range in Mercator meters.
 struct Prism {
     way: i64,
+    /// The chunk it is meshed in (see `chunk_tile`).
+    tile: TileCoord,
     ring: Vec<[f64; 2]>,
     min_z: f64,
     top_z: f64,
@@ -414,7 +416,13 @@ impl Occluders {
         let mut entries = Vec::with_capacity(solids.len());
         let mut tallest_z: f64 = 0.0;
         for s in solids {
-            if s.ring.len() < 4 {
+            // Solids' rings are open (see `open_ring`); the prism's is
+            // closed, so every wall is a window of two points.
+            let mut ring = s.ring.clone();
+            if ring.first() != ring.last() {
+                ring.extend(ring.first().copied());
+            }
+            if ring.len() < 4 {
                 continue;
             }
             let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
@@ -430,7 +438,8 @@ impl Occluders {
             ));
             prisms.push(Prism {
                 way: s.way,
-                ring: s.ring.clone(),
+                tile: chunk_tile(s),
+                ring,
                 min_z: s.min_m * merc_per_m,
                 top_z,
             });
@@ -445,6 +454,17 @@ impl Occluders {
     /// The first building face the ray `origin + t·dir` (t > 0; Mercator
     /// x, y, height) hits before it reaches the ground.
     pub fn pick(&self, origin: [f64; 3], dir: [f64; 3]) -> Option<Pick> {
+        self.pick_in(origin, dir, |_| true)
+    }
+
+    /// `pick`, among the buildings of the chunks `drawn` accepts (the ones
+    /// on screen: a building too far away to be drawn is not hit).
+    pub fn pick_in(
+        &self,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        drawn: impl Fn(TileCoord) -> bool,
+    ) -> Option<Pick> {
         if self.prisms.is_empty() || dir[2] >= 0.0 {
             return None;
         }
@@ -479,6 +499,9 @@ impl Occluders {
             .locate_in_envelope_intersecting(AABB::from_corners(lo, hi))
         {
             let prism = &self.prisms[e.data as usize];
+            if !drawn(prism.tile) {
+                continue;
+            }
             // Roof (seen from above) and underside (from below).
             for (z, face) in [(prism.top_z, Face::Roof), (prism.min_z, Face::Bottom)] {
                 if face == Face::Bottom && prism.min_z <= 0.0 {
@@ -631,6 +654,34 @@ mod tests {
         assert!(!occ.hides([0.0, -200.0], 0.0, eye), "seen over the roof");
         // Raised to 25 m just behind it, the point is seen over it.
         assert!(!occ.hides([0.0, 0.0], 25.0, eye), "raised over the roof");
+    }
+
+    #[test]
+    fn a_solid_from_a_way_is_picked_across_its_closing_edge() {
+        // The way's last segment (10,0)→(10,10) is the right-hand wall,
+        // which the solid's open ring leaves implicit.
+        let t = tags(&[("building", "yes"), ("height", "10")]);
+        let ways = [WayInput {
+            id: 7,
+            tags: &t,
+            ring: vec![
+                [10.0, 10.0],
+                [0.0, 10.0],
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [10.0, 10.0],
+            ],
+        }];
+        let solids = solids(&ways);
+        assert_eq!(solids[0].ring.len(), 4, "solids keep open rings");
+        let occ = Occluders::new(&solids, 1.0);
+        let p = occ.pick([5.0, 5.0, 100.0], [0.0, 0.0, -1.0]).unwrap();
+        assert_eq!((p.way, p.face), (7, Face::Roof));
+        // Head-on at the closing wall from the east.
+        let p = occ.pick([100.0, 5.0, 5.0], [-1.0, 0.0, -0.01]).unwrap();
+        assert_eq!(p.face, Face::Wall(3));
+        assert!((p.at[0] - 10.0).abs() < 1e-9);
+        assert!(occ.roof_at([5.0, 5.0]).is_some());
     }
 
     #[test]

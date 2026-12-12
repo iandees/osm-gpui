@@ -165,6 +165,64 @@ mod tests {
     }
 
     #[test]
+    fn the_ray_through_a_drawn_roof_picks_that_building() {
+        use crate::map3d::buildings::{Occluders, Solid};
+        for zoom in [16.0, 17.0, 19.0] {
+            let mut v = Viewport::new(LatLon::new(45.0, -93.0), zoom, size(px(1000.0), px(800.0)));
+            v.set_camera(55.0, 20.0);
+            let p = v.projector();
+            let (cx, cy) = p.center();
+            let merc_per_m = 1.0 / 45f64.to_radians().cos();
+            // A grid of 10 m squares, 20 m tall, every 40 m across the view.
+            let span = 800.0 * 2f64.powf(18.0 - zoom);
+            let mut solids = Vec::new();
+            let mut id = 0;
+            let mut y = -span;
+            while y <= span {
+                let mut x = -span;
+                while x <= span {
+                    id += 1;
+                    let (x0, y0) = (cx + x, cy + y);
+                    solids.push(Solid {
+                        way: id,
+                        ring: vec![
+                            [x0, y0],
+                            [x0 + 10.0, y0],
+                            [x0 + 10.0, y0 + 10.0],
+                            [x0, y0 + 10.0],
+                            [x0, y0],
+                        ],
+                        min_m: 0.0,
+                        top_m: 20.0,
+                        wall: [0.0; 4],
+                        roof: [0.0; 4],
+                    });
+                    x += 40.0;
+                }
+                y += 40.0;
+            }
+            let occ = Occluders::new(&solids, merc_per_m);
+            let mut checked = 0;
+            for s in &solids {
+                let (mx, my) = (s.ring[0][0] + 5.0, s.ring[0][1] + 5.0);
+                let (sx, sy) = p.to_screen_3d(mx, my, 20.0 * merc_per_m);
+                if !(20.0..980.0).contains(&sx) || !(20.0..780.0).contains(&sy) {
+                    continue;
+                }
+                let (o, d) = p.ray(sx, sy);
+                let hit = occ.pick(o, d).expect("a roof under the pointer");
+                // The roof centre can be behind a nearer building, never
+                // missed outright; when it is not hidden, it is this one.
+                if !occ.hides([mx, my], 20.0 * merc_per_m - 1e-6, p.eye()) {
+                    assert_eq!(hit.way, s.way, "z{zoom} at ({sx}, {sy})");
+                }
+                checked += 1;
+            }
+            assert!(checked > 10, "z{zoom}: only {checked} roofs on screen");
+        }
+    }
+
+    #[test]
     fn a_polygon_through_the_near_plane_is_cut_at_it() {
         let p = tilted();
         // A tall strip down the middle of the flat map, reaching far behind

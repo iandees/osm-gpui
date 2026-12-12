@@ -238,8 +238,16 @@ impl EditableLayer for OsmLayer {
                 }),
             }
         };
+        // The hovered way itself, whatever the zoom: the tilted map tints a
+        // hovered building from as far out as it draws them.
+        let hovered_way = hovered
+            .filter(|h| enabled && h.layer_id == self.id && h.kind == FeatureKind::Way)
+            .map(|h| WayId(h.id));
+        // Only the preview way counts as a change (its vertices just became
+        // targets); the map repaints on every pointer move anyway.
         let changed = next != self.view.preview_way;
         self.view.preview_way = next;
+        self.view.hovered_way = hovered_way;
         changed
     }
 

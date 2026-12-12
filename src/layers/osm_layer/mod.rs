@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 mod buildings3d;
+pub use buildings3d::BuildingPreview;
 mod change;
 mod derived;
 mod edit;
@@ -204,6 +205,9 @@ struct ViewState {
     /// (small and light) and can be hovered, clicked and dragged. Set by
     /// `update_vertex_preview`; costs nothing while `None`.
     preview_way: Option<WayId>,
+    /// The way under the pointer in Select mode, at any zoom (the tilted
+    /// map tints it when it is a building). Set by `update_vertex_preview`.
+    hovered_way: Option<WayId>,
     /// Transient screen-space offset applied to the given node ids while
     /// rendering, for live drag feedback. Never touches `osm_data`.
     drag_preview: Option<(HashSet<NodeId>, Point<Pixels>)>,
@@ -344,6 +348,7 @@ impl OsmLayer {
             view: ViewState {
                 highlight: Vec::new(),
                 preview_way: None,
+                hovered_way: None,
                 drag_preview: None,
                 drag_ways: HashSet::new(),
             },
@@ -429,6 +434,7 @@ impl OsmLayer {
             view: ViewState {
                 highlight: Vec::new(),
                 preview_way: None,
+                hovered_way: None,
                 drag_preview: None,
                 drag_ways: HashSet::new(),
             },
