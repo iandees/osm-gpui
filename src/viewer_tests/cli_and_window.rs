@@ -22,6 +22,12 @@ fn args(list: &[&str]) -> CliArgs {
 }
 
 #[test]
+fn cli_background_flag_parses() {
+    assert!(!args(&["--script", "s.osmscript"]).background);
+    assert!(args(&["--script", "s.osmscript", "--background"]).background);
+}
+
+#[test]
 fn cli_positional_files_mix_with_flags() {
     let a = args(&[
         "a.osm",
