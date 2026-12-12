@@ -16,7 +16,7 @@
 //!   gives way (it still scrolls).
 
 /// The height of a section header and of the middle zone's title strip.
-pub(crate) const HEADER_HEIGHT: f32 = 32.0;
+pub(crate) const HEADER_HEIGHT: f32 = osm_gpui::ui::style::SECTION_HEADER_HEIGHT;
 /// The padding around an open section's body (above and below).
 pub(crate) const BODY_PADDING: f32 = 10.0;
 /// What the middle zone's body (below its strip) keeps while the others can

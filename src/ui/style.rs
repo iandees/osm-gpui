@@ -57,6 +57,8 @@ pub fn initial_side_panel_width(saved: Option<f32>) -> f32 {
 
 /// Fixed height of one list row in the side panel sections.
 pub const PANEL_ROW_HEIGHT: f32 = 24.0;
+/// The height of a section header and of the middle zone's title strip.
+pub const SECTION_HEADER_HEIGHT: f32 = 24.0;
 
 /// Pixel sizes for the app's two text roles (normal body text and secondary/
 /// muted text), derived from the user's [`TextSizePreset`] setting.
@@ -170,9 +172,9 @@ pub fn remove_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
 }
 
 /// The header strip of a collapsible side-panel section: chevron plus
-/// semibold `title`. `document_level` headers are the full-width tinted zone
-/// strips with a muted-size title; the others get the plain accent-hover
-/// header. The caller appends any trailing elements and the `.on_click`.
+/// semibold `title`, one height and title size for every header.
+/// `document_level` headers are the full-width tinted zone strips; the others
+/// get the plain accent-hover header. The caller appends any trailing elements and the `.on_click`.
 pub fn section_header(
     id: impl Into<ElementId>,
     title: impl Into<SharedString>,
@@ -181,15 +183,11 @@ pub fn section_header(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
-    // Two deliberate levels, both pinned to the text scale: zone titles
-    // (outer, on the tinted band) at the muted size, section titles (inside
-    // the selection) at the body size.
-    let title = if document_level {
-        Label::new(title).text_size(muted_text_size())
-    } else {
-        Label::new(title).text_size(body_text_size())
-    }
-    .text_color(theme.foreground);
+    // Zone and section headers share one height and title size, pinned to
+    // the text scale; only the tinted band and hover differ.
+    let title = Label::new(title)
+        .text_size(muted_text_size())
+        .text_color(theme.foreground);
     let (secondary, secondary_hover, accent) =
         (theme.secondary, theme.secondary_hover, theme.accent);
     div()
@@ -198,7 +196,7 @@ pub fn section_header(
         .flex_row()
         .items_center()
         .gap_1()
-        .h(px(32.))
+        .h(px(SECTION_HEADER_HEIGHT))
         .cursor_pointer()
         .when(document_level, |this| {
             this.px_2()
