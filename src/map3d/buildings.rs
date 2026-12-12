@@ -364,9 +364,32 @@ pub fn chunk_visible(
 /// One building prism, for occlusion: footprint (Mercator, closed) and
 /// height range in Mercator meters.
 struct Prism {
+    way: i64,
     ring: Vec<[f64; 2]>,
     min_z: f64,
     top_z: f64,
+}
+
+/// Which face of a building a pick ray hit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    Roof,
+    /// The underside of a part raised off the ground.
+    Bottom,
+    /// The wall along ring edge `i` (from point `i` to `i + 1`).
+    Wall(usize),
+}
+
+/// What a ray from the eye hits first among the buildings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pick {
+    /// The way drawn as the solid hit (a part, or an outline without parts).
+    pub way: i64,
+    pub face: Face,
+    /// The point hit: Mercator x, y and height in Mercator meters.
+    pub at: [f64; 3],
+    /// Distance along the ray (in units of its direction).
+    pub t: f64,
 }
 
 type PrismEntry = rstar::primitives::GeomWithData<rstar::primitives::Rectangle<[f64; 2]>, u32>;
@@ -402,6 +425,7 @@ impl Occluders {
                 prisms.len() as u32,
             ));
             prisms.push(Prism {
+                way: s.way,
                 ring: s.ring.clone(),
                 min_z: s.min_m * merc_per_m,
                 top_z,
@@ -412,6 +436,77 @@ impl Occluders {
             tree: RTree::bulk_load(entries),
             tallest_z,
         }
+    }
+
+    /// The first building face the ray `origin + t·dir` (t > 0; Mercator
+    /// x, y, height) hits before it reaches the ground.
+    pub fn pick(&self, origin: [f64; 3], dir: [f64; 3]) -> Option<Pick> {
+        if self.prisms.is_empty() || dir[2] >= 0.0 {
+            return None;
+        }
+        // Only the stretch of ray below the tallest roof can hit anything:
+        // from where it drops to that height to where it meets the ground.
+        let t_at = |z: f64| (z - origin[2]) / dir[2];
+        let t0 = t_at(self.tallest_z).max(0.0);
+        let t1 = t_at(0.0);
+        if t1 <= t0 {
+            return None;
+        }
+        let at = |t: f64| {
+            [
+                origin[0] + dir[0] * t,
+                origin[1] + dir[1] * t,
+                origin[2] + dir[2] * t,
+            ]
+        };
+        let (a, b) = (at(t0), at(t1));
+        let lo = [a[0].min(b[0]), a[1].min(b[1])];
+        let hi = [a[0].max(b[0]), a[1].max(b[1])];
+        let mut best: Option<Pick> = None;
+        let mut consider = |p: Pick| {
+            if p.t > 0.0 && best.is_none_or(|b| p.t < b.t) {
+                best = Some(p);
+            }
+        };
+        let o2 = [origin[0], origin[1]];
+        let d2 = [dir[0], dir[1]];
+        for e in self
+            .tree
+            .locate_in_envelope_intersecting(AABB::from_corners(lo, hi))
+        {
+            let prism = &self.prisms[e.data as usize];
+            // Roof (seen from above) and underside (from below).
+            for (z, face) in [(prism.top_z, Face::Roof), (prism.min_z, Face::Bottom)] {
+                if face == Face::Bottom && prism.min_z <= 0.0 {
+                    continue;
+                }
+                let t = t_at(z);
+                let p = at(t);
+                let facing = (face == Face::Roof) == (origin[2] > z);
+                if facing && inside(&prism.ring, [p[0], p[1]]) {
+                    consider(Pick {
+                        way: prism.way,
+                        face,
+                        at: p,
+                        t,
+                    });
+                }
+            }
+            for (i, w) in prism.ring.windows(2).enumerate() {
+                if let Some(t) = segment_cross(o2, d2, w[0], w[1]) {
+                    let p = at(t);
+                    if p[2] >= prism.min_z && p[2] <= prism.top_z {
+                        consider(Pick {
+                            way: prism.way,
+                            face: Face::Wall(i),
+                            at: p,
+                            t,
+                        });
+                    }
+                }
+            }
+        }
+        best
     }
 
     /// The roof height (Mercator meters) over the ground point `p`: the
@@ -532,6 +627,40 @@ mod tests {
         assert!(!occ.hides([0.0, -200.0], 0.0, eye), "seen over the roof");
         // Raised to 25 m just behind it, the point is seen over it.
         assert!(!occ.hides([0.0, 0.0], 25.0, eye), "raised over the roof");
+    }
+
+    #[test]
+    fn a_ray_picks_the_nearest_roof_or_wall() {
+        let solid = |way, ring, min_m, top_m| Solid {
+            way,
+            ring,
+            min_m,
+            top_m,
+            wall: [0.0; 4],
+            roof: [0.0; 4],
+        };
+        // A 20 m block at y 10..20 and a 40 m tower behind it at y -20..-10.
+        let occ = Occluders::new(
+            &[
+                solid(1, square(-5.0, 10.0, 10.0), 0.0, 20.0),
+                solid(2, square(-5.0, -20.0, 10.0), 0.0, 40.0),
+            ],
+            1.0,
+        );
+        // Straight down onto the block's roof.
+        let p = occ.pick([0.0, 15.0, 100.0], [0.0, 0.0, -1.0]).unwrap();
+        assert_eq!((p.way, p.face), (1, Face::Roof));
+        assert!((p.at[2] - 20.0).abs() < 1e-9);
+        // From the north, low: the block's north wall (ring edge y = 20).
+        let p = occ.pick([0.0, 100.0, 10.0], [0.0, -1.0, -0.01]).unwrap();
+        assert_eq!(p.way, 1);
+        assert!(matches!(p.face, Face::Wall(_)));
+        assert!((p.at[1] - 20.0).abs() < 1e-9);
+        // High enough to clear the block: the tower behind it.
+        let p = occ.pick([0.0, 100.0, 35.0], [0.0, -1.0, -0.01]).unwrap();
+        assert_eq!(p.way, 2);
+        // Past everything: nothing.
+        assert!(occ.pick([100.0, 100.0, 50.0], [0.0, -1.0, -0.1]).is_none());
     }
 
     #[test]

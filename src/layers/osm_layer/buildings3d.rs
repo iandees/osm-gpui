@@ -13,6 +13,7 @@ use super::OsmLayer;
 use crate::coordinates::{mercator_to_lat_lon, Mercator};
 use crate::map3d::buildings::{self, Chunk, WayInput};
 use crate::map3d::gpu::ViewUniform;
+use crate::selection::FeatureKind;
 use crate::viewport::Viewport;
 
 /// Buildings are not drawn below this zoom at the view centre.
@@ -61,6 +62,35 @@ impl GroundCull<'_> {
     }
 }
 
+/// How a highlighted building is tinted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Tint {
+    Selected,
+    Hovered,
+}
+
+impl Tint {
+    /// The colour mixed in, and how much of it.
+    fn mix(self) -> ([f32; 3], f32) {
+        // The selection blue of the 2D highlight.
+        let blue = [0.231, 0.510, 0.965];
+        match self {
+            Tint::Selected => (blue, 0.55),
+            Tint::Hovered => (blue, 0.3),
+        }
+    }
+
+    fn apply(self, c: [f32; 4]) -> [f32; 4] {
+        let (m, k) = self.mix();
+        [
+            c[0] + (m[0] - c[0]) * k,
+            c[1] + (m[1] - c[1]) * k,
+            c[2] + (m[2] - c[2]) * k,
+            c[3],
+        ]
+    }
+}
+
 /// A chunk on the GPU: its key there and its extent (its vertices are
 /// dropped once uploaded).
 struct GpuChunk {
@@ -77,6 +107,13 @@ pub(super) struct Buildings3d {
     chunks: Vec<GpuChunk>,
     /// The same buildings as prisms, for hiding markers behind them.
     occluders: buildings::Occluders,
+    /// The solids the meshes were built from, for re-meshing the
+    /// highlighted ones.
+    solids: Vec<buildings::Solid>,
+    /// The highlighted solids' ways (selected, hovered) and the key of
+    /// their tinted mesh on the GPU (0: none).
+    highlight: Vec<(i64, Tint)>,
+    highlight_key: u64,
     /// The last picture and the key of what it shows.
     picture_key: u64,
     picture: Option<Arc<RenderImage>>,
@@ -140,6 +177,12 @@ impl OsmLayer {
         let merc_per_m = 1.0 / lat.to_radians().cos().max(0.01);
         let chunks = buildings::mesh_chunks(&solids, origin, merc_per_m);
         state.occluders = buildings::Occluders::new(&solids, merc_per_m);
+        // The highlight mesh is of the old solids: build it again.
+        let old_highlight = std::mem::take(&mut state.highlight_key);
+        state.highlight.clear();
+        if old_highlight != 0 {
+            crate::map3d::with_renderer(|r| r.remove_mesh(old_highlight));
+        }
         state.origin = origin;
         state.merc_per_m = merc_per_m;
         state.picture_key = 0;
@@ -163,6 +206,121 @@ impl OsmLayer {
             t.buildings_mesh_ms = ms;
             t.buildings = solids.len();
         });
+        state.solids = solids;
+    }
+
+    /// The building ways to tint and how: the selected ones, then the one
+    /// under the pointer.
+    fn building_highlight(&self) -> Vec<(i64, Tint)> {
+        let mut out: Vec<(i64, Tint)> = self
+            .view
+            .highlight
+            .iter()
+            .filter(|f| f.layer_id == self.id && f.kind == FeatureKind::Way)
+            .map(|f| (f.id, Tint::Selected))
+            .collect();
+        if let Some(w) = self.view.preview_way {
+            if !out.iter().any(|&(id, _)| id == w.0) {
+                out.push((w.0, Tint::Hovered));
+            }
+        }
+        out
+    }
+
+    /// Put the tinted mesh of the `want` solids on the GPU, if it is not
+    /// there already. Drawn after the chunks with the same depth, it covers
+    /// those solids' own faces exactly.
+    fn update_highlight_mesh(&self, state: &mut Buildings3d, want: Vec<(i64, Tint)>) {
+        if want == state.highlight && (want.is_empty() || state.highlight_key != 0) {
+            return;
+        }
+        let mut tinted: Vec<buildings::Solid> = Vec::new();
+        for &(way, tint) in &want {
+            for s in state.solids.iter().filter(|s| s.way == way) {
+                let mut s = s.clone();
+                s.wall = tint.apply(s.wall);
+                s.roof = tint.apply(s.roof);
+                tinted.push(s);
+            }
+        }
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for c in buildings::mesh_chunks(&tinted, state.origin, state.merc_per_m) {
+            let base = vertices.len() as u32;
+            vertices.extend(c.vertices);
+            indices.extend(c.indices.iter().map(|i| i + base));
+        }
+        let old = state.highlight_key;
+        let key = if indices.is_empty() {
+            0
+        } else {
+            let mut h = DefaultHasher::new();
+            (self.id, "highlight", self.store.revision, &want).hash(&mut h);
+            h.finish()
+        };
+        crate::map3d::with_renderer(|r| {
+            if old != 0 {
+                r.remove_mesh(old);
+            }
+            if key != 0 {
+                r.upload_mesh(key, &vertices, &indices);
+            }
+        });
+        state.highlight = want;
+        state.highlight_key = key;
+    }
+
+    /// `hits` (ground hit candidates at `pt`) as the tilted map shows them:
+    /// when a building stands under the pointer, it is what was hit, and the
+    /// ways and areas on the ground behind it are out of reach. Markers are
+    /// drawn over the buildings and stay hittable.
+    pub(super) fn with_building_in_front(
+        &self,
+        viewport: &Viewport,
+        pt: gpui::Point<Pixels>,
+        hits: Vec<crate::selection::HitCandidate>,
+    ) -> Vec<crate::selection::HitCandidate> {
+        let Some(pick) = self.pick_building(viewport, pt) else {
+            return hits;
+        };
+        let mut out: Vec<_> = hits
+            .into_iter()
+            .filter(|h| h.kind == FeatureKind::Node)
+            .collect();
+        out.push(crate::selection::HitCandidate {
+            feature: crate::selection::FeatureRef {
+                layer_id: self.id,
+                kind: FeatureKind::Way,
+                id: pick.way,
+            },
+            kind: FeatureKind::Way,
+            dist_px: 0.0,
+        });
+        out
+    }
+
+    /// The building face under the view-relative screen point `pt`, when
+    /// the view is tilted and buildings are drawn.
+    pub(crate) fn pick_building(
+        &self,
+        viewport: &Viewport,
+        pt: gpui::Point<Pixels>,
+    ) -> Option<buildings::Pick> {
+        if !viewport.is_perspective() || viewport.zoom_level() < MIN_ZOOM {
+            return None;
+        }
+        let state = self
+            .render
+            .buildings3d
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.revision != Some(self.store.revision) {
+            return None;
+        }
+        let (origin, dir) = viewport.projector().ray(f32::from(pt.x), f32::from(pt.y));
+        let pick = state.occluders.pick(origin, dir)?;
+        // A hidden way (filtered out) is never meshed, so any hit is drawn.
+        Some(pick)
     }
 
     /// How high node `id` at (`mx`, `my`) is drawn (see
@@ -258,7 +416,7 @@ impl OsmLayer {
         let size = viewport.transform.screen_size;
         let (w, h) = (f64::from(size.width), f64::from(size.height));
         let zoom = viewport.zoom_level();
-        let keys: Vec<u64> = state
+        let mut keys: Vec<u64> = state
             .chunks
             .iter()
             .filter(|c| {
@@ -269,6 +427,11 @@ impl OsmLayer {
         if keys.is_empty() {
             state.release(window);
             return;
+        }
+        // Selected and hovered buildings, tinted, over their own faces.
+        self.update_highlight_mesh(&mut state, self.building_highlight());
+        if state.highlight_key != 0 {
+            keys.push(state.highlight_key);
         }
 
         let scale = window.scale_factor();

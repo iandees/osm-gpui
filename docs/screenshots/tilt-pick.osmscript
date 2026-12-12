@@ -1,0 +1,18 @@
+# Picking buildings on the tilted map: hovering one tints it, clicking
+# one selects it (the building or part under the pointer, not the ground).
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-pick.osmscript --window-size 1400x900
+# Captures go to out/ (not committed).
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 19
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+
+hover 673,585
+wait_idle 2s
+capture out/tilt-pick-00-hover.png
+
+click 409,760
+wait_idle 2s
+capture out/tilt-pick-01-selected.png

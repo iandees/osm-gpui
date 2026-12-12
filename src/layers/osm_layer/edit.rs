@@ -846,7 +846,8 @@ impl EditableLayer for OsmLayer {
     }
 
     fn hit_test(&self, viewport: &Viewport, screen_pt: Point<Pixels>) -> Vec<HitCandidate> {
-        self.hit_test_point(viewport, screen_pt)
+        let hits = self.hit_test_point(viewport, screen_pt);
+        self.with_building_in_front(viewport, screen_pt, hits)
     }
 
     fn hit_test_interior(
@@ -854,7 +855,8 @@ impl EditableLayer for OsmLayer {
         viewport: &Viewport,
         screen_pt: Point<Pixels>,
     ) -> Vec<HitCandidate> {
-        self.hit_test_interior_at(viewport, screen_pt)
+        let hits = self.hit_test_interior_at(viewport, screen_pt);
+        self.with_building_in_front(viewport, screen_pt, hits)
     }
 
     fn hit_test_rect(&self, viewport: &Viewport, rect: Bounds<Pixels>) -> Vec<FeatureRef> {

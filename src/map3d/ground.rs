@@ -146,6 +146,25 @@ mod tests {
     }
 
     #[test]
+    fn a_pick_ray_meets_the_ground_where_the_screen_point_is() {
+        let mut v = Viewport::new(LatLon::new(45.0, -93.0), 18.0, size(px(800.0), px(600.0)));
+        v.set_camera(50.0, -40.0);
+        let p = v.projector();
+        for (x, y) in [(400.0, 300.0), (100.0, 550.0), (700.0, 120.0)] {
+            let (o, d) = p.ray(x, y);
+            let t = -o[2] / d[2];
+            let (gx, gy) = (o[0] + d[0] * t, o[1] + d[1] * t);
+            let want = v.transform.screen_to_mercator(gpui::point(px(x), px(y)));
+            assert!(
+                (gx - want.x).abs() < 1e-6 && (gy - want.y).abs() < 1e-6,
+                "({x}, {y}): ray meets ({gx}, {gy}), screen says ({}, {})",
+                want.x,
+                want.y
+            );
+        }
+    }
+
+    #[test]
     fn a_polygon_through_the_near_plane_is_cut_at_it() {
         let p = tilted();
         // A tall strip down the middle of the flat map, reaching far behind

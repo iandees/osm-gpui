@@ -758,6 +758,29 @@ impl MercatorProjector {
         self.camera.d / self.flat_depth(fx, fy).max(self.camera.d * 0.02)
     }
 
+    /// The ray from the eye through the view-relative screen point
+    /// (`x`, `y`): origin and direction in Mercator x, y and height
+    /// (Mercator meters). Points on it are `origin + t·dir`, t > 0; at
+    /// t = 1 it is level with the view centre's depth.
+    pub fn ray(&self, x: f32, y: f32) -> ([f64; 3], [f64; 3]) {
+        let c = self.camera;
+        let u = f64::from(x - self.half_w);
+        let v = f64::from(self.half_h - y);
+        // In the camera's ground-aligned frame (rx across, ry ahead on the
+        // ground, z up): forward is (ry: sinp, z: -cosp), screen-up is
+        // (ry: cosp, z: sinp).
+        let rx = u;
+        let ry = c.d * c.sin_p + v * c.cos_p;
+        let z = -c.d * c.cos_p + v * c.sin_p;
+        let gx = rx * c.cos_b + ry * c.sin_b;
+        let gy = -rx * c.sin_b + ry * c.cos_b;
+        let (ex, ey, ez) = self.eye();
+        (
+            [ex, ey, ez],
+            [gx / self.ppm_x, gy / self.ppm_y, z / self.ppm_y],
+        )
+    }
+
     /// The eye: Mercator x, y and height in Mercator meters.
     pub fn eye(&self) -> (f64, f64, f64) {
         let c = self.camera;
