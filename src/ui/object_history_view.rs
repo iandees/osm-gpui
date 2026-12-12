@@ -98,12 +98,6 @@ fn link(
 /// (the full name is in its tooltip).
 const LAST_EDIT_USER_MAX_WIDTH: f32 = 140.0;
 
-/// "changeset 123" as one unit: a no-break space keeps the word and its
-/// number on the same line.
-pub fn changeset_text(label: &str, changeset: i64) -> String {
-    format!("{label}\u{a0}{changeset}")
-}
-
 /// The short form of a last edit for a row in the multi-selection list:
 /// `Name · 3 months ago`.
 pub fn last_edit_summary(edit: &LastEdit, now: i64) -> String {
@@ -120,19 +114,13 @@ pub fn last_edit_summary(edit: &LastEdit, now: i64) -> String {
     }
 }
 
-/// The Selection header's muted "last edit" line: `v7 · Name · 3 months ago
-/// · changeset 123`, with the user and the changeset as links to the
-/// website. Each part is a unit that never splits, so the line wraps between
-/// parts (two lines at most); a long user name is cut with its full text in a
-/// tooltip.
+/// The Selection header's muted "last edit" line: `Name · 3 months ago`, with
+/// the user as a link to their website profile. Each part is a unit that never
+/// splits; a long user name is cut with its full text in a tooltip. (The
+/// version and changeset are in Object History.)
 pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let mut units: Vec<AnyElement> = vec![div()
-        .child(tr!(
-            "object_history.last_edit.version",
-            version = edit.version
-        ))
-        .into_any_element()];
+    let mut units: Vec<AnyElement> = Vec::new();
     units.push(match &edit.user {
         Some(user) => {
             let url = web_user_url(web_base, user);
@@ -162,14 +150,6 @@ pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> An
                 .child(age_phrase(now.max(0) as u64, ts.max(0) as u64))
                 .into_any_element(),
         );
-    }
-    if let Some(changeset) = edit.changeset {
-        units.push(link(
-            "last-edit-changeset",
-            changeset_text(&tr!("object_history.last_edit.changeset"), changeset),
-            web_changeset_url(web_base, changeset),
-            cx,
-        ));
     }
     let last = units.len() - 1;
     h_flex()
@@ -615,17 +595,5 @@ impl Render for ObjectHistoryView {
             .child(header)
             .child(body)
             .child(footer)
-    }
-}
-
-#[cfg(test)]
-mod last_edit_tests {
-    use super::changeset_text;
-
-    #[test]
-    fn the_changeset_word_and_number_cannot_be_split() {
-        let text = changeset_text("changeset", 134000005);
-        assert_eq!(text, "changeset\u{a0}134000005");
-        assert!(!text.contains(' '));
     }
 }
