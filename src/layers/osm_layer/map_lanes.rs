@@ -28,7 +28,11 @@ impl OsmLayer {
         let left_hand = settings.left_hand_traffic;
         let view = viewport.mercator_view_bounds();
         let proj = viewport.projector();
-        let at = V(f32::from(pt.x), f32::from(pt.y));
+        // Lanes are laid out on the flat map (see `paint_map_lanes`): test
+        // where the ground under the pointer is on it.
+        let ground = viewport.screen_to_mercator(pt);
+        let (ax, ay) = proj.to_flat(ground.x, ground.y);
+        let at = V(ax as f32, ay as f32);
         // The widest road is a few lanes each way plus parking.
         let reach = 20.0 * px_per_m;
         let mut centre: Vec<V> = Vec::new();
@@ -50,7 +54,8 @@ impl OsmLayer {
             }
             centre.clear();
             for &(_, mx, my) in verts.iter() {
-                let (x, y) = proj.to_screen(mx, my);
+                let (fx, fy) = proj.to_flat(mx, my);
+                let (x, y) = (fx as f32, fy as f32);
                 if !(x.is_finite() && y.is_finite()) {
                     centre.clear();
                     break;
@@ -142,7 +147,10 @@ impl OsmLayer {
             screen.clear();
             let mut nodes = Vec::with_capacity(verts.len());
             for &(node_id, mx, my) in verts.iter() {
-                let (x, y) = proj.to_screen(mx, my);
+                // Built on the flat map; a tilted view lays it on the ground
+                // (see `GroundCanvas` below).
+                let (fx, fy) = proj.to_flat(mx, my);
+                let (x, y) = (fx as f32, fy as f32);
                 if !(x.is_finite() && y.is_finite()) {
                     screen.clear();
                     break;
@@ -211,14 +219,27 @@ impl OsmLayer {
             left_hand,
             px_per_m,
         };
-        let mut canvas = WindowCanvas {
+        let mut window_canvas = WindowCanvas {
             window,
             o: point(px(ox), px(oy)),
             asphalt_alpha: crate::settings_store::snapshot().lanes_asphalt_opacity(),
         };
-        let mut drawn_paths = paths::paint_under(&mut canvas, &streets);
-        let drawn = lanes::paint_all_on(&mut canvas, &ways, left_hand, px_per_m);
-        drawn_paths += paths::paint_over(&mut canvas, &streets);
+        let (drawn, drawn_paths) = if proj.is_flat() {
+            let canvas = &mut window_canvas;
+            let mut drawn_paths = paths::paint_under(canvas, &streets);
+            let drawn = lanes::paint_all_on(canvas, &ways, left_hand, px_per_m);
+            drawn_paths += paths::paint_over(canvas, &streets);
+            (drawn, drawn_paths)
+        } else {
+            let mut canvas = crate::map3d::ground::GroundCanvas {
+                inner: &mut window_canvas,
+                proj,
+            };
+            let mut drawn_paths = paths::paint_under(&mut canvas, &streets);
+            let drawn = lanes::paint_all_on(&mut canvas, &ways, left_hand, px_per_m);
+            drawn_paths += paths::paint_over(&mut canvas, &streets);
+            (drawn, drawn_paths)
+        };
         crate::frame_stats::count("count.lane_ways", drawn);
         crate::frame_stats::count("count.path_ways", drawn_paths);
         crate::frame_stats::lap("osm.lanes", fs_phase);

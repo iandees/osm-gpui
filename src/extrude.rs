@@ -170,9 +170,133 @@ pub fn plan_extrude(
     })
 }
 
+/// Neighbouring walls within this many degrees of the pushed wall's own
+/// direction are too nearly in line with it to slide along: its end then
+/// moves straight out.
+const IN_LINE_TOLERANCE_DEG: f64 = 15.0;
+
+/// A pushed end may slide at most this share of its neighbouring wall's
+/// length toward the far end, so that wall never folds over.
+const MAX_SHORTEN: f64 = 0.9;
+
+/// Push the face along segment `segment` of the closed ring `way` by
+/// `offset` (along its normal), as a building's wall is pushed in 3D: each
+/// end slides along the wall next to it, so the neighbouring walls get
+/// shorter or longer and keep their direction, and no nodes are added. A
+/// neighbour nearly in line with the pushed wall has its end moved
+/// straight out instead. A push in is held back before any neighbour would
+/// fold over. `None` for an open way, a bad segment or no push.
+pub fn plan_push_face(
+    way: &[SegmentNode],
+    segment: usize,
+    offset: (f64, f64),
+) -> Option<ExtrudePlan> {
+    let n = way.len();
+    if n < 4 || way[0].id != way[n - 1].id || segment + 1 >= n {
+        return None;
+    }
+    let m = n - 1;
+    let (ia, ib) = (segment, (segment + 1) % m);
+    let (a, b) = (way[ia], way[ib]);
+    let (prev, next) = (way[(ia + m - 1) % m], way[(ib + 1) % m]);
+    if a.id == b.id || prev.id == b.id || next.id == a.id {
+        return None;
+    }
+    let mut off = normal_offset(a.pos, b.pos, offset)?;
+    let o2 = off.0 * off.0 + off.1 * off.1;
+    if o2.sqrt() < MIN_OFFSET {
+        return None;
+    }
+    let sin_tol = IN_LINE_TOLERANCE_DEG.to_radians().sin();
+    // The direction an end slides in for a push of `off` (in units of
+    // `off`'s length along it), and how far it may go toward the
+    // neighbour's far end: `None` for a neighbour nearly in line.
+    let slide = |end: SegmentNode, other: SegmentNode| -> Option<((f64, f64), f64)> {
+        let (vx, vy) = (end.pos.0 - other.pos.0, end.pos.1 - other.pos.1);
+        let len = vx.hypot(vy);
+        if len < MIN_OFFSET {
+            return None;
+        }
+        let u = (vx / len, vy / len);
+        let along = (u.0 * off.0 + u.1 * off.1) / o2.sqrt();
+        (along.abs() >= sin_tol).then_some((u, len))
+    };
+    let (sa, sb) = (slide(a, prev), slide(b, next));
+    // Hold the push back so neither neighbour folds: an end sliding toward
+    // the neighbour's far end (a negative slide along `u`) goes at most
+    // MAX_SHORTEN of its length.
+    let mut scale: f64 = 1.0;
+    for (u, len) in [sa, sb].into_iter().flatten() {
+        let s = o2 / (u.0 * off.0 + u.1 * off.1);
+        if s < 0.0 {
+            scale = scale.min(MAX_SHORTEN * len / -s);
+        }
+    }
+    off = (off.0 * scale, off.1 * scale);
+    let o2 = o2 * scale * scale;
+    if o2.sqrt() < MIN_OFFSET {
+        return None;
+    }
+    let pushed = |end: SegmentNode, sl: Option<((f64, f64), f64)>| match sl {
+        Some((u, _)) => {
+            let s = o2 / (u.0 * off.0 + u.1 * off.1);
+            (end.pos.0 + u.0 * s, end.pos.1 + u.1 * s)
+        }
+        None => (end.pos.0 + off.0, end.pos.1 + off.1),
+    };
+    Some(ExtrudePlan {
+        nodes: way.iter().map(|w| PlanNode::Existing(w.id)).collect(),
+        new_nodes: Vec::new(),
+        moved: vec![(a.id, pushed(a, sa)), (b.id, pushed(b, sb))],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn close(p: (f64, f64), q: (f64, f64)) -> bool {
+        (p.0 - q.0).abs() < 1e-9 && (p.1 - q.1).abs() < 1e-9
+    }
+
+    #[test]
+    fn pushing_a_face_slides_its_ends_along_the_walls_beside_it() {
+        // A trapezoid: 1(0,0) 2(10,0) 3(8,10) 4(2,10). Push the top (3→4)
+        // down by 5: its ends slide along the slanted sides.
+        let way = vec![
+            node(1, 0.0, 0.0),
+            node(2, 10.0, 0.0),
+            node(3, 8.0, 10.0),
+            node(4, 2.0, 10.0),
+            node(1, 0.0, 0.0),
+        ];
+        let plan = plan_push_face(&way, 2, (0.0, -5.0)).unwrap();
+        assert!(plan.new_nodes.is_empty());
+        assert_eq!(plan.nodes.len(), 5);
+        assert!(close(plan.moved[0].1, (9.0, 5.0)), "{plan:?}");
+        assert!(close(plan.moved[1].1, (1.0, 5.0)), "{plan:?}");
+        // Shared or tagged corners move too (no notch).
+        let pinned: Vec<SegmentNode> = square()
+            .into_iter()
+            .map(|n| SegmentNode {
+                movable: false,
+                ..n
+            })
+            .collect();
+        let plan = plan_push_face(&pinned, 1, (3.0, 0.0)).unwrap();
+        assert!(plan.new_nodes.is_empty());
+        assert!(close(plan.moved[0].1, (13.0, 0.0)));
+        assert!(close(plan.moved[1].1, (13.0, 10.0)));
+    }
+
+    #[test]
+    fn a_push_in_stops_before_a_neighbouring_wall_folds() {
+        // Push the right side of the square 20 in: held at 9 (90 % of the
+        // 10-long top and bottom walls).
+        let plan = plan_push_face(&square(), 1, (-20.0, 0.0)).unwrap();
+        assert!(close(plan.moved[0].1, (1.0, 0.0)), "{plan:?}");
+        assert!(close(plan.moved[1].1, (1.0, 10.0)), "{plan:?}");
+    }
 
     fn node(id: i64, x: f64, y: f64) -> SegmentNode {
         SegmentNode {

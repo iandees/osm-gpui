@@ -89,11 +89,20 @@ impl OsmLayer {
         let proj = viewport.projector();
         let mut key = partial_fill::band_key(band, proj.pixels_per_meter());
         let mut screen: Vec<Vec<[f64; 2]>> = Vec::new();
+        // Tilted, the band is built on the flat map (where panning is still a
+        // translation, so the cache holds) and its triangles laid on the
+        // ground as they are emitted.
+        let tilted = !proj.is_flat();
         for ring in rings {
             ring.len().hash(&mut key);
             let mut out = Vec::with_capacity(ring.len());
             for &(node_id, mx, my) in ring {
-                let (x, y) = proj.to_screen(mx, my);
+                let (x, y) = if tilted {
+                    let (fx, fy) = proj.to_flat(mx, my);
+                    (fx as f32, fy as f32)
+                } else {
+                    proj.to_screen(mx, my)
+                };
                 if !(x.is_finite() && y.is_finite()) {
                     // As for a full fill: the outline still draws.
                     return;
@@ -112,7 +121,11 @@ impl OsmLayer {
             return;
         };
         let (left, top, right, bottom) = screen_rect;
-        let mut emit = |t: [[f64; 2]; 3]| {
+        let (ox, oy) = (
+            f64::from(f32::from(origin.0)),
+            f64::from(f32::from(origin.1)),
+        );
+        let mut push_screen = |t: [[f64; 2]; 3]| {
             let xs = t.map(|p| p[0] as f32);
             let ys = t.map(|p| p[1] as f32);
             if xs.iter().all(|&x| x < left)
@@ -125,13 +138,40 @@ impl OsmLayer {
             let p = |i: usize| point(px(xs[i]), px(ys[i]));
             push_triangle(path, bounds_min_max, p(0), p(1), p(2));
         };
+        let mut emit = |t: [[f64; 2]; 3]| {
+            if !tilted {
+                push_screen(t);
+                return;
+            }
+            // Flat-map triangle (window coordinates) onto the ground.
+            let local = t.map(|p| [p[0] - ox, p[1] - oy]);
+            let poly = crate::map3d::ground::clip_polygon(&proj, &local);
+            let on_screen: Vec<[f64; 2]> = poly
+                .iter()
+                .map(|&q| {
+                    let (x, y) = proj.flat_to_screen(q[0], q[1]);
+                    [f64::from(x) + ox, f64::from(y) + oy]
+                })
+                .collect();
+            for i in 1..on_screen.len().saturating_sub(1) {
+                push_screen([on_screen[0], on_screen[i], on_screen[i + 1]]);
+            }
+        };
         if extent.0.max(extent.1) > partial_fill::MAX_CACHED_PX {
-            let view = (
-                f64::from(left),
-                f64::from(top),
-                f64::from(right),
-                f64::from(bottom),
-            );
+            let view = if tilted {
+                // The visible ground's box, on the flat map.
+                let (x0, x1, y0, y1) = viewport.mercator_view_bounds();
+                let (l, t) = proj.to_flat(x0, y1);
+                let (r, b) = proj.to_flat(x1, y0);
+                (l + ox, t + oy, r + ox, b + oy)
+            } else {
+                (
+                    f64::from(left),
+                    f64::from(top),
+                    f64::from(right),
+                    f64::from(bottom),
+                )
+            };
             let tris = partial_fill::band_triangles(&screen, band, Some(view));
             for t in tris.as_chunks::<3>().0 {
                 emit(*t);

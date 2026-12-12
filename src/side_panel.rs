@@ -204,6 +204,7 @@ impl MapViewer {
         let (empty_title, empty_hint) = self.selection_empty_text();
         let muted = cx.theme().muted_foreground;
         let selection_header = self.render_selection_header(cx);
+        let part_tools = self.render_part_tools(cx);
 
         // An open note takes the Selection zone's place.
         let note_section = self
@@ -384,6 +385,9 @@ impl MapViewer {
                                                             .child(selection_section),
                                                     )
                                                 })
+                                                // On the tilted map, a building's
+                                                // part tools (split, add part).
+                                                .children(part_tools)
                                                 // A road's Lanes come before its
                                                 // (long) Fields, so they show.
                                                 .children(lanes_section.map(|section| {

@@ -1074,6 +1074,58 @@ impl LayerManager {
         let frame = paint::PaintFrame::new(viewport, bounds);
         let to_screen = |mx: f64, my: f64| frame.window_mercator(mx, my);
         let wash = rgba(DOWNLOAD_WASH_RGBA);
+        if viewport.is_perspective() {
+            // Tilted, a rectangle on the ground is a quadrilateral on
+            // screen: each is filled as a path through its four projected
+            // corners, and the edge stroked along the ground. (No hatch: the
+            // wash alone carries the signal.)
+            let quad = |x0: f64, y0: f64, x1: f64, y1: f64| {
+                [(x0, y1), (x1, y1), (x1, y0), (x0, y0)].map(|(x, y)| to_screen(x, y))
+            };
+            let mut fill_path = PathBuilder::fill();
+            let mut any = false;
+            for r in &region.dim {
+                let c = quad(r.min_x, r.min_y, r.max_x, r.max_y);
+                if c.iter().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
+                    continue;
+                }
+                fill_path.move_to(point(px(c[0].0), px(c[0].1)));
+                for p in &c[1..] {
+                    fill_path.line_to(point(px(p.0), px(p.1)));
+                }
+                fill_path.close();
+                any = true;
+            }
+            if any {
+                if let Ok(path) = fill_path.build() {
+                    window.paint_path(path, wash);
+                }
+            }
+            for (width, color) in [
+                (DOWNLOAD_HALO_WIDTH, DOWNLOAD_HALO_RGBA),
+                (DOWNLOAD_EDGE_WIDTH, DOWNLOAD_EDGE_RGBA),
+            ] {
+                let mut edge = PathBuilder::stroke(px(width));
+                let mut any = false;
+                for s in &region.outline {
+                    let a = to_screen(s.x0, s.y0);
+                    let b = to_screen(s.x1, s.y1);
+                    if !(a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite()) {
+                        continue;
+                    }
+                    edge.move_to(point(px(a.0), px(a.1)));
+                    edge.line_to(point(px(b.0), px(b.1)));
+                    any = true;
+                }
+                if any {
+                    if let Ok(path) = edge.build() {
+                        window.paint_path(path, rgba(color));
+                    }
+                }
+            }
+            crate::frame_stats::lap("wash.total", fs_wash);
+            return;
+        }
         let mut hatch = PathBuilder::stroke(px(DOWNLOAD_HATCH_WIDTH));
         let mut any_hatch = false;
         for r in &region.dim {

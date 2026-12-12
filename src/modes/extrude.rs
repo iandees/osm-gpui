@@ -278,6 +278,39 @@ impl MapViewer {
         self.fields_panel.fields_promoted_more_fields.clear();
     }
 
+    /// `way_id`'s node list for `plan_extrude`, positions by `pos`. A node
+    /// may be moved (rather than duplicated) only when nothing else depends
+    /// on it: no other way, no relation, no tags.
+    pub(crate) fn extrude_nodes(
+        &self,
+        layer: LayerId,
+        way_id: WayId,
+        pos: impl Fn(LatLon) -> (f64, f64),
+    ) -> Option<Vec<osm_gpui::extrude::SegmentNode>> {
+        use osm_gpui::selection::{FeatureKind, FeatureRef};
+
+        let editable = self.layer_manager.find_layer(layer)?.as_editable()?;
+        let ids = editable.way_node_ids(way_id)?;
+        let mut nodes = Vec::with_capacity(ids.len());
+        for &id in &ids {
+            let movable = editable.ways_using_node(id).iter().all(|&w| w == way_id)
+                && editable.relations_containing_node(id).is_empty()
+                && editable
+                    .feature_tags(&FeatureRef {
+                        layer_id: layer,
+                        kind: FeatureKind::Node,
+                        id: id.get(),
+                    })
+                    .is_none_or(|t| t.is_empty());
+            nodes.push(osm_gpui::extrude::SegmentNode {
+                id: id.get(),
+                pos: pos(editable.node_lat_lon(id)?),
+                movable,
+            });
+        }
+        Some(nodes)
+    }
+
     /// Resolve a Reshape/Move extrude drag against the cursor at
     /// `cursor_screen` (map-local pixels): the plan to apply plus the way's
     /// resulting outline in screen pixels. Works in screen space, which is
@@ -288,37 +321,12 @@ impl MapViewer {
         drag: &ExtrudeDrag,
         cursor_screen: gpui::Point<gpui::Pixels>,
     ) -> Option<ExtrudeResult> {
-        use osm_gpui::extrude::{ExtrudeKind, PlanNode, SegmentNode};
-        use osm_gpui::selection::{FeatureKind, FeatureRef};
+        use osm_gpui::extrude::{ExtrudeKind, PlanNode};
 
-        let editable = self.layer_manager.find_layer(drag.layer)?.as_editable()?;
-        let ids = editable.way_node_ids(drag.way_id)?;
-        let screen_of = |id: NodeId| -> Option<(f64, f64)> {
-            let p = self.viewport.geo_to_screen(editable.node_lat_lon(id)?);
-            Some((p.x.to_f64(), p.y.to_f64()))
-        };
-        let mut nodes = Vec::with_capacity(ids.len());
-        for &id in &ids {
-            // A node may be moved (rather than duplicated) only when nothing
-            // else depends on it: no other way, no relation, no tags.
-            let movable = editable
-                .ways_using_node(id)
-                .iter()
-                .all(|&w| w == drag.way_id)
-                && editable.relations_containing_node(id).is_empty()
-                && editable
-                    .feature_tags(&FeatureRef {
-                        layer_id: drag.layer,
-                        kind: FeatureKind::Node,
-                        id: id.get(),
-                    })
-                    .is_none_or(|t| t.is_empty());
-            nodes.push(SegmentNode {
-                id: id.get(),
-                pos: screen_of(id)?,
-                movable,
-            });
-        }
+        let nodes = self.extrude_nodes(drag.layer, drag.way_id, |ll| {
+            let p = self.viewport.geo_to_screen(ll);
+            (p.x.to_f64(), p.y.to_f64())
+        })?;
         let down = (drag.down.x.to_f64(), drag.down.y.to_f64());
         let cursor = (cursor_screen.x.to_f64(), cursor_screen.y.to_f64());
         let kind = match drag.style {
@@ -359,43 +367,64 @@ impl MapViewer {
         if self.refuse_edit_during_upload() {
             return;
         }
-        use osm_gpui::extrude::PlanNode;
-
         let Some(result) = self.compute_extrude(drag, up_pos) else {
             return;
         };
-        let plan = result.plan;
-        if !plan.new_nodes.is_empty()
-            && self.refuse_way_growth(drag.layer, drag.way_id, plan.new_nodes.len())
-        {
-            return;
-        }
-        let to_geo = |p: (f64, f64)| {
-            self.viewport
-                .screen_to_geo(gpui::point(px(p.0 as f32), px(p.1 as f32)))
+        let viewport = self.viewport.clone();
+        let to_geo = move |p: (f64, f64)| {
+            viewport.screen_to_geo(gpui::point(px(p.0 as f32), px(p.1 as f32)))
         };
+        self.commit_extrude_plan(
+            drag.layer,
+            drag.way_id,
+            &result.plan,
+            to_geo,
+            osm_gpui::tr!("history.extruded_segment").to_string(),
+        );
+    }
+
+    /// Apply an extrude plan (positions in any frame `to_geo` maps to the
+    /// ground) to `way_id` as one undo step labelled `label`, and select
+    /// the way. Returns whether anything changed.
+    pub(crate) fn commit_extrude_plan(
+        &mut self,
+        layer: LayerId,
+        way_id: WayId,
+        plan: &osm_gpui::extrude::ExtrudePlan,
+        to_geo: impl Fn((f64, f64)) -> LatLon,
+        label: String,
+    ) -> bool {
+        use osm_gpui::extrude::PlanNode;
+
+        if !plan.new_nodes.is_empty() && self.refuse_way_growth(layer, way_id, plan.new_nodes.len())
+        {
+            return false;
+        }
         let new_geo: Vec<LatLon> = plan.new_nodes.iter().map(|&p| to_geo(p)).collect();
         let moved_geo: Vec<(NodeId, LatLon)> = plan
             .moved
             .iter()
             .map(|&(id, p)| (NodeId(id), to_geo(p)))
             .collect();
+        let drag_layer = layer;
+        let drag_way = way_id;
 
         let Some(editable) = self
             .layer_manager
-            .find_layer_mut(drag.layer)
+            .find_layer_mut(drag_layer)
             .and_then(|l| l.as_editable_mut())
         else {
-            return;
+            return false;
         };
-        let Some(before) = editable.way_node_ids(drag.way_id) else {
-            return;
+        let Some(before) = editable.way_node_ids(drag_way) else {
+            return false;
         };
-        let mut rec = Recording::new(drag.layer, editable);
+        let mut rec = Recording::new(drag_layer, editable);
         let mut new_ids = Vec::with_capacity(new_geo.len());
         for &at in &new_geo {
             let Ok(id) = rec.create_node(at, None) else {
-                return;
+                roll_back_recording(rec);
+                return false;
             };
             new_ids.push(id);
         }
@@ -407,9 +436,9 @@ impl MapViewer {
                 PlanNode::New(i) => new_ids[i],
             })
             .collect();
-        if after != before && rec.set_way_nodes(drag.way_id, after).is_err() {
+        if after != before && rec.set_way_nodes(drag_way, after).is_err() {
             roll_back_recording(rec);
-            return;
+            return false;
         }
         if !moved_geo.is_empty() {
             let moves: Vec<(NodeId, LatLon)> = moved_geo
@@ -419,26 +448,27 @@ impl MapViewer {
                 .collect();
             if rec.commit_node_moves(&moves).is_err() {
                 roll_back_recording(rec);
-                return;
+                return false;
             }
         }
         if rec.is_empty() {
-            return;
+            return false;
         }
         self.undo_stack.push(UndoableAction::edit(
-            drag.layer,
-            EditLabel::Text(osm_gpui::tr!("history.extruded_segment").to_string()),
+            drag_layer,
+            EditLabel::Text(label),
             rec.into_ops(),
         ));
         self.selected = vec![osm_gpui::selection::FeatureRef {
-            layer_id: drag.layer,
+            layer_id: drag_layer,
             kind: osm_gpui::selection::FeatureKind::Way,
-            id: drag.way_id.get(),
+            id: drag_way.get(),
         }];
         self.fields_panel.fields_text_inputs.clear();
         self.fields_panel.fields_text_subscribed.clear();
         self.fields_panel.fields_open_combo = None;
         self.fields_panel.fields_promoted_more_fields.clear();
+        true
     }
 
     /// Double-click on a segment (no drag): insert a new node on that

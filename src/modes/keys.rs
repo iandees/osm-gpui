@@ -169,11 +169,13 @@ impl MapViewer {
             || self.close_extension_canvas(cx)
             || self.cancel_transform()
             || self.cancel_armed_note()
+            || self.cancel_part_tool()
         {
             cx.notify();
             return;
         }
-        let cancelled_drag = self.cancel_move_drag(cx) | self.cancel_midpoint_drag();
+        let cancelled_drag =
+            self.cancel_move_drag(cx) | self.cancel_midpoint_drag() | self.cancel_height_drag();
         self.mode_escape(cancelled_drag);
         cx.notify();
     }

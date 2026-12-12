@@ -45,6 +45,12 @@ ureq = { version = "3", features = ["json"] }
 urlencoding = "2"
 futures = "0.3"
 earcutr = "0.5"
+# Tilted map: raster tiles and extruded buildings drawn offscreen on our own
+# GPU device (see `src/map3d`). The same wgpu fork/rev gpui's Linux renderer
+# uses, so Linux builds share it; bump it with the gpui rev.
+wgpu = { git = "https://github.com/zed-industries/wgpu.git", rev = "357a0c56e0070480ad9daea5d2eaa83150b79e88" }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
 # Polygon stroke + intersection for the inner band of large area fills
 # (`src/layers/osm_layer/partial_fill.rs`).
 i_overlay = "9.1"

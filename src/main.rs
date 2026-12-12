@@ -395,6 +395,16 @@ struct ClearLayerProtection {
     index: usize,
 }
 
+/// Tilt the map `pitch` degrees from straight down and turn it so the top
+/// faces `bearing` degrees from north.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = map)]
+#[serde(deny_unknown_fields)]
+struct SetCamera {
+    pitch: f64,
+    bearing: f64,
+}
+
 /// Action to run the selection action (see `selection_actions::ACTIONS`)
 /// with the given id on the current selection. Carried by the Tools menu and
 /// the right-click context menu.
@@ -418,6 +428,11 @@ struct RunLaneMenuItem {
 // remembered in `Dialogs::split_target`, after asking which part keeps the
 // way's history.
 actions!(osm_gpui, [SplitWayHere]);
+
+// Arm a building-part tool on the selected building (tilted map only; see
+// `modes::part_tool`): cut it across its roof, cut it at a height, or draw a
+// new part.
+actions!(map, [SplitPartAcross, SplitPartAtHeight, AddBuildingPart]);
 
 // Opens the Remote Control consent dialog with an example request, answered
 // without effect, so scripts can look at it (the harness runs no listener).
@@ -3714,6 +3729,12 @@ impl MapViewer {
         cx.notify();
     }
 
+    fn on_set_camera(&mut self, a: &SetCamera, _: &mut Window, cx: &mut Context<Self>) {
+        if self.viewport.set_camera(a.pitch, a.bearing) {
+            cx.notify();
+        }
+    }
+
     fn on_zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
         self.zoom_by(1.0, cx);
     }
@@ -4636,6 +4657,9 @@ impl MapViewer {
             return;
         }
 
+        if self.height_drag_move(adjusted_position, event.modifiers, left_pressed) {
+            return;
+        }
         if self.midpoint_move(adjusted_position, event.modifiers, left_pressed) {
             return;
         }
@@ -4713,6 +4737,13 @@ impl MapViewer {
             return;
         }
 
+        if self.part_tool_release(up_pos) {
+            cx.notify();
+            return;
+        }
+        if self.height_drag_release(event, up_pos, cx) {
+            return;
+        }
         if self.midpoint_release(event, up_pos, cx) {
             return;
         }
@@ -7805,6 +7836,16 @@ fn download_layer_name() -> &'static str {
 impl Render for MapViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window_bounds = Some(window.bounds());
+        // Time between renders: while the map moves every frame, the whole
+        // frame's cost (layout, paint, gpui's image uploads and drawing).
+        if osm_gpui::frame_stats::enabled() {
+            static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let now = std::time::Instant::now();
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = last.replace(now) {
+                osm_gpui::frame_stats::record("frame.interval", now - prev);
+            }
+        }
         // Times building the element tree (not layout or paint).
         let _render_scope =
             osm_gpui::frame_stats::Scoped::new("view.render", osm_gpui::frame_stats::start());
@@ -7953,6 +7994,8 @@ impl MapViewer {
                             }
                             let position = this.window_to_map(ev.position);
                             this.start_pan_drag(position, cx);
+                            // Alt-drag tilts and turns the map.
+                            this.viewport.orbiting = ev.modifiers.alt;
                         }),
                     )
                     .on_mouse_up(
@@ -8034,6 +8077,19 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_show_object_history))
             .on_action(cx.listener(Self::on_delete_selection))
             .on_action(cx.listener(Self::on_zoom_in))
+            .on_action(cx.listener(Self::on_set_camera))
+            .on_action(cx.listener(|this, _: &SplitPartAcross, _, cx| {
+                this.arm_part_tool(modes::part_tool::PartToolKind::SplitAcross);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SplitPartAtHeight, _, cx| {
+                this.arm_part_tool(modes::part_tool::PartToolKind::SplitHeight);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &AddBuildingPart, _, cx| {
+                this.arm_part_tool(modes::part_tool::PartToolKind::AddPart);
+                cx.notify();
+            }))
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_to_data))
             .on_action(cx.listener(Self::on_zoom_to_selection))
