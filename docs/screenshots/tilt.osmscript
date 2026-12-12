@@ -24,3 +24,16 @@ capture out/tilt-03-pitch60-bearing35.png
 click geo:44.980565,-93.25989
 wait_idle 2s
 capture out/tilt-04-select.png
+
+# Lanes, sidewalks and area edges laid on the tilted ground, close in.
+key escape
+action SetLanesOnMap {"on":true}
+viewport 44.9790 -93.2585 19
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+capture out/tilt-05-lanes.png
+
+# The same spot flat, to compare.
+action map::SetCamera {"pitch":0,"bearing":0}
+wait_idle 5s
+capture out/tilt-06-lanes-flat.png

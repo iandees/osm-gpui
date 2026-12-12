@@ -709,6 +709,67 @@ impl MercatorProjector {
         self.camera
     }
 
+    /// Whether this is the plain top-down map (no tilt, no rotation).
+    #[inline]
+    pub fn is_flat(&self) -> bool {
+        self.camera.flat
+    }
+
+    /// Where a Mercator point would be on the flat map with this centre and
+    /// scale. Geometry built in these coordinates (offset lanes, area bands)
+    /// is put on the tilted ground with [`Self::flat_to_screen`], which keeps
+    /// straight lines straight. Flat, this is `to_screen`.
+    #[inline(always)]
+    pub fn to_flat(&self, mx: f64, my: f64) -> (f64, f64) {
+        (
+            f64::from(self.half_w) + (mx - self.cx) * self.ppm_x,
+            f64::from(self.half_h) - (my - self.cy) * self.ppm_y,
+        )
+    }
+
+    /// The flat-map point (`to_flat`'s output) on this view's screen.
+    #[inline(always)]
+    pub fn flat_to_screen(&self, fx: f64, fy: f64) -> (f32, f32) {
+        let (gx, gy) = (fx - f64::from(self.half_w), f64::from(self.half_h) - fy);
+        if self.camera.flat {
+            return (fx as f32, fy as f32);
+        }
+        let (u, v, _) = self.camera.project(gx, gy, 0.0);
+        (self.half_w + u as f32, self.half_h - v as f32)
+    }
+
+    /// Distance along the view axis (pixels) of a flat-map point on the
+    /// ground: the eye is at 0, the view centre at the eye distance.
+    #[inline(always)]
+    pub fn flat_depth(&self, fx: f64, fy: f64) -> f64 {
+        let (gx, gy) = (fx - f64::from(self.half_w), f64::from(self.half_h) - fy);
+        let ry = gx * self.camera.sin_b + gy * self.camera.cos_b;
+        self.camera.d + ry * self.camera.sin_p
+    }
+
+    /// How much larger than at the view centre things on the ground at
+    /// Mercator (`mx`, `my`) are drawn: above 1 nearer the eye.
+    #[inline]
+    pub fn scale_at(&self, mx: f64, my: f64) -> f64 {
+        if self.camera.flat {
+            return 1.0;
+        }
+        let (fx, fy) = self.to_flat(mx, my);
+        self.camera.d / self.flat_depth(fx, fy).max(self.camera.d * 0.02)
+    }
+
+    /// The eye: Mercator x, y and height in Mercator meters.
+    pub fn eye(&self) -> (f64, f64, f64) {
+        let c = self.camera;
+        let ry = -c.d * c.sin_p;
+        let (gx, gy) = (ry * c.sin_b, ry * c.cos_b);
+        (
+            self.cx + gx / self.ppm_x,
+            self.cy + gy / self.ppm_y,
+            c.d * c.cos_p / self.ppm_y,
+        )
+    }
+
     /// Web Mercator centre of the view.
     pub fn center(&self) -> (f64, f64) {
         (self.cx, self.cy)

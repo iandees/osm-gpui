@@ -18,6 +18,37 @@ use crate::viewport::Viewport;
 /// Buildings are not drawn below this zoom at the view centre.
 const MIN_ZOOM: f64 = 14.0;
 
+/// What decides, on the tilted map, whether a marker standing on the
+/// ground is drawn: the zoom its spot is effectively drawn at (far ground is
+/// drawn smaller, so it gets the rules of a lower zoom), and whether a
+/// building stands in front of it. Flat, every point has the view's zoom and
+/// nothing is hidden.
+pub(super) struct GroundCull<'a> {
+    zoom: f64,
+    proj: Option<crate::coordinates::MercatorProjector>,
+    eye: (f64, f64, f64),
+    buildings: Option<std::sync::MutexGuard<'a, Buildings3d>>,
+}
+
+impl GroundCull<'_> {
+    /// The zoom the ground at Mercator (`mx`, `my`) is drawn at.
+    #[inline]
+    pub(super) fn zoom_at(&self, mx: f64, my: f64) -> f64 {
+        match &self.proj {
+            None => self.zoom,
+            Some(p) => self.zoom + p.scale_at(mx, my).log2(),
+        }
+    }
+
+    /// Whether a building hides the ground at Mercator (`mx`, `my`).
+    #[inline]
+    pub(super) fn occluded(&self, mx: f64, my: f64) -> bool {
+        self.buildings
+            .as_ref()
+            .is_some_and(|b| b.occluders.hides([mx, my], self.eye))
+    }
+}
+
 /// A chunk on the GPU: its key there and its extent (its vertices are
 /// dropped once uploaded).
 struct GpuChunk {
@@ -32,6 +63,8 @@ pub(super) struct Buildings3d {
     origin: [f64; 2],
     merc_per_m: f64,
     chunks: Vec<GpuChunk>,
+    /// The same buildings as prisms, for hiding markers behind them.
+    occluders: buildings::Occluders,
     /// The last picture and the key of what it shows.
     picture_key: u64,
     picture: Option<Arc<RenderImage>>,
@@ -94,6 +127,7 @@ impl OsmLayer {
         let lat = mercator_to_lat_lon(Mercator::new(origin[0], origin[1])).lat;
         let merc_per_m = 1.0 / lat.to_radians().cos().max(0.01);
         let chunks = buildings::mesh_chunks(&solids, origin, merc_per_m);
+        state.occluders = buildings::Occluders::new(&solids, merc_per_m);
         state.origin = origin;
         state.merc_per_m = merc_per_m;
         state.picture_key = 0;
@@ -117,6 +151,34 @@ impl OsmLayer {
             t.buildings_mesh_ms = ms;
             t.buildings = solids.len();
         });
+    }
+
+    /// How markers on the ground are culled in this view (see
+    /// [`GroundCull`]). Call after `paint_buildings_3d`, which builds the
+    /// buildings it tests against.
+    pub(super) fn ground_cull(&self, viewport: &Viewport) -> GroundCull<'_> {
+        let zoom = viewport.zoom_level();
+        if !viewport.is_perspective() {
+            return GroundCull {
+                zoom,
+                proj: None,
+                eye: (0.0, 0.0, 0.0),
+                buildings: None,
+            };
+        }
+        let proj = viewport.projector();
+        let buildings = (zoom >= MIN_ZOOM).then(|| {
+            self.render
+                .buildings3d
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        });
+        GroundCull {
+            zoom,
+            proj: Some(proj),
+            eye: proj.eye(),
+            buildings,
+        }
     }
 
     /// Draw the layer's buildings standing on the ground, when the view is

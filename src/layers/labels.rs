@@ -1221,6 +1221,9 @@ pub struct CameraSig {
     pub span_x: f64,
     pub w: f32,
     pub h: f32,
+    /// Camera tilt and turn (degrees): a change re-places like a zoom.
+    pub pitch: f64,
+    pub bearing: f64,
 }
 
 pub struct Placement {
@@ -1370,7 +1373,11 @@ impl LabelCache {
         if p.revision != revision || p.sheet != sheet {
             return Step::Recompute;
         }
-        let same_scale = p.cam.zoom == cam.zoom && p.cam.w == cam.w && p.cam.h == cam.h;
+        let same_scale = p.cam.zoom == cam.zoom
+            && p.cam.w == cam.w
+            && p.cam.h == cam.h
+            && p.cam.pitch == cam.pitch
+            && p.cam.bearing == cam.bearing;
         if !same_scale {
             if settled {
                 return Step::Recompute;
@@ -2303,6 +2310,8 @@ mod tests {
             span_x: 400.0,
             w: 800.0,
             h: 600.0,
+            pitch: 0.0,
+            bearing: 0.0,
         }
     }
 

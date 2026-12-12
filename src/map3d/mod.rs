@@ -4,6 +4,7 @@
 
 pub mod buildings;
 pub mod gpu;
+pub mod ground;
 pub mod tiles;
 
 use std::sync::{Arc, Mutex, OnceLock};

@@ -400,6 +400,9 @@ impl OsmLayer {
         let margin = 150.0 / (cam.w as f64 / cam.span_x.max(1e-9));
         let mut cands: Vec<(usize, labels::Item, Arc<labels::NodeLabel>)> = Vec::new();
         let mut fixed: Vec<labels::Rect> = Vec::new();
+        // Tilted: each node's own zoom, and none behind a building (as in
+        // the node pass).
+        let cull = self.ground_cull(viewport);
         for (idx, &(id, mx, my)) in self.derived.node_cache.flat.iter().enumerate() {
             if mx < vmin_x - margin
                 || mx > vmax_x + margin
@@ -409,7 +412,8 @@ impl OsmLayer {
             {
                 continue;
             }
-            let style = self.node_style_at(idx, zoom);
+            let node_zoom = cull.zoom_at(mx, my);
+            let style = self.node_style_at(idx, node_zoom);
             if !style.tagged {
                 continue;
             }
@@ -417,9 +421,12 @@ impl OsmLayer {
             if !is_point_valid(sp) {
                 continue;
             }
+            if cull.occluded(mx, my) && !selected.contains(&id.get()) {
+                continue;
+            }
             let c = (f32::from(sp.x), f32::from(sp.y));
-            let r = Self::label_marker_radius(style, zoom);
-            match self.node_label_for(cache, id, zoom) {
+            let r = Self::label_marker_radius(style, node_zoom);
+            match self.node_label_for(cache, id, node_zoom) {
                 Some(l) => {
                     let item = labels::Item {
                         key: (labels::KIND_NODE, id.get()),
@@ -588,6 +595,8 @@ impl OsmLayer {
             span_x: vmax_x - vmin_x,
             w: f32::from(viewport.transform.screen_size.width),
             h: f32::from(viewport.transform.screen_size.height),
+            pitch: viewport.pitch(),
+            bearing: viewport.bearing(),
         };
         let mut cache = self
             .render

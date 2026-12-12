@@ -738,28 +738,43 @@ impl MapLayer for OsmLayer {
         let mut styled: HashMap<u32, MarkerBatch> = HashMap::new();
         let mut simple: Option<Path<Pixels>> = None;
         let mut simple_bounds = EMPTY_BOUNDS;
-        let node_zoom_table = self.node_zoom_table(zoom);
+        // Tilted, each node gets the zoom its spot on the ground is drawn at,
+        // and one behind a building is not drawn.
+        let cull = self.ground_cull(viewport);
+        // Stylesheet tables by quarter zoom (one, flat).
+        let mut zoom_tables: HashMap<i32, Option<Arc<Vec<NodeStyle>>>> = HashMap::new();
+        let mut occluded = 0usize;
         for (idx, &(id, mx, my)) in self.derived.node_cache.flat.iter().enumerate() {
             if mx < vmin_x || mx > vmax_x || my < vmin_y || my > vmax_y || self.node_hidden_at(idx)
             {
                 continue;
             }
             nodes_in_view += 1;
+            let node_zoom = cull.zoom_at(mx, my);
+            let table = zoom_tables
+                .entry((node_zoom * 4.0).floor() as i32)
+                .or_insert_with(|| self.node_zoom_table(node_zoom));
             // Selected and hovered nodes and selected ways' nodes are painted
             // in full by `render_highlight`, so only the zoom rule applies.
             let style = self
                 .derived
                 .node_cache
                 .style(idx)
-                .at_zoom(node_zoom_table.as_deref().map(Vec::as_slice));
+                .at_zoom(table.as_deref().map(Vec::as_slice));
             // An untagged vertex of a way is never drawn here (only the
             // highlight pass draws it, when selected): the way lookup runs
             // only for untagged nodes at zooms where a standalone one shows.
-            let form = self.styled_node_form(&style, id, zoom).unwrap_or_else(|| {
-                let standalone = self.is_standalone(style.tagged, id, zoom);
-                node_markers::node_form(style.tagged, standalone, false, zoom)
-            });
+            let form = self
+                .styled_node_form(&style, id, node_zoom)
+                .unwrap_or_else(|| {
+                    let standalone = self.is_standalone(style.tagged, id, node_zoom);
+                    node_markers::node_form(style.tagged, standalone, false, node_zoom)
+                });
             if form == NodeForm::Hidden {
+                continue;
+            }
+            if cull.occluded(mx, my) {
+                occluded += 1;
                 continue;
             }
             let mut sp = viewport.mercator_to_screen(Mercator::new(mx, my));
@@ -818,6 +833,8 @@ impl MapLayer for OsmLayer {
         }
         crate::frame_stats::count("count.nodes_in_view", nodes_in_view);
         crate::frame_stats::count("count.markers_drawn", markers_drawn);
+        crate::frame_stats::count("count.markers_occluded", occluded);
+        drop(cull);
 
         crate::frame_stats::lap("osm.nodes", fs_phase);
         let fs_phase = crate::frame_stats::start();

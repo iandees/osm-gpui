@@ -361,9 +361,163 @@ pub fn chunk_visible(
     effective >= MIN_BUILDING_ZOOM
 }
 
+/// One building prism, for occlusion: footprint (Mercator, closed) and
+/// height range in Mercator meters.
+struct Prism {
+    ring: Vec<[f64; 2]>,
+    min_z: f64,
+    top_z: f64,
+}
+
+type PrismEntry = rstar::primitives::GeomWithData<rstar::primitives::Rectangle<[f64; 2]>, u32>;
+
+/// The buildings as solid prisms, to tell whether one stands between a
+/// point on the ground and the eye: what hides markers behind buildings.
+#[derive(Default)]
+pub struct Occluders {
+    prisms: Vec<Prism>,
+    tree: RTree<PrismEntry>,
+    tallest_z: f64,
+}
+
+impl Occluders {
+    /// From `solids`, heights scaled to Mercator meters by `merc_per_m`.
+    pub fn new(solids: &[Solid], merc_per_m: f64) -> Self {
+        let mut prisms = Vec::with_capacity(solids.len());
+        let mut entries = Vec::with_capacity(solids.len());
+        let mut tallest_z: f64 = 0.0;
+        for s in solids {
+            if s.ring.len() < 4 {
+                continue;
+            }
+            let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+            for p in &s.ring {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            let top_z = s.top_m * merc_per_m;
+            tallest_z = tallest_z.max(top_z);
+            entries.push(PrismEntry::new(
+                rstar::primitives::Rectangle::from_corners(lo, hi),
+                prisms.len() as u32,
+            ));
+            prisms.push(Prism {
+                ring: s.ring.clone(),
+                min_z: s.min_m * merc_per_m,
+                top_z,
+            });
+        }
+        Self {
+            prisms,
+            tree: RTree::bulk_load(entries),
+            tallest_z,
+        }
+    }
+
+    /// Whether a building stands between the ground point `p` and the eye
+    /// (Mercator x, y, height). A building whose footprint holds `p` does
+    /// not count: a shop inside it is drawn on it, not hidden by it.
+    pub fn hides(&self, p: [f64; 2], eye: (f64, f64, f64)) -> bool {
+        if self.prisms.is_empty() || eye.2 <= 0.0 {
+            return false;
+        }
+        let dir = [eye.0 - p[0], eye.1 - p[1]];
+        // The ray climbs `eye.2` over t = 0..1; past the tallest roof
+        // nothing can stand in its way.
+        let t_max = (self.tallest_z / eye.2).min(1.0);
+        let end = [p[0] + dir[0] * t_max, p[1] + dir[1] * t_max];
+        let lo = [p[0].min(end[0]), p[1].min(end[1])];
+        let hi = [p[0].max(end[0]), p[1].max(end[1])];
+        for e in self
+            .tree
+            .locate_in_envelope_intersecting(AABB::from_corners(lo, hi))
+        {
+            let prism = &self.prisms[e.data as usize];
+            if inside(&prism.ring, p) {
+                continue;
+            }
+            // Where the ray's ground track crosses the footprint's edges.
+            let mut ts: Vec<f64> = Vec::new();
+            for w in prism.ring.windows(2) {
+                if let Some(t) = segment_cross(p, dir, w[0], w[1]) {
+                    if t > 0.0 && t <= t_max {
+                        ts.push(t);
+                    }
+                }
+            }
+            if ts.is_empty() {
+                continue;
+            }
+            ts.sort_by(f64::total_cmp);
+            // `p` is outside, so crossings pair up as enter/leave; the ray is
+            // inside the footprint between them, at heights t·eye.2.
+            for pair in ts.chunks(2) {
+                let t0 = pair[0];
+                let t1 = pair.get(1).copied().unwrap_or(t_max);
+                let (z0, z1) = (t0 * eye.2, t1 * eye.2);
+                if z0 < prism.top_z && z1 > prism.min_z {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Even-odd point in polygon (closed `ring`).
+fn inside(ring: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut c = false;
+    for w in ring.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if p[0] < x {
+                c = !c;
+            }
+        }
+    }
+    c
+}
+
+/// Parameter `t` along `p + t·dir` where it crosses segment `a`–`b`.
+fn segment_cross(p: [f64; 2], dir: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option<f64> {
+    let e = [b[0] - a[0], b[1] - a[1]];
+    let den = dir[0] * e[1] - dir[1] * e[0];
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let ap = [a[0] - p[0], a[1] - p[1]];
+    let t = (ap[0] * e[1] - ap[1] * e[0]) / den;
+    let u = (ap[0] * dir[1] - ap[1] * dir[0]) / den;
+    (0.0..=1.0).contains(&u).then_some(t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_building_between_a_point_and_the_eye_hides_it() {
+        // A 20 m block 10..20 m north of the origin; the eye 100 m north,
+        // 100 m up.
+        let solid = Solid {
+            way: 1,
+            ring: square(-5.0, 10.0, 10.0),
+            min_m: 0.0,
+            top_m: 20.0,
+            wall: [0.0; 4],
+            roof: [0.0; 4],
+        };
+        let occ = Occluders::new(&[solid], 1.0);
+        let eye = (0.0, 100.0, 100.0);
+        assert!(occ.hides([0.0, 0.0], eye), "right behind the block");
+        assert!(!occ.hides([30.0, 0.0], eye), "off to the side");
+        assert!(!occ.hides([0.0, 30.0], eye), "in front of it");
+        assert!(!occ.hides([0.0, 15.0], eye), "inside it");
+        // Far behind, the ray clears the roof: at t where it is over the
+        // block it is already above 20 m.
+        assert!(!occ.hides([0.0, -200.0], eye), "seen over the roof");
+    }
 
     fn tags(kv: &[(&str, &str)]) -> Tags {
         let mut t = Tags::new();
