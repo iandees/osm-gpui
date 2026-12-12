@@ -89,12 +89,14 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
 }
 
 impl MapViewer {
-    /// The selected building's handles that can be seen, with their screen
-    /// points (map-local): nothing unless the map is tilted and one
-    /// building or part of the active layer is selected.
-    pub(crate) fn visible_face_handles(&self) -> Vec<(FaceHandle, (f32, f32))> {
+    /// The selected building or part, when the map is tilted and exactly
+    /// one of the active layer's buildings is selected and drawn: with its
+    /// layer and solids.
+    pub(crate) fn selected_building_3d(
+        &self,
+    ) -> Option<(SolidId, &osm_gpui::layers::osm_layer::OsmLayer, Vec<Solid>)> {
         if !self.viewport.is_perspective() || self.selected.len() != 1 {
-            return Vec::new();
+            return None;
         }
         let f = self.selected[0];
         let id = match f.kind {
@@ -103,20 +105,24 @@ impl MapViewer {
                 id: f.id,
                 relation: true,
             },
-            FeatureKind::Node => return Vec::new(),
+            FeatureKind::Node => return None,
         };
-        let Some(osm) = self
+        let osm = self
             .active_layer
             .filter(|l| *l == f.layer_id)
             .and_then(|l| self.layer_manager.find_layer(l))
-            .and_then(|l| l.as_osm())
-        else {
+            .and_then(|l| l.as_osm())?;
+        let solids = osm.building_solids(id);
+        (!solids.is_empty()).then_some((id, osm, solids))
+    }
+
+    /// The selected building's handles that can be seen, with their screen
+    /// points (map-local): nothing unless the map is tilted and one
+    /// building or part of the active layer is selected.
+    pub(crate) fn visible_face_handles(&self) -> Vec<(FaceHandle, (f32, f32))> {
+        let Some((_, osm, solids)) = self.selected_building_3d() else {
             return Vec::new();
         };
-        let solids = osm.building_solids(id);
-        if solids.is_empty() {
-            return Vec::new();
-        }
         let proj = self.viewport.projector();
         let eye = proj.eye();
         let eye = [eye.0, eye.1, eye.2];

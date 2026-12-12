@@ -225,6 +225,8 @@ status:
   hint:
     select_empty: "Click to select · Shift-click to add · drag to box-select · Space-drag to pan"
     select_selection: "Drag: move · Alt: no snap · Delete: remove · Esc: deselect"
+    select_building_3d: "Drag a face: push or pull it · Shift: a floor at a time · Cmd/Ctrl: lift the part, or move a wall straight · Alt-drag: pull out a new part · Esc: deselect"
+    select_building_3d_relation: "Drag the roof: change the height · Shift: a floor at a time · Cmd/Ctrl: lift the whole building · Esc: deselect"
     select_relation: "Relation selected: its members are highlighted · Esc to deselect"
     select_member_way: "Drag to move · Delete to remove · Esc to deselect · pick its relation in the side panel"
     add_idle: "Click to place a node or start a way · hold Alt to place without snapping · Esc to exit"

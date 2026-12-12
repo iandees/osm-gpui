@@ -73,6 +73,17 @@ pub(crate) fn mode_hint(
 }
 
 /// "N unsaved edit(s)", or `None` when there's nothing to upload.
+/// A button's label at the status bar's own text size: `gpui-component`
+/// buttons pick a fixed size of their own (12 px for `.xsmall()`), which
+/// matches the bar only at the default text size.
+fn bar_text(label: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .flex_none()
+        .line_height(gpui::relative(1.))
+        .text_size(muted_text_size())
+        .child(label.into())
+}
+
 pub(crate) fn pending_edits_label(count: usize) -> Option<SharedString> {
     match count {
         0 => None,
@@ -200,7 +211,7 @@ impl MapViewer {
                         Button::new("transfer-cancel")
                             .ghost()
                             .xsmall()
-                            .label(tr!("dialog.cancel"))
+                            .child(bar_text(tr!("dialog.cancel")))
                             .on_click(cx.listener(|this, _, _window, cx| this.cancel_transfer(cx))),
                     )
                 })
@@ -214,6 +225,16 @@ impl MapViewer {
             div().child(tr!("status.hint.adjust_offset"))
         } else if self.photo_adjust.is_some() {
             div().child(tr!("status.hint.adjust_photo"))
+        } else if let Some((id, _, _)) = self
+            .selected_building_3d()
+            .filter(|_| self.mode() == EditMode::Select)
+        {
+            // A building on the tilted map: its face handles' shortcuts.
+            div().child(if id.relation {
+                tr!("status.hint.select_building_3d_relation")
+            } else {
+                tr!("status.hint.select_building_3d")
+            })
         } else if self.mode() == EditMode::Select
             && !self.selected.is_empty()
             && self
@@ -289,9 +310,12 @@ impl MapViewer {
             .text_size(muted_text_size())
             .text_color(muted)
             .child(
+                // No extra padding on a message: one line of it must fit the
+                // bar's height exactly as a hint does, or the bar (and the
+                // map above it) jumps each time a message comes and goes.
                 left.flex_1()
                     .min_w_0()
-                    .when(wraps, |left| left.whitespace_normal().py_1())
+                    .when(wraps, |left| left.whitespace_normal())
                     .when(!wraps, |left| {
                         left.overflow_hidden().whitespace_nowrap().text_ellipsis()
                     }),
@@ -318,7 +342,7 @@ impl MapViewer {
                             .ghost()
                             .xsmall()
                             .icon(IconName::ArrowUp)
-                            .label(label)
+                            .child(bar_text(label))
                             .text_color(cx.theme().primary)
                             .tooltip(tr!("status.upload_tooltip"))
                             .disabled(uploading)
@@ -390,6 +414,22 @@ mod tests {
             mode_hint(EditMode::Select, ModeProgress::Idle, true, true),
             mode_hint(EditMode::Select, ModeProgress::Idle, true, false)
         );
+    }
+
+    #[test]
+    fn the_tilted_building_hints_name_their_shortcuts() {
+        for key in ["select_building_3d", "select_building_3d_relation"] {
+            let hint = match key {
+                "select_building_3d" => tr!("status.hint.select_building_3d"),
+                _ => tr!("status.hint.select_building_3d_relation"),
+            };
+            assert!(!hint.starts_with("en.status."), "{hint}");
+            assert!(
+                hint.contains("Shift") && hint.contains("Cmd/Ctrl"),
+                "{hint}"
+            );
+        }
+        assert!(tr!("status.hint.select_building_3d").contains("Alt"));
     }
 
     #[test]

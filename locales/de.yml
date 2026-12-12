@@ -218,6 +218,8 @@ status:
   hint:
     select_empty: "Klicken zum Wählen · Umschalt-Klick ergänzt · Ziehen für Rahmen · Leertaste+Ziehen verschiebt"
     select_selection: "Ziehen: verschieben · Alt: nicht einrasten · Entf: löschen · Esc: abwählen"
+    select_building_3d: "Fläche ziehen: hinein- oder herausschieben · Umschalt: geschossweise · Cmd/Strg: Teil anheben oder Wand gerade verschieben · Alt-Ziehen: neuen Teil herausziehen · Esc: abwählen"
+    select_building_3d_relation: "Dach ziehen: Höhe ändern · Umschalt: geschossweise · Cmd/Strg: ganzes Gebäude anheben · Esc: abwählen"
     select_relation: "Relation gewählt: ihre Mitglieder sind hervorgehoben · Esc zum Abwählen"
     select_member_way: "Ziehen zum Verschieben · Entf zum Löschen · Esc zum Abwählen · Relation im Seitenpanel"
     add_idle: "Klicken, um Knoten zu setzen oder Weg zu beginnen · Alt gedrückt halten für Setzen ohne Einrasten · Esc zum Beenden"
