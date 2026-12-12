@@ -7244,12 +7244,7 @@ impl MapViewer {
     /// timer whenever the view changes (see `osm_gpui::auto_fetch`).
     fn auto_fetch_frame(&mut self, cx: &mut Context<Self>) {
         let on = settings_store::snapshot().auto_fetch_data;
-        let view = on.then(|| {
-            osm_gpui::auto_fetch::ViewKey::new(
-                self.viewport.visible_bounds(),
-                self.viewport.zoom_level(),
-            )
-        });
+        let view = on.then(|| osm_gpui::auto_fetch::ViewKey::of(&self.viewport.transform));
         if let Some(started) = self.auto_fetch.frame(view) {
             self.start_auto_fetch_timer(started, cx);
         }
