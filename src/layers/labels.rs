@@ -1096,6 +1096,9 @@ pub struct PlacedLabel {
     pub id: i64,
     pub mx: f64,
     pub my: f64,
+    /// Height of the anchor above the ground (Mercator meters): a POI in a
+    /// building stands on its roof on the tilted map.
+    pub z: f64,
     pub icon: Option<PlacedIcon>,
     pub text: Option<PlacedText>,
     anchor: Option<Anchor>,
@@ -1121,11 +1124,18 @@ impl PlacedLabel {
             id,
             mx,
             my,
+            z: 0.0,
             icon,
             text,
             anchor,
             born: None,
         }
+    }
+
+    /// This label with its anchor `z` Mercator meters above the ground.
+    pub fn at_height(mut self, z: f64) -> Self {
+        self.z = z;
+        self
     }
 
     /// A text-only label of an area (`KIND_WAY` / `KIND_REL`), centred on
@@ -1136,6 +1146,7 @@ impl PlacedLabel {
             id,
             mx,
             my,
+            z: 0.0,
             icon: None,
             text: Some(text),
             anchor: Some(Anchor::Center),
@@ -1221,6 +1232,9 @@ pub struct CameraSig {
     pub span_x: f64,
     pub w: f32,
     pub h: f32,
+    /// Camera tilt and turn (degrees): a change re-places like a zoom.
+    pub pitch: f64,
+    pub bearing: f64,
 }
 
 pub struct Placement {
@@ -1240,10 +1254,10 @@ impl Placement {
     /// The screen rectangles the placed icons and texts occupy, for a later
     /// pass (street names) to avoid. `to_screen` maps a label's Mercator
     /// anchor to screen pixels.
-    pub fn occupied(&self, to_screen: impl Fn(f64, f64) -> (f32, f32)) -> Vec<Rect> {
+    pub fn occupied(&self, to_screen: impl Fn(f64, f64, f64) -> (f32, f32)) -> Vec<Rect> {
         let mut out = Vec::new();
         for l in &self.labels {
-            let (cx, cy) = to_screen(l.mx, l.my);
+            let (cx, cy) = to_screen(l.mx, l.my, l.z);
             if let Some(icon) = &l.icon {
                 // The icon backing plus the padding placement keeps clear.
                 let r = icon.choice.backing() / 2.0 + 1.0;
@@ -1370,7 +1384,11 @@ impl LabelCache {
         if p.revision != revision || p.sheet != sheet {
             return Step::Recompute;
         }
-        let same_scale = p.cam.zoom == cam.zoom && p.cam.w == cam.w && p.cam.h == cam.h;
+        let same_scale = p.cam.zoom == cam.zoom
+            && p.cam.w == cam.w
+            && p.cam.h == cam.h
+            && p.cam.pitch == cam.pitch
+            && p.cam.bearing == cam.bearing;
         if !same_scale {
             if settled {
                 return Step::Recompute;
@@ -2303,6 +2321,8 @@ mod tests {
             span_x: 400.0,
             w: 800.0,
             h: 600.0,
+            pitch: 0.0,
+            bearing: 0.0,
         }
     }
 
@@ -2614,11 +2634,11 @@ mod tests {
         };
         let mut p = placement(17.0, &[1, 2]);
         p.labels[0].icon = Some(icon);
-        let at = |mx: f64, my: f64| (mx as f32 * 2.0, my as f32 * 2.0);
+        let at = |mx: f64, my: f64, _z: f64| (mx as f32 * 2.0, my as f32 * 2.0);
         let boxes = p.occupied(at);
         // The icon's backing (12 + 6) / 2 plus a pixel of padding, around its anchor.
         assert_eq!(boxes.len(), 1);
-        let (cx, cy) = at(p.labels[0].mx, p.labels[0].my);
+        let (cx, cy) = at(p.labels[0].mx, p.labels[0].my, 0.0);
         assert_eq!(boxes[0], Rect::around(cx, cy, 10.0, 10.0));
     }
 

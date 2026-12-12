@@ -57,6 +57,7 @@ pub mod lane_cases;
 pub mod lanes;
 pub mod layers;
 pub mod limits;
+pub mod map3d;
 pub mod map_lanes;
 pub mod map_overlay;
 pub mod map_paths;

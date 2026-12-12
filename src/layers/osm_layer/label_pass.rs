@@ -400,6 +400,9 @@ impl OsmLayer {
         let margin = 150.0 / (cam.w as f64 / cam.span_x.max(1e-9));
         let mut cands: Vec<(usize, labels::Item, Arc<labels::NodeLabel>)> = Vec::new();
         let mut fixed: Vec<labels::Rect> = Vec::new();
+        // Tilted: each node's own zoom, and none behind a building (as in
+        // the node pass).
+        let cull = self.ground_cull(viewport);
         for (idx, &(id, mx, my)) in self.derived.node_cache.flat.iter().enumerate() {
             if mx < vmin_x - margin
                 || mx > vmax_x + margin
@@ -409,17 +412,22 @@ impl OsmLayer {
             {
                 continue;
             }
-            let style = self.node_style_at(idx, zoom);
+            let node_zoom = cull.zoom_at(mx, my);
+            let style = self.node_style_at(idx, node_zoom);
             if !style.tagged {
                 continue;
             }
-            let sp = viewport.mercator_to_screen(Mercator::new(mx, my));
+            let z = self.marker_height(&cull, id, mx, my);
+            let sp = Self::marker_screen(viewport, mx, my, z);
             if !is_point_valid(sp) {
                 continue;
             }
+            if cull.occluded(mx, my, z) && !selected.contains(&id.get()) {
+                continue;
+            }
             let c = (f32::from(sp.x), f32::from(sp.y));
-            let r = Self::label_marker_radius(style, zoom);
-            match self.node_label_for(cache, id, zoom) {
+            let r = Self::label_marker_radius(style, node_zoom);
+            match self.node_label_for(cache, id, node_zoom) {
                 Some(l) => {
                     let item = labels::Item {
                         key: (labels::KIND_NODE, id.get()),
@@ -533,7 +541,9 @@ impl OsmLayer {
                         _ => None,
                     };
                     by_id.insert(id.get(), placed.len());
-                    placed.push(labels::PlacedLabel::new(id.get(), mx, my, icon, text));
+                    let z = self.marker_height(&cull, id, mx, my);
+                    placed
+                        .push(labels::PlacedLabel::new(id.get(), mx, my, icon, text).at_height(z));
                 }
             }
         }
@@ -588,6 +598,8 @@ impl OsmLayer {
             span_x: vmax_x - vmin_x,
             w: f32::from(viewport.transform.screen_size.width),
             h: f32::from(viewport.transform.screen_size.height),
+            pitch: viewport.pitch(),
+            bearing: viewport.bearing(),
         };
         let mut cache = self
             .render
@@ -634,7 +646,10 @@ impl OsmLayer {
                 (f32::from(sp.x), f32::from(sp.y))
             };
             if let Some(p) = &cache.placement {
-                space.take(&p.occupied(to_screen));
+                space.take(&p.occupied(|mx, my, z| {
+                    let sp = Self::marker_screen(viewport, mx, my, z);
+                    (f32::from(sp.x), f32::from(sp.y))
+                }));
             }
             let lines = self
                 .render
@@ -687,7 +702,7 @@ impl OsmLayer {
             } else {
                 Point::default()
             };
-            let sp = viewport.mercator_to_screen(Mercator::new(l.mx, l.my)) + drag;
+            let sp = Self::marker_screen(viewport, l.mx, l.my, l.z) + drag;
             if !on_screen(f32::from(sp.x), f32::from(sp.y)) {
                 continue;
             }

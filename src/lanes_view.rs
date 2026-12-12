@@ -537,15 +537,27 @@ impl MapViewer {
         let (layer_id, way, tags) = self.selected_road()?;
         let layer = self.layer_manager.find_layer(layer_id)?.as_editable()?;
         let nodes = layer.way_node_ids(way).filter(|n| n.len() >= 2)?;
+        // On the flat map, as the lanes are drawn (see `paint_map_lanes`):
+        // tilted, `flat_to_screen` lays it on the ground.
+        let proj = self.viewport.projector();
         let centre: Vec<V> = nodes
             .iter()
             .filter_map(|n| layer.node_lat_lon(*n))
             .map(|at| {
-                let p = self.viewport.geo_to_screen(at);
-                V(p.x.as_f32(), p.y.as_f32())
+                let m = osm_gpui::coordinates::lat_lon_to_mercator(at);
+                let (x, y) = proj.to_flat(m.x, m.y);
+                V(x as f32, y as f32)
             })
             .collect();
         Some((way, tags, centre, px_per_m))
+    }
+
+    /// Screen point `p` as a point on the flat map (where the ground under
+    /// it would be drawn with no tilt).
+    fn screen_to_flat(&self, p: gpui::Point<gpui::Pixels>) -> V {
+        let m = self.viewport.transform.screen_to_mercator(p);
+        let (x, y) = self.viewport.projector().to_flat(m.x, m.y);
+        V(x as f32, y as f32)
     }
 
     /// After a click on the map at `screen_pt`: if one road is selected and
@@ -556,7 +568,7 @@ impl MapViewer {
         let Some((way, tags, centre, px_per_m)) = self.drawn_selected_road() else {
             return false;
         };
-        let at = V(screen_pt.x.as_f32(), screen_pt.y.as_f32());
+        let at = self.screen_to_flat(screen_pt);
         let left_hand = osm_gpui::settings_store::snapshot().left_hand_traffic;
         let cfg = LaneConfig::read_hand(&tags, left_hand);
         if let Some((group, lane)) =
@@ -749,6 +761,19 @@ impl MapViewer {
         let mut back = lanes::offset_polyline(&centre, band.to * px_per_m);
         back.reverse();
         poly.extend(back);
+        // Flat-map outline onto the (possibly tilted) ground.
+        let proj = self.viewport.projector();
+        let flat: Vec<[f64; 2]> = poly
+            .iter()
+            .map(|p| [f64::from(p.0), f64::from(p.1)])
+            .collect();
+        let poly: Vec<V> = osm_gpui::map3d::ground::clip_polygon(&proj, &flat)
+            .into_iter()
+            .map(|p| osm_gpui::map3d::ground::to_screen(&proj, p))
+            .collect();
+        if poly.len() < 3 {
+            return;
+        }
         let mut b = gpui::PathBuilder::fill();
         for (i, p) in poly.iter().enumerate() {
             let pt = point(o.x + px(p.0), o.y + px(p.1));

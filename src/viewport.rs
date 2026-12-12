@@ -14,6 +14,8 @@ pub struct Viewport {
     pub drag_start_position: Option<Point<Pixels>>,
     pub zoom_sensitivity: f64,
     pub pan_sensitivity: f64,
+    /// The current drag tilts and turns the camera instead of panning.
+    pub orbiting: bool,
 }
 
 impl Viewport {
@@ -27,6 +29,7 @@ impl Viewport {
             drag_start_position: None,
             zoom_sensitivity: 0.05,
             pan_sensitivity: 1.0,
+            orbiting: false,
         }
     }
 
@@ -38,6 +41,7 @@ impl Viewport {
 
     pub fn handle_mouse_up(&mut self) {
         self.is_dragging = false;
+        self.orbiting = false;
         self.last_mouse_position = None;
         self.drag_start_position = None;
     }
@@ -48,7 +52,14 @@ impl Viewport {
                 let dx = (position.x - last_pos.x) * self.pan_sensitivity as f32;
                 let dy = (position.y - last_pos.y) * self.pan_sensitivity as f32;
 
-                self.transform.pan_by_pixels(-dx, -dy);
+                if self.orbiting {
+                    self.orbit_by_pixels(dx, dy);
+                } else if self.is_perspective() {
+                    // Hold the ground under the pointer, not the centre.
+                    self.transform.drag_ground(last_pos, position);
+                } else {
+                    self.transform.pan_by_pixels(-dx, -dy);
+                }
                 self.last_mouse_position = Some(position);
                 return true; // Indicate that the view should be redrawn
             }
@@ -121,13 +132,30 @@ impl Viewport {
         true
     }
 
+    /// A transform at `center`, `zoom_level` and `size` with this view's
+    /// tilt and rotation.
+    fn transform_at(
+        &self,
+        center: LatLon,
+        zoom_level: f64,
+        size: Size<Pixels>,
+    ) -> CoordinateTransform {
+        CoordinateTransform::with_camera(
+            center,
+            zoom_level,
+            size,
+            self.transform.pitch_deg,
+            self.transform.bearing_deg,
+        )
+    }
+
     pub fn update_size(&mut self, new_size: Size<Pixels>) {
         self.transform =
-            CoordinateTransform::new(self.transform.center(), self.transform.zoom_level, new_size);
+            self.transform_at(self.transform.center(), self.transform.zoom_level, new_size);
     }
 
     pub fn set_zoom(&mut self, zoom_level: f64) {
-        self.transform = CoordinateTransform::new(
+        self.transform = self.transform_at(
             self.transform.center(),
             zoom_level,
             self.transform.screen_size,
@@ -136,7 +164,39 @@ impl Viewport {
 
     pub fn pan_to(&mut self, at: LatLon) {
         self.transform =
-            CoordinateTransform::new(at, self.transform.zoom_level, self.transform.screen_size);
+            self.transform_at(at, self.transform.zoom_level, self.transform.screen_size);
+    }
+
+    /// Camera tilt from straight down, in degrees.
+    pub fn pitch(&self) -> f64 {
+        self.transform.pitch_deg
+    }
+
+    /// Compass direction the top of the screen faces, in degrees.
+    pub fn bearing(&self) -> f64 {
+        self.transform.bearing_deg
+    }
+
+    /// Whether the view is tilted or rotated (not the plain top-down map).
+    pub fn is_perspective(&self) -> bool {
+        self.transform.pitch_deg != 0.0 || self.transform.bearing_deg != 0.0
+    }
+
+    /// Tilt to `pitch` and turn to `bearing` (degrees) about the view
+    /// centre. Returns whether the view changed.
+    pub fn set_camera(&mut self, pitch: f64, bearing: f64) -> bool {
+        let before = (self.transform.pitch_deg, self.transform.bearing_deg);
+        self.transform.set_camera(pitch, bearing);
+        before != (self.transform.pitch_deg, self.transform.bearing_deg)
+    }
+
+    /// Tilt and turn by a drag of (`dx`, `dy`) pixels: up tilts toward the
+    /// horizon, sideways turns the map.
+    pub fn orbit_by_pixels(&mut self, dx: Pixels, dy: Pixels) -> bool {
+        const DEG_PER_PX: f64 = 0.3;
+        let pitch = self.pitch() - dy.to_f64() * DEG_PER_PX;
+        let bearing = self.bearing() - dx.to_f64() * DEG_PER_PX;
+        self.set_camera(pitch, bearing)
     }
 
     pub fn zoom_level(&self) -> f64 {
@@ -212,7 +272,7 @@ impl Viewport {
         self.last_mouse_position = None;
         self.drag_start_position = None;
 
-        self.transform = CoordinateTransform::new(center, zoom_level, self.transform.screen_size);
+        self.transform = self.transform_at(center, zoom_level, self.transform.screen_size);
     }
 }
 

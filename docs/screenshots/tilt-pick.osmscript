@@ -1,0 +1,32 @@
+# Picking and reshaping buildings on the tilted map: hovering one tints
+# it, clicking one selects it (the building or part under the pointer, not
+# the ground), and dragging a selected one's roof or walls reshapes it.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-pick.osmscript --window-size 1400x900
+# Captures go to out/ (not committed).
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 19
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+
+hover 673,585
+wait_idle 2s
+capture out/tilt-pick-00-hover.png
+
+click 409,760
+wait_idle 2s
+capture out/tilt-pick-01-selected.png
+
+# Dragging the selected building's roof up raises it (one undo step). The
+# status message expires, so it is checked straight after the drag.
+drag 351,702 351,600 button=left
+assert_status_contains Set building height
+wait_idle 2s
+capture out/tilt-pick-02-raised.png
+
+# Dragging its front wall toward the camera pushes that side out.
+drag 292,731 292,820 button=left
+assert_status_contains Pushed wall out
+wait_idle 2s
+capture out/tilt-pick-03-wall.png
