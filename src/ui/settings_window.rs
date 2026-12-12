@@ -13,6 +13,7 @@ use gpui_component::{
     label::Label,
     radio::{Radio, RadioGroup},
     setting::{SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings},
+    slider::{Slider, SliderEvent, SliderState},
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
 };
 
@@ -311,6 +312,8 @@ pub struct SettingsWindow {
     cache_budget_error: Option<SharedString>,
     edit_simplify_tolerance: Entity<InputState>,
     simplify_tolerance_error: Option<SharedString>,
+    /// Appearance > road surface opacity, in percent.
+    lanes_opacity_slider: Entity<SliderState>,
     cache_clear_error: Option<SharedString>,
     map_style_input: Entity<InputState>,
     map_style_error: Option<SharedString>,
@@ -364,6 +367,31 @@ impl SettingsWindow {
                 .placeholder("3")
                 .default_value(app_settings.simplify_tolerance().to_string())
         });
+        let lanes_opacity_slider = cx.new(|_| {
+            SliderState::new()
+                .min(settings_store::MIN_LANES_ASPHALT_OPACITY * 100.0)
+                .max(100.0)
+                .step(5.0)
+                .default_value(app_settings.lanes_asphalt_opacity() * 100.0)
+        });
+        // Live while dragging so the map follows; saved once on release.
+        cx.subscribe(
+            &lanes_opacity_slider,
+            |this, _slider, event: &SliderEvent, cx| match event {
+                SliderEvent::Change(v) => {
+                    let opacity = v.start() / 100.0;
+                    settings_store::update(false, |s| s.lanes_asphalt_opacity = opacity);
+                    cx.refresh_windows();
+                }
+                SliderEvent::Release(v) => {
+                    let opacity = v.start() / 100.0;
+                    this.commit(|s| s.lanes_asphalt_opacity = opacity);
+                    cx.refresh_windows();
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         let map_style_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(tr!("settings.map_style.placeholder"))
         });
@@ -421,6 +449,7 @@ impl SettingsWindow {
             cache_budget_error: None,
             edit_simplify_tolerance,
             simplify_tolerance_error: None,
+            lanes_opacity_slider,
             cache_clear_error: None,
             map_style_input,
             map_style_error: None,
@@ -1148,6 +1177,23 @@ impl SettingsWindow {
             ),
         )
         .description(tr!("settings.appearance.show_lanes_on_map_description"));
+        let opacity_slider = self.lanes_opacity_slider.clone();
+        let opacity_item = SettingItem::new(
+            tr!("settings.appearance.lanes_asphalt_opacity"),
+            SettingField::render(move |_options, _window, cx| {
+                let percent = (opacity_slider.read(cx).value().start()).round() as i32;
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(div().w(px(220.0)).child(Slider::new(&opacity_slider)))
+                    .child(
+                        Label::new(format!("{percent}%"))
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+            }),
+        )
+        .description(tr!("settings.appearance.lanes_asphalt_opacity_description"));
         let hand_item = SettingItem::new(
             tr!("settings.appearance.left_hand_traffic"),
             SettingField::switch(
@@ -1247,6 +1293,7 @@ impl SettingsWindow {
                     .item(streets_item)
                     .item(areas_item)
                     .item(lanes_item)
+                    .item(opacity_item)
                     .item(hand_item),
                 SettingGroup::new()
                     .title(tr!("settings.appearance.scroll_group"))

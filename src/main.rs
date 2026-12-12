@@ -250,6 +250,7 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
                 Some(MAP_VIEWER_KEY_CONTEXT),
             ))
         }
+        "toggle_lanes" => Some(KeyBinding::new(spec, menu::ToggleLanes, None)),
         "zoom_in" => Some(KeyBinding::new(spec, ZoomIn, None)),
         "zoom_out" => Some(KeyBinding::new(spec, ZoomOut, None)),
         "zoom_to_data" => Some(KeyBinding::new(spec, ZoomToData, None)),
@@ -428,6 +429,7 @@ actions!(
     osm_gpui,
     [
         OpenSettingsEditing,
+        OpenSettingsAppearance,
         OpenSettingsShortcuts,
         OpenSettingsPresets
     ]
@@ -1343,6 +1345,7 @@ impl MapViewer {
                     .position(|o| o.id == active.id)
             }),
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
+            lanes: osm_gpui::settings_store::snapshot().show_lanes_on_map,
             can_upload: self.has_uploadable_changes(),
         }
     }
@@ -5898,8 +5901,10 @@ impl MapViewer {
     /// they were last built for.
     fn sync_label_menu(&mut self, cx: &mut Context<Self>) {
         let vis = osm_gpui::settings_store::snapshot().label_visibility();
-        if vis != self.menu_sync.label_visibility {
+        let lanes = osm_gpui::settings_store::snapshot().show_lanes_on_map;
+        if vis != self.menu_sync.label_visibility || lanes != self.menu_sync.lanes {
             self.menu_sync.label_visibility = vis;
+            self.menu_sync.lanes = lanes;
             cx.defer(menu::rebuild_menus_for_live_viewer);
         }
     }
@@ -8043,6 +8048,15 @@ impl MapViewer {
                 |this, _: &OpenSettingsEditing, window: &mut Window, cx: &mut Context<Self>| {
                     this.open_settings(
                         Some(osm_gpui::ui::settings_window::SettingsPage::Editing),
+                        window,
+                        cx,
+                    );
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &OpenSettingsAppearance, window: &mut Window, cx: &mut Context<Self>| {
+                    this.open_settings(
+                        Some(osm_gpui::ui::settings_window::SettingsPage::Appearance),
                         window,
                         cx,
                     );

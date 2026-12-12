@@ -419,6 +419,8 @@ pub(crate) struct MenuToggles {
     pub(crate) overlay: Option<usize>,
     /// The View > Show Labels / POI Icons / Street Names / Area Labels checks.
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
+    /// The View > Show Lanes on Map check.
+    pub(crate) lanes: bool,
     pub(crate) can_upload: bool,
 }
 
@@ -431,6 +433,7 @@ impl Default for MenuToggles {
             show_todo: false,
             overlay: None,
             labels: Default::default(),
+            lanes: false,
             can_upload: false,
         }
     }
@@ -1101,6 +1104,7 @@ fn build_menus(
             .chain([
                 MenuItem::separator(),
                 overlay_submenu(toggles.overlay),
+                MenuItem::action(tr!("menu.view.show_lanes"), ToggleLanes).checked(toggles.lanes),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: tr!("menu.view.labels"),
@@ -1201,8 +1205,19 @@ pub(crate) fn register_app_actions(cx: &mut App) {
         osm_gpui::settings_store::set_show_area_labels(on, true);
         cx.refresh_windows();
     });
+    // View > Show Lanes on Map: a quick peek at the imagery under the lanes.
+    cx.on_action(|_: &ToggleLanes, cx: &mut App| {
+        let on = !osm_gpui::settings_store::snapshot().show_lanes_on_map;
+        osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = on);
+        cx.refresh_windows();
+    });
     cx.on_action(|action: &SetInvertScrollZoom, _cx: &mut App| {
         osm_gpui::settings_store::set_invert_scroll_zoom(action.on, true);
+    });
+    cx.on_action(|action: &SetLanesAsphaltOpacity, cx: &mut App| {
+        let opacity = action.percent / 100.0;
+        osm_gpui::settings_store::update(true, |s| s.lanes_asphalt_opacity = opacity);
+        cx.refresh_windows();
     });
     cx.on_action(toggle_setting);
     cx.on_action(|action: &SetLanesOnMap, cx: &mut App| {
@@ -1219,7 +1234,8 @@ actions!(
         ToggleLabels,
         TogglePoiIcons,
         ToggleStreetNames,
-        ToggleAreaLabels
+        ToggleAreaLabels,
+        ToggleLanes
     ]
 );
 
@@ -1292,6 +1308,16 @@ fn overlay_submenu(active: Option<usize>) -> MenuItem {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetLanesOnMap {
     pub on: bool,
+}
+
+/// Script/harness action (`action SetLanesAsphaltOpacity {"percent":40}`),
+/// shown in no menu: the road surface opacity of the lanes on the map. In
+/// script mode it changes the in-memory setting only.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+#[action(namespace = osm_gpui)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetLanesAsphaltOpacity {
+    pub percent: f32,
 }
 
 /// A yes/no setting the command palette can flip ("Settings › Show road lanes

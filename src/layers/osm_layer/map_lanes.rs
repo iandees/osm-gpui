@@ -214,6 +214,7 @@ impl OsmLayer {
         let mut canvas = WindowCanvas {
             window,
             o: point(px(ox), px(oy)),
+            asphalt_alpha: crate::settings_store::snapshot().lanes_asphalt_opacity(),
         };
         let mut drawn_paths = paths::paint_under(&mut canvas, &streets);
         let drawn = lanes::paint_all_on(&mut canvas, &ways, left_hand, px_per_m);

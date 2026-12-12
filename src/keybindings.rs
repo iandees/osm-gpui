@@ -87,6 +87,7 @@ impl ShortcutDef {
             "zoom_to_data" => "menu.view.zoom_to_data",
             "zoom_to_selection" => "menu.view.zoom_to_selection",
             "go_to_place" => "menu.view.go_to_place",
+            "toggle_lanes" => "menu.view.show_lanes",
             "copy_features" => "action.copy_features.label",
             "paste_features" => "action.paste_features.label",
             "duplicate_features" => "action.duplicate_features.label",
@@ -253,6 +254,12 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
     ShortcutDef {
         id: "go_to_place",
         default_spec: "secondary-l",
+        category: ShortcutCategory::View,
+    },
+    // Flip the lane drawing off and on to peek at the imagery under it.
+    ShortcutDef {
+        id: "toggle_lanes",
+        default_spec: "secondary-shift-l",
         category: ShortcutCategory::View,
     },
     ShortcutDef {

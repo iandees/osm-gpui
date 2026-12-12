@@ -38,6 +38,11 @@ impl V {
 }
 
 pub fn fill(window: &mut Window, o: Point<Pixels>, pts: &[V], colour: u32) {
+    fill_alpha(window, o, pts, colour, 1.0);
+}
+
+/// [`fill`] at `alpha` opacity.
+pub fn fill_alpha(window: &mut Window, o: Point<Pixels>, pts: &[V], colour: u32, alpha: f32) {
     let mut b = PathBuilder::fill();
     for (i, p) in pts.iter().enumerate() {
         if i == 0 {
@@ -48,7 +53,9 @@ pub fn fill(window: &mut Window, o: Point<Pixels>, pts: &[V], colour: u32) {
     }
     b.close();
     if let Ok(path) = b.build() {
-        window.paint_path(path, rgb(colour));
+        let mut c: gpui::Hsla = rgb(colour).into();
+        c.a = alpha.clamp(0.0, 1.0);
+        window.paint_path(path, c);
     }
 }
 
@@ -89,7 +96,17 @@ pub fn lane_divider(window: &mut Window, o: Point<Pixels>, a: V, b: V) {
 }
 
 pub fn arrow_head(window: &mut Window, o: Point<Pixels>, tip: V, dir: V, size: f32, colour: u32) {
-    arrow_head_on(&mut WindowCanvas { window, o }, tip, dir, size, colour);
+    arrow_head_on(
+        &mut WindowCanvas {
+            window,
+            o,
+            asphalt_alpha: 1.0,
+        },
+        tip,
+        dir,
+        size,
+        colour,
+    );
 }
 
 fn arrow_head_on(c: &mut dyn Canvas, tip: V, dir: V, size: f32, colour: u32) {
@@ -107,7 +124,17 @@ pub fn lane_glyph(
     len: f32,
     arrows: &[Arrow],
 ) {
-    lane_glyph_on(&mut WindowCanvas { window, o }, base, h, len, arrows);
+    lane_glyph_on(
+        &mut WindowCanvas {
+            window,
+            o,
+            asphalt_alpha: 1.0,
+        },
+        base,
+        h,
+        len,
+        arrows,
+    );
 }
 
 /// [`lane_glyph`] on any [`Canvas`].
@@ -196,11 +223,20 @@ pub trait Canvas {
 pub struct WindowCanvas<'a> {
     pub window: &'a mut Window,
     pub o: Point<Pixels>,
+    /// Opacity of the road surface fills (asphalt, parking), 0..=1. Markings
+    /// and coloured lanes stay opaque. 1 everywhere but the map.
+    pub asphalt_alpha: f32,
 }
 
 impl Canvas for WindowCanvas<'_> {
     fn fill(&mut self, pts: &[V], colour: u32) {
-        fill(self.window, self.o, pts, colour);
+        if self.asphalt_alpha < 1.0
+            && (colour == ASPHALT || colour == crate::map_lanes::PARKING_TINT)
+        {
+            fill_alpha(self.window, self.o, pts, colour, self.asphalt_alpha);
+        } else {
+            fill(self.window, self.o, pts, colour);
+        }
     }
     fn stroke(&mut self, pts: &[V], width: f32, colour: u32) {
         stroke(self.window, self.o, pts, width, colour);
