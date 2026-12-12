@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
+mod buildings3d;
 mod change;
 mod derived;
 mod edit;
@@ -191,6 +192,8 @@ struct RenderCaches {
     line_labels: std::sync::Mutex<crate::layers::line_labels::LineLabelCache>,
     /// The street-name labels chosen at the last settle.
     line_placed: std::sync::Mutex<crate::layers::line_labels::LineState>,
+    /// The tilted map's extruded buildings; see `buildings3d`.
+    buildings3d: std::sync::Mutex<buildings3d::Buildings3d>,
 }
 
 /// Transient view state; never touches `Store`.
@@ -336,6 +339,7 @@ impl OsmLayer {
                 label_cache: Default::default(),
                 line_labels: Default::default(),
                 line_placed: Default::default(),
+                buildings3d: Default::default(),
             },
             view: ViewState {
                 highlight: Vec::new(),
@@ -420,6 +424,7 @@ impl OsmLayer {
                 label_cache: Default::default(),
                 line_labels: Default::default(),
                 line_placed: Default::default(),
+                buildings3d: Default::default(),
             },
             view: ViewState {
                 highlight: Vec::new(),
@@ -713,6 +718,8 @@ impl MapLayer for OsmLayer {
         self.build_way_scene(viewport, bounds).paint(window);
         let zoom = viewport.zoom_level();
         self.paint_map_lanes(viewport, bounds, window);
+        // Tilted, buildings stand up from the ground drawn so far.
+        self.paint_buildings_3d(viewport, bounds, window);
         // Which way stop signs, cameras and the like face, under their markers.
         self.paint_viewfields(viewport, bounds, window);
 
@@ -721,7 +728,9 @@ impl MapLayer for OsmLayer {
         // (Lyon's tessellator isn't tuned for thousands of tiny rects); simple markers below are
         // batched as raw triangles, cheaper still. Per-node style is resolved at load time.
         let fs_phase = crate::frame_stats::start();
-        let show_vertices = zoom >= VERTEX_MIN_ZOOM;
+        // Tilted, ground vertices would float over the buildings drawn above
+        // them; selected and hovered ways still show theirs (highlight pass).
+        let show_vertices = zoom >= VERTEX_MIN_ZOOM && !viewport.is_perspective();
         let mut nodes_in_view = 0usize;
         let mut markers_drawn = 0usize;
         // The stylesheet's own markers, one path per colour.

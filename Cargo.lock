@@ -5156,6 +5156,7 @@ version = "0.21.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "bytemuck",
  "bzip2",
  "chrono",
  "dirs 7.0.0",
@@ -5176,6 +5177,7 @@ dependencies = [
  "osm-tag-trie",
  "osmpbf",
  "phonenumber",
+ "pollster 0.4.0",
  "quick-xml 0.42.0",
  "rand 0.10.4",
  "rayon",
@@ -5198,6 +5200,7 @@ dependencies = [
  "urlencoding",
  "wasmtime",
  "wasmtime-wasi",
+ "wgpu",
  "winresource",
  "zip",
 ]

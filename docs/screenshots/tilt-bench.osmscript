@@ -1,0 +1,212 @@
+# Frame cost of panning the Mill District flat and tilted.
+#   OSM_GPUI_FRAME_STATS=1 cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-bench.osmscript --window-size 1400x900
+# Prints FRAMESTATS lines. A script drag is one jump in one frame, so each
+# case is 30 small drags 20 ms apart: every one redraws the moved map
+# (map3d.* time the GPU passes; frame.interval the time between renders).
+# Needs the network for the base tiles.
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 17.5
+wait_idle 15s
+
+# Warm the tile cache for the tilted views first.
+action map::SetCamera {"pitch":60,"bearing":20}
+wait_idle 15s
+action map::SetCamera {"pitch":0,"bearing":0}
+wait_idle 5s
+
+frame_stats discard
+drag 500,450 508,452
+wait 20ms
+drag 508,452 516,454
+wait 20ms
+drag 516,454 524,456
+wait 20ms
+drag 524,456 532,458
+wait 20ms
+drag 532,458 540,460
+wait 20ms
+drag 540,460 548,462
+wait 20ms
+drag 548,462 556,464
+wait 20ms
+drag 556,464 564,466
+wait 20ms
+drag 564,466 572,468
+wait 20ms
+drag 572,468 580,470
+wait 20ms
+drag 580,470 588,472
+wait 20ms
+drag 588,472 596,474
+wait 20ms
+drag 596,474 604,476
+wait 20ms
+drag 604,476 612,478
+wait 20ms
+drag 612,478 620,480
+wait 20ms
+drag 620,480 612,478
+wait 20ms
+drag 612,478 604,476
+wait 20ms
+drag 604,476 596,474
+wait 20ms
+drag 596,474 588,472
+wait 20ms
+drag 588,472 580,470
+wait 20ms
+drag 580,470 572,468
+wait 20ms
+drag 572,468 564,466
+wait 20ms
+drag 564,466 556,464
+wait 20ms
+drag 556,464 548,462
+wait 20ms
+drag 548,462 540,460
+wait 20ms
+drag 540,460 532,458
+wait 20ms
+drag 532,458 524,456
+wait 20ms
+drag 524,456 516,454
+wait 20ms
+drag 516,454 508,452
+wait 20ms
+drag 508,452 500,450
+wait 300ms
+frame_stats pan_flat
+
+action map::SetCamera {"pitch":45,"bearing":0}
+wait_idle 5s
+frame_stats discard
+drag 500,450 508,452
+wait 20ms
+drag 508,452 516,454
+wait 20ms
+drag 516,454 524,456
+wait 20ms
+drag 524,456 532,458
+wait 20ms
+drag 532,458 540,460
+wait 20ms
+drag 540,460 548,462
+wait 20ms
+drag 548,462 556,464
+wait 20ms
+drag 556,464 564,466
+wait 20ms
+drag 564,466 572,468
+wait 20ms
+drag 572,468 580,470
+wait 20ms
+drag 580,470 588,472
+wait 20ms
+drag 588,472 596,474
+wait 20ms
+drag 596,474 604,476
+wait 20ms
+drag 604,476 612,478
+wait 20ms
+drag 612,478 620,480
+wait 20ms
+drag 620,480 612,478
+wait 20ms
+drag 612,478 604,476
+wait 20ms
+drag 604,476 596,474
+wait 20ms
+drag 596,474 588,472
+wait 20ms
+drag 588,472 580,470
+wait 20ms
+drag 580,470 572,468
+wait 20ms
+drag 572,468 564,466
+wait 20ms
+drag 564,466 556,464
+wait 20ms
+drag 556,464 548,462
+wait 20ms
+drag 548,462 540,460
+wait 20ms
+drag 540,460 532,458
+wait 20ms
+drag 532,458 524,456
+wait 20ms
+drag 524,456 516,454
+wait 20ms
+drag 516,454 508,452
+wait 20ms
+drag 508,452 500,450
+wait 300ms
+frame_stats pan_pitch45
+
+action map::SetCamera {"pitch":60,"bearing":20}
+wait_idle 5s
+frame_stats discard
+drag 500,450 508,452
+wait 20ms
+drag 508,452 516,454
+wait 20ms
+drag 516,454 524,456
+wait 20ms
+drag 524,456 532,458
+wait 20ms
+drag 532,458 540,460
+wait 20ms
+drag 540,460 548,462
+wait 20ms
+drag 548,462 556,464
+wait 20ms
+drag 556,464 564,466
+wait 20ms
+drag 564,466 572,468
+wait 20ms
+drag 572,468 580,470
+wait 20ms
+drag 580,470 588,472
+wait 20ms
+drag 588,472 596,474
+wait 20ms
+drag 596,474 604,476
+wait 20ms
+drag 604,476 612,478
+wait 20ms
+drag 612,478 620,480
+wait 20ms
+drag 620,480 612,478
+wait 20ms
+drag 612,478 604,476
+wait 20ms
+drag 604,476 596,474
+wait 20ms
+drag 596,474 588,472
+wait 20ms
+drag 588,472 580,470
+wait 20ms
+drag 580,470 572,468
+wait 20ms
+drag 572,468 564,466
+wait 20ms
+drag 564,466 556,464
+wait 20ms
+drag 556,464 548,462
+wait 20ms
+drag 548,462 540,460
+wait 20ms
+drag 540,460 532,458
+wait 20ms
+drag 532,458 524,456
+wait 20ms
+drag 524,456 516,454
+wait 20ms
+drag 516,454 508,452
+wait 20ms
+drag 508,452 500,450
+wait 300ms
+frame_stats pan_pitch60
+
+capture out/tilt-bench-end.png

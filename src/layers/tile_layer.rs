@@ -47,6 +47,19 @@ pub struct TileLayer {
     tile_size: u32,
     /// Which tiles are fading in (see `TileFade`).
     fade: Mutex<TileFade>,
+    /// The tilted view's last GPU-drawn picture (see `render_tilted`).
+    tilted: Mutex<TiltedPicture>,
+}
+
+/// The last picture of a tilted view's tiles, and the key of what it shows:
+/// an unchanged view reuses it instead of drawing again.
+#[derive(Default)]
+struct TiltedPicture {
+    key: u64,
+    image: Option<Arc<RenderImage>>,
+    /// Pictures replaced last frame, freed from the window's sprite atlas
+    /// once the frame that showed them is gone.
+    retired: Vec<Arc<RenderImage>>,
 }
 
 /// How long a freshly loaded tile takes to fade from transparent to opaque.
@@ -153,7 +166,165 @@ impl TileLayer {
             offset: ImageryOffset::ZERO,
             tile_size: STANDARD_TILE_SIZE,
             fade: Mutex::new(TileFade::default()),
+            tilted: Mutex::new(TiltedPicture::default()),
         }
+    }
+
+    /// `render_elements` for a tilted or turned view: the tiles chosen by
+    /// [`crate::map3d::tiles::select`] drawn in perspective on the GPU, as one
+    /// picture the size of the map. A tile still loading shows its nearest
+    /// loaded ancestor.
+    fn render_tilted(
+        &self,
+        viewport: &Viewport,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<AnyElement> {
+        use std::hash::{Hash, Hasher};
+        let _scope = crate::frame_stats::Scoped::new("map3d.tiles", crate::frame_stats::start());
+        let scale = window.scale_factor();
+        let Some(tile_zoom) = self.render_tile_zoom(viewport.zoom_level(), scale) else {
+            return Vec::new();
+        };
+        let min_z = self.min_zoom.unwrap_or(0);
+        let max_z = self.max_zoom.unwrap_or(GLOBAL_MAX_TILE_ZOOM).max(min_z);
+        let offset = self.mercator_offset(viewport);
+        let coords = crate::map3d::tiles::select(viewport, tile_zoom, min_z, max_z, offset);
+
+        let wanted = wanted_urls(&self.url_template, &coords);
+        for key in crate::tile_cache::set_wanted_tiles(&self.source_key, wanted) {
+            cx.remove_asset::<crate::tile_cache::TileAsset>(&key);
+        }
+        for (key, image) in crate::tile_cache::take_unwanted_loaded_tiles() {
+            cx.remove_asset::<crate::tile_cache::TileAsset>(&key);
+            let _ = window.drop_image(image);
+        }
+
+        // Each tile's picture: its own, or a loaded ancestor's corner of it.
+        let mut images: Vec<(TileCoord, String, Arc<RenderImage>, [f32; 4])> = Vec::new();
+        for &coord in &coords {
+            let mut at = coord;
+            for _ in 0..=4 {
+                let url = url_from_template(&self.url_template, &at);
+                let key = crate::tile_cache::TileAssetKey {
+                    url: url.clone(),
+                    source_key: self.source_key.clone(),
+                };
+                if let Some(Ok(image)) = window.use_asset::<crate::tile_cache::TileAsset>(&key, cx)
+                {
+                    let levels = coord.z - at.z;
+                    let n = (1u32 << levels) as f32;
+                    let (qx, qy) = (
+                        (coord.x - (at.x << levels)) as f32,
+                        (coord.y - (at.y << levels)) as f32,
+                    );
+                    images.push((
+                        coord,
+                        url,
+                        image,
+                        [qx / n, qy / n, (qx + 1.0) / n, (qy + 1.0) / n],
+                    ));
+                    break;
+                }
+                match at.parent() {
+                    Some(p) => at = p,
+                    None => break,
+                }
+            }
+        }
+
+        let size = viewport.transform.screen_size;
+        let (w_dev, h_dev) = (
+            (f32::from(size.width) * scale).round().max(1.0) as u32,
+            (f32::from(size.height) * scale).round().max(1.0) as u32,
+        );
+        let proj = viewport.projector();
+        let (cx_m, cy_m) = proj.center();
+        let (ppm, _) = proj.pixels_per_meter();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (w_dev, h_dev, cx_m.to_bits(), cy_m.to_bits(), ppm.to_bits()).hash(&mut hasher);
+        (viewport.pitch().to_bits(), viewport.bearing().to_bits()).hash(&mut hasher);
+        for (coord, url, _, uv) in &images {
+            (coord, url, uv.map(f32::to_bits)).hash(&mut hasher);
+        }
+        let key = hasher.finish();
+
+        let mut pic = self.tilted.lock().unwrap_or_else(|e| e.into_inner());
+        for old in pic.retired.drain(..) {
+            let _ = window.drop_image(old);
+        }
+        if pic.key != key || pic.image.is_none() {
+            let placeholder = cx.theme().muted.to_rgb();
+            let quads: Vec<crate::map3d::gpu::TileQuad> = images
+                .iter()
+                .filter_map(|(coord, url, image, uv)| {
+                    let bgra = image.as_bytes(0)?;
+                    let s = image.size(0);
+                    let r = coord.mercator_bounds();
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    url.hash(&mut h);
+                    Some(crate::map3d::gpu::TileQuad {
+                        key: h.finish(),
+                        bgra,
+                        size: (s.width.0 as u32, s.height.0 as u32),
+                        rect: [
+                            r.min_x + offset.x - cx_m,
+                            r.min_y + offset.y - cy_m,
+                            r.max_x + offset.x - cx_m,
+                            r.max_y + offset.y - cy_m,
+                        ],
+                        uv: *uv,
+                    })
+                })
+                .collect();
+            let view = crate::map3d::gpu::ViewUniform::new(
+                proj.camera(),
+                ppm,
+                f64::from(scale),
+                w_dev,
+                h_dev,
+                (0.0, 0.0),
+            );
+            let clear = [
+                f64::from(placeholder.r),
+                f64::from(placeholder.g),
+                f64::from(placeholder.b),
+                1.0,
+            ];
+            let frame =
+                crate::map3d::with_renderer(|r| r.render_tiles(view, w_dev, h_dev, clear, &quads));
+            if let Some(Ok(frame)) = frame {
+                let (gpu_ms, readback_ms) = (frame.gpu_ms, frame.readback_ms);
+                crate::map3d::record_times(|t| {
+                    t.tiles_gpu_ms = gpu_ms;
+                    t.tiles_readback_ms = readback_ms;
+                    t.tiles = quads.len();
+                    t.width = w_dev;
+                    t.height = h_dev;
+                });
+                if let Some(image) = crate::map3d::frame_image(frame) {
+                    if let Some(old) = pic.image.replace(image) {
+                        pic.retired.push(old);
+                    }
+                    pic.key = key;
+                }
+            }
+        }
+        let Some(image) = pic.image.clone() else {
+            return Vec::new();
+        };
+        vec![div()
+            .absolute()
+            .left(px(0.0))
+            .top(px(0.0))
+            .w(size.width)
+            .h(size.height)
+            .child(
+                img(ImageSource::Render(image))
+                    .size_full()
+                    .object_fit(ObjectFit::Fill),
+            )
+            .into_any_element()]
     }
 
     /// Set the width of the source's tile images (see `tile_size`).
@@ -443,6 +614,19 @@ impl MapLayer for TileLayer {
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<AnyElement> {
+        if viewport.is_perspective() {
+            return self.render_tilted(viewport, window, cx);
+        }
+        // Back to the flat map: the tilted picture is no longer shown.
+        {
+            let mut pic = self.tilted.lock().unwrap_or_else(|e| e.into_inner());
+            let mut old = std::mem::take(&mut pic.retired);
+            old.extend(pic.image.take());
+            pic.key = 0;
+            for image in old {
+                let _ = window.drop_image(image);
+            }
+        }
         let mut elements = Vec::new();
 
         let zoom_level = viewport.zoom_level();

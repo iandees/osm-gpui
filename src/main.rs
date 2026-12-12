@@ -7791,6 +7791,16 @@ fn download_layer_name() -> &'static str {
 impl Render for MapViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window_bounds = Some(window.bounds());
+        // Time between renders: while the map moves every frame, the whole
+        // frame's cost (layout, paint, gpui's image uploads and drawing).
+        if osm_gpui::frame_stats::enabled() {
+            static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let now = std::time::Instant::now();
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = last.replace(now) {
+                osm_gpui::frame_stats::record("frame.interval", now - prev);
+            }
+        }
         // Times building the element tree (not layout or paint).
         let _render_scope =
             osm_gpui::frame_stats::Scoped::new("view.render", osm_gpui::frame_stats::start());
