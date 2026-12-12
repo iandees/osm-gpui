@@ -474,10 +474,11 @@ pub struct CycleSide {
     pub advisory: bool,
 }
 
-/// The way's side on the driver's left (`Side::Left` along the node order,
-/// `Side::Right` against it), assuming right-hand traffic.
-fn drivers_left(with_order: bool) -> Side {
-    if with_order {
+/// The way's side a contraflow bike lane goes on: the driver's left with
+/// right-hand traffic (`Side::Left` along the node order, `Side::Right`
+/// against it), the driver's right with left-hand traffic.
+fn contra_side(with_order: bool, left_hand: bool) -> Side {
+    if with_order != left_hand {
         Side::Left
     } else {
         Side::Right
@@ -492,7 +493,7 @@ fn drivers_left(with_order: bool) -> Side {
 /// traffic), and a oneway's go with its traffic except on the driver's left
 /// of a road with `oneway:bicycle=no` (the usual contraflow lane), or for
 /// `opposite_lane`/`opposite_track`.
-fn read_cycle_side(tags: &Tags, side: Side) -> Option<CycleSide> {
+fn read_cycle_side(tags: &Tags, side: Side, left_hand: bool) -> Option<CycleSide> {
     let ow = oneway(tags);
     let own = format!("cycleway:{}", side.name());
     let plain_here = match ow {
@@ -501,7 +502,7 @@ fn read_cycle_side(tags: &Tags, side: Side) -> Option<CycleSide> {
             let opposite = tags
                 .get("cycleway")
                 .is_some_and(|v| v.starts_with("opposite"));
-            let left = drivers_left(with);
+            let left = contra_side(with, left_hand);
             (side == left) == opposite
         }
     };
@@ -538,13 +539,14 @@ fn read_cycle_side(tags: &Tags, side: Side) -> Option<CycleSide> {
         (Some("yes" | "1"), _) => CycleDir::Forward,
         (Some("-1"), _) => CycleDir::Backward,
         (Some("no"), _) => CycleDir::Both,
-        (_, None) => match side {
-            Side::Right => CycleDir::Forward,
-            Side::Left => CycleDir::Backward,
+        (_, None) => match (side, left_hand) {
+            (Side::Right, false) | (Side::Left, true) => CycleDir::Forward,
+            _ => CycleDir::Backward,
         },
         (_, Some(with)) => {
             let contraflow = opposite
-                || (tags.get("oneway:bicycle") == Some("no") && side == drivers_left(with));
+                || (tags.get("oneway:bicycle") == Some("no")
+                    && side == contra_side(with, left_hand));
             if contraflow {
                 against(with)
             } else if with {
@@ -579,6 +581,10 @@ pub struct LaneConfig {
     pub cycle_right: Option<CycleSide>,
     pub parking_left: ParkingSide,
     pub parking_right: ParkingSide,
+    /// Read for left-hand traffic (`read_hand`): the tags that depend on
+    /// which side traffic keeps to were taken that way, and are written back
+    /// that way.
+    pub left_hand: bool,
 }
 
 /// Lane edits the editor offers.
@@ -743,8 +749,15 @@ fn read_old_parking(tags: &Tags, side: Side) -> Option<ParkingSide> {
 }
 
 impl LaneConfig {
-    /// The layout `tags` describe.
+    /// The layout `tags` describe, for right-hand traffic.
     pub fn read(tags: &Tags) -> LaneConfig {
+        Self::read_hand(tags, false)
+    }
+
+    /// The layout `tags` describe, for traffic that keeps to the left when
+    /// `left_hand`: that decides which side a contraflow bike lane is on and
+    /// which way an untagged two-way cycle lane goes.
+    pub fn read_hand(tags: &Tags, left_hand: bool) -> LaneConfig {
         let ow = oneway(tags);
         let one_way = ow.is_some();
         let group = |g: Group| -> DirLanes {
@@ -802,8 +815,8 @@ impl LaneConfig {
         };
         let forward = lane_group(tags, true).map(|_| group(Group::Forward));
         let backward = lane_group(tags, false).map(|_| group(Group::Backward));
-        let cycle_left = read_cycle_side(tags, Side::Left);
-        let cycle_right = read_cycle_side(tags, Side::Right);
+        let cycle_left = read_cycle_side(tags, Side::Left, left_hand);
+        let cycle_right = read_cycle_side(tags, Side::Right, left_hand);
         // Contraflow: bikes allowed against a oneway, in the side lane or
         // track that runs against it if there is one.
         let opposite = |k: &str| tags.get(k).is_some_and(|v| v.starts_with("opposite"));
@@ -837,7 +850,7 @@ impl LaneConfig {
                         Some(Contraflow { side, kind })
                     })
                     .unwrap_or(Contraflow {
-                        side: drivers_left(with),
+                        side: contra_side(with, left_hand),
                         kind: ContraflowKind::Shared,
                     })
             });
@@ -850,6 +863,7 @@ impl LaneConfig {
             cycle_right,
             parking_left: read_parking(tags, Side::Left),
             parking_right: read_parking(tags, Side::Right),
+            left_hand,
         }
     }
 
@@ -1054,7 +1068,7 @@ impl LaneConfig {
             (d.count > 0 && list.iter().any(|v| !v.is_empty())).then(|| list.join("|"))
         };
         let two_way = self.forward.is_some() && self.backward.is_some();
-        let base = LaneConfig::read(tags);
+        let base = LaneConfig::read_hand(tags, self.left_hand);
         let lanes_changed = (&self.forward, &self.backward, &self.both_ways)
             != (&base.forward, &base.backward, &base.both_ways);
         match (&self.forward, &self.backward) {
@@ -1717,6 +1731,70 @@ mod tests {
             ("cycleway:right", "lane"),
         ]);
         assert_eq!((l, r), (None, lane(CycleDir::Forward)));
+    }
+
+    #[test]
+    fn left_hand_traffic_puts_the_contraflow_lane_on_the_drivers_right() {
+        // The same tags: a lane on the way's right of a oneway (along the
+        // node order) is the contraflow one when traffic keeps left.
+        let tags = Tags::from([
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("oneway:bicycle", "no"),
+            ("cycleway:right", "lane"),
+        ]);
+        let rh = LaneConfig::read_hand(&tags, false);
+        let lh = LaneConfig::read_hand(&tags, true);
+        assert_eq!(rh.cycle_right.map(|c| c.dir), Some(CycleDir::Forward));
+        assert_eq!(lh.cycle_right.map(|c| c.dir), Some(CycleDir::Backward));
+        assert_eq!(
+            lh.contraflow,
+            Some(Contraflow {
+                side: Side::Right,
+                kind: ContraflowKind::Lane
+            })
+        );
+        // Without a lane the shared contraflow sits on the same side.
+        let shared = Tags::from([
+            ("highway", "residential"),
+            ("oneway", "yes"),
+            ("oneway:bicycle", "no"),
+        ]);
+        assert_eq!(
+            LaneConfig::read_hand(&shared, false)
+                .contraflow
+                .map(|c| c.side),
+            Some(Side::Left)
+        );
+        assert_eq!(
+            LaneConfig::read_hand(&shared, true)
+                .contraflow
+                .map(|c| c.side),
+            Some(Side::Right)
+        );
+    }
+
+    #[test]
+    fn left_hand_traffic_flips_an_untagged_two_way_cycle_lane() {
+        let tags = Tags::from([("highway", "residential"), ("cycleway:both", "lane")]);
+        let rh = LaneConfig::read_hand(&tags, false);
+        assert_eq!(rh.cycle_left.map(|c| c.dir), Some(CycleDir::Backward));
+        assert_eq!(rh.cycle_right.map(|c| c.dir), Some(CycleDir::Forward));
+        let lh = LaneConfig::read_hand(&tags, true);
+        assert_eq!(lh.cycle_left.map(|c| c.dir), Some(CycleDir::Forward));
+        assert_eq!(lh.cycle_right.map(|c| c.dir), Some(CycleDir::Backward));
+    }
+
+    #[test]
+    fn editing_with_left_hand_traffic_writes_nothing_for_unchanged_lanes() {
+        let tags = Tags::from([
+            ("highway", "secondary"),
+            ("oneway", "yes"),
+            ("oneway:bicycle", "no"),
+            ("cycleway:right", "lane"),
+        ]);
+        let c = LaneConfig::read_hand(&tags, true);
+        assert!(c.tag_changes(&tags).is_empty());
     }
 
     #[test]

@@ -1317,6 +1317,12 @@ pub(crate) const BOOL_SETTINGS: &[BoolSetting] = &[
         set: |s, on| s.show_lanes_on_map = on,
     },
     BoolSetting {
+        key: "left_hand_traffic",
+        label: || tr!("settings.appearance.left_hand_traffic"),
+        get: |s| s.left_hand_traffic,
+        set: |s, on| s.left_hand_traffic = on,
+    },
+    BoolSetting {
         key: "invert_scroll_zoom",
         label: || tr!("settings.appearance.invert_scroll_zoom"),
         get: |s| s.invert_scroll_zoom,

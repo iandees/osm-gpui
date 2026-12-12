@@ -18,12 +18,14 @@ impl OsmLayer {
     ) -> Option<crate::selection::FeatureRef> {
         let data = self.store.osm_data.as_ref()?;
         let px_per_m = lanes::px_per_ground_metre(viewport);
+        let settings = crate::settings_store::snapshot();
         if !paths::visible(px_per_m)
-            || !crate::settings_store::snapshot().show_lanes_on_map
+            || !settings.show_lanes_on_map
             || crate::map_overlay::active().is_some()
         {
             return None;
         }
+        let left_hand = settings.left_hand_traffic;
         let view = viewport.mercator_view_bounds();
         let proj = viewport.projector();
         let at = V(f32::from(pt.x), f32::from(pt.y));
@@ -70,8 +72,8 @@ impl OsmLayer {
             {
                 continue;
             }
-            let cfg = LaneConfig::read(&way.tags);
-            if lanes::lane_at(&centre, &cfg, false, px_per_m, at).is_some() {
+            let cfg = LaneConfig::read_hand(&way.tags, left_hand);
+            if lanes::lane_at(&centre, &cfg, left_hand, px_per_m, at).is_some() {
                 return Some(crate::selection::FeatureRef {
                     layer_id: self.id,
                     kind: crate::selection::FeatureKind::Way,
@@ -102,11 +104,11 @@ impl OsmLayer {
             return;
         }
         // A map overlay's colours would be painted over.
-        if !crate::settings_store::snapshot().show_lanes_on_map
-            || crate::map_overlay::active().is_some()
-        {
+        let settings = crate::settings_store::snapshot();
+        if !settings.show_lanes_on_map || crate::map_overlay::active().is_some() {
             return;
         }
+        let left_hand = settings.left_hand_traffic;
         let o = bounds.origin;
         let (ox, oy) = (f32::from(o.x), f32::from(o.y));
         let fs_phase = crate::frame_stats::start();
@@ -176,7 +178,7 @@ impl OsmLayer {
                     circles,
                     nodes,
                     centre: screen.clone(),
-                    cfg: LaneConfig::read(&way.tags),
+                    cfg: LaneConfig::read_hand(&way.tags, left_hand),
                 },
                 // A road with sidewalks is drawn at its width too, so they
                 // have an edge to sit beside.
@@ -206,7 +208,7 @@ impl OsmLayer {
             sidewalks: &sidewalks,
             paths: &path_ways,
             crossing_nodes: &crossing_nodes,
-            left_hand: false,
+            left_hand,
             px_per_m,
         };
         let mut canvas = WindowCanvas {
@@ -214,7 +216,7 @@ impl OsmLayer {
             o: point(px(ox), px(oy)),
         };
         let mut drawn_paths = paths::paint_under(&mut canvas, &streets);
-        let drawn = lanes::paint_all_on(&mut canvas, &ways, false, px_per_m);
+        let drawn = lanes::paint_all_on(&mut canvas, &ways, left_hand, px_per_m);
         drawn_paths += paths::paint_over(&mut canvas, &streets);
         crate::frame_stats::count("count.lane_ways", drawn);
         crate::frame_stats::count("count.path_ways", drawn_paths);
