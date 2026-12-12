@@ -786,6 +786,9 @@ struct CliArgs {
     script: Option<PathBuf>,
     window_size: Option<(u32, u32)>,
     keep_open: bool,
+    /// `--background`: don't activate the app or take keyboard focus when the
+    /// window opens, so a scripted run doesn't steal the person's typing.
+    background: bool,
     /// UI language for this run, overriding the saved setting.
     language: Option<String>,
     /// Colour theme for this run (`--theme light|dark`); the app otherwise
@@ -831,6 +834,7 @@ fn parse_cli_args_from(args: impl IntoIterator<Item = String>) -> CliArgs {
                 out.window_size = Some((w.parse().expect("W"), h.parse().expect("H")));
             }
             "--keep-open" => out.keep_open = true,
+            "--background" => out.background = true,
             "--language" => {
                 out.language = Some(args.next().expect("--language needs a locale tag"))
             }
@@ -8507,6 +8511,7 @@ fn main() {
     let (win_w, win_h) = args.window_size.unwrap_or((1200, 800));
     let cli_language = args.language.clone();
     let cli_theme = args.theme;
+    let cli_background = args.background;
     let autosave_root = init_run_policy_and_http(&args);
 
     // Initialize the global idle tracker before the app starts so TileCache
@@ -8550,7 +8555,9 @@ fn main() {
         // `--theme` overrides the saved appearance for this run only.
         osm_gpui::appearance::set_run_override(cli_theme);
 
-        cx.activate(true);
+        if !cli_background {
+            cx.activate(true);
+        }
 
         register_global_actions(cx);
         init_persisted_stores(cli_language.as_deref(), cx);
@@ -8567,7 +8574,13 @@ fn main() {
 
         spawn_nsi_load(cx);
 
-        let map_window = open_map_window(window_size_given, (win_w, win_h), autosave_root, cx);
+        let map_window = open_map_window(
+            window_size_given,
+            (win_w, win_h),
+            autosave_root,
+            cli_background,
+            cx,
+        );
 
         // Keep a script advancing while the window gets no frames (covered,
         // minimised, on another Space).
@@ -8847,6 +8860,7 @@ fn open_map_window(
     window_size_given: bool,
     (win_w, win_h): (u32, u32),
     autosave_root: Option<PathBuf>,
+    cli_background: bool,
     cx: &mut App,
 ) -> gpui::WindowHandle<gpui_component::Root> {
     // Reopen the window where it was left, unless the command line or a
@@ -8889,7 +8903,7 @@ fn open_map_window(
                 appears_transparent: false,
                 traffic_light_position: None,
             }),
-            focus: true,
+            focus: !cli_background,
             ..Default::default()
         },
         |window, cx| {
