@@ -44,6 +44,10 @@ The first time the app starts, a welcome card offers **Download OSM data here** 
 
 Each downloaded or opened file becomes a layer in the side panel, where you can show, hide, reorder and delete layers. Edits go into the **active layer**.
 
+To declutter a busy map, hide kinds of feature on a data layer. Click the arrow at the right of the layer's row to fold out its **Map Features**: roads, paths, buildings, water, land use and so on, each with how many of the layer's features it holds. Click a row (or its eye) to hide or show that kind; right-click a row to show only that kind, edit its selectors, or remove it. **Add filter…** makes your own from MapCSS selectors, and **Show all** brings everything back. Hidden features stay in the data and are still uploaded; they are only left off the map, out of labels, and out of clicks.
+
+Every data layer has its own Map Features, so hiding buildings in one layer leaves the others alone. While the list is folded in, the layer's row says how many kinds are hidden. A new layer starts with the filters you have made or changed before, but with nothing hidden, and what is hidden is not remembered when you restart.
+
 ### "Edit in JOSM" buttons (Remote Control)
 
 Many sites (openstreetmap.org, Osmose, MapRoulette, the Tasking Manager) have an "Edit in JOSM" button. It works by sending a request to JOSM's Remote Control, a small web server on `127.0.0.1:8111`. osm-gpui can answer the same requests, so those buttons open here instead.
@@ -195,7 +199,7 @@ The list is kept for the session and isn't an edit, so it has no undo and doesn'
 
 ![A selected building with its preset fields in the side panel](screenshots/readme-02-select-tags.jpg)
 
-Select a feature and the side panel shows it. The sections that matter most:
+Select a feature and the side panel shows it, right under the Layers list: its icon, name and type, then its sections. Select several and the panel says how many ("8 features selected"), lists them, and shows their shared tags. The sections that matter most:
 
 - **Fields:** a form for the feature type. The type is the *preset* that matches the feature's tags (for example "Cafe" or "Residential Road"), and its fields are things like name, opening hours, address and surface. Fill in a field and the right tags are written for you. Fields not shown by default are under **Add field**.
 - **Tags:** the raw key/value list. Click **Add tag** to add a row. As you type, keys and values are suggested from the loaded data and the tagging schema; if you enable it in Settings, taginfo suggestions are added too (what you type is then sent to taginfo.openstreetmap.org). Values of free-text keys such as `name` and `addr:*` are never sent.
@@ -314,7 +318,7 @@ Each server has its own accounts and its own data. You sign in to each one separ
 - **Sign in before downloading.** OpenHistoricalMap only answers downloads from signed-in users. A download made while signed out fails with a message saying so.
 - **Background:** it publishes no raster map tiles, so OpenStreetMap Carto stays the default background.
 - **Dates:** OpenHistoricalMap features carry the dates they existed. `start_date` and `end_date` hold plain dates (`1850`, `1850-06`, `1850-06-30`). `start_date:edtf` and `end_date:edtf` hold [EDTF](https://www.loc.gov/standards/datetime/) dates, which can say that a date is uncertain (`1850?`), approximate (`~1850`), partly unknown (`18XX`) or a range (`1850/1860`).
-- **Seeing one period:** turn on **Settings > Editing > Filter features by date**. A **Dates** row then appears at the top of the **Map Features** panel. Click it and enter a range, such as 1880 to 1890, or leave one end empty for no limit. Dated features are shown only if they might have existed during that range. An uncertain date counts as its widest span, so a feature is hidden only when it certainly didn't exist then. Features with no dates are always shown. Click **×** on the row to show every date again.
+- **Seeing one period:** turn on **Settings > Editing > Filter features by date**. A **Dates** row then appears at the top of each layer's **Map Features** (fold them out with the arrow on the layer's row), and the range you set applies to that layer only. Click it and enter a range, such as 1880 to 1890, or leave one end empty for no limit. Dated features are shown only if they might have existed during that range. An uncertain date counts as its widest span, so a feature is hidden only when it certainly didn't exist then. Features with no dates are always shown. Click **×** on the row to show every date again.
 - **Editing dates:** the fields pane has date fields for **Start Date** and **End Date**, and for their EDTF forms, **Start Date (EDTF)** and **End Date (EDTF)**. Each has a calendar button, which opens at the first day the current value could mean (`181X` opens at January 1810). You can also type an EDTF value directly.
 
 ### Custom

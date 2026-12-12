@@ -1339,7 +1339,6 @@ impl MapViewer {
                     .position(|o| o.id == active.id)
             }),
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
-            left_hand_traffic: osm_gpui::settings_store::snapshot().left_hand_traffic,
             can_upload: self.has_uploadable_changes(),
         }
     }
@@ -5894,13 +5893,9 @@ impl MapViewer {
     /// this runs during a render, only when the toggles differ from the ones
     /// they were last built for.
     fn sync_label_menu(&mut self, cx: &mut Context<Self>) {
-        let settings = osm_gpui::settings_store::snapshot();
-        let vis = settings.label_visibility();
-        if vis != self.menu_sync.label_visibility
-            || settings.left_hand_traffic != self.menu_sync.left_hand_traffic
-        {
+        let vis = osm_gpui::settings_store::snapshot().label_visibility();
+        if vis != self.menu_sync.label_visibility {
             self.menu_sync.label_visibility = vis;
-            self.menu_sync.left_hand_traffic = settings.left_hand_traffic;
             cx.defer(menu::rebuild_menus_for_live_viewer);
         }
     }

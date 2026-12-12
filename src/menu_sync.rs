@@ -15,8 +15,6 @@ pub(crate) struct MenuSync {
     pub(crate) upload_menu_enabled: bool,
     /// The label toggles the View menu's checkmarks were last built with.
     pub(crate) label_visibility: osm_gpui::layers::labels::LabelVisibility,
-    /// The View > Left-Hand Traffic check the menus were last built with.
-    pub(crate) left_hand_traffic: bool,
     /// Whether the Imagery menu was last built for OpenGeofiction as the
     /// server (it then lists OpenGeofiction's maps).
     pub(crate) ogf_imagery: bool,
@@ -30,7 +28,6 @@ impl Default for MenuSync {
             last_imagery_load_state: None,
             upload_menu_enabled: false,
             label_visibility: Default::default(),
-            left_hand_traffic: false,
             ogf_imagery: false,
         }
     }

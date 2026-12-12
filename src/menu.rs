@@ -419,8 +419,6 @@ pub(crate) struct MenuToggles {
     pub(crate) overlay: Option<usize>,
     /// The View > Show Labels / POI Icons / Street Names / Area Labels checks.
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
-    /// The View > Left-Hand Traffic check.
-    pub(crate) left_hand_traffic: bool,
     pub(crate) can_upload: bool,
 }
 
@@ -433,7 +431,6 @@ impl Default for MenuToggles {
             show_todo: false,
             overlay: None,
             labels: Default::default(),
-            left_hand_traffic: false,
             can_upload: false,
         }
     }
@@ -511,7 +508,28 @@ pub(crate) fn palette_entries(
             action,
         });
     }
+    out.extend(setting_palette_entries(
+        &osm_gpui::settings_store::snapshot(),
+    ));
     out
+}
+
+/// "Settings › <label>" for each of [`BOOL_SETTINGS`], checked while it is on.
+fn setting_palette_entries(
+    settings: &osm_gpui::settings_store::AppSettings,
+) -> Vec<osm_gpui::ui::command_palette::PaletteEntry> {
+    BOOL_SETTINGS
+        .iter()
+        .map(|s| osm_gpui::ui::command_palette::PaletteEntry {
+            path: format!("{} › {}", tr!("settings.window_title"), (s.label)()).into(),
+            shortcut: None,
+            checked: (s.get)(settings),
+            disabled: false,
+            action: Box::new(ToggleSetting {
+                key: s.key.to_string(),
+            }),
+        })
+        .collect()
 }
 
 fn collect_palette_entries(
@@ -1098,8 +1116,6 @@ fn build_menus(
                     ],
                     disabled: false,
                 }),
-                MenuItem::action(tr!("menu.view.left_hand_traffic"), ToggleLeftHandTraffic)
-                    .checked(toggles.left_hand_traffic),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.command_palette"), ShowCommandPalette),
             ])
@@ -1188,16 +1204,9 @@ pub(crate) fn register_app_actions(cx: &mut App) {
     cx.on_action(|action: &SetInvertScrollZoom, _cx: &mut App| {
         osm_gpui::settings_store::set_invert_scroll_zoom(action.on, true);
     });
+    cx.on_action(toggle_setting);
     cx.on_action(|action: &SetLanesOnMap, cx: &mut App| {
         osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = action.on);
-        cx.refresh_windows();
-    });
-    cx.on_action(|_: &ToggleLeftHandTraffic, cx: &mut App| {
-        osm_gpui::settings_store::update(true, |s| s.left_hand_traffic = !s.left_hand_traffic);
-        cx.refresh_windows();
-    });
-    cx.on_action(|action: &SetLeftHandTraffic, cx: &mut App| {
-        osm_gpui::settings_store::update(true, |s| s.left_hand_traffic = action.on);
         cx.refresh_windows();
     });
 }
@@ -1213,9 +1222,6 @@ actions!(
         ToggleAreaLabels
     ]
 );
-
-// View > Left-Hand Traffic: flip the setting (also in Settings > Appearance).
-actions!(osm_gpui, [ToggleLeftHandTraffic]);
 
 // Run-only theme switches with no menu item: reachable from the script
 // harness (`action SetThemeDark`) and mirrored by the `--theme` flag. They
@@ -1288,14 +1294,79 @@ pub(crate) struct SetLanesOnMap {
     pub on: bool,
 }
 
-/// Script/harness action (`action SetLeftHandTraffic {"on":true}`), shown in
-/// no menu (View > Left-Hand Traffic flips it). In script mode it changes the
+/// A yes/no setting the command palette can flip ("Settings › Show road lanes
+/// and sidewalks"), without opening the Settings window. Only settings whose
+/// effect is just the stored flag are listed here (the main window reads them
+/// as it renders): the ones that start or stop something, like Remote
+/// Control, stay in Settings.
+pub(crate) struct BoolSetting {
+    /// Names the setting in [`ToggleSetting`] (`action ToggleSetting
+    /// {"key":"show_lanes_on_map"}` in scripts).
+    pub key: &'static str,
+    /// The label Settings shows for it.
+    pub label: fn() -> gpui::SharedString,
+    pub get: fn(&osm_gpui::settings_store::AppSettings) -> bool,
+    pub set: fn(&mut osm_gpui::settings_store::AppSettings, bool),
+}
+
+pub(crate) const BOOL_SETTINGS: &[BoolSetting] = &[
+    BoolSetting {
+        key: "show_lanes_on_map",
+        label: || tr!("settings.appearance.show_lanes_on_map"),
+        get: |s| s.show_lanes_on_map,
+        set: |s, on| s.show_lanes_on_map = on,
+    },
+    BoolSetting {
+        key: "left_hand_traffic",
+        label: || tr!("settings.appearance.left_hand_traffic"),
+        get: |s| s.left_hand_traffic,
+        set: |s, on| s.left_hand_traffic = on,
+    },
+    BoolSetting {
+        key: "invert_scroll_zoom",
+        label: || tr!("settings.appearance.invert_scroll_zoom"),
+        get: |s| s.invert_scroll_zoom,
+        set: |s, on| s.invert_scroll_zoom = on,
+    },
+    BoolSetting {
+        key: "autosave",
+        label: || tr!("settings.editing.autosave"),
+        get: |s| s.autosave,
+        set: |s, on| s.autosave = on,
+    },
+    BoolSetting {
+        key: "auto_fetch_data",
+        label: || tr!("settings.editing.auto_fetch"),
+        get: |s| s.auto_fetch_data,
+        set: |s, on| s.auto_fetch_data = on,
+    },
+    BoolSetting {
+        key: "check_for_updates",
+        label: || tr!("settings.appearance.check_for_updates"),
+        get: |s| s.check_for_updates,
+        set: |s, on| s.check_for_updates = on,
+    },
+];
+
+/// Command palette: flip the yes/no setting named `key` (one of
+/// [`BOOL_SETTINGS`]). Listed in no menu. In script mode it changes the
 /// in-memory setting only, never the settings file.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
 #[action(namespace = osm_gpui)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SetLeftHandTraffic {
-    pub on: bool,
+pub(crate) struct ToggleSetting {
+    pub key: String,
+}
+
+fn toggle_setting(action: &ToggleSetting, cx: &mut App) {
+    let Some(setting) = BOOL_SETTINGS.iter().find(|s| s.key == action.key) else {
+        return;
+    };
+    osm_gpui::settings_store::update(true, |s| {
+        let on = !(setting.get)(s);
+        (setting.set)(s, on);
+    });
+    cx.refresh_windows();
 }
 
 // Dummy action used for disabled-style "info" entries in the Imagery menu.
@@ -1307,6 +1378,49 @@ pub(crate) fn no_op_imagery_info(_: &NoOpImageryInfo, _cx: &mut App) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_palette_lists_each_yes_no_setting_checked_while_on() {
+        let settings = osm_gpui::settings_store::AppSettings {
+            show_lanes_on_map: true,
+            autosave: false,
+            ..Default::default()
+        };
+        let entries = setting_palette_entries(&settings);
+        assert_eq!(entries.len(), BOOL_SETTINGS.len());
+        let lanes = entries
+            .iter()
+            .find(|e| {
+                e.path
+                    .contains(tr!("settings.appearance.show_lanes_on_map").as_str())
+            })
+            .expect("lane drawing is listed");
+        assert!(lanes
+            .path
+            .starts_with(tr!("settings.window_title").as_str()));
+        assert!(lanes.checked);
+        let toggle = lanes.action.as_any().downcast_ref::<ToggleSetting>();
+        assert_eq!(toggle.map(|t| t.key.as_str()), Some("show_lanes_on_map"));
+        let autosave = entries
+            .iter()
+            .find(|e| e.path.contains(tr!("settings.editing.autosave").as_str()))
+            .unwrap();
+        assert!(!autosave.checked);
+    }
+
+    #[test]
+    fn toggling_a_setting_flips_only_that_flag() {
+        let setting = BOOL_SETTINGS
+            .iter()
+            .find(|s| s.key == "show_lanes_on_map")
+            .unwrap();
+        let mut s = osm_gpui::settings_store::AppSettings::default();
+        let before = s.clone();
+        let on = !(setting.get)(&s);
+        (setting.set)(&mut s, on);
+        assert_ne!(s.show_lanes_on_map, before.show_lanes_on_map);
+        assert_eq!(s.autosave, before.autosave);
+    }
 
     #[gpui::test]
     fn shortcut_changes_preserve_find_input_editing(cx: &mut gpui::TestAppContext) {

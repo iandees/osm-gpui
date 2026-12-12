@@ -79,7 +79,6 @@ menu:
     show_poi_icons: "POI-Symbole anzeigen"
     show_street_names: "Straßennamen anzeigen"
     show_area_labels: "Flächenbeschriftungen anzeigen"
-    left_hand_traffic: "Linksverkehr"
     toggle_debug_overlay: "Debug-Overlay ein-/ausblenden"
     command_palette: "Befehlspalette …"
   window:

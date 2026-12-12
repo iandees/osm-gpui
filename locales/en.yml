@@ -82,7 +82,6 @@ menu:
     show_poi_icons: "Show POI Icons"
     show_street_names: "Show Street Names"
     show_area_labels: "Show Area Labels"
-    left_hand_traffic: "Left-Hand Traffic"
     toggle_debug_overlay: "Toggle Debug Overlay"
     command_palette: "Command Palette…"
   window:
