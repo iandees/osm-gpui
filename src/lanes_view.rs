@@ -275,7 +275,11 @@ fn paint_strip(c: &LaneConfig, left_hand: bool, width: f32, o: Point<Pixels>, wi
                 CycleDir::Forward | CycleDir::Both => (V(1.0, 0.0), x0 + 24.0),
             };
             bike_glyph_on(
-                &mut WindowCanvas { window, o },
+                &mut WindowCanvas {
+                    window,
+                    o,
+                    asphalt_alpha: 1.0,
+                },
                 V(x, cy),
                 h,
                 CYCLE_H * 0.8,

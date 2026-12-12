@@ -656,6 +656,8 @@ settings:
     show_area_labels: "Flächenbeschriftungen anzeigen"
     show_area_labels_description: "Die Namen von Flächen wie Gebäuden, Parks und Seen anzeigen."
     show_lanes_on_map: "Fahrspuren und Gehwege anzeigen"
+    lanes_asphalt_opacity: "Deckkraft der Fahrbahn"
+    lanes_asphalt_opacity_description: "Die Fahrbahn unter den Fahrspuren durchsichtig machen, damit beim Prüfen der Fahrspur-Tags das Luftbild darunter sichtbar bleibt."
     show_lanes_on_map_description: "Fahrspuren, Gehwege und Überwege beim Hineinzoomen in tatsächlicher Breite zeichnen."
     invert_scroll_zoom: "Scroll-Zoom umkehren"
     invert_scroll_zoom_description: "Hochscrollen zoomt heraus statt hinein. Gilt auch für Cmd/Strg + Trackpad-Scrollen."

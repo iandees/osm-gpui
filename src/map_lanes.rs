@@ -2184,7 +2184,16 @@ pub fn paint_all(
     left_hand: bool,
     px_per_m: f32,
 ) -> usize {
-    paint_all_on(&mut WindowCanvas { window, o }, ways, left_hand, px_per_m)
+    paint_all_on(
+        &mut WindowCanvas {
+            window,
+            o,
+            asphalt_alpha: 1.0,
+        },
+        ways,
+        left_hand,
+        px_per_m,
+    )
 }
 
 /// [`paint_all`] on any [`Canvas`], with `ways` in canvas pixels.

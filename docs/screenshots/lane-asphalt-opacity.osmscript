@@ -1,0 +1,39 @@
+# Lanes on the map at different road surface opacities, lanes toggled off with
+# View > Show Lanes on Map, and the Settings slider. Run with:
+#   cargo run --release --features screenshots -- \
+#     --script docs/screenshots/lane-asphalt-opacity.osmscript --offline \
+#     --http-fixtures docs/screenshots/fixtures/offline/http-fixtures.json
+# Captures go to out/ (not committed).
+
+window 1200 900
+action SetLanesOnMap {"on":true}
+load_osm tests/fixtures/lane-cases.osm
+wait_idle
+viewport 45.1000000 -93.1969457 18.7
+wait 500ms
+capture out/lane-opacity-1-opaque.png
+
+action SetLanesAsphaltOpacity {"percent":50}
+wait 300ms
+capture out/lane-opacity-2-half.png
+
+action SetLanesAsphaltOpacity {"percent":20}
+wait 300ms
+capture out/lane-opacity-3-faint.png
+
+# The quick toggle (Cmd+Shift+L) turns the lanes off altogether.
+action ToggleLanes
+wait 300ms
+capture out/lane-opacity-4-lanes-off.png
+
+action ToggleLanes
+action SetLanesAsphaltOpacity {"percent":50}
+
+action OpenSettingsAppearance
+wait 500ms
+click 235,156
+type surface opacity
+wait 300ms
+click 191,189
+wait 500ms
+capture out/lane-opacity-5-settings.png

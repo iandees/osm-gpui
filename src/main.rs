@@ -429,6 +429,7 @@ actions!(
     osm_gpui,
     [
         OpenSettingsEditing,
+        OpenSettingsAppearance,
         OpenSettingsShortcuts,
         OpenSettingsPresets
     ]
@@ -8046,6 +8047,15 @@ impl MapViewer {
                 |this, _: &OpenSettingsEditing, window: &mut Window, cx: &mut Context<Self>| {
                     this.open_settings(
                         Some(osm_gpui::ui::settings_window::SettingsPage::Editing),
+                        window,
+                        cx,
+                    );
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &OpenSettingsAppearance, window: &mut Window, cx: &mut Context<Self>| {
+                    this.open_settings(
+                        Some(osm_gpui::ui::settings_window::SettingsPage::Appearance),
                         window,
                         cx,
                     );

@@ -156,6 +156,9 @@ pub struct AppSettings {
     /// Draw road lanes on the map when zoomed in far enough, from the lane
     /// tags. Off by default: it adds work to the render path.
     pub show_lanes_on_map: bool,
+    /// How opaque the road surface is when lanes are drawn on the map, so the
+    /// imagery shows through (see [`AppSettings::lanes_asphalt_opacity`]).
+    pub lanes_asphalt_opacity: f32,
     /// The `source` text of the last upload, prefilled in the next upload
     /// dialog.
     pub last_source: String,
@@ -324,6 +327,7 @@ impl Default for AppSettings {
             show_street_names: true,
             show_area_labels: true,
             show_lanes_on_map: false,
+            lanes_asphalt_opacity: 1.0,
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: default_suggest_from_taginfo(),
@@ -344,6 +348,10 @@ impl Default for AppSettings {
     }
 }
 
+/// The least opaque the road surface can be set to: below this the lanes
+/// would be hard to find at all.
+pub const MIN_LANES_ASPHALT_OPACITY: f32 = 0.1;
+
 impl AppSettings {
     /// The label toggles, as the map layers take them.
     pub fn label_visibility(&self) -> crate::layers::labels::LabelVisibility {
@@ -352,6 +360,18 @@ impl AppSettings {
             poi_icons: self.show_poi_icons,
             street_names: self.show_street_names,
             area_labels: self.show_area_labels,
+        }
+    }
+
+    /// The road surface opacity for lanes on the map, kept within
+    /// [`MIN_LANES_ASPHALT_OPACITY`]..=1 (a hand-edited or missing value
+    /// can't make the roads vanish or draw as NaN).
+    pub fn lanes_asphalt_opacity(&self) -> f32 {
+        if self.lanes_asphalt_opacity.is_finite() {
+            self.lanes_asphalt_opacity
+                .clamp(MIN_LANES_ASPHALT_OPACITY, 1.0)
+        } else {
+            1.0
         }
     }
 
@@ -866,6 +886,7 @@ mod tests {
             show_street_names: false,
             show_area_labels: false,
             show_lanes_on_map: true,
+            lanes_asphalt_opacity: 0.4,
             last_source: "survey; GPS".into(),
             recent_comments: vec!["Add a cafe".into(), "Fix \"quotes\" #tag".into()],
             suggest_from_taginfo: false,
@@ -1164,6 +1185,7 @@ mod tests {
             show_street_names: true,
             show_area_labels: true,
             show_lanes_on_map: false,
+            lanes_asphalt_opacity: 1.0,
             last_source: String::new(),
             recent_comments: Vec::new(),
             suggest_from_taginfo: true,
@@ -1339,6 +1361,22 @@ mod tests {
         let path = dir.join("settings.json");
         fs::write(&path, br#"{"api_server":"Primary","custom_api_url":""}"#).unwrap();
         assert!(!load_from(&path).invert_scroll_zoom);
+    }
+
+    #[test]
+    fn the_asphalt_opacity_is_opaque_when_missing_and_always_in_range() {
+        let dir = tmp_dir("legacy-no-asphalt-opacity");
+        let path = dir.join("settings.json");
+        fs::write(&path, br#"{"api_server":"Primary","custom_api_url":""}"#).unwrap();
+        assert_eq!(load_from(&path).lanes_asphalt_opacity(), 1.0);
+        let with = |v: f32| AppSettings {
+            lanes_asphalt_opacity: v,
+            ..AppSettings::default()
+        };
+        assert_eq!(with(0.5).lanes_asphalt_opacity(), 0.5);
+        assert_eq!(with(0.0).lanes_asphalt_opacity(), MIN_LANES_ASPHALT_OPACITY);
+        assert_eq!(with(7.0).lanes_asphalt_opacity(), 1.0);
+        assert_eq!(with(f32::NAN).lanes_asphalt_opacity(), 1.0);
     }
 
     #[test]

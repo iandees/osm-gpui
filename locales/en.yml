@@ -688,6 +688,8 @@ settings:
     show_area_labels: "Show area labels"
     show_area_labels_description: "Show the names of areas such as buildings, parks and lakes."
     show_lanes_on_map: "Show road lanes and sidewalks"
+    lanes_asphalt_opacity: "Road surface opacity"
+    lanes_asphalt_opacity_description: "Make the road surface under the lanes see-through so the imagery shows beneath while you check lane tags."
     show_lanes_on_map_description: "Draw lanes, sidewalks and crossings at their real widths when zoomed in."
     scroll_group: "Scrolling"
     invert_scroll_zoom: "Invert scroll zoom"

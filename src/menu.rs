@@ -1193,6 +1193,11 @@ pub(crate) fn register_app_actions(cx: &mut App) {
     cx.on_action(|action: &SetInvertScrollZoom, _cx: &mut App| {
         osm_gpui::settings_store::set_invert_scroll_zoom(action.on, true);
     });
+    cx.on_action(|action: &SetLanesAsphaltOpacity, cx: &mut App| {
+        let opacity = action.percent / 100.0;
+        osm_gpui::settings_store::update(true, |s| s.lanes_asphalt_opacity = opacity);
+        cx.refresh_windows();
+    });
     cx.on_action(|action: &SetLanesOnMap, cx: &mut App| {
         osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = action.on);
         cx.refresh_windows();
@@ -1281,6 +1286,16 @@ fn overlay_submenu(active: Option<usize>) -> MenuItem {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetLanesOnMap {
     pub on: bool,
+}
+
+/// Script/harness action (`action SetLanesAsphaltOpacity {"percent":40}`),
+/// shown in no menu: the road surface opacity of the lanes on the map. In
+/// script mode it changes the in-memory setting only.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+#[action(namespace = osm_gpui)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetLanesAsphaltOpacity {
+    pub percent: f32,
 }
 
 // Dummy action used for disabled-style "info" entries in the Imagery menu.
