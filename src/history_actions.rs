@@ -211,11 +211,7 @@ impl MapViewer {
     /// Keep who edited each version, for the Selection header's last-edit
     /// line.
     fn remember_last_edits(&mut self, history: &ObjectHistory) {
-        let server = settings_store::api_base_url();
-        if self.object_history.last_edits_server != server {
-            self.object_history.last_edits.clear();
-            self.object_history.last_edits_server = server;
-        }
+        self.reset_last_edits_for_server();
         let edits = history
             .versions
             .iter()
@@ -225,6 +221,63 @@ impl MapViewer {
         self.object_history
             .last_edits
             .insert((history.kind, history.id), edits);
+    }
+
+    /// Forget the remembered edits if they came from another API server.
+    fn reset_last_edits_for_server(&mut self) {
+        let server = settings_store::api_base_url();
+        if self.object_history.last_edits_server != server {
+            self.object_history.last_edits.clear();
+            self.object_history.last_edits_server = server;
+        }
+    }
+
+    /// An accepted upload chunk made the signed-in user the last editor of
+    /// every object it sent: remember that at each object's new version, so
+    /// the Selection header shows it without a history fetch. A later fetch
+    /// of the real history replaces it.
+    pub(crate) fn remember_uploaded_edits(
+        &mut self,
+        result: &osm_gpui::osm_upload::UploadResult,
+        changeset: u64,
+        now: i64,
+    ) {
+        self.reset_last_edits_for_server();
+        let user =
+            auth::stored_display_name(&auth::oauth_base_for(&settings_store::api_base_url()));
+        let changeset = i64::try_from(changeset).ok();
+        let mut uploaded: Vec<((FeatureKind, i64), i32)> = Vec::new();
+        uploaded.extend(
+            result
+                .node_id_remap
+                .values()
+                .map(|&(id, v)| ((FeatureKind::Node, id.get()), v)),
+        );
+        uploaded.extend(
+            result
+                .way_id_remap
+                .values()
+                .map(|&(id, v)| ((FeatureKind::Way, id.get()), v)),
+        );
+        uploaded.extend(
+            result
+                .relation_id_remap
+                .values()
+                .map(|&(id, v)| ((FeatureKind::Relation, id.get()), v)),
+        );
+        for (key, version) in uploaded {
+            let Ok(version) = u32::try_from(version) else {
+                continue;
+            };
+            let edits = self.object_history.last_edits.entry(key).or_default();
+            edits.retain(|e| e.version != version);
+            edits.push(LastEdit {
+                version,
+                user: user.clone(),
+                changeset,
+                timestamp: Some(now),
+            });
+        }
     }
 
     /// What the server said about the version of `feat` this layer holds,
@@ -516,6 +569,35 @@ mod tests {
                 assert_eq!(edit.version, 5);
                 assert_eq!(edit.user.as_deref(), Some("Joe Mapper"));
                 assert_eq!(edit.changeset, Some(134_000_005));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn an_upload_makes_the_header_name_the_uploader(cx: &mut TestAppContext) {
+        let window = setup(cx);
+        window
+            .update(cx, |view, _window, _cx| {
+                let feat = select_way(view, 3001);
+                assert_eq!(view.last_edit_for(&feat), None);
+
+                // The layer holds the way at version 5; an upload that
+                // accepted it at that version names the changeset.
+                let mut result = osm_gpui::osm_upload::UploadResult::default();
+                result
+                    .way_id_remap
+                    .insert(osm_gpui::ids::WayId(3001), (osm_gpui::ids::WayId(3001), 5));
+                view.remember_uploaded_edits(&result, 777, 1_700_000_000);
+
+                let edit = view.last_edit_for(&feat).expect("uploaded version known");
+                assert_eq!(edit.version, 5);
+                assert_eq!(edit.changeset, Some(777));
+                assert_eq!(edit.timestamp, Some(1_700_000_000));
+
+                // A second upload of the same version replaces the record.
+                view.remember_uploaded_edits(&result, 778, 1_700_000_100);
+                let edit = view.last_edit_for(&feat).unwrap();
+                assert_eq!(edit.changeset, Some(778));
             })
             .unwrap();
     }
