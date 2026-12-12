@@ -425,6 +425,10 @@ pub(crate) struct LaneMenuPlan {
     cats: Vec<(String, Vec<LaneMenuEntry>)>,
     move_left: Option<usize>,
     move_right: Option<usize>,
+    add_left: usize,
+    add_right: usize,
+    /// `None` when it is the direction's last lane.
+    remove: Option<usize>,
 }
 
 impl LaneMenuPlan {
@@ -465,6 +469,19 @@ impl LaneMenuPlan {
         }
         if let Some(i) = self.move_right {
             menu = menu.menu(tr!("panel.lanes.menu_move_right").to_string(), run(i));
+        }
+        menu = menu
+            .separator()
+            .menu(
+                tr!("panel.lanes.menu_add_left").to_string(),
+                run(self.add_left),
+            )
+            .menu(
+                tr!("panel.lanes.menu_add_right").to_string(),
+                run(self.add_right),
+            );
+        if let Some(i) = self.remove {
+            menu = menu.menu(tr!("panel.lanes.menu_remove").to_string(), run(i));
         }
         menu
     }
@@ -578,6 +595,9 @@ impl MapViewer {
             osm_gpui::settings_store::snapshot().left_hand_traffic,
         );
         let d = config.group(group)?;
+        if lane >= d.count as usize {
+            return None;
+        }
         let mut edits: Vec<LaneMenuEdit> = Vec::new();
         let mut push = |edit: LaneEdit, select_lane: Option<usize>| {
             edits.push(LaneMenuEdit { edit, select_lane });
@@ -651,8 +671,40 @@ impl MapViewer {
                 Some(lane + 1),
             )
         });
+        // New lanes start with the access values the panel's "+" gives, and
+        // the new lane is the one chosen afterwards.
+        let defaults: Vec<(Category, String)> = Category::EDITABLE
+            .into_iter()
+            .zip(self.lane_defaults.iter().cloned())
+            .collect();
+        let add_left = push(
+            LaneEdit::Insert {
+                group,
+                at: lane,
+                defaults: defaults.clone(),
+            },
+            Some(lane),
+        );
+        let add_right = push(
+            LaneEdit::Insert {
+                group,
+                at: lane + 1,
+                defaults,
+            },
+            Some(lane + 1),
+        );
+        let min = if group == Group::BothWays { 0 } else { 1 };
+        let remove = (count > min).then(|| {
+            push(
+                LaneEdit::Remove { group, lane },
+                Some(lane.min(count.saturating_sub(2))),
+            )
+        });
         self.lane_menu_edits = edits;
         Some(LaneMenuPlan {
+            add_left,
+            add_right,
+            remove,
             arrows,
             cats,
             move_left,
@@ -1520,6 +1572,61 @@ mod tests {
             let _ = right;
             view.run_lane_menu_item(plan.move_right.unwrap());
             assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+        });
+    }
+
+    /// The menu adds a lane beside the chosen one and removes the chosen
+    /// one, each as one undo step, and the lane that is chosen afterwards is
+    /// the new one (or the neighbour left behind).
+    #[gpui::test]
+    fn lane_menu_adds_and_removes_the_chosen_lane(cx: &mut gpui::TestAppContext) {
+        use crate::test_support::*;
+        use osm_gpui::edit_mode::EditMode;
+
+        let data = Build::new()
+            .node_at(1, LAT, LON - 0.0003)
+            .node_at(2, LAT, LON + 0.0003)
+            .way(
+                10,
+                &[1, 2],
+                &[("highway", "primary"), ("lanes", "4"), ("oneway", "no")],
+            )
+            .done();
+        with_osm(cx, data, EditMode::Select, |view, _w, _cx, layer| {
+            select_features(view, layer, &[(FeatureKind::Way, 10)]);
+            let way = WayId(10);
+            let lanes = |view: &MapViewer| {
+                sorted_tags(view, layer, FeatureKind::Way, 10)
+                    .unwrap()
+                    .into_iter()
+                    .find(|(k, _)| k == "lanes")
+                    .map(|(_, v)| v)
+            };
+            assert_eq!(lanes(view).as_deref(), Some("4"));
+            view.lane_selected = Some((way, Group::Forward, 0));
+            let plan = view.lane_menu_plan().unwrap();
+            view.run_lane_menu_item(plan.add_right);
+            assert_eq!(lanes(view).as_deref(), Some("5"));
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+            let plan = view.lane_menu_plan().unwrap();
+            view.run_lane_menu_item(plan.add_left);
+            assert_eq!(lanes(view).as_deref(), Some("6"));
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+            // Removing the chosen lane keeps a neighbour chosen.
+            let plan = view.lane_menu_plan().unwrap();
+            view.run_lane_menu_item(plan.remove.expect("three lanes can lose one"));
+            assert_eq!(lanes(view).as_deref(), Some("5"));
+            assert_eq!(view.lane_selected, Some((way, Group::Forward, 1)));
+            undo_step(view);
+            assert_eq!(lanes(view).as_deref(), Some("6"));
+            // A direction's last lane can't be removed from the menu.
+            view.lane_selected = Some((way, Group::Forward, 0));
+            while let Some(i) = view.lane_menu_plan().unwrap().remove {
+                view.run_lane_menu_item(i);
+            }
+            // Down to one forward lane (and the two backward ones).
+            assert_eq!(lanes(view).as_deref(), Some("3"));
+            assert!(view.lane_menu_plan().unwrap().remove.is_none());
         });
     }
 

@@ -558,6 +558,9 @@ panel:
     menu_arrows: "Turn arrows"
     menu_move_left: "Move lane left"
     menu_move_right: "Move lane right"
+    menu_add_left: "Add lane to the left"
+    menu_add_right: "Add lane to the right"
+    menu_remove: "Remove this lane"
     # `%{lane}` counts from the left as the driver sees it; A and B are the
     # way's ends as the badges mark them.
     arrows_forward: "Arrows for lane %{lane} from the left, driving A → B"
