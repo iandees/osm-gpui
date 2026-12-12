@@ -7,6 +7,53 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.22.0
+
+### Editing
+
+- Click or right-click a lane on the map to choose it and edit its attributes, and add or remove a specific lane from the lane right-click menu. ([#623](https://github.com/iandees/osm-gpui/pull/623), [#634](https://github.com/iandees/osm-gpui/pull/634))
+- A quick lane rendering toggle (`⇧⌘L`) and a road surface opacity slider makes it easier to see imagery while editing lanes. ([#631](https://github.com/iandees/osm-gpui/pull/631))
+- Deleting features, or cutting a piece out of a way with Delete Way Segment, asks for confirmation when it takes them out of relations. ([#624](https://github.com/iandees/osm-gpui/pull/624), [#630](https://github.com/iandees/osm-gpui/pull/630))
+- The selection shows who last edited selected objects. ([#633](https://github.com/iandees/osm-gpui/pull/633))
+- Import JOSM tagging preset files. ([#610](https://github.com/iandees/osm-gpui/pull/610))
+- The address field is laid out on a compact grid in postal order, and a field's regional variant is chosen by the feature's country. ([#617](https://github.com/iandees/osm-gpui/pull/617), [#581](https://github.com/iandees/osm-gpui/pull/581))
+- Three-state checkbox fields, clearable radios and select boxes for radios with three or more options. ([#584](https://github.com/iandees/osm-gpui/pull/584), [#585](https://github.com/iandees/osm-gpui/pull/585))
+- The multi-selection list shows each feature's name, and the multi-value tag placeholder is translated and shows when a key is set on only some selected features. ([#612](https://github.com/iandees/osm-gpui/pull/612), [#606](https://github.com/iandees/osm-gpui/pull/606))
+- The new Add Tag row scrolls into view with its suggestions anchored. ([#614](https://github.com/iandees/osm-gpui/pull/614))
+- Validation findings are grouped by rule and name every object, and JOSM MapCSS validators match JOSM on area ways, negated regex-key tests and `tag_regex`, and support more functions and the geometry set operators. ([#576](https://github.com/iandees/osm-gpui/pull/576), [#615](https://github.com/iandees/osm-gpui/pull/615), [#622](https://github.com/iandees/osm-gpui/pull/622))
+
+### Map
+
+- Parking lanes are drawn on the map, kept back from junctions, and the old `parking:lane` keys are read. ([#607](https://github.com/iandees/osm-gpui/pull/607), [#627](https://github.com/iandees/osm-gpui/pull/627))
+- A Left-Hand Traffic setting flips the lanes drawn on the map and in the Lanes panel. ([#629](https://github.com/iandees/osm-gpui/pull/629))
+- A scale bar on the map. ([#556](https://github.com/iandees/osm-gpui/pull/556))
+- Each OSM layer has its own feature filters, folded out under its Layers row, and the Map Features and Selection bands are gone. Hidden feature types are greyed out, skipped in the pickers, and a warning appears when other paths put a feature in a hidden filter. ([#625](https://github.com/iandees/osm-gpui/pull/625), [#618](https://github.com/iandees/osm-gpui/pull/618), [#621](https://github.com/iandees/osm-gpui/pull/621))
+
+### Interface
+
+- Offer iD-like and JOSM-like keymap presets. ([#555](https://github.com/iandees/osm-gpui/pull/555))
+- Yes/no settings can be toggled from the command palette. ([#626](https://github.com/iandees/osm-gpui/pull/626))
+- Open a tag's OSM wiki page opens from the command palette. ([#602](https://github.com/iandees/osm-gpui/pull/602))
+- Colon-separated keys like `ref:xyz` work in Find and the command palette. ([#601](https://github.com/iandees/osm-gpui/pull/601))
+- The map context menu is grouped into blocks and the generic More overflow is replaced with named submenus. ([#608](https://github.com/iandees/osm-gpui/pull/608), [#605](https://github.com/iandees/osm-gpui/pull/605))
+- The side panel is tighter: Fields and Tags share one compact grid, section headers are 24px, the Selection header collapses with a chevron, text-field buttons sit inside the input frame, and Layers rows get a hover ⋯ actions button with tooltips. ([#572](https://github.com/iandees/osm-gpui/pull/572), [#583](https://github.com/iandees/osm-gpui/pull/583), [#586](https://github.com/iandees/osm-gpui/pull/586), [#573](https://github.com/iandees/osm-gpui/pull/573), [#575](https://github.com/iandees/osm-gpui/pull/575), [#635](https://github.com/iandees/osm-gpui/pull/635))
+- The status bar shows mode hints and an upload button, the welcome card has a Go to Place button, and menu shortcuts are right-aligned with ellipses on dialog items. ([#579](https://github.com/iandees/osm-gpui/pull/579), [#571](https://github.com/iandees/osm-gpui/pull/571), [#557](https://github.com/iandees/osm-gpui/pull/557))
+- Dialogs use three standard widths and share one safe-default rule for confirmations, and UI strings have consistent capitalisation and wording. ([#577](https://github.com/iandees/osm-gpui/pull/577), [#613](https://github.com/iandees/osm-gpui/pull/613), [#603](https://github.com/iandees/osm-gpui/pull/603))
+- Toggle Debug Overlay appears in the View menu only in debug builds, and the Settings sidebar has icons. ([#620](https://github.com/iandees/osm-gpui/pull/620), [#554](https://github.com/iandees/osm-gpui/pull/554))
+- The `--background` flag keeps scripted runs from stealing focus. ([#632](https://github.com/iandees/osm-gpui/pull/632))
+
+### Fixes
+
+- The sign-in token is loaded from the keychain for reads on every server. ([#523](https://github.com/iandees/osm-gpui/pull/523))
+
+### Documentation
+
+- The user guide covers per-layer Map Features and the slimmer selection panel. ([#628](https://github.com/iandees/osm-gpui/pull/628))
+
+### Development
+
+- Dependency bumps (wit-bindgen 0.64, wasmtime 51, ureq 3.6.0) and refactors of the longest UI functions, dialog boilerplate and shared style helpers. ([#599](https://github.com/iandees/osm-gpui/pull/599), [#589](https://github.com/iandees/osm-gpui/pull/589), [#588](https://github.com/iandees/osm-gpui/pull/588), [#609](https://github.com/iandees/osm-gpui/pull/609), [#616](https://github.com/iandees/osm-gpui/pull/616), [#611](https://github.com/iandees/osm-gpui/pull/611), [#582](https://github.com/iandees/osm-gpui/pull/582), [#604](https://github.com/iandees/osm-gpui/pull/604), [#574](https://github.com/iandees/osm-gpui/pull/574), [#578](https://github.com/iandees/osm-gpui/pull/578), [#587](https://github.com/iandees/osm-gpui/pull/587))
+
 ## 0.21.0
 
 ### Editing
