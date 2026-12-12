@@ -262,6 +262,13 @@ status:
   open_data_first: "Open or download OSM data before drawing"
   tag_needs_key: "A tag needs a key; the edit was discarded"
   tag_exists: "%{key} already exists; editing its current value"
+  # An edit (typed or pasted tags) is done, and put a feature into a filter
+  # hidden in the Map Features panel. `%{filter}` is that filter's name,
+  # e.g. Buildings; several are joined with commas.
+  hidden_by_edit: "Edit applied, but “%{filter}” is hidden in Map Features. Show it there to see this feature."
+  # Building mode was entered while the filter new buildings fall into is
+  # hidden in Map Features.
+  building_mode_hidden: "“%{filter}” is hidden in Map Features: the buildings you draw will not show once the filters change, and you cannot see the ones already there."
   # Removing a member from a relation was refused.
   member_remove:
     last: "Can't remove the last member of relation %{relation}"
@@ -457,10 +464,10 @@ panel:
     # Tag on an imagery layer that is drawn shifted; the values are metres.
     offset_tag: "offset E %{east}, N %{north}"
   selection:
-    title: "Selection"
-    title_count:
-      one: "Selection (%{count} item)"
-      other: "Selection (%{count} items)"
+    # The first line of the list of several selected features.
+    count:
+      one: "%{count} feature selected"
+      other: "%{count} features selected"
     # Empty state in a drawing mode; `%{mode}` is the mode's name.
     mode_title: "%{mode} mode"
     mode_exit: "Esc returns to Select."
@@ -547,6 +554,10 @@ panel:
     parking_left: "Left side of the way (looking from A to B)"
     parking_right: "Right side of the way (looking from A to B)"
     hint: "Click a lane to set its turn arrows."
+    # Entries of the right-click menu on a lane of the map.
+    menu_arrows: "Turn arrows"
+    menu_move_left: "Move lane left"
+    menu_move_right: "Move lane right"
     # `%{lane}` counts from the left as the driver sees it; A and B are the
     # way's ends as the badges mark them.
     arrows_forward: "Arrows for lane %{lane} from the left, driving A → B"
@@ -1203,6 +1214,12 @@ action:
     kind:
       node: "node"
       way: "way"
+    # Asked before a Delete takes features out of relations; `%{relations}`
+    # lists their names (or says how many there are).
+    confirm:
+      title: "Delete and Change Relations?"
+      message: "Deleting this also removes it from %{relations}. Delete anyway?"
+      button: "Delete"
     error:
       relation_in_relation: "Can't delete relation %{relation}: it is a member of relation %{parent}"
       relation_empty: "Can't delete %{what} %{id}: it is the only member of relation %{relation}"

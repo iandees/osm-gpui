@@ -689,6 +689,9 @@ fn change_type_of(
         let layer = activate_osm_layer(view, "L", data, EditMode::Select);
         // Tests have no settings store, so the filters are set directly.
         view.layer_manager
+            .find_layer_mut(layer)
+            .and_then(|l| l.as_osm_mut())
+            .expect("an OSM layer")
             .set_feature_filters(Arc::new(FeatureFilterSet::new(&[], &hidden)));
         select_features(view, layer, &[target]);
         view.on_change_feature_type(&ChangeFeatureType, window, cx);
@@ -751,23 +754,27 @@ fn a_feature_type_hidden_in_map_features_cannot_be_chosen(cx: &mut TestAppContex
         pressing(cx, &[], (W, 10), &[], &["enter"]),
         (false, pairs(&[("building", "yes")]))
     );
-    // Buildings hidden: Enter on that row does nothing and the picker stays.
+    // Buildings hidden: the building types at the top of the list are greyed
+    // out, so the highlight starts on the first type that can be chosen, Park,
+    // and Enter applies it.
     assert_eq!(
         pressing(cx, &[], (W, 10), &["buildings"], &["enter"]),
-        (true, Vec::new())
+        (false, pairs(&[("leisure", "park")]))
     );
-    // The other types can be chosen.
+    // Up from there has no type to go to: the greyed-out rows are skipped, so
+    // Enter still applies Park.
     assert_eq!(
-        pressing(cx, &[], (W, 10), &["buildings"], PARK),
+        pressing(cx, &[], (W, 10), &["buildings"], &["up", "up", "enter"]),
         (false, pairs(&[("leisure", "park")]))
     );
 
     // A building. The switch to Park takes its building tag away, so with
-    // land use hidden Park cannot be chosen...
+    // land use hidden Park is greyed out and the arrow keys skip it: the same
+    // five presses end one row further down, on Water.
     let building = [("building", "yes")];
     assert_eq!(
         pressing(cx, &building, (W, 10), &["landuse"], PARK),
-        (true, pairs(&building))
+        (false, pairs(&[("natural", "water")]))
     );
     // ...while House, one row down, can be with buildings hidden: the way is
     // among them already.

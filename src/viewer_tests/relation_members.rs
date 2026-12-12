@@ -354,6 +354,8 @@ fn deleting_a_relation_member_is_one_undo_step_and_redoable(cx: &mut TestAppCont
             // Way 102 is a member of relation 900.
             let original = relation_members(view, 900);
             select(view, Way, &[102]);
+            // The question a delete from a relation asks is answered yes.
+            view.relation_delete_confirmed = true;
             view.run_selection_action("delete", cx);
             assert_eq!(view.undo_stack.actions.len(), 1);
             assert_eq!(

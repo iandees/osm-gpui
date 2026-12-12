@@ -767,9 +767,9 @@ pub struct LayerManager {
     /// in layer order by every `render_run_labels` so labels of different
     /// layers in a run never overlap.
     label_space: std::sync::Mutex<labels::LabelSpace>,
-    /// The feature filters every OSM layer hides features by (see
-    /// `crate::feature_filters`), handed to each OSM layer added.
-    feature_filters: std::sync::Arc<crate::feature_filters::FeatureFilterSet>,
+    /// The feature filters a new OSM layer starts with (see
+    /// `crate::feature_filters`). Each layer owns its own set from then on.
+    default_feature_filters: std::sync::Arc<crate::feature_filters::FeatureFilterSet>,
 }
 
 impl Default for LayerManager {
@@ -785,7 +785,7 @@ impl LayerManager {
             id_floor: std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0)),
             next_id: 1,
             label_space: std::sync::Mutex::new(labels::LabelSpace::new(0.0, 0.0)),
-            feature_filters: Default::default(),
+            default_feature_filters: Default::default(),
         }
     }
 
@@ -804,7 +804,7 @@ impl LayerManager {
     pub fn add_layer(&mut self, mut layer: Box<dyn MapLayer>) {
         if let Some(osm) = layer.as_osm_mut() {
             osm.share_id_floor(self.id_floor.clone());
-            osm.set_feature_filters(self.feature_filters.clone());
+            osm.set_feature_filters(self.default_feature_filters.clone());
         }
         let at = self.placement(layer.kind());
         self.layers.insert(at, layer);
@@ -882,10 +882,16 @@ impl LayerManager {
         id: LayerId,
         mut layer: Box<dyn MapLayer>,
     ) -> Option<Box<dyn MapLayer>> {
-        if let Some(osm) = layer.as_osm_mut() {
-            osm.set_feature_filters(self.feature_filters.clone());
-        }
         let slot = self.layers.iter_mut().find(|l| l.id() == id)?;
+        // The new layer stands in for the old one, so it keeps that layer's
+        // filters (and a non-OSM one has none to keep).
+        if let Some(osm) = layer.as_osm_mut() {
+            let filters = match slot.as_osm() {
+                Some(old) => old.feature_filters().clone(),
+                None => self.default_feature_filters.clone(),
+            };
+            osm.set_feature_filters(filters);
+        }
         Some(std::mem::replace(slot, layer))
     }
 
@@ -905,20 +911,20 @@ impl LayerManager {
         &self.layers
     }
 
-    /// The feature filters in use.
-    pub fn feature_filters(&self) -> &std::sync::Arc<crate::feature_filters::FeatureFilterSet> {
-        &self.feature_filters
+    /// The feature filters a layer added from now on starts with.
+    pub fn default_feature_filters(
+        &self,
+    ) -> &std::sync::Arc<crate::feature_filters::FeatureFilterSet> {
+        &self.default_feature_filters
     }
 
-    /// Use `filters` in every OSM layer, now and as layers are added.
-    pub fn set_feature_filters(
+    /// Have layers added from now on start with `filters`. Layers already in
+    /// the stack keep their own.
+    pub fn set_default_feature_filters(
         &mut self,
         filters: std::sync::Arc<crate::feature_filters::FeatureFilterSet>,
     ) {
-        for osm in self.layers.iter_mut().filter_map(|l| l.as_osm_mut()) {
-            osm.set_feature_filters(filters.clone());
-        }
-        self.feature_filters = filters;
+        self.default_feature_filters = filters;
     }
 
     pub fn layers_mut(&mut self) -> &mut [Box<dyn MapLayer>] {

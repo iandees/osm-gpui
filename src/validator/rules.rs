@@ -34,11 +34,19 @@
 //!
 //! # Not supported (the rule is skipped and reported)
 //!
-//! `@import`, `@media`, the object-relation operators (`∈`, `⧉`, ...),
-//! pseudo-classes such as `:area-style`, `:open_end` and
-//! `:unclosed_multipolygon`, functions that need geography or preferences
-//! (`inside`, `JOSM_pref`, ...), and regular expressions the Rust engine
-//! cannot compile (look-around, back-references).
+//! `@import`, `@media`, pseudo-classes such as `:areaStyle`, `:sameTags`,
+//! `:open_end` and `:unclosed_multipolygon`, functions that need boundary data
+//! or preferences (`inside`, `outside`, `at`, `JOSM_pref`, ...: there is no
+//! redistributable country-boundary data to resolve them against), and
+//! regular expressions the Rust engine cannot compile (look-around,
+//! back-references).
+//!
+//! The geometry operators `⧉` (overlaps: boundaries cross or one lies inside
+//! the other; touching does not count), `∈` / `⊆` (the left object lies
+//! within the right), `⊇` (the right lies within the left), `⊈` and `⊉` are
+//! supported between nodes, ways and multipolygon relations. As with `>`, the
+//! right-hand part is the subject. At most 2000 objects whose box overlaps the
+//! subject are looked at; `⊈` and `⊉` only consider those nearby objects.
 //!
 //! Because of that, two self-tests in JOSM's own files fail on purpose
 //! (issue #471): `combinations.mapcss` `way cycleway:buffer=no` needs a
@@ -51,6 +59,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -69,7 +78,13 @@ use crate::style::syntax::{
 };
 use crate::tags::Tags;
 
+mod spatial;
+use spatial::{BBox, Shape};
+
 type Obj = (FeatureKind, i64);
+
+/// A selector match: the `{N.key}` placeholders and the parent object.
+type Matched = (Vec<(String, String, String)>, Option<Obj>);
 
 // Limits, so that no rule file (however odd) can use unbounded time or
 // memory. The syntax limits (selector length and parts, expression tokens
@@ -91,6 +106,8 @@ pub const SELF_TEST_BUDGET: Duration = Duration::from_secs(2);
 /// run. A rule that goes over is disabled (see [`RuleSet::disabled`]).
 pub const OBJECT_BUDGET: Duration = Duration::from_millis(250);
 pub const RUN_BUDGET: Duration = Duration::from_secs(5);
+/// Most objects one `⧉` / `∈` / `⊆` / `⊇` part looks at around a subject.
+const MAX_SPATIAL_CANDIDATES: usize = 2000;
 
 /// A rule or selector that was left out and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,6 +738,7 @@ struct Shared<'a> {
     changes: &'a Changes,
     rel_idx: HashMap<RelationId, usize>,
     index: OnceCell<Index>,
+    way_boxes: OnceCell<Vec<(WayId, BBox)>>,
 }
 
 struct Index {
@@ -741,6 +759,7 @@ impl<'a> Shared<'a> {
                 .map(|(i, r)| (r.id, i))
                 .collect(),
             index: OnceCell::new(),
+            way_boxes: OnceCell::new(),
         }
     }
 
@@ -768,6 +787,20 @@ impl<'a> Shared<'a> {
                 node_ways,
                 in_relations,
             }
+        })
+    }
+
+    /// The box of every way whose nodes are all loaded.
+    fn way_boxes(&self) -> &[(WayId, BBox)] {
+        self.way_boxes.get_or_init(|| {
+            self.data
+                .ways
+                .values()
+                .filter_map(|w| {
+                    let b = spatial::way_shape(w, self.data)?.bbox()?;
+                    Some((w.id, b))
+                })
+                .collect()
         })
     }
 
@@ -812,12 +845,15 @@ struct Env<'a> {
     shared: &'a Shared<'a>,
     set: &'a RuleSet,
     states: RefCell<HashMap<Obj, State>>,
+    shapes: RefCell<HashMap<Obj, Option<Rc<Shape>>>>,
 }
 
 /// What an expression sees: the object and its tags.
 struct Cx<'e> {
     tags: &'e Tags,
     obj: Obj,
+    /// The object matched by the selector's parent part (`parent_tag`).
+    parent: Option<Obj>,
     /// `{0.key}` style values from the selector's tests.
     placeholders: &'e [(String, String, String)],
 }
@@ -828,6 +864,7 @@ impl<'a> Env<'a> {
             shared,
             set,
             states: RefCell::new(HashMap::new()),
+            shapes: RefCell::new(HashMap::new()),
         }
     }
 
@@ -884,12 +921,12 @@ impl<'a> Env<'a> {
             let tags = self.effective_tags(obj);
             let mut hit = None;
             for sel in &rule.selectors {
-                if let Some(ph) = self.selector_matches(sel, obj, &tags) {
-                    hit = Some(ph);
+                if let Some(m) = self.selector_matches(sel, obj, &tags) {
+                    hit = Some(m);
                     break;
                 }
             }
-            let Some(ph) = hit else { continue };
+            let Some((ph, parent)) = hit else { continue };
             let mut states = self.states.borrow_mut();
             let st = states.get_mut(&obj).expect("state inserted above");
             st.fired.insert(ri);
@@ -911,6 +948,7 @@ impl<'a> Env<'a> {
                             &Cx {
                                 tags: &cur,
                                 obj,
+                                parent,
                                 placeholders: &ph,
                             },
                             self,
@@ -931,6 +969,7 @@ impl<'a> Env<'a> {
             let cx = Cx {
                 tags: &cur,
                 obj,
+                parent,
                 placeholders: &ph,
             };
             let group = rule.group.as_ref().map(|g| eval(g, &cx, self).text());
@@ -1034,45 +1073,169 @@ impl<'a> Env<'a> {
     }
 
     /// Whether `sel` matches `obj`; the values `{N.key}` etc. read when it
-    /// does.
-    fn selector_matches(
-        &self,
-        sel: &Selector,
-        obj: Obj,
-        tags: &Tags,
-    ) -> Option<Vec<(String, String, String)>> {
+    /// does, and the object its parent part matched (for `parent_tag`).
+    fn selector_matches(&self, sel: &Selector, obj: Obj, tags: &Tags) -> Option<Matched> {
         let last = sel.parts.len() - 1;
-        if !self.simple_matches(&sel.parts[last], obj, tags) || !self.chain_matches(sel, last, obj)
+        let mut parent = None;
+        if !self.simple_matches(&sel.parts[last], obj, tags)
+            || !self.chain_matches(sel, last, obj, &mut parent)
         {
             return None;
         }
-        Some(placeholders(&sel.parts[last], tags))
+        Some((placeholders(&sel.parts[last], tags), parent))
     }
 
     /// The parts before `idx` can be satisfied around `obj`, which matches
-    /// part `idx`.
-    fn chain_matches(&self, sel: &Selector, idx: usize, obj: Obj) -> bool {
+    /// part `idx`. `parent` receives the object matched by the part before
+    /// the subject when it is linked as a parent.
+    fn chain_matches(
+        &self,
+        sel: &Selector,
+        idx: usize,
+        obj: Obj,
+        parent: &mut Option<Obj>,
+    ) -> bool {
         if idx == 0 {
             return true;
         }
         let link = &sel.links[idx - 1];
         let part = &sel.parts[idx - 1];
+        let is_subject_link = idx == sel.parts.len() - 1;
         let candidates = match link.kind {
             LinkKind::Child => self.parents_of(obj),
             LinkKind::Parent => self.children_of(obj),
+            _ => {
+                let Some(subject) = self.shape(obj) else {
+                    return false;
+                };
+                self.spatial_candidates(obj, &subject, part.kind)
+            }
         };
-        candidates.into_iter().any(|cand| {
+        for cand in candidates {
             let Some(base) = self.shared.tags(cand) else {
-                return false;
+                continue;
             };
             let linked = match link.kind {
                 LinkKind::Child => self.link_ok(cand, obj, &link.tests),
                 LinkKind::Parent => self.link_ok(obj, cand, &link.tests),
+                kind => {
+                    cand != obj
+                        && self.simple_matches(part, cand, base)
+                        && self.spatial_relation(kind, cand, obj)
+                }
             };
-            linked
-                && self.simple_matches(part, cand, base)
-                && self.chain_matches(sel, idx - 1, cand)
-        })
+            if linked
+                && (link.kind.is_spatial() || self.simple_matches(part, cand, base))
+                && self.chain_matches(sel, idx - 1, cand, &mut None)
+            {
+                if is_subject_link && link.kind == LinkKind::Child {
+                    *parent = Some(cand);
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The shape of `obj`, if it has one (a node, a way, or a multipolygon
+    /// that assembles). Kept for the rest of the run.
+    fn shape(&self, obj: Obj) -> Option<Rc<Shape>> {
+        if let Some(s) = self.shapes.borrow().get(&obj) {
+            return s.clone();
+        }
+        let data = self.shared.data;
+        let shape = match obj.0 {
+            FeatureKind::Node => data.nodes.get(&NodeId(obj.1)).map(|n| Shape {
+                points: vec![(n.lon, n.lat)],
+                ..Shape::default()
+            }),
+            FeatureKind::Way => self
+                .shared
+                .way(obj.1)
+                .and_then(|w| spatial::way_shape(w, data)),
+            FeatureKind::Relation => self
+                .shared
+                .relation(obj.1)
+                .and_then(|r| spatial::relation_shape(r, data)),
+        }
+        .map(Rc::new);
+        self.shapes.borrow_mut().insert(obj, shape.clone());
+        shape
+    }
+
+    /// Objects of the kind `kind` whose box overlaps `subject`'s, other
+    /// than `obj` itself, capped at [`MAX_SPATIAL_CANDIDATES`].
+    fn spatial_candidates(&self, obj: Obj, subject: &Shape, kind: SubjectKind) -> Vec<Obj> {
+        let Some(bb) = subject.bbox() else {
+            return Vec::new();
+        };
+        let data = self.shared.data;
+        let mut out: Vec<Obj> = Vec::new();
+        let full = |out: &Vec<Obj>| out.len() >= MAX_SPATIAL_CANDIDATES;
+        if matches!(kind, SubjectKind::Any | SubjectKind::Node) {
+            for n in data.nodes.values() {
+                if n.lon >= bb[0] && n.lon <= bb[2] && n.lat >= bb[1] && n.lat <= bb[3] {
+                    out.push((FeatureKind::Node, n.id.get()));
+                    if full(&out) {
+                        break;
+                    }
+                }
+            }
+        }
+        if !full(&out)
+            && matches!(
+                kind,
+                SubjectKind::Any | SubjectKind::Way | SubjectKind::Area
+            )
+        {
+            for (id, b) in self.shared.way_boxes() {
+                if spatial::boxes_overlap(&bb, b) {
+                    out.push((FeatureKind::Way, id.get()));
+                    if full(&out) {
+                        break;
+                    }
+                }
+            }
+        }
+        if !full(&out)
+            && matches!(
+                kind,
+                SubjectKind::Any | SubjectKind::Relation | SubjectKind::Area
+            )
+        {
+            for r in &data.relations {
+                if crate::multipolygon::is_area_relation(&r.tags) {
+                    let o = (FeatureKind::Relation, r.id.get());
+                    if self
+                        .shape(o)
+                        .and_then(|s| s.bbox())
+                        .is_some_and(|b| spatial::boxes_overlap(&bb, &b))
+                    {
+                        out.push(o);
+                        if full(&out) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        out.retain(|c| *c != obj);
+        out
+    }
+
+    /// `cand <op> subject` for the operator `kind`.
+    fn spatial_relation(&self, kind: LinkKind, cand: Obj, subject: Obj) -> bool {
+        let (Some(c), Some(s)) = (self.shape(cand), self.shape(subject)) else {
+            return false;
+        };
+        match kind {
+            LinkKind::Intersects => spatial::intersects(&c, &s),
+            LinkKind::Within => spatial::within(&c, &s),
+            LinkKind::Contains => spatial::within(&s, &c),
+            LinkKind::NotWithin => !spatial::within(&c, &s),
+            LinkKind::NotContains => !spatial::within(&s, &c),
+            LinkKind::Child | LinkKind::Parent => false,
+        }
     }
 
     fn parents_of(&self, obj: Obj) -> Vec<Obj> {
@@ -1203,6 +1366,7 @@ impl<'a> Env<'a> {
         let cx = Cx {
             tags,
             obj,
+            parent: None,
             placeholders: &ph,
         };
         for t in &s.tests {
@@ -1418,6 +1582,67 @@ fn substitute(s: &str, ph: &[(String, String, String)]) -> String {
     out
 }
 
+/// `%XX` escapes (and `+` as a space) undone, as Java's `URLDecoder` does.
+fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |j: usize| {
+            b.get(j)
+                .copied()
+                .map(char::from)
+                .and_then(|c| c.to_digit(16))
+        };
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' => match (hex(i + 1), hex(i + 2)) {
+                (Some(h), Some(l)) => {
+                    out.push((h * 16 + l) as u8);
+                    i += 2;
+                }
+                _ => out.push(b'%'),
+            },
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A length such as `5`, `3.5 km`, `120 ft`, `2mi` or `6'3"` in metres. A
+/// bare number is metres, as in OSM.
+fn parse_length_m(s: &str) -> Option<f64> {
+    let s = s.trim();
+    if let Some((ft, rest)) = s.split_once('\'') {
+        let feet: f64 = ft.trim().parse().ok()?;
+        let inches = rest.trim().trim_end_matches('"').trim();
+        let inches: f64 = if inches.is_empty() {
+            0.0
+        } else {
+            inches.parse().ok()?
+        };
+        return Some((feet * 12.0 + inches) * 0.0254);
+    }
+    let split = s
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
+        .unwrap_or(s.len());
+    let n: f64 = s[..split].parse().ok()?;
+    let k = match s[split..].trim() {
+        "" | "m" => 1.0,
+        "mm" => 0.001,
+        "cm" => 0.01,
+        "km" => 1000.0,
+        "in" | "\"" => 0.0254,
+        "ft" | "'" => 0.3048,
+        "yd" => 0.9144,
+        "mi" => 1609.344,
+        "nmi" => 1852.0,
+        _ => return None,
+    };
+    n.is_finite().then_some(n * k)
+}
+
 fn call(name: &str, args: &[Expr], cx: &Cx, env: &Env) -> Val {
     let a = |i: usize| args.get(i).map(|e| eval(e, cx, env)).unwrap_or(Val::Null);
     let text = |i: usize| a(i).text();
@@ -1549,6 +1774,58 @@ fn call(name: &str, args: &[Expr], cx: &Cx, env: &Env) -> Val {
             Val::Num(if name == "to_int" { n.trunc() } else { n })
         }),
         "to_string" => Val::Str(text(0)),
+        // The value of a tag on the object the selector's parent part
+        // matched (`way[a] > node[b]`).
+        "parent_tag" => cx
+            .parent
+            .and_then(|p| env.shared.tags(p))
+            .and_then(|t| t.get(&text(0)))
+            .map_or(Val::Null, |v| Val::Str(v.to_string())),
+        // The values of a tag over every parent of the object, as a list.
+        "parent_tags" => {
+            let key = text(0);
+            let mut seen = HashSet::new();
+            let mut vals: Vec<String> = env
+                .parents_of(cx.obj)
+                .into_iter()
+                .filter_map(|p| {
+                    env.shared
+                        .tags(p)
+                        .and_then(|t| t.get(&key))
+                        .map(String::from)
+                })
+                .filter(|v| seen.insert(v.clone()))
+                .collect();
+            vals.sort();
+            if vals.is_empty() {
+                Val::Null
+            } else {
+                Val::Str(clip(vals.join(";")))
+            }
+        }
+        // The pieces of a string cut at a literal separator, as a list.
+        "split" => {
+            let (sep, s) = (text(0), text(1));
+            if sep.is_empty() {
+                return Val::Str(s);
+            }
+            Val::Str(clip(s.split(sep.as_str()).collect::<Vec<_>>().join(";")))
+        }
+        "siunit_length" => parse_length_m(&text(0)).map_or(Val::Null, Val::Num),
+        "areasize" => env
+            .shape(cx.obj)
+            .map_or(Val::Null, |s| Val::Num(spatial::area_m2(&s))),
+        "waylength" => env
+            .shape(cx.obj)
+            .filter(|s| !s.lines.is_empty() || !s.polys.is_empty())
+            .map_or(Val::Null, |s| Val::Num(spatial::length_m(&s))),
+        "URL_decode" => Val::Str(url_decode(&text(0))),
+        // Java's `Math.round`: halves go up.
+        "round" => a(0)
+            .num()
+            .map_or(Val::Null, |n| Val::Num((n + 0.5).floor())),
+        // Debug output in JOSM; here it only passes its argument on.
+        "println" => a(0),
         _ => Val::Null,
     }
 }

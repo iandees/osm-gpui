@@ -9,8 +9,10 @@
 //! A way's vertex is hidden only when every way it is on is hidden, and an
 //! untagged member way of a multipolygon goes with the relation.
 //!
-//! The set is shared by every OSM layer (see `LayerManager`), which works
-//! out its features' hidden flags whenever the set changes.
+//! Every OSM layer owns its set (see `OsmLayer::set_feature_filters`) and
+//! works out its features' hidden flags whenever it changes, so layers are
+//! filtered independently. `LayerManager` only holds the set a new layer
+//! starts with.
 
 use crate::edtf::DateRange;
 use crate::style::mapcss::{FeatureMatcher, ParseError};
@@ -184,6 +186,18 @@ impl FilterSettings {
         }
     }
 
+    /// What a new layer starts from: the filters' definitions (custom ones,
+    /// removed and edited built-ins) and whether the date filter is on offer,
+    /// but no hidden filter and no date range, which belong to one layer.
+    pub fn definitions(&self) -> FilterSettings {
+        FilterSettings {
+            hidden: Vec::new(),
+            date_from: String::new(),
+            date_to: String::new(),
+            ..self.clone()
+        }
+    }
+
     /// Whether any built-in filter was removed or changed.
     pub fn built_ins_changed(&self) -> bool {
         !self.removed.is_empty() || !self.overrides.is_empty()
@@ -263,6 +277,9 @@ pub struct FeatureFilterSet {
     /// Dated features outside this range are hidden too, whatever their
     /// filter (see [`crate::edtf`]).
     date_range: Option<DateRange>,
+    /// What the set was made from, kept so a layer's choices can be changed
+    /// (see [`Self::settings`]) and carried to a replacement layer.
+    settings: FilterSettings,
 }
 
 impl Default for FeatureFilterSet {
@@ -364,7 +381,14 @@ impl FeatureFilterSet {
             filters,
             match_order,
             date_range,
+            settings: settings.clone(),
         }
+    }
+
+    /// The choices this set was made from, kept in step with
+    /// [`Self::set_hidden`] and [`Self::show_all`].
+    pub fn settings(&self) -> &FilterSettings {
+        &self.settings
     }
 
     /// The date range dated features are shown from, if any.
@@ -423,6 +447,7 @@ impl FeatureFilterSet {
         match self.filters.iter_mut().find(|f| f.key == key) {
             Some(f) if f.hidden != hidden => {
                 f.hidden = hidden;
+                self.settings.set_hidden(key, hidden);
                 true
             }
             _ => false,
@@ -435,6 +460,7 @@ impl FeatureFilterSet {
         for f in &mut self.filters {
             f.hidden = false;
         }
+        self.settings.show_all();
         changed
     }
 
@@ -453,6 +479,23 @@ impl FeatureFilterSet {
             return self.others();
         }
         self.first(|m| m.matches_way(tags, closed))
+    }
+
+    /// The filter a way belongs to when `relation_class` is the filter of the
+    /// area relation that lists it, if one does: a way no filter claims by its
+    /// own tags goes with that relation. The one rule behind both the layer's
+    /// hidden flags and [`Self::classify`].
+    pub fn classify_way_in(
+        &self,
+        tags: &Tags,
+        closed: bool,
+        relation_class: Option<usize>,
+    ) -> usize {
+        let own = self.classify_way(tags, closed);
+        match relation_class {
+            Some(class) if own == self.others() => class,
+            _ => own,
+        }
     }
 
     /// The filter a node on no way belongs to.
@@ -474,13 +517,11 @@ impl FeatureFilterSet {
             FilterRole::Way {
                 closed,
                 area_relation,
-            } => {
-                let own = self.classify_way(tags, *closed);
-                Some(match area_relation {
-                    Some(relation) if own == self.others() => self.classify_area(relation),
-                    _ => own,
-                })
-            }
+            } => Some(self.classify_way_in(
+                tags,
+                *closed,
+                area_relation.as_ref().map(|r| self.classify_area(r)),
+            )),
             FilterRole::AreaRelation => {
                 crate::multipolygon::is_area_relation(tags).then(|| self.classify_area(tags))
             }

@@ -44,6 +44,11 @@ impl OsmLayer {
         self.refresh_hidden();
     }
 
+    /// The filters this layer hides features by; each layer has its own.
+    pub fn feature_filters(&self) -> &Arc<FeatureFilterSet> {
+        &self.filter.filters
+    }
+
     /// Per filter of the current set, how many features of this layer belong
     /// to it.
     pub fn feature_filter_counts(&self) -> &[usize] {
@@ -228,12 +233,8 @@ impl OsmLayer {
             .par_iter()
             .map(|id| match data.ways.get(id) {
                 Some(w) => {
-                    let c = set.classify_way(&w.tags, w.is_closed());
-                    let c = if c == others {
-                        member_class.get(id).copied().unwrap_or(c)
-                    } else {
-                        c
-                    };
+                    let c =
+                        set.classify_way_in(&w.tags, w.is_closed(), member_class.get(id).copied());
                     let out = dated
                         && match crate::edtf::lifespan(&w.tags) {
                             Some(_) => set.outside_dates(&w.tags),

@@ -17,6 +17,7 @@ use crate::nsi::NsiEntry;
 use crate::tr;
 use crate::ui::modal;
 use crate::ui::picker_list::{PickerEntry, PickerList};
+use crate::ui::preset_picker_dialog::{hidden_filter_after_adding, HiddenTypes};
 use crate::ui::style::hint;
 
 const MAX_RESULTS: usize = 30;
@@ -42,8 +43,18 @@ pub enum DialogEvent {
 
 pub struct NsiPresetDialog {
     query: Entity<InputState>,
+    /// Set while a Map Features filter is hidden: what is needed to tell
+    /// which brands would move the feature into one.
+    hidden_types: Option<HiddenTypes>,
     list: PickerList,
     focus_handle: FocusHandle,
+}
+
+/// A search result and, when choosing it is not allowed, the name of the
+/// hidden Map Features filter that stops it.
+struct BrandRow {
+    entry: NsiEntry,
+    blocked: Option<gpui::SharedString>,
 }
 
 impl EventEmitter<DialogEvent> for NsiPresetDialog {}
@@ -57,16 +68,39 @@ impl NsiPresetDialog {
         query.update(cx, |state, cx| state.focus(window, cx));
         Self {
             query,
+            hidden_types: None,
             list: PickerList::new(),
             focus_handle,
         }
     }
 
+    /// Disable the brands whose tags would move the feature into a hidden
+    /// Map Features filter (see [`hidden_filter_after_adding`]).
+    pub fn with_hidden_types(mut self, check: HiddenTypes) -> Self {
+        self.hidden_types = Some(check);
+        self
+    }
+
     /// Search results for the query box, cloned so the dialog doesn't hold
     /// the global index's borrow across renders.
-    fn results(&self, cx: &Context<Self>) -> Vec<NsiEntry> {
+    fn results(&self, cx: &Context<Self>) -> Vec<BrandRow> {
         let text = self.query.read(cx).value().to_string();
-        Catalogue::bundled().search_brands(&text, MAX_RESULTS)
+        Catalogue::bundled()
+            .search_brands(&text, MAX_RESULTS)
+            .into_iter()
+            .map(|entry| {
+                let blocked = self.hidden_types.as_ref().and_then(|check| {
+                    let filter = hidden_filter_after_adding(check, &entry.tags)?;
+                    Some(check.names.get(filter).cloned().unwrap_or_default())
+                });
+                BrandRow { entry, blocked }
+            })
+            .collect()
+    }
+
+    /// Whether each of `results` can be picked, in order.
+    fn enabled(results: &[BrandRow]) -> Vec<bool> {
+        results.iter().map(|r| r.blocked.is_none()).collect()
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -75,8 +109,11 @@ impl NsiPresetDialog {
 
     fn submit_selected(&mut self, cx: &mut Context<Self>) {
         let results = self.results(cx);
-        if let Some(entry) = results.get(self.list.selected()) {
-            cx.emit(DialogEvent::Submitted(entry.tags.clone()));
+        let picked = results
+            .get(self.list.selected())
+            .filter(|r| r.blocked.is_none());
+        if let Some(result) = picked {
+            cx.emit(DialogEvent::Submitted(result.entry.tags.clone()));
         }
     }
 
@@ -87,8 +124,8 @@ impl NsiPresetDialog {
             modal::ModalKey::Other => {
                 let key = ev.keystroke.key.as_str();
                 if matches!(key, "up" | "down") {
-                    let count = self.results(cx).len();
-                    if self.list.handle_key(key, count) {
+                    let enabled = Self::enabled(&self.results(cx));
+                    if self.list.handle_key_over(key, &enabled) {
                         cx.notify();
                     }
                 }
@@ -110,6 +147,7 @@ impl Render for NsiPresetDialog {
         let muted = cx.theme().muted_foreground;
         let results = self.results(cx);
         self.list.clamp(results.len());
+        self.list.settle(&Self::enabled(&results));
 
         let list: gpui::AnyElement = if !Catalogue::bundled().brands_loaded() {
             Label::new(tr!("dialog.nsi.downloading"))
@@ -118,17 +156,38 @@ impl Render for NsiPresetDialog {
         } else {
             let entries = results
                 .iter()
-                .map(|entry| {
+                .map(|BrandRow { entry, blocked }| {
                     let tags = entry.tags.clone();
+                    // A blocked brand names the filter that hides it where
+                    // the others preview their tags; its tooltip has the
+                    // full sentence.
+                    let second_line: gpui::SharedString = match blocked {
+                        Some(filter) => tr!("dialog.preset_picker.hidden_type", filter = filter),
+                        None => format_tag_preview(entry).into(),
+                    };
+                    let content = v_flex()
+                        .id(entry.display_name.clone())
+                        .child(
+                            Label::new(entry.display_name.clone())
+                                .when(blocked.is_some(), |l| l.text_color(muted)),
+                        )
+                        .child(
+                            hint(second_line, cx)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis(),
+                        )
+                        .when_some(blocked.clone(), |el, filter| {
+                            let tip = tr!("dialog.preset_picker.hidden_type_tip", filter = filter);
+                            el.tooltip(move |window, cx| {
+                                gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                            })
+                        });
+                    if blocked.is_some() {
+                        return PickerEntry::disabled_row(content);
+                    }
                     PickerEntry::row(
-                        v_flex()
-                            .child(Label::new(entry.display_name.clone()))
-                            .child(
-                                hint(format_tag_preview(entry), cx)
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis(),
-                            ),
+                        content,
                         cx.listener(move |_, _ev, _, cx| {
                             cx.emit(DialogEvent::Submitted(tags.clone()))
                         }),

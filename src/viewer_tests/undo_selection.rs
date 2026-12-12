@@ -32,6 +32,7 @@ fn undo_and_redo_select_the_affected_features_for_every_feature_kind(cx: &mut Te
             let layer_id = view.active_layer.unwrap();
 
             select(view, Way, &[102]);
+            view.relation_delete_confirmed = true;
             view.delete_selected_features(cx);
             assert!(view.selected.is_empty());
             view.on_undo(&Undo, window, cx);
@@ -214,6 +215,7 @@ fn cmd_z_after_delete_selects_the_restored_way(cx: &mut TestAppContext) {
     window
         .update(vcx, |view, _, cx| {
             select(view, Way, &[102]);
+            view.relation_delete_confirmed = true;
             view.delete_selected_features(cx);
             assert!(selected_ids(view, Way).is_empty());
         })

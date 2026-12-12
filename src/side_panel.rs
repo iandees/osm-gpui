@@ -40,8 +40,6 @@ pub(crate) enum SidePanelSection {
     Junction,
     Lanes,
     Todo,
-    /// Map Features: the feature filters.
-    Features,
     /// The selection zone (also an open note or extension panels).
     Selection,
 }
@@ -56,7 +54,6 @@ impl SidePanelSection {
         matches!(
             self,
             SidePanelSection::Layers
-                | SidePanelSection::Features
                 | SidePanelSection::Selection
                 | SidePanelSection::History
                 | SidePanelSection::Validation
@@ -93,7 +90,6 @@ impl Default for OpenSections {
         open.set(SidePanelSection::Validation, false);
         open.set(SidePanelSection::Junction, false);
         open.set(SidePanelSection::Lanes, false);
-        open.set(SidePanelSection::Features, false);
         open
     }
 }
@@ -177,35 +173,9 @@ impl MapViewer {
     ) -> impl IntoElement {
         let layer_info = self.layer_rows();
 
-        // How tall Layers, Validation and History lists may be (see
-        // `side_panel_layout`); the middle zone gets the rest.
-        let panel_height = (window.viewport_size().height
-            - px(crate::status_bar::STATUS_BAR_HEIGHT)
-            - crate::menu::top_chrome_height())
-        .as_f32();
-        let rows = |n: usize| n.max(1) as f32 * (PANEL_ROW_HEIGHT + 4.0);
-        let plan = layout::plan(
-            panel_height,
-            layout::Want {
-                open: self.side_panel_open.is_open(SidePanelSection::Layers),
-                content: rows(layer_info.len()),
-            },
-            self.todo_want(),
-            self.validation_want(),
-            layout::Want {
-                open: self.side_panel_open.is_open(SidePanelSection::History),
-                content: self.undo_stack.actions.len().max(1) as f32 * PANEL_ROW_HEIGHT,
-            },
-        );
-
-        let layers_section = self.render_layers_section(&layer_info, plan.layers, window, cx);
         let selection_section = self.render_selection_section(cx);
         let fields_section = self.render_fields_section(window, cx);
         let tags_section = self.render_tags_section(cx);
-        let history_section = self.render_history_section(plan.history, cx);
-        let validation_section =
-            self.render_validation_section(plan.validation.unwrap_or_default(), cx);
-        let todo_section = self.render_todo_section(plan.todo.unwrap_or_default(), cx);
         let relations_section = self.render_relations_section(cx);
         let open_relations = self.side_panel_open.is_open(SidePanelSection::Relations);
         let members_section = self.render_members_section(window, cx);
@@ -247,12 +217,52 @@ impl MapViewer {
             Some((title, status, body)) => (Some(title), Some(status), Some(body)),
             None => (None, None, None),
         };
-        let selection_title = match (note_title, self.selected.len()) {
-            (Some(title), _) => title,
-            (None, 0) if extensions_shown => tr!("panel.extensions.title"),
-            (None, 0 | 1) => tr!("panel.selection.title"),
-            (None, n) => tr_count!("panel.selection.title_count", n),
+        // The middle zone has a title strip only where its content needs a
+        // label of its own: an open note, or extension panels with nothing
+        // selected. The selection labels itself (the feature's header, the
+        // count line of several, the empty message), and without a strip it
+        // cannot be collapsed, so it is always open.
+        let strip_shown = note_open || (self.selected.is_empty() && extensions_shown);
+        let open_selection = open_selection || !strip_shown;
+        let selection_title = match note_title {
+            Some(title) => title,
+            None => tr!("panel.extensions.title"),
         };
+
+        // How tall Layers, Validation and History lists may be (see
+        // `side_panel_layout`); the middle zone gets the rest.
+        let panel_height = (window.viewport_size().height
+            - px(crate::status_bar::STATUS_BAR_HEIGHT)
+            - crate::menu::top_chrome_height())
+        .as_f32();
+        let rows = |n: usize| n.max(1) as f32 * (PANEL_ROW_HEIGHT + 4.0);
+        // Map Features lists folded out under their layers' rows.
+        let filters_extra: f32 = layer_info
+            .iter()
+            .filter(|row| row.5 && self.layer_filters_open.contains(&row.1))
+            .map(|row| self.layer_filters_height(row.1))
+            .sum();
+        let plan = layout::plan_with_strip(
+            panel_height,
+            layout::Want {
+                open: self.side_panel_open.is_open(SidePanelSection::Layers),
+                content: rows(layer_info.len()) + filters_extra,
+                extra: filters_extra,
+            },
+            self.todo_want(),
+            self.validation_want(),
+            layout::Want {
+                open: self.side_panel_open.is_open(SidePanelSection::History),
+                content: self.undo_stack.actions.len().max(1) as f32 * PANEL_ROW_HEIGHT,
+                extra: 0.0,
+            },
+            strip_shown,
+        );
+        let layers_section = self.render_layers_section(&layer_info, plan.layers, window, cx);
+        let history_section = self.render_history_section(plan.history, cx);
+        let validation_section =
+            self.render_validation_section(plan.validation.unwrap_or_default(), cx);
+        let todo_section = self.render_todo_section(plan.todo.unwrap_or_default(), cx);
 
         // The selection header stays put while there is room for it and the
         // scrolling part below; otherwise it scrolls with that part.
@@ -290,12 +300,11 @@ impl MapViewer {
                 )
                 .flex_shrink_0(),
             )
-            // Map Features: which kinds of feature the map hides.
-            .child(self.render_features_zone(cx))
-            // The middle zone, the flexible one: a title strip and (for an
-            // open note, or one selected feature when there is room) its
-            // header, both pinned, then a lighter surface holding everything
-            // else, which scrolls.
+            // The middle zone, the flexible one: a title strip (only for an
+            // open note or the extension panels; the selection needs none)
+            // and (for an open note, or one selected feature when there is
+            // room) its header, both pinned, then a lighter surface holding
+            // everything else, which scrolls.
             .child(
                 div()
                     .id("side-panel-middle")
@@ -305,7 +314,9 @@ impl MapViewer {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .child(self.zone_strip(selection_title, open_selection, cx))
+                    .children(
+                        strip_shown.then(|| self.zone_strip(selection_title, open_selection, cx)),
+                    )
                     .children(
                         note_status
                             .filter(|_| open_selection)
@@ -370,8 +381,22 @@ impl MapViewer {
                                                 .when(selected_count > 1, |group| {
                                                     group.child(
                                                         div()
+                                                            .flex()
+                                                            .flex_col()
+                                                            .gap_1()
                                                             .px_2()
                                                             .py_1()
+                                                            .child(
+                                                                Label::new(tr_count!(
+                                                                    "panel.selection.count",
+                                                                    selected_count
+                                                                ))
+                                                                .text_size(muted_text_size())
+                                                                .text_color(cx.theme().foreground)
+                                                                .font_weight(
+                                                                    gpui::FontWeight::SEMIBOLD,
+                                                                ),
+                                                            )
                                                             .child(selection_section),
                                                     )
                                                 })
@@ -461,35 +486,6 @@ impl MapViewer {
             )
             // Last, so it sits on top of the scrolling content.
             .child(resize_handle)
-    }
-
-    /// The Map Features zone: which kinds of feature the map hides.
-    fn render_features_zone(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let open = self.side_panel_open.is_open(SidePanelSection::Features);
-        let summary = self.feature_filters_summary().map(|text| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(muted_text_size())
-                .text_color(cx.theme().warning)
-                .child(text)
-                .into_any_element()
-        });
-        let content = if open {
-            self.render_feature_filters_section(cx)
-        } else {
-            div().into_any_element()
-        };
-        self.collapsible_section_with(
-            tr!("panel.features.title"),
-            SidePanelSection::Features,
-            open,
-            summary,
-            content,
-            cx,
-        )
-        .flex_shrink_0()
     }
 
     /// A thin strip along the panel's left edge that drags its width.
@@ -1613,7 +1609,22 @@ impl MapViewer {
             .children(
                 layer_info
                     .iter()
-                    .map(|row| self.render_layer_row(row, total, window, cx))
+                    .map(|row| {
+                        let layer_row = self.render_layer_row(row, total, window, cx);
+                        // An OSM layer's Map Features open right under its row.
+                        let (layer_id, is_osm) = (row.1, row.5);
+                        if is_osm && self.layer_filters_open.contains(&layer_id) {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_shrink_0()
+                                .child(layer_row)
+                                .child(self.render_feature_filters_section(layer_id, cx))
+                                .into_any_element()
+                        } else {
+                            layer_row
+                        }
+                    })
                     .collect::<Vec<_>>(),
             )
             .into_any_element()
@@ -1786,6 +1797,55 @@ impl MapViewer {
                     .dropdown_menu(move |menu, window, cx| button_menu(menu, window, cx)),
             );
 
+        // An OSM layer's Map Features (its feature filters) fold out under
+        // its row; collapsed, the toggle says what is hidden.
+        let filters_open = is_osm && self.layer_filters_open.contains(&layer_id);
+        let filters_toggle = is_osm.then(|| {
+            let note = (!filters_open)
+                .then(|| self.feature_filters_summary(layer_id))
+                .flatten();
+            div()
+                .id(("layer-filters", index))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .flex_shrink_0()
+                .cursor_pointer()
+                .children(note.map(|text| {
+                    div()
+                        .max_w(px(120.))
+                        .truncate()
+                        .text_size(muted_text_size())
+                        .text_color(cx.theme().warning)
+                        .child(text)
+                }))
+                .child(
+                    Icon::new(if filters_open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .xsmall()
+                    .text_color(muted),
+                )
+                .tooltip(|window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tr!("panel.features.title"))
+                        .build(window, cx)
+                })
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
+                        if !this.layer_filters_open.remove(&layer_id) {
+                            this.layer_filters_open.insert(layer_id);
+                        }
+                        // Don't also activate the layer.
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+        });
+
         // Full-width rows: square corners, like the zone strips.
         row.rounded_none()
             .group(group_name)
@@ -1841,6 +1901,7 @@ impl MapViewer {
                         }),
                 )
             })
+            .children(filters_toggle)
             .child(more)
             .context_menu(move |menu, window, cx| menu_builder(menu, window, cx))
             .into_any_element()

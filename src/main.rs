@@ -404,6 +404,15 @@ struct RunSelectionAction {
     id: SharedString,
 }
 
+/// Choose entry `index` of the lane menu last opened by a right-click on a
+/// lane (see `MapViewer::lane_menu_plan`).
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = lanes)]
+#[serde(deny_unknown_fields)]
+struct RunLaneMenuItem {
+    index: usize,
+}
+
 // Context-menu "Split Way Here": split the right-clicked way at the spot
 // remembered in `Dialogs::split_target`, after asking which part keeps the
 // way's history.
@@ -971,6 +980,8 @@ struct MapViewer {
     /// not persisted (the settings store holds no other View preferences).
     show_downloaded_area: bool,
     dialogs: dialogs::Dialogs,
+    /// Set while a confirmed Delete re-runs, so it isn't asked about again.
+    relation_delete_confirmed: bool,
     pointer: pointer_state::PointerState,
     menu_sync: menu_sync::MenuSync,
     /// Autosave and crash recovery for this run; `None` when off (see
@@ -1024,10 +1035,15 @@ struct MapViewer {
     side_panel_resize: Option<(f32, f32)>,
     /// Which side-panel accordion sections are expanded.
     side_panel_open: side_panel::OpenSections,
+    /// The OSM layers whose Map Features (feature filters) are expanded under
+    /// their Layers row.
+    layer_filters_open: std::collections::HashSet<LayerId>,
     /// The Junction inspector's chosen approach: `(junction node, arm index)`.
     junction_from: Option<(NodeId, usize)>,
     /// The Lanes editor's chosen lane: `(way, group, lane from the left)`.
     lane_selected: Option<(WayId, osm_gpui::lanes::Group, usize)>,
+    /// What each entry of the open lane right-click menu does.
+    lane_menu_edits: Vec<lanes_view::LaneMenuEdit>,
     /// The Lanes diagram draws left-hand traffic (display only).
     lane_left_hand: bool,
     /// Access values new lanes start with, one per `Category`, "" for none.
@@ -1224,7 +1240,7 @@ impl MapViewer {
         let idle = GLOBAL_IDLE.get().cloned().unwrap_or_else(IdleTracker::new);
         let tile_cache = Arc::new(Mutex::new(TileCache::new(executor, idle)));
         let mut layer_manager = LayerManager::new();
-        layer_manager.set_feature_filters(feature_filters_ui::filters_from_settings());
+        layer_manager.set_default_feature_filters(feature_filters_ui::filters_from_settings());
         // No layers here: the window setup adds OSM Carto (see
         // `add_default_layers`), imagery comes from the menu, and loaded
         // files add their own OSM layer.
@@ -1245,6 +1261,7 @@ impl MapViewer {
             show_debug_overlay: false,
             show_downloaded_area: true,
             dialogs: Default::default(),
+            relation_delete_confirmed: false,
             pointer: Default::default(),
             menu_sync: Default::default(),
             autosave: None,
@@ -1273,8 +1290,10 @@ impl MapViewer {
             ),
             side_panel_resize: None,
             side_panel_open: side_panel::OpenSections::default(),
+            layer_filters_open: Default::default(),
             junction_from: None,
             lane_selected: None,
+            lane_menu_edits: Vec::new(),
             lane_left_hand: false,
             lane_defaults: Default::default(),
             focus_handle,
@@ -2325,6 +2344,7 @@ impl MapViewer {
         }
         self.note_tag_changes(&indexed, &entries);
         self.undo_stack.push(UndoableAction::set_tags(entries));
+        self.warn_if_hidden_by_edit(&snapshots);
     }
 
     /// Delete `key` from every currently-selected feature that has it,
@@ -2334,13 +2354,13 @@ impl MapViewer {
         if self.refuse_edit_during_upload() {
             return;
         }
-        let entries: Vec<_> = self
-            .selected_feature_tag_snapshots()
-            .into_iter()
+        let before = self.selected_feature_tag_snapshots();
+        let entries: Vec<_> = before
+            .iter()
             .filter_map(|(feature, tags)| {
-                tags.into_iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, v)| (feature, key.to_string(), Some(v), None))
+                tags.iter()
+                    .find(|(k, _)| k.as_str() == key)
+                    .map(|(_, v)| (*feature, key.to_string(), Some(v.clone()), None))
             })
             .collect();
         if entries.is_empty() {
@@ -2354,6 +2374,7 @@ impl MapViewer {
         }
         self.note_tag_changes(&indexed, &entries);
         self.undo_stack.push(UndoableAction::set_tags(entries));
+        self.warn_if_hidden_by_edit(&before);
         cx.notify();
     }
 
@@ -2579,12 +2600,25 @@ impl MapViewer {
             cx.notify();
             return;
         }
+        // Deleting features that belong to relations changes those relations:
+        // ask first (once confirmed, the action comes back with the flag set).
+        if id == "delete" && !self.relation_delete_confirmed {
+            let names =
+                selection_actions::relations_losing_members(&self.layer_manager, &self.selected);
+            if !names.is_empty() {
+                self.dialogs
+                    .request(dialogs::PendingOpen::ConfirmRelationDelete(names));
+                cx.notify();
+                return;
+            }
+        }
         match action.run {
             selection_actions::Run::Apply(apply) => {
                 let result = apply(&mut self.layer_manager, &self.selected, self.active_layer);
                 self.finish_selection_action(result);
             }
             selection_actions::Run::TagClipboard(apply) => {
+                let before = self.selected_feature_tag_snapshots();
                 let result = apply(
                     &mut self.layer_manager,
                     &self.selected,
@@ -2592,6 +2626,8 @@ impl MapViewer {
                     &mut self.clipboards,
                 );
                 self.finish_selection_action(result);
+                // Paste Tags can retag many features; Copy Tags changes none.
+                self.warn_if_hidden_by_edit(&before);
             }
             selection_actions::Run::Clipboard(op) => self.run_clipboard_op(op, cx),
             selection_actions::Run::Dialog(dialog) => match dialog {
@@ -2932,6 +2968,9 @@ impl MapViewer {
                     self.open_download_object_dialog(answer, window, cx)
                 }
                 PendingOpen::Notice(title, message) => self.open_notice(title, message, window, cx),
+                PendingOpen::ConfirmRelationDelete(names) => {
+                    self.open_relation_delete_confirm(names, window, cx)
+                }
             }
         }
     }
@@ -3074,6 +3113,17 @@ impl MapViewer {
         cx: &mut Context<Self>,
     ) {
         self.run_selection_action(&action.id, cx);
+    }
+
+    /// Lane right-click menu entry.
+    fn on_run_lane_menu_item(
+        &mut self,
+        action: &RunLaneMenuItem,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_lane_menu_item(action.index);
+        cx.notify();
     }
 
     /// Switch to Add mode already drawing the existing way `from.way_id`:
@@ -3944,7 +3994,14 @@ impl MapViewer {
         }
         let target = self.selected[0];
 
-        let dialog = cx.new(|cx| osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx));
+        let hidden_types = self.hidden_types_for(&target);
+        let dialog = cx.new(|cx| {
+            let dialog = osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx);
+            match hidden_types {
+                Some(check) => dialog.with_hidden_types(check),
+                None => dialog,
+            }
+        });
         self.open_dialog(
             |d| &mut d.nsi_dialog,
             dialog,
@@ -4171,11 +4228,13 @@ impl MapViewer {
             return;
         }
 
+        let before = vec![(*target, existing)];
         let entries = write_tag_entries(&mut self.layer_manager, entries);
         if entries.is_empty() {
             return;
         }
         self.undo_stack.push(UndoableAction::set_tags(entries));
+        self.warn_if_hidden_by_edit(&before);
     }
 
     /// The dialog host's focus rule: while a modal dialog is open, focus is
@@ -4237,6 +4296,7 @@ impl MapViewer {
             open_modal(&self.dialogs.pmtiles_dialog, cx),
             open_modal(&self.dialogs.quit_confirm_dialog, cx),
             open_modal(&self.dialogs.delete_layer_dialog, cx),
+            open_modal(&self.dialogs.relation_delete_dialog, cx),
             open_modal(&self.dialogs.restore_dialog, cx),
             open_modal(&self.dialogs.find_dialog, cx),
             open_modal(&self.dialogs.command_palette, cx),
@@ -5028,13 +5088,24 @@ impl MapViewer {
         }
         let map_pos = self.window_to_map(position);
         let per_layer = self.layer_manager.hit_test_all(&self.viewport, map_pos);
-        let hit = osm_gpui::selection::resolve_hits(per_layer);
+        let mut hit = osm_gpui::selection::resolve_hits(per_layer);
+        // A click on a drawn lane is a click on its road, as for a left click.
+        if hit.is_none() {
+            hit = self.lane_body_hit(map_pos);
+        }
         if let Some(hit) = hit {
             if !self.selected.contains(&hit) {
                 self.set_selection(vec![hit]);
                 cx.notify();
             }
         }
+        // On a lane of the selected road: choose it, and offer its attributes
+        // at the top of the menu.
+        let lane_plan = if self.select_lane_at(map_pos) {
+            self.lane_menu_plan()
+        } else {
+            None
+        };
         // A click on an open way of the active layer can split it right there.
         self.dialogs.split_target = hit.and_then(|hit| self.split_target_at(hit, map_pos));
         let split_here = self.dialogs.split_target.is_some();
@@ -5051,7 +5122,7 @@ impl MapViewer {
         };
         let actions: Vec<&'static selection_actions::SelectionAction> =
             selection_actions::SelectionAction::applicable(&env).collect();
-        if actions.is_empty() {
+        if actions.is_empty() && lane_plan.is_none() {
             return;
         }
 
@@ -5059,9 +5130,15 @@ impl MapViewer {
         let focus = self.focus_handle.clone();
         // One existing object: its server history can be shown.
         let history_item = self.object_history_unavailable().is_none();
-        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             use selection_actions::ContextGroup;
             menu = menu.action_context(focus).min_w(px(190.0));
+            if let Some(plan) = &lane_plan {
+                menu = plan.add_to(menu, window, cx);
+                if !actions.is_empty() {
+                    menu = menu.separator();
+                }
+            }
             // One block per group, in group order; the table order holds
             // within a block.
             let mut sorted = actions.clone();
@@ -7273,6 +7350,54 @@ impl MapViewer {
         }
     }
 
+    /// Ask whether to delete the selection although that removes features
+    /// from `names` (relations). Cancel is the default; only the confirm
+    /// button deletes, and it skips this question the second time round.
+    fn open_relation_delete_confirm(
+        &mut self,
+        names: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::layer_protection_dialog::{DialogEvent, LayerProtectionDialog};
+
+        if self.dialogs.relation_delete_dialog.is_some() {
+            return;
+        }
+        let relations = if names.len() <= 3 {
+            names
+                .iter()
+                .map(|n| format!("\"{n}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            tr_count!("action.relation_count", names.len()).to_string()
+        };
+        let message = tr!("action.delete.confirm.message", relations = relations);
+        let dialog = cx.new(|cx| {
+            LayerProtectionDialog::new(
+                tr!("action.delete.confirm.title"),
+                message,
+                tr!("action.delete.confirm.button"),
+                window,
+                cx,
+            )
+        });
+        self.open_dialog(
+            |d| &mut d.relation_delete_dialog,
+            dialog,
+            |this, _entity, event: &DialogEvent, cx| {
+                if matches!(event, DialogEvent::Confirmed) {
+                    this.relation_delete_confirmed = true;
+                    this.run_selection_action("delete", cx);
+                    this.relation_delete_confirmed = false;
+                }
+                true
+            },
+            cx,
+        );
+    }
+
     fn open_notice(
         &mut self,
         title: String,
@@ -7951,6 +8076,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_adjust_layer_photo))
             .on_action(cx.listener(Self::on_set_mode))
             .on_action(cx.listener(Self::on_run_selection_action))
+            .on_action(cx.listener(Self::on_run_lane_menu_item))
             .on_action(cx.listener(Self::on_split_way_here))
             .on_action(cx.listener(Self::on_undo))
             .on_action(cx.listener(Self::on_redo))

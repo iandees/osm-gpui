@@ -233,25 +233,79 @@ fn untagged_multipolygon_members_go_with_their_relation() {
     assert_eq!(layer.hidden_feature_count(), 2);
 }
 
+fn second_town(id: u64) -> OsmLayer {
+    let data = town().get_osm_data().expect("town has data");
+    OsmLayer::new_with_data(LayerId(id), "M", data)
+}
+
+fn building_hidden(mgr: &LayerManager, id: u64) -> bool {
+    mgr.find_layer(LayerId(id))
+        .and_then(|l| l.as_osm())
+        .unwrap()
+        .is_way_hidden(WayId(10))
+}
+
 #[test]
-fn the_layer_manager_hands_its_filters_to_every_data_layer() {
+fn a_new_data_layer_starts_with_the_managers_default_filters() {
+    let mut mgr = LayerManager::new();
+    mgr.set_default_feature_filters(hiding(&["buildings"]));
+    mgr.add_layer(Box::new(town()));
+    mgr.add_layer(Box::new(second_town(2)));
+    assert!(building_hidden(&mgr, 1));
+    assert!(building_hidden(&mgr, 2));
+}
+
+#[test]
+fn each_data_layer_keeps_its_own_filters() {
     let mut mgr = LayerManager::new();
     mgr.add_layer(Box::new(town()));
-    mgr.set_feature_filters(hiding(&["buildings"]));
-    let mut second = town();
-    second.set_feature_filters(Arc::default());
-    let second_id = LayerId(2);
-    let mut second = OsmLayer::new_with_data(
-        second_id,
-        "M",
-        second.get_osm_data().expect("town has data"),
+    mgr.add_layer(Box::new(second_town(2)));
+    assert!(!building_hidden(&mgr, 1));
+    mgr.find_layer_mut(LayerId(1))
+        .and_then(|l| l.as_osm_mut())
+        .unwrap()
+        .set_feature_filters(hiding(&["buildings"]));
+    assert!(building_hidden(&mgr, 1));
+    assert!(!building_hidden(&mgr, 2), "the other layer is unaffected");
+    // Nor do later changes to the starting filters reach a layer that exists.
+    mgr.set_default_feature_filters(hiding(&["points"]));
+    assert!(building_hidden(&mgr, 1));
+    assert!(!building_hidden(&mgr, 2));
+}
+
+#[test]
+fn a_replacement_layer_keeps_the_filters_of_the_layer_it_replaces() {
+    let mut mgr = LayerManager::new();
+    mgr.add_layer(Box::new(town()));
+    mgr.find_layer_mut(LayerId(1))
+        .and_then(|l| l.as_osm_mut())
+        .unwrap()
+        .set_feature_filters(hiding(&["buildings"]));
+    mgr.replace(LayerId(1), Box::new(second_town(1)));
+    assert!(building_hidden(&mgr, 1));
+}
+
+#[test]
+fn a_filter_set_remembers_what_it_was_made_from() {
+    let mut set = FeatureFilterSet::new(
+        &[CustomFilterDef {
+            name: "Cafes".into(),
+            selector: "node[amenity=cafe]".into(),
+        }],
+        &["buildings".to_string()],
     );
-    second.set_feature_filters(Arc::default());
-    mgr.add_layer(Box::new(second));
-    for l in mgr.layers() {
-        let osm = l.as_osm().unwrap();
-        assert!(osm.is_way_hidden(WayId(10)), "layer {:?}", l.id());
-    }
+    assert_eq!(set.settings().hidden, ["buildings"]);
+    assert_eq!(set.settings().custom.len(), 1);
+    set.set_hidden("paths", true);
+    assert!(set.settings().hidden.contains(&"paths".to_string()));
+    set.show_all();
+    assert!(set.settings().hidden.is_empty());
+    // What a new layer starts from has the definitions but nothing hidden.
+    let definitions = FeatureFilterSet::new(set.settings().custom.as_slice(), &["rail".into()])
+        .settings()
+        .definitions();
+    assert_eq!(definitions.custom.len(), 1);
+    assert!(definitions.hidden.is_empty());
 }
 
 #[test]
