@@ -25,7 +25,8 @@ file.
 
 ### Development
 
-- Scripted runs ignore the person's own mouse and keyboard so stray input can't make scripts fail at random, and the dev profile keeps only line tables for debug info to shrink the target dir. ([#641](https://github.com/iandees/osm-gpui/pull/641), [#639](https://github.com/iandees/osm-gpui/pull/639))
+- Scripted runs ignore the person's own mouse and keyboard so stray input can't make scripts fail at random ([#641](https://github.com/iandees/osm-gpui/pull/641))
+- The dev profile keeps only line tables for debug info to shrink the target dir. ([#639](https://github.com/iandees/osm-gpui/pull/639))
 
 ## 0.22.0
 
