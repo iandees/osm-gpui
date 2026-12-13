@@ -7,6 +7,26 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.23.0
+
+### Map
+
+- Tilt the map and see buildings extruded in 3D, drawn on the GPU, and push and pull a building's walls on the tilted map. ([#636](https://github.com/iandees/osm-gpui/pull/636))
+- An on-map camera control tilts and turns the map. ([#640](https://github.com/iandees/osm-gpui/pull/640))
+- On the tilted map, street names lie along roads, labels and casings are sized by their local zoom, and partly downloaded areas are hatched in perspective. ([#644](https://github.com/iandees/osm-gpui/pull/644))
+- Auto-download fetches only the near part of a tilted map instead of its whole footprint. ([#643](https://github.com/iandees/osm-gpui/pull/643))
+- Editing a building on the tilted map re-meshes only the chunks it touches. ([#642](https://github.com/iandees/osm-gpui/pull/642))
+
+### Editing
+
+- Click or right-click a parking bay or cycle lane on the map to choose it and edit its type. ([#638](https://github.com/iandees/osm-gpui/pull/638))
+- Walls of multipolygon buildings, courtyard walls included, can be pushed and pulled on the tilted map. ([#645](https://github.com/iandees/osm-gpui/pull/645))
+- A tilted building's face handles are arrows along the way each face moves, and a hovered face is tinted and shows its axis. ([#647](https://github.com/iandees/osm-gpui/pull/647))
+
+### Development
+
+- Scripted runs ignore the person's own mouse and keyboard so stray input can't make scripts fail at random, and the dev profile keeps only line tables for debug info to shrink the target dir. ([#641](https://github.com/iandees/osm-gpui/pull/641), [#639](https://github.com/iandees/osm-gpui/pull/639))
+
 ## 0.22.0
 
 ### Editing
