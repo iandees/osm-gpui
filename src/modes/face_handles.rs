@@ -42,6 +42,9 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
     let mut out = Vec::new();
     for (solid, s) in solids.iter().enumerate() {
         let (min_z, top_z) = (s.min_m * merc_per_m, s.top_m * merc_per_m);
+        // Wall handles sit halfway up the walls, under a pitched roof's
+        // eaves; the roof's at its top.
+        let eave_z = s.wall_top_m() * merc_per_m;
         let rings: Vec<Vec<(f64, f64)>> = std::iter::once(&s.ring)
             .chain(&s.holes)
             .map(|r| r.iter().map(|p| (p[0], p[1])).collect())
@@ -83,7 +86,7 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
             out.push(FaceHandle {
                 id: s.id(),
                 face: Face::Wall(i),
-                at: [mid[0], mid[1], (min_z + top_z) / 2.0],
+                at: [mid[0], mid[1], (min_z + eave_z) / 2.0],
                 solid,
                 axis: [facing.0 / len, facing.1 / len, 0.0],
             });
@@ -121,11 +124,13 @@ fn walls(s: &Solid) -> Vec<Wall> {
     out
 }
 
-/// The outline(s) of `face` on `s`, in Mercator x, y and height: a roof or
-/// underside is its rings at that height (a courtyard's among them), a wall
-/// the four corners of its side.
+/// The outline(s) of `face` on `s`, in Mercator x, y and height: a roof is
+/// its rings at the eaves, an underside its rings at its base (a
+/// courtyard's among them), a wall the four corners of its side.
 pub(crate) fn face_outline(s: &Solid, face: Face, merc_per_m: f64) -> Vec<Vec<[f64; 3]>> {
-    let (min_z, top_z) = (s.min_m * merc_per_m, s.top_m * merc_per_m);
+    // A pitched roof starts at the eaves: its outline is drawn there, and
+    // the walls stop there (a gable end above belongs to the roof).
+    let (min_z, top_z) = (s.min_m * merc_per_m, s.wall_top_m() * merc_per_m);
     let at = |z: f64| {
         move |r: &Vec<[f64; 2]>| -> Vec<[f64; 3]> { r.iter().map(|p| [p[0], p[1], z]).collect() }
     };
@@ -393,6 +398,7 @@ mod tests {
             top_m: 10.0,
             wall: [0.0; 4],
             roof: [0.0; 4],
+            shape: osm_gpui::map3d::buildings::Roof::FLAT,
         }
     }
 

@@ -1,6 +1,7 @@
 //! Tests for `OsmLayer`, one file per area; the fixtures several areas share live here.
 
 mod batching;
+mod buildings_3d;
 mod changeset_revert;
 mod chunked;
 mod conflicts;

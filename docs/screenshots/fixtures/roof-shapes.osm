@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="handwritten">
+  <!-- A street of houses with every roof:shape the tilted map draws. North
+       side, west to east: flat, gabled, hipped, half-hipped, skillion
+       (facing south), gambrel, mansard. South side: pyramidal, saltbox,
+       round, then towers with a dome, an onion and a cone, and an L-shaped
+       house tagged hipped (drawn as a pyramid). -->
+  <bounds minlat="44.9995" minlon="-93.0003" maxlat="45.0005" maxlon="-92.9979"/>
+  <node id="1" lat="45.0000720" lon="-93.0000000"/>
+  <node id="2" lat="45.0000720" lon="-92.9998476"/>
+  <node id="3" lat="45.0002160" lon="-92.9998476"/>
+  <node id="4" lat="45.0002160" lon="-93.0000000"/>
+  <node id="5" lat="45.0000720" lon="-92.9997459"/>
+  <node id="6" lat="45.0000720" lon="-92.9995935"/>
+  <node id="7" lat="45.0002160" lon="-92.9995935"/>
+  <node id="8" lat="45.0002160" lon="-92.9997459"/>
+  <node id="9" lat="45.0000720" lon="-92.9994918"/>
+  <node id="10" lat="45.0000720" lon="-92.9993394"/>
+  <node id="11" lat="45.0002160" lon="-92.9993394"/>
+  <node id="12" lat="45.0002160" lon="-92.9994918"/>
+  <node id="13" lat="45.0000720" lon="-92.9992378"/>
+  <node id="14" lat="45.0000720" lon="-92.9990853"/>
+  <node id="15" lat="45.0002160" lon="-92.9990853"/>
+  <node id="16" lat="45.0002160" lon="-92.9992378"/>
+  <node id="17" lat="45.0000720" lon="-92.9989837"/>
+  <node id="18" lat="45.0000720" lon="-92.9988312"/>
+  <node id="19" lat="45.0002160" lon="-92.9988312"/>
+  <node id="20" lat="45.0002160" lon="-92.9989837"/>
+  <node id="21" lat="45.0000720" lon="-92.9987296"/>
+  <node id="22" lat="45.0000720" lon="-92.9985771"/>
+  <node id="23" lat="45.0002160" lon="-92.9985771"/>
+  <node id="24" lat="45.0002160" lon="-92.9987296"/>
+  <node id="25" lat="45.0000720" lon="-92.9984755"/>
+  <node id="26" lat="45.0000720" lon="-92.9983231"/>
+  <node id="27" lat="45.0002160" lon="-92.9983231"/>
+  <node id="28" lat="45.0002160" lon="-92.9984755"/>
+  <node id="29" lat="44.9997840" lon="-93.0000000"/>
+  <node id="30" lat="44.9997840" lon="-92.9998476"/>
+  <node id="31" lat="44.9998920" lon="-92.9998476"/>
+  <node id="32" lat="44.9998920" lon="-93.0000000"/>
+  <node id="33" lat="44.9997480" lon="-92.9997459"/>
+  <node id="34" lat="44.9997480" lon="-92.9995427"/>
+  <node id="35" lat="44.9998560" lon="-92.9995427"/>
+  <node id="36" lat="44.9998560" lon="-92.9997459"/>
+  <node id="37" lat="44.9997480" lon="-92.9994918"/>
+  <node id="38" lat="44.9997480" lon="-92.9992886"/>
+  <node id="39" lat="44.9998560" lon="-92.9992886"/>
+  <node id="40" lat="44.9998560" lon="-92.9994918"/>
+  <node id="41" lat="44.9998020" lon="-92.9990853"/>
+  <node id="42" lat="44.9998227" lon="-92.9990911"/>
+  <node id="43" lat="44.9998402" lon="-92.9991076"/>
+  <node id="44" lat="44.9998519" lon="-92.9991324"/>
+  <node id="45" lat="44.9998560" lon="-92.9991615"/>
+  <node id="46" lat="44.9998519" lon="-92.9991907"/>
+  <node id="47" lat="44.9998402" lon="-92.9992154"/>
+  <node id="48" lat="44.9998227" lon="-92.9992320"/>
+  <node id="49" lat="44.9998020" lon="-92.9992378"/>
+  <node id="50" lat="44.9997814" lon="-92.9992320"/>
+  <node id="51" lat="44.9997639" lon="-92.9992154"/>
+  <node id="52" lat="44.9997522" lon="-92.9991907"/>
+  <node id="53" lat="44.9997480" lon="-92.9991615"/>
+  <node id="54" lat="44.9997522" lon="-92.9991324"/>
+  <node id="55" lat="44.9997639" lon="-92.9991076"/>
+  <node id="56" lat="44.9997814" lon="-92.9990911"/>
+  <node id="57" lat="44.9998020" lon="-92.9988439"/>
+  <node id="58" lat="44.9998193" lon="-92.9988488"/>
+  <node id="59" lat="44.9998339" lon="-92.9988625"/>
+  <node id="60" lat="44.9998436" lon="-92.9988831"/>
+  <node id="61" lat="44.9998470" lon="-92.9989075"/>
+  <node id="62" lat="44.9998436" lon="-92.9989318"/>
+  <node id="63" lat="44.9998339" lon="-92.9989524"/>
+  <node id="64" lat="44.9998193" lon="-92.9989661"/>
+  <node id="65" lat="44.9998020" lon="-92.9989710"/>
+  <node id="66" lat="44.9997848" lon="-92.9989661"/>
+  <node id="67" lat="44.9997702" lon="-92.9989524"/>
+  <node id="68" lat="44.9997605" lon="-92.9989318"/>
+  <node id="69" lat="44.9997570" lon="-92.9989075"/>
+  <node id="70" lat="44.9997605" lon="-92.9988831"/>
+  <node id="71" lat="44.9997702" lon="-92.9988625"/>
+  <node id="72" lat="44.9997848" lon="-92.9988488"/>
+  <node id="73" lat="44.9998020" lon="-92.9985899"/>
+  <node id="74" lat="44.9998193" lon="-92.9985947"/>
+  <node id="75" lat="44.9998339" lon="-92.9986085"/>
+  <node id="76" lat="44.9998436" lon="-92.9986291"/>
+  <node id="77" lat="44.9998470" lon="-92.9986534"/>
+  <node id="78" lat="44.9998436" lon="-92.9986777"/>
+  <node id="79" lat="44.9998339" lon="-92.9986983"/>
+  <node id="80" lat="44.9998193" lon="-92.9987121"/>
+  <node id="81" lat="44.9998020" lon="-92.9987169"/>
+  <node id="82" lat="44.9997848" lon="-92.9987121"/>
+  <node id="83" lat="44.9997702" lon="-92.9986983"/>
+  <node id="84" lat="44.9997605" lon="-92.9986777"/>
+  <node id="85" lat="44.9997570" lon="-92.9986534"/>
+  <node id="86" lat="44.9997605" lon="-92.9986291"/>
+  <node id="87" lat="44.9997702" lon="-92.9986085"/>
+  <node id="88" lat="44.9997848" lon="-92.9985947"/>
+  <node id="89" lat="44.9997480" lon="-92.9984755"/>
+  <node id="90" lat="44.9997480" lon="-92.9982468"/>
+  <node id="91" lat="44.9998200" lon="-92.9982468"/>
+  <node id="92" lat="44.9998200" lon="-92.9983739"/>
+  <node id="93" lat="44.9999100" lon="-92.9983739"/>
+  <node id="94" lat="44.9999100" lon="-92.9984755"/>
+  <node id="95" lat="45.0000000" lon="-93.0001270"/>
+  <node id="96" lat="45.0000000" lon="-92.9980944"/>
+  <way id="1000">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="flat"/>
+    <tag k="roof:colour" v="#8a8a8a"/>
+  </way>
+  <way id="1001">
+    <nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="gabled"/>
+    <tag k="roof:colour" v="#a0522d"/>
+  </way>
+  <way id="1002">
+    <nd ref="9"/><nd ref="10"/><nd ref="11"/><nd ref="12"/><nd ref="9"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="hipped"/>
+    <tag k="roof:colour" v="#7a4a3a"/>
+  </way>
+  <way id="1003">
+    <nd ref="13"/><nd ref="14"/><nd ref="15"/><nd ref="16"/><nd ref="13"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="half-hipped"/>
+    <tag k="roof:colour" v="#8b5a2b"/>
+  </way>
+  <way id="1004">
+    <nd ref="17"/><nd ref="18"/><nd ref="19"/><nd ref="20"/><nd ref="17"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="skillion"/>
+    <tag k="roof:colour" v="#607080"/>
+    <tag k="roof:direction" v="S"/>
+  </way>
+  <way id="1005">
+    <nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="21"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="gambrel"/>
+    <tag k="roof:colour" v="#8b3a3a"/>
+  </way>
+  <way id="1006">
+    <nd ref="25"/><nd ref="26"/><nd ref="27"/><nd ref="28"/><nd ref="25"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="mansard"/>
+    <tag k="roof:colour" v="#505a64"/>
+    <tag k="roof:height" v="3.5"/>
+  </way>
+  <way id="1007">
+    <nd ref="29"/><nd ref="30"/><nd ref="31"/><nd ref="32"/><nd ref="29"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="pyramidal"/>
+    <tag k="roof:colour" v="#6b4e3d"/>
+  </way>
+  <way id="1008">
+    <nd ref="33"/><nd ref="34"/><nd ref="35"/><nd ref="36"/><nd ref="33"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="saltbox"/>
+    <tag k="roof:colour" v="#7d5c45"/>
+  </way>
+  <way id="1009">
+    <nd ref="37"/><nd ref="38"/><nd ref="39"/><nd ref="40"/><nd ref="37"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="round"/>
+    <tag k="roof:colour" v="#7a8a7a"/>
+  </way>
+  <way id="1010">
+    <nd ref="41"/><nd ref="42"/><nd ref="43"/><nd ref="44"/><nd ref="45"/><nd ref="46"/><nd ref="47"/><nd ref="48"/>
+    <nd ref="49"/><nd ref="50"/><nd ref="51"/><nd ref="52"/><nd ref="53"/><nd ref="54"/><nd ref="55"/><nd ref="56"/><nd ref="41"/>
+    <tag k="building" v="yes"/>
+    <tag k="height" v="14"/>
+    <tag k="roof:shape" v="dome"/>
+    <tag k="roof:height" v="6"/>
+    <tag k="roof:colour" v="#c8b273"/>
+    <tag k="building:colour" v="#e8e0d0"/>
+  </way>
+  <way id="1011">
+    <nd ref="57"/><nd ref="58"/><nd ref="59"/><nd ref="60"/><nd ref="61"/><nd ref="62"/><nd ref="63"/><nd ref="64"/>
+    <nd ref="65"/><nd ref="66"/><nd ref="67"/><nd ref="68"/><nd ref="69"/><nd ref="70"/><nd ref="71"/><nd ref="72"/><nd ref="57"/>
+    <tag k="building" v="yes"/>
+    <tag k="height" v="14"/>
+    <tag k="roof:shape" v="onion"/>
+    <tag k="roof:height" v="7"/>
+    <tag k="roof:colour" v="#4f8f6f"/>
+    <tag k="building:colour" v="#e8e0d0"/>
+  </way>
+  <way id="1012">
+    <nd ref="73"/><nd ref="74"/><nd ref="75"/><nd ref="76"/><nd ref="77"/><nd ref="78"/><nd ref="79"/><nd ref="80"/>
+    <nd ref="81"/><nd ref="82"/><nd ref="83"/><nd ref="84"/><nd ref="85"/><nd ref="86"/><nd ref="87"/><nd ref="88"/><nd ref="73"/>
+    <tag k="building" v="yes"/>
+    <tag k="height" v="11"/>
+    <tag k="roof:shape" v="cone"/>
+    <tag k="roof:height" v="5"/>
+    <tag k="roof:colour" v="#8a4b3b"/>
+    <tag k="building:colour" v="#e8e0d0"/>
+  </way>
+  <way id="1013">
+    <nd ref="89"/><nd ref="90"/><nd ref="91"/><nd ref="92"/><nd ref="93"/><nd ref="94"/><nd ref="89"/>
+    <tag k="building" v="house"/>
+    <tag k="building:levels" v="2"/>
+    <tag k="roof:shape" v="hipped"/>
+    <tag k="roof:colour" v="#7a4a3a"/>
+  </way>
+  <way id="2000">
+    <nd ref="95"/><nd ref="96"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Roof Street"/>
+  </way>
+</osm>

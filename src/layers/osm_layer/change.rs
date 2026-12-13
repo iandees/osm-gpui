@@ -147,5 +147,6 @@ impl OsmLayer {
         if !change.relations.is_empty() {
             self.refresh_member_ways();
         }
+        self.note_buildings_change(change);
     }
 }
