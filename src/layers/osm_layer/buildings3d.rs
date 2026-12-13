@@ -94,12 +94,15 @@ impl Tint {
 
 /// How a part being dragged is drawn instead of as tagged: its heights and,
 /// when its footprint is being reshaped, its new outline (a closed ring of
-/// Mercator points).
+/// Mercator points). A multipolygon's rings are reshaped by `moves`
+/// instead: each corner found at a `from` point is drawn at its `to`
+/// point, in whichever ring (outer or courtyard) and polygon it is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildingPreview {
     pub way: SolidId,
     pub heights: Heights,
     pub ring: Option<Vec<[f64; 2]>>,
+    pub moves: Vec<([f64; 2], [f64; 2])>,
 }
 
 impl BuildingPreview {
@@ -114,6 +117,26 @@ impl BuildingPreview {
         if let Some(ring) = &self.ring {
             for p in ring {
                 (p[0].to_bits(), p[1].to_bits()).hash(h);
+            }
+        }
+        for (from, to) in &self.moves {
+            (from[0].to_bits(), from[1].to_bits()).hash(h);
+            (to[0].to_bits(), to[1].to_bits()).hash(h);
+        }
+    }
+
+    /// `ring` with the corners `moves` names moved.
+    fn moved(&self, ring: &mut [[f64; 2]]) {
+        // Corners match to well under a millimetre (the solid's points and
+        // the drag's may be projected from lat/lon a little differently).
+        const NEAR: f64 = 1e-4;
+        for p in ring.iter_mut() {
+            if let Some((_, to)) = self
+                .moves
+                .iter()
+                .find(|(from, _)| (from[0] - p[0]).abs() < NEAR && (from[1] - p[1]).abs() < NEAR)
+            {
+                *p = *to;
             }
         }
     }
@@ -348,6 +371,12 @@ impl OsmLayer {
                             ring.pop();
                         }
                         s.ring = ring;
+                    }
+                    if !p.moves.is_empty() {
+                        p.moved(&mut s.ring);
+                        for h in &mut s.holes {
+                            p.moved(h);
+                        }
                     }
                 }
                 tinted.push(s);

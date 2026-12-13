@@ -27,8 +27,7 @@ pub(crate) struct FaceHandle {
 
 /// The handles of `solids` (one building's) seen from `eye` (Mercator x, y
 /// and height): the roof from above, the underside from below, and the
-/// walls facing the eye. A multipolygon's walls are its member ways', so it
-/// gets no wall handles.
+/// walls facing the eye, a multipolygon's courtyard walls among them.
 pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> Vec<FaceHandle> {
     let mut out = Vec::new();
     for s in solids {
@@ -58,24 +57,9 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
                 });
             }
         }
-        if s.relation {
-            continue;
-        }
-        // Outward is to the right of a counter-clockwise ring's edges.
-        let area2: f64 = (0..s.ring.len())
-            .map(|i| {
-                let (a, b) = (s.ring[i], s.ring[(i + 1) % s.ring.len()]);
-                a[0] * b[1] - b[0] * a[1]
-            })
-            .sum();
-        let side = if area2 > 0.0 { 1.0 } else { -1.0 };
-        let n = s.ring.len();
-        for i in 0..n {
-            let (a, b) = (s.ring[i], s.ring[(i + 1) % n]);
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let out_n = (dy * side, -dx * side);
+        for (i, (a, b, facing)) in walls(s).into_iter().enumerate() {
             let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-            if out_n.0 * (eye[0] - mid[0]) + out_n.1 * (eye[1] - mid[1]) <= 0.0 {
+            if facing.0 * (eye[0] - mid[0]) + facing.1 * (eye[1] - mid[1]) <= 0.0 {
                 continue;
             }
             out.push(FaceHandle {
@@ -83,6 +67,35 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
                 face: Face::Wall(i),
                 at: [mid[0], mid[1], (min_z + top_z) / 2.0],
             });
+        }
+    }
+    out
+}
+
+/// A wall's two ends and the direction it faces.
+type Wall = ([f64; 2], [f64; 2], (f64, f64));
+
+/// A solid's walls, numbered as `Face::Wall` numbers them (the outer ring
+/// first, then each courtyard): their ends and the direction each faces
+/// (away from the building, so into a courtyard for a courtyard wall; not
+/// unit length).
+fn walls(s: &Solid) -> Vec<Wall> {
+    let mut out = Vec::new();
+    for (k, ring) in std::iter::once(&s.ring).chain(&s.holes).enumerate() {
+        let n = ring.len();
+        // Outward is to the right of a counter-clockwise ring's edges, and
+        // to the left of a courtyard's.
+        let area2: f64 = (0..n)
+            .map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        let side = if (area2 > 0.0) == (k == 0) { 1.0 } else { -1.0 };
+        for i in 0..n {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            out.push((a, b, (dy * side, -dx * side)));
         }
     }
     out
@@ -133,9 +146,16 @@ impl MapViewer {
             .filter(|h| {
                 if let Face::Wall(i) = h.face {
                     // A wall too short on screen to grab apart from its
-                    // corners gets no handle.
-                    let s = &solids[0];
-                    let (a, b) = (s.ring[i], s.ring[(i + 1) % s.ring.len()]);
+                    // corners gets no handle. (A multipolygon has a solid
+                    // per polygon: the wall is the one under the handle.)
+                    let ends = solids.iter().find_map(|s| {
+                        walls(s).get(i).map(|&(a, b, _)| (a, b)).filter(|(a, b)| {
+                            (a[0] + b[0]) / 2.0 == h.at[0] && (a[1] + b[1]) / 2.0 == h.at[1]
+                        })
+                    });
+                    let Some((a, b)) = ends else {
+                        return false;
+                    };
                     let (pa, pb) = (screen([a[0], a[1], h.at[2]]), screen([b[0], b[1], h.at[2]]));
                     if (pa.0 - pb.0).hypot(pa.1 - pb.1) < MIN_WALL_PX {
                         return false;
@@ -144,10 +164,16 @@ impl MapViewer {
                 true
             })
             .map(|h| (h, screen(h.at)))
-            // Not hidden behind another building.
+            // Not hidden behind another building; a multipolygon's
+            // courtyard wall may also be hidden behind its own far wing.
             .filter(|(h, (x, y))| {
                 osm.pick_building(&self.viewport, gpui::point(px(*x), px(*y)))
-                    .is_none_or(|p| p.id() == h.id)
+                    .is_none_or(|p| {
+                        p.id() == h.id
+                            && (!h.id.relation
+                                || !matches!(h.face, Face::Wall(_))
+                                || p.face == h.face)
+                    })
             })
             .collect()
     }
@@ -223,5 +249,36 @@ mod tests {
         // A raised part seen from below shows its underside.
         let hs = face_handles(&[solid(sq, 4.0)], 1.0, [5.0, -100.0, 2.0]);
         assert_eq!(hs[0].face, Face::Bottom);
+    }
+
+    #[test]
+    fn a_multipolygon_gets_handles_on_its_outer_and_courtyard_walls_facing_the_eye() {
+        // A 30 m square with a 10 m courtyard, both counter-clockwise, seen
+        // from high up to the south.
+        let mut s = solid(
+            vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [0.0, 30.0]],
+            0.0,
+        );
+        s.relation = true;
+        s.holes = vec![vec![[10.0, 10.0], [20.0, 10.0], [20.0, 20.0], [10.0, 20.0]]];
+        let hs = face_handles(&[s], 1.0, [15.0, -100.0, 100.0]);
+        let walls: Vec<(Face, [f64; 3])> = hs
+            .iter()
+            .filter(|h| matches!(h.face, Face::Wall(_)))
+            .map(|h| (h.face, h.at))
+            .collect();
+        // The outer south wall, and the courtyard walls that face into the
+        // courtyard toward the eye: its east, north and west walls (not
+        // its south wall, which faces north). Walls are numbered outer
+        // ring first.
+        assert_eq!(
+            walls,
+            vec![
+                (Face::Wall(0), [15.0, 0.0, 5.0]),
+                (Face::Wall(5), [20.0, 15.0, 5.0]),
+                (Face::Wall(6), [15.0, 20.0, 5.0]),
+                (Face::Wall(7), [10.0, 15.0, 5.0])
+            ]
+        );
     }
 }
