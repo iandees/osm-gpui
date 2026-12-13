@@ -15,6 +15,15 @@ click 409,760
 wait_idle 2s
 capture out/tilt-handles-00-selected.png
 
+# Each handle is an arrow along the way its face moves. Hovering one
+# outlines its face and runs a dashed guide along that axis.
+hover 220,676
+wait_idle 2s
+capture out/tilt-handles-00h-hover-roof.png
+hover 313,786
+wait_idle 2s
+capture out/tilt-handles-00h-hover-wall.png
+
 # Dragging the front wall's handle in pushes that face in: the walls on
 # either side of it get shorter to meet it (no notch).
 drag 313,786 313,745 button=left

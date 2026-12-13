@@ -76,6 +76,46 @@ pub(super) fn stroke_polyline(
     }
 }
 
+/// Fill the polygon through `points`.
+pub(super) fn fill_polygon(window: &mut Window, points: &[Point<Pixels>], color: Rgba) {
+    let mut builder = PathBuilder::fill();
+    builder.add_polygon(points, true);
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// Stroke the outline of the closed polygon through `points`.
+pub(super) fn stroke_polygon(
+    window: &mut Window,
+    points: &[Point<Pixels>],
+    width: Pixels,
+    color: Rgba,
+) {
+    let mut builder = PathBuilder::stroke(width);
+    builder.add_polygon(points, true);
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// Stroke a dashed line from `a` to `b`.
+pub(super) fn stroke_dashed(
+    window: &mut Window,
+    a: Point<Pixels>,
+    b: Point<Pixels>,
+    width: Pixels,
+    dash: Pixels,
+    color: Rgba,
+) {
+    let mut builder = PathBuilder::stroke(width).dash_array(&[dash, dash * 0.75]);
+    builder.move_to(a);
+    builder.line_to(b);
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
 /// Highlight a snap target: the segment it would join (amber) and a ring
 /// around the point the node would land on.
 pub(super) fn paint_snap_target(
