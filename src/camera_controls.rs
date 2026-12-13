@@ -6,7 +6,9 @@
 use gpui::{actions, div, prelude::*, px, AnyElement, Context, MouseButton, SharedString};
 use gpui_component::{tooltip::Tooltip, v_flex, ActiveTheme as _, Icon, IconName};
 
-use osm_gpui::assets::{COMPASS_NORTH_ICON, COMPASS_SOUTH_ICON};
+use osm_gpui::assets::{
+    COMPASS_NORTH_ICON, COMPASS_SOUTH_ICON, ROTATE_LEFT_ICON, ROTATE_RIGHT_ICON,
+};
 use osm_gpui::coordinates::MAX_PITCH_DEG;
 use osm_gpui::tr;
 use osm_gpui::ui::style::body_text_size;
@@ -162,13 +164,19 @@ impl MapViewer {
                 .child(content)
         };
         let icon = |name: IconName| Icon::new(name).size(text).into_any_element();
+        // The turn arrows carry an "N" inside, so they are drawn a bit larger.
+        let app_icon =
+            |path: &'static str| Icon::empty().path(path).size(text * 1.3).into_any_element();
         let separator = || div().h(px(1.0)).w_full().bg(border);
 
         // The needle points at north on screen: turned back by the bearing.
         let turn = gpui::Radians(-(bearing.to_radians() as f32));
         let needle = div()
             .relative()
-            .size(text * 1.6)
+            // The whole button: the "N" above the needle has to stay legible
+            // at the smallest text size. The drawing keeps within a circle
+            // inside it, so it is not clipped as it turns.
+            .size(cell)
             .child(
                 Icon::empty()
                     .path(COMPASS_SOUTH_ICON)
@@ -205,7 +213,7 @@ impl MapViewer {
         );
         let rotate_left = button(
             "camera-rotate-left",
-            icon(IconName::Undo2),
+            app_icon(ROTATE_LEFT_ICON),
             tr!("menu.view.rotate_left"),
             Box::new(RotateLeft),
             true,
@@ -214,7 +222,7 @@ impl MapViewer {
         );
         let rotate_right = button(
             "camera-rotate-right",
-            icon(IconName::Redo2),
+            app_icon(ROTATE_RIGHT_ICON),
             tr!("menu.view.rotate_right"),
             Box::new(RotateRight),
             true,

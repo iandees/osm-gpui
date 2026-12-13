@@ -14,8 +14,21 @@ pub const COMPASS_NORTH_ICON: &str = "app-icons/compass-north.svg";
 /// The south half of the compass needle.
 pub const COMPASS_SOUTH_ICON: &str = "app-icons/compass-south.svg";
 
+/// The camera control's Rotate Left: an anticlockwise arrow round an N.
+pub const ROTATE_LEFT_ICON: &str = "app-icons/rotate-left.svg";
+/// The camera control's Rotate Right: a clockwise arrow round an N.
+pub const ROTATE_RIGHT_ICON: &str = "app-icons/rotate-right.svg";
+
 /// The app's own icons, by served path.
 const APP_ICONS: &[(&str, &str)] = &[
+    (
+        ROTATE_LEFT_ICON,
+        include_str!("../assets/icons/rotate-left.svg"),
+    ),
+    (
+        ROTATE_RIGHT_ICON,
+        include_str!("../assets/icons/rotate-right.svg"),
+    ),
     (
         COMPASS_NORTH_ICON,
         include_str!("../assets/icons/compass-north.svg"),
@@ -78,12 +91,17 @@ mod tests {
 
     #[test]
     fn serves_the_app_icons() {
-        for path in [COMPASS_NORTH_ICON, COMPASS_SOUTH_ICON] {
+        for path in [
+            COMPASS_NORTH_ICON,
+            COMPASS_SOUTH_ICON,
+            ROTATE_LEFT_ICON,
+            ROTATE_RIGHT_ICON,
+        ] {
             let bytes = AppAssets.load(path).unwrap().expect("app icon");
             assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));
         }
         assert!(AppAssets.load("app-icons/nope.svg").unwrap().is_none());
-        assert_eq!(AppAssets.list(APP_ICON_DIR).unwrap().len(), 2);
+        assert_eq!(AppAssets.list(APP_ICON_DIR).unwrap().len(), 4);
     }
 
     #[test]
