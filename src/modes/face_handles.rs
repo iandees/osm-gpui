@@ -33,6 +33,9 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
     let mut out = Vec::new();
     for s in solids {
         let (min_z, top_z) = (s.min_m * merc_per_m, s.top_m * merc_per_m);
+        // Wall handles sit halfway up the walls, under a pitched roof's
+        // eaves; the roof's at its top.
+        let eave_z = s.wall_top_m() * merc_per_m;
         let rings: Vec<Vec<(f64, f64)>> = std::iter::once(&s.ring)
             .chain(&s.holes)
             .map(|r| r.iter().map(|p| (p[0], p[1])).collect())
@@ -81,7 +84,7 @@ pub(crate) fn face_handles(solids: &[Solid], merc_per_m: f64, eye: [f64; 3]) -> 
             out.push(FaceHandle {
                 id: s.id(),
                 face: Face::Wall(i),
-                at: [mid[0], mid[1], (min_z + top_z) / 2.0],
+                at: [mid[0], mid[1], (min_z + eave_z) / 2.0],
             });
         }
     }
@@ -199,6 +202,7 @@ mod tests {
             top_m: 10.0,
             wall: [0.0; 4],
             roof: [0.0; 4],
+            shape: osm_gpui::map3d::buildings::Roof::FLAT,
         }
     }
 
