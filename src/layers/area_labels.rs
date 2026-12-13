@@ -167,9 +167,11 @@ impl AreaGeom {
 /// `LabelCache`.
 #[derive(Default)]
 pub struct AreaCaches {
-    /// Text and style, valid for one (data revision, stylesheet, zoom
-    /// bucket); cleared by [`AreaCaches::clear_labels`].
-    labels: HashMap<Key, Option<Arc<AreaLabel>>>,
+    /// Text and style by area and the whole zoom it was resolved at (on the
+    /// tilted map areas have different zooms), valid for one (data
+    /// revision, stylesheet, zoom bucket); cleared by
+    /// [`AreaCaches::clear_labels`].
+    labels: HashMap<(Key, i32), Option<Arc<AreaLabel>>>,
     /// Geometry with the fingerprint it was built from. `None` geometry is
     /// remembered too (a degenerate area is not retried every placement).
     geoms: HashMap<Key, (Fingerprint, Option<Arc<AreaGeom>>)>,
@@ -182,14 +184,15 @@ impl AreaCaches {
         self.labels.clear();
     }
 
-    /// The cached label of `key`, resolving it with `f` on a miss.
+    /// The cached label of `key` at `zoom`, resolving it with `f` on a miss.
     pub fn label(
         &mut self,
         key: Key,
+        zoom: f64,
         f: impl FnOnce() -> Option<AreaLabel>,
     ) -> Option<Arc<AreaLabel>> {
         self.labels
-            .entry(key)
+            .entry((key, zoom.floor() as i32))
             .or_insert_with(|| f().map(Arc::new))
             .clone()
     }

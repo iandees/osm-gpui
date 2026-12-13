@@ -682,8 +682,17 @@ impl OsmLayer {
         // arrows), slightly wider than the stroke, so thin light lines stay
         // readable over light imagery. Built in the same pass as the strokes
         // from the same projected points, and painted before any of them.
-        let draw_casing = zoom >= CASING_MIN_ZOOM && !map_overlay_on;
-        let draw_arrows = zoom >= ARROW_MIN_ZOOM;
+        // Tilted, each way is cased and arrowed by the zoom its nearest part
+        // on screen is drawn at, so near streets get the close-up detail
+        // and the horizon is spared it.
+        let tilted = viewport.pitch() > 0.0;
+        let way_zoom = |b: &WayBbox| {
+            if tilted {
+                zoom + proj.nearest_zoom_offset((b.min_x, b.max_x, b.min_y, b.max_y), view)
+            } else {
+                zoom
+            }
+        };
         let mut casing = Batch::new(BatchKind::Casing, (CASING_COLOR << 8) | 0xFF, 0, &hints);
         // Casings asked for by the stylesheet (`casing-width`), one per colour.
         let mut styled_casing_index: HashMap<(i32, u32), usize> = HashMap::new();
@@ -726,6 +735,9 @@ impl OsmLayer {
                 continue;
             }
 
+            let wz = way_zoom(bbox);
+            let draw_casing = wz >= CASING_MIN_ZOOM && !map_overlay_on;
+            let draw_arrows = wz >= ARROW_MIN_ZOOM;
             // Style is resolved when the way is loaded or edited, never in this per-frame loop.
             let style = at_zoom(self.render.way_styles[i]);
             if !dragging && !lod.strokes(style.width) {

@@ -758,6 +758,55 @@ impl MercatorProjector {
         self.camera.d / self.flat_depth(fx, fy).max(self.camera.d * 0.02)
     }
 
+    /// The largest [`Self::scale_at`] of any ground on screen: the bottom
+    /// edge's, nearest the eye. 1 flat.
+    pub fn max_scale(&self) -> f64 {
+        if self.camera.flat {
+            return 1.0;
+        }
+        self.to_ground(self.half_w, 2.0 * self.half_h)
+            .map_or(1.0, |(mx, my)| self.scale_at(mx, my).max(1.0))
+    }
+
+    /// The zoom-level offset (log2 of [`Self::scale_at`]) of the nearest
+    /// ground inside the Mercator box `b` = (min x, max x, min y, max y)
+    /// that is also inside `view` (same form): how many zoom levels closer
+    /// than the view centre the nearest part of a feature with that bounding
+    /// box is drawn. 0 flat or out of view.
+    pub fn nearest_zoom_offset(&self, b: (f64, f64, f64, f64), view: (f64, f64, f64, f64)) -> f64 {
+        if self.camera.flat {
+            return 0.0;
+        }
+        let (x0, x1) = (b.0.max(view.0), b.1.min(view.1));
+        let (y0, y1) = (b.2.max(view.2), b.3.min(view.3));
+        if x0 > x1 || y0 > y1 {
+            return 0.0;
+        }
+        // Scale grows toward the eye along the view axis, so the nearest
+        // point of a box is one of its corners; no ground on screen is
+        // nearer than the bottom edge.
+        let k = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+            .iter()
+            .map(|&(x, y)| self.scale_at(x, y))
+            .fold(0.0, f64::max)
+            .min(self.max_scale());
+        k.max(1e-6).log2()
+    }
+
+    /// The Mercator point on the ground seen at the view-relative screen
+    /// point (`x`, `y`), or `None` above the horizon: `to_screen` undone.
+    #[inline]
+    pub fn to_ground(&self, x: f32, y: f32) -> Option<(f64, f64)> {
+        let u = f64::from(x - self.half_w);
+        let v = f64::from(self.half_h - y);
+        let (gx, gy) = if self.camera.flat {
+            (u, v)
+        } else {
+            self.camera.unproject(u, v)?
+        };
+        Some((self.cx + gx / self.ppm_x, self.cy + gy / self.ppm_y))
+    }
+
     /// The ray from the eye through the view-relative screen point
     /// (`x`, `y`): origin and direction in Mercator x, y and height
     /// (Mercator meters). Points on it are `origin + t·dir`, t > 0; at
@@ -835,6 +884,51 @@ mod tests {
             pitch,
             bearing,
         )
+    }
+
+    #[test]
+    fn to_ground_undoes_to_screen_flat_and_tilted() {
+        for (pitch, bearing) in [(0.0, 0.0), (0.0, 30.0), (55.0, 20.0)] {
+            let p = view(pitch, bearing).projector();
+            let (cx, cy) = p.center();
+            for (dx, dy) in [(0.0, 0.0), (40.0, -25.0), (-70.0, 90.0)] {
+                let (x, y) = p.to_screen(cx + dx, cy + dy);
+                let (mx, my) = p.to_ground(x, y).unwrap();
+                assert!((mx - cx - dx).abs() < 0.05 && (my - cy - dy).abs() < 0.05);
+            }
+        }
+    }
+
+    #[test]
+    fn the_nearest_zoom_of_a_box_is_closer_near_the_eye_and_the_view_zoom_flat() {
+        let flat = view(0.0, 0.0);
+        let fp = flat.projector();
+        let vb = (
+            flat.mercator_min_x,
+            flat.mercator_max_x,
+            flat.mercator_min_y,
+            flat.mercator_max_y,
+        );
+        assert_eq!(fp.max_scale(), 1.0);
+        assert_eq!(fp.nearest_zoom_offset(vb, vb), 0.0);
+
+        let t = view(60.0, 0.0);
+        let p = t.projector();
+        let vb = (
+            t.mercator_min_x,
+            t.mercator_max_x,
+            t.mercator_min_y,
+            t.mercator_max_y,
+        );
+        assert!(p.max_scale() > 1.2);
+        let (cx, cy) = p.center();
+        let small = |y: f64| (cx - 5.0, cx + 5.0, y - 5.0, y + 5.0);
+        // Looking north: south of the centre is nearer the eye.
+        let near = p.nearest_zoom_offset(small(cy - 60.0), vb);
+        let far = p.nearest_zoom_offset(small(cy + 200.0), vb);
+        assert!(near > 0.0 && far < 0.0, "near {near} far {far}");
+        // Never closer than the bottom edge of the screen.
+        assert!(p.nearest_zoom_offset(vb, vb) <= p.max_scale().log2() + 1e-9);
     }
 
     #[test]
