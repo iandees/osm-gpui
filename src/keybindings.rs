@@ -88,6 +88,12 @@ impl ShortcutDef {
             "zoom_to_selection" => "menu.view.zoom_to_selection",
             "go_to_place" => "menu.view.go_to_place",
             "toggle_lanes" => "menu.view.show_lanes",
+            "reset_north" => "menu.view.reset_north",
+            "reset_tilt" => "menu.view.reset_tilt",
+            "tilt_up" => "menu.view.tilt_up",
+            "tilt_down" => "menu.view.tilt_down",
+            "rotate_left" => "menu.view.rotate_left",
+            "rotate_right" => "menu.view.rotate_right",
             "copy_features" => "action.copy_features.label",
             "paste_features" => "action.paste_features.label",
             "duplicate_features" => "action.duplicate_features.label",
@@ -260,6 +266,38 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
     ShortcutDef {
         id: "toggle_lanes",
         default_spec: "secondary-shift-l",
+        category: ShortcutCategory::View,
+    },
+    // The camera: Cmd/Ctrl+Alt with the arrows tilts and turns the map, as
+    // the camera control's buttons do; N puts north back up, T lays it flat.
+    ShortcutDef {
+        id: "reset_north",
+        default_spec: "secondary-alt-n",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "reset_tilt",
+        default_spec: "secondary-alt-t",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "tilt_up",
+        default_spec: "secondary-alt-up",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "tilt_down",
+        default_spec: "secondary-alt-down",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "rotate_left",
+        default_spec: "secondary-alt-left",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "rotate_right",
+        default_spec: "secondary-alt-right",
         category: ShortcutCategory::View,
     },
     ShortcutDef {

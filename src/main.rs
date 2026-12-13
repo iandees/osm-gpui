@@ -23,6 +23,7 @@ mod add_click_tests;
 #[cfg(test)]
 mod arc_click_tests;
 mod autosave_driver;
+mod camera_controls;
 #[cfg(test)]
 mod circle_click_tests;
 mod clipboard_actions;
@@ -255,6 +256,38 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "zoom_out" => Some(KeyBinding::new(spec, ZoomOut, None)),
         "zoom_to_data" => Some(KeyBinding::new(spec, ZoomToData, None)),
         "zoom_to_selection" => Some(KeyBinding::new(spec, ZoomToSelection, None)),
+        // Scoped to the map like Select All: a focused text input keeps
+        // its own alt-arrow word moves.
+        "reset_north" => Some(KeyBinding::new(
+            spec,
+            camera_controls::ResetNorth,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
+        "reset_tilt" => Some(KeyBinding::new(
+            spec,
+            camera_controls::ResetTilt,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
+        "tilt_up" => Some(KeyBinding::new(
+            spec,
+            camera_controls::TiltUp,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
+        "tilt_down" => Some(KeyBinding::new(
+            spec,
+            camera_controls::TiltDown,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
+        "rotate_left" => Some(KeyBinding::new(
+            spec,
+            camera_controls::RotateLeft,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
+        "rotate_right" => Some(KeyBinding::new(
+            spec,
+            camera_controls::RotateRight,
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
         "open_settings" => Some(KeyBinding::new(spec, OpenSettings, None)),
         "quit" => Some(KeyBinding::new(spec, Quit, None)),
         "open_osm_file" => Some(KeyBinding::new(spec, OpenOsmFile, None)),
@@ -8512,6 +8545,7 @@ impl MapViewer {
                             .children(self.render_lane_end_markers())
                             .child(self.render_attribution(cx))
                             .child(self.render_scale_bar(cx))
+                            .child(self.render_camera_controls(cx))
                             // Last, so it paints over every other map overlay.
                             .children(self.render_welcome(cx)),
                     ),
@@ -8585,6 +8619,7 @@ impl MapViewer {
                 }),
             )
             .map(|root| Self::attach_view_actions(root, cx))
+            .map(|root| Self::attach_camera_actions(root, cx))
             .children(self.open_modals(cx).into_iter().map(|m| m.view))
             .children(self.render_context_menu(window, cx))
     }

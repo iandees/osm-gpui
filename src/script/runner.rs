@@ -392,6 +392,17 @@ impl Runner {
                     tolerance: *tolerance,
                 })
                 .map_err(|e| fail(format!("assert_zoom: {e}"))),
+            Op::AssertCamera {
+                pitch,
+                bearing,
+                tolerance,
+            } => app
+                .check(&Check::Camera {
+                    pitch: *pitch,
+                    bearing: *bearing,
+                    tolerance: *tolerance,
+                })
+                .map_err(|e| fail(format!("assert_camera: {e}"))),
             Op::AssertImageryOffset {
                 east,
                 north,
@@ -781,6 +792,7 @@ fn describe(op: &Op) -> String {
         Op::AssertPending { count } => format!("assert_pending {}", count),
         Op::AssertStatusContains { text } => format!("assert_status_contains {}", text),
         Op::AssertZoom { level, .. } => format!("assert_zoom {level}"),
+        Op::AssertCamera { pitch, bearing, .. } => format!("assert_camera {pitch} {bearing}"),
         Op::AssertImageryOffset { east, north, .. } => {
             format!("assert_imagery_offset {east} {north}")
         }

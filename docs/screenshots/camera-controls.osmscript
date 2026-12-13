@@ -1,0 +1,49 @@
+# The camera control in the map's top-right corner: flat, then tilted and
+# turned with its buttons, then the compass putting north back up and,
+# clicked again, laying the map flat. The View menu's camera items run the
+# same steps.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/camera-controls.osmscript
+# Captures go to out/ (not committed).
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 18
+wait_idle 10s
+assert_camera 0 0
+capture out/camera-controls-0-flat.png
+
+# Tilt Up three times, Rotate Left twice: 45° tilted, turned 30°.
+click 1034,113
+click 1034,113
+click 1034,113
+click 1034,56
+click 1034,56
+wait_idle 10s
+assert_camera 45 30
+hover 1034,26
+wait 600ms
+capture out/camera-controls-1-tilted.png
+
+# Rotate Right and Tilt Down, as the View menu does it.
+action map::RotateRight
+action map::TiltDown
+assert_camera 30 15
+
+# The compass: north up first, keeping the tilt...
+click 1034,26
+wait_idle 5s
+assert_camera 30 0
+capture out/camera-controls-2-north.png
+
+# ...then, clicked again, flat.
+click 1034,26
+wait_idle 5s
+assert_camera 0 0
+capture out/camera-controls-3-flat-again.png
+
+# Reset North and Reset Tilt from the View menu.
+action map::SetCamera {"pitch":50,"bearing":200}
+action map::ResetNorth
+assert_camera 50 0
+action map::ResetTilt
+assert_camera 0 0

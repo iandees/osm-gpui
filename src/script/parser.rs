@@ -74,6 +74,7 @@ pub const KEYWORDS: &[&str] = &[
     "assert_status_contains",
     "assert_imagery_offset",
     "assert_zoom",
+    "assert_camera",
     "assert_adjusting_offset",
     "assert_selected_count",
     "assert_layer_count",
@@ -350,6 +351,7 @@ fn parse_line(line_no: usize, line: &str) -> Result<Op, ParseError> {
         }
         "assert_imagery_offset" => parse_assert_imagery_offset(line_no, &rest),
         "assert_zoom" => parse_assert_zoom(line_no, &rest),
+        "assert_camera" => parse_assert_camera(line_no, &rest),
         "assert_adjusting_offset" => match rest.as_slice() {
             ["on"] => Ok(Op::AssertAdjustingOffset { on: true }),
             ["off"] => Ok(Op::AssertAdjustingOffset { on: false }),
@@ -798,6 +800,31 @@ fn parse_assert_zoom(line_no: usize, rest: &[&str]) -> Result<Op, ParseError> {
         tolerance: match tolerance {
             Some(t) => parse_f64(line_no, t, "assert_zoom tol")?,
             None => 0.001,
+        },
+    })
+}
+
+/// `assert_camera PITCH BEARING [tol=DEGREES]` (default tolerance 0.01°).
+fn parse_assert_camera(line_no: usize, rest: &[&str]) -> Result<Op, ParseError> {
+    let usage = "assert_camera: want PITCH BEARING [tol=DEGREES]";
+    let (pitch, bearing, tolerance) = match rest {
+        [p, b] => (p, b, None),
+        [p, b, tol] => (
+            p,
+            b,
+            Some(
+                tol.strip_prefix("tol=")
+                    .ok_or_else(|| err(line_no, usage))?,
+            ),
+        ),
+        _ => return Err(err(line_no, usage)),
+    };
+    Ok(Op::AssertCamera {
+        pitch: parse_f64(line_no, pitch, "assert_camera pitch")?,
+        bearing: parse_f64(line_no, bearing, "assert_camera bearing")?,
+        tolerance: match tolerance {
+            Some(t) => parse_f64(line_no, t, "assert_camera tol")?,
+            None => 0.01,
         },
     })
 }
@@ -1724,6 +1751,29 @@ mod tests {
         assert!(parse("assert_zoom").is_err());
         assert!(parse("assert_zoom 12 0.1").is_err());
         assert!(parse("assert_zoom x").is_err());
+    }
+
+    #[test]
+    fn assert_camera_parses_with_and_without_tolerance() {
+        assert_eq!(
+            parse("assert_camera 45 30").unwrap()[0].op,
+            Op::AssertCamera {
+                pitch: 45.0,
+                bearing: 30.0,
+                tolerance: 0.01
+            }
+        );
+        assert_eq!(
+            parse("assert_camera 0 0 tol=1").unwrap()[0].op,
+            Op::AssertCamera {
+                pitch: 0.0,
+                bearing: 0.0,
+                tolerance: 1.0
+            }
+        );
+        assert!(parse("assert_camera 45").is_err());
+        assert!(parse("assert_camera 45 30 1").is_err());
+        assert!(parse("assert_camera x 30").is_err());
     }
 
     #[test]
