@@ -1,0 +1,46 @@
+# Wall handles on a multipolygon building: Courtyard Hall (relation 7002,
+# outer way 6003, courtyard way 6004) selected on the tilted map shows a
+# handle on its roof and on each wall facing the camera, courtyard walls
+# among them.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-multipolygon-walls.osmscript --window-size 1200x800
+# Captures go to out/ (not committed).
+
+window 1200 800
+load_osm docs/screenshots/fixtures/multipolygon.osm
+viewport 40.7120 -74.0060 18
+action map::SetCamera {"pitch":50,"bearing":15}
+wait_idle 10s
+
+click 459,245
+wait_idle 2s
+assert_selected relation 7002
+capture out/tilt-multipolygon-walls-00-selected.png
+
+# Dragging the outer south wall's handle toward the camera pushes it out:
+# its corners (nodes of way 6003) slide along the walls beside it.
+drag 573,306 573,322 button=left
+assert_status_contains Pushed wall out
+wait_idle 2s
+assert_selected relation 7002
+capture out/tilt-multipolygon-walls-01-outer-pushed.png
+
+# Dragging the courtyard's north wall (way 6004) away from the courtyard
+# pushes it out of the courtyard, which grows.
+drag 530,233 530,225 button=left
+assert_status_contains Pushed wall out
+wait_idle 2s
+capture out/tilt-multipolygon-walls-02-courtyard-pushed.png
+
+# Both are single undo steps, and the building stays selected.
+action Undo
+action Undo
+wait_idle 2s
+assert_selected relation 7002
+capture out/tilt-multipolygon-walls-03-undone.png
+
+# Cmd-dragging the courtyard's east wall moves it straight into the
+# courtyard, shrinking it.
+drag 593,248 583,248 button=left cmd=true
+assert_status_contains Pulled wall in
+wait_idle 2s
+capture out/tilt-multipolygon-walls-04-courtyard-moved.png

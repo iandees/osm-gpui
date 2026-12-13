@@ -12,7 +12,7 @@ use gpui::{Pixels, Point, Window};
 use crate::ids::NodeId;
 use crate::lanes::{
     parking_is_physical, Arrow, Category, CycleDir, CycleKind, CycleSide, DirLanes, Group,
-    LaneConfig, ParkingSide,
+    LaneConfig, ParkingSide, Side,
 };
 use crate::road_paint::{
     bike_glyph_on, lane_glyph_on, lane_glyph_sized_on, Canvas, WindowCanvas, ARROW, ASPHALT,
@@ -187,10 +187,43 @@ pub fn asphalt_edges(bands: &[Band]) -> (f32, f32) {
     }
 }
 
+/// What a click on a road's drawn bands can choose: a traffic lane (its
+/// direction group and index within it), or a side's parking bay or cycle
+/// lane or track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Lane(Group, usize),
+    Parking(Side),
+    Cycle(Side),
+}
+
+impl Band {
+    /// The side of the way a band outside the traffic lanes is on, looking
+    /// along the node order (bands are measured to the right of the line).
+    pub fn side(&self) -> Side {
+        if self.from + self.to < 0.0 {
+            Side::Left
+        } else {
+            Side::Right
+        }
+    }
+
+    /// What a click on this band chooses, if anything: a lane, a parking
+    /// bay or a cycle lane or track (not the kerb strip before a track).
+    pub fn pick(&self) -> Option<Pick> {
+        match self.kind {
+            BandKind::Lane { .. } => Some(Pick::Lane(self.group, self.lane)),
+            BandKind::Parking(..) => Some(Pick::Parking(self.side())),
+            BandKind::Cycle(_) => Some(Pick::Cycle(self.side())),
+            BandKind::Kerb => None,
+        }
+    }
+}
+
 /// The traffic lane of `cfg` under screen point `p`, as its direction group
 /// and index within it, for a way whose centre line is `centre` (screen
 /// pixels). `None` when `p` is off the road, or over a parking bay, cycle
-/// lane or kerb rather than a traffic lane.
+/// lane or kerb rather than a traffic lane (see [`pick_at`] for those).
 ///
 /// Uses the nearest part of the centre line, so at a bend the lanes are
 /// measured square to the line rather than along the mitred edges; close
@@ -202,6 +235,23 @@ pub fn lane_at(
     px_per_m: f32,
     p: V,
 ) -> Option<(Group, usize)> {
+    match pick_at(centre, cfg, left_hand, px_per_m, p) {
+        Some(Pick::Lane(group, lane)) => Some((group, lane)),
+        _ => None,
+    }
+}
+
+/// What is drawn under screen point `p` for a way whose centre line is
+/// `centre`: a traffic lane, a parking bay or a cycle lane or track. `None`
+/// off the road, and over the kerb strip beside a cycle track. Measured as
+/// for [`lane_at`].
+pub fn pick_at(
+    centre: &[V],
+    cfg: &LaneConfig,
+    left_hand: bool,
+    px_per_m: f32,
+    p: V,
+) -> Option<Pick> {
     if px_per_m <= 0.0 {
         return None;
     }
@@ -233,8 +283,8 @@ pub fn lane_at(
     let x = side_px / px_per_m;
     bands(cfg, left_hand)
         .into_iter()
-        .find(|b| matches!(b.kind, BandKind::Lane { .. }) && x >= b.from && x < b.to)
-        .map(|b| (b.group, b.lane))
+        .find(|b| x >= b.from && x < b.to)
+        .and_then(|b| b.pick())
 }
 
 /// Pixels per ground metre at the middle of the view: a Mercator metre is
@@ -2923,6 +2973,75 @@ mod tests {
             .unwrap();
         let mid = (cyc.from + cyc.to) / 2.0 * 2.0;
         assert_eq!(lane_at(&line, &c, false, 2.0, V(50.0, mid)), None);
+    }
+
+    #[test]
+    fn pick_at_finds_parking_and_cycle_bands_by_side() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("parking:right", "lane"),
+            ("cycleway:left", "lane"),
+        ]);
+        let line = [V(0.0, 0.0), V(100.0, 0.0)];
+        let b = bands(&c, false);
+        let mid_px = |b: &Band| (b.from + b.to) / 2.0 * 2.0;
+        let pick = |y: f32| pick_at(&line, &c, false, 2.0, V(50.0, y));
+        let park = b.iter().find(|b| b.kind.is_parking()).unwrap();
+        assert_eq!(pick(mid_px(park)), Some(Pick::Parking(Side::Right)));
+        let cyc = b
+            .iter()
+            .find(|b| matches!(b.kind, BandKind::Cycle(_)))
+            .unwrap();
+        assert_eq!(pick(mid_px(cyc)), Some(Pick::Cycle(Side::Left)));
+        // A traffic lane is still a lane, and past the outer band is off the road.
+        assert_eq!(pick(3.0), Some(Pick::Lane(Group::Forward, 0)));
+        assert_eq!(pick(60.0), None);
+    }
+
+    #[test]
+    fn pick_at_skips_the_kerb_before_a_cycle_track() {
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("cycleway:right", "track"),
+        ]);
+        let line = [V(0.0, 0.0), V(100.0, 0.0)];
+        let b = bands(&c, false);
+        let kerb = b.iter().find(|b| b.kind == BandKind::Kerb).unwrap();
+        let mid = (kerb.from + kerb.to) / 2.0 * 2.0;
+        assert_eq!(pick_at(&line, &c, false, 2.0, V(50.0, mid)), None);
+        let track = b
+            .iter()
+            .find(|b| matches!(b.kind, BandKind::Cycle(_)))
+            .unwrap();
+        let mid = (track.from + track.to) / 2.0 * 2.0;
+        assert_eq!(
+            pick_at(&line, &c, false, 2.0, V(50.0, mid)),
+            Some(Pick::Cycle(Side::Right))
+        );
+    }
+
+    #[test]
+    fn pick_at_follows_the_way_direction_for_sides() {
+        // Heading west, the way's right is north: a parking bay tagged on the
+        // right is drawn north of the line.
+        let c = cfg(&[
+            ("highway", "secondary"),
+            ("lanes", "2"),
+            ("parking:right", "lane"),
+        ]);
+        let line = [V(100.0, 0.0), V(0.0, 0.0)];
+        let park = bands(&c, false)
+            .into_iter()
+            .find(|b| b.kind.is_parking())
+            .unwrap();
+        let mid = (park.from + park.to) / 2.0 * 2.0;
+        assert_eq!(
+            pick_at(&line, &c, false, 2.0, V(50.0, -mid)),
+            Some(Pick::Parking(Side::Right))
+        );
+        assert_eq!(pick_at(&line, &c, false, 2.0, V(50.0, mid)), None);
     }
 
     #[test]

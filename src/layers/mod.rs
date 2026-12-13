@@ -1039,6 +1039,68 @@ impl LayerManager {
             .collect()
     }
 
+    /// The not-downloaded hatch laid on the tilted ground: the flat map's
+    /// 45-degree lines at their spacing on the flat map at this zoom, each
+    /// clipped to its rectangle there and projected (a straight line on the
+    /// ground stays straight on screen), so it recedes and converges with
+    /// the ground under it. Lines are cut where they would come nearer the
+    /// eye than any ground on screen.
+    fn paint_ground_hatch(
+        &self,
+        viewport: &Viewport,
+        bounds: Bounds<Pixels>,
+        dim: &[crate::download_bounds::MercRect],
+        window: &mut Window,
+    ) {
+        let proj = viewport.projector();
+        let (ox, oy) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+        let near = proj.camera().d * 0.5;
+        let spacing = f64::from(DOWNLOAD_HATCH_SPACING);
+        let mut hatch = PathBuilder::stroke(px(DOWNLOAD_HATCH_WIDTH));
+        let mut any = false;
+        for r in dim {
+            let (x0, y0) = proj.to_flat(r.min_x, r.max_y);
+            let (x1, y1) = proj.to_flat(r.max_x, r.min_y);
+            let mut c = ((x0 + y0) / spacing).floor() * spacing;
+            let c_end = x1 + y1;
+            if !(c.is_finite() && c_end.is_finite()) || (c_end - c) / spacing > 4000.0 {
+                continue;
+            }
+            while c <= c_end {
+                let xa = x0.max(c - y1);
+                let xb = x1.min(c - y0);
+                c += spacing;
+                if xa >= xb {
+                    continue;
+                }
+                let (mut a, mut b) = ((xa, c - spacing - xa), (xb, c - spacing - xb));
+                let (da, db) = (proj.flat_depth(a.0, a.1), proj.flat_depth(b.0, b.1));
+                if da < near && db < near {
+                    continue;
+                }
+                if da < near {
+                    let t = (near - da) / (db - da);
+                    a = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                } else if db < near {
+                    let t = (near - db) / (da - db);
+                    b = (b.0 + (a.0 - b.0) * t, b.1 + (a.1 - b.1) * t);
+                }
+                let (sa, sb) = (proj.flat_to_screen(a.0, a.1), proj.flat_to_screen(b.0, b.1));
+                if !(sa.0.is_finite() && sa.1.is_finite() && sb.0.is_finite() && sb.1.is_finite()) {
+                    continue;
+                }
+                hatch.move_to(point(px(sa.0 + ox), px(sa.1 + oy)));
+                hatch.line_to(point(px(sb.0 + ox), px(sb.1 + oy)));
+                any = true;
+            }
+        }
+        if any {
+            if let Ok(path) = hatch.build() {
+                window.paint_path(path, rgba(DOWNLOAD_HATCH_RGBA));
+            }
+        }
+    }
+
     /// Dim the part of the view outside every downloaded rectangle of every
     /// visible layer, and outline the edge of the downloaded area. One
     /// region for all layers: area downloaded into any visible layer counts
@@ -1077,8 +1139,8 @@ impl LayerManager {
         if viewport.is_perspective() {
             // Tilted, a rectangle on the ground is a quadrilateral on
             // screen: each is filled as a path through its four projected
-            // corners, and the edge stroked along the ground. (No hatch: the
-            // wash alone carries the signal.)
+            // corners, the hatch is laid on the ground, and the edge stroked
+            // along the ground.
             let quad = |x0: f64, y0: f64, x1: f64, y1: f64| {
                 [(x0, y1), (x1, y1), (x1, y0), (x0, y0)].map(|(x, y)| to_screen(x, y))
             };
@@ -1101,6 +1163,7 @@ impl LayerManager {
                     window.paint_path(path, wash);
                 }
             }
+            self.paint_ground_hatch(viewport, bounds, &region.dim, window);
             for (width, color) in [
                 (DOWNLOAD_HALO_WIDTH, DOWNLOAD_HALO_RGBA),
                 (DOWNLOAD_EDGE_WIDTH, DOWNLOAD_EDGE_RGBA),

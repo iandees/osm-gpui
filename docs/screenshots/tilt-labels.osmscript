@@ -1,0 +1,46 @@
+# Street names, markers and casing on the tilted map: names follow their
+# road on the ground, bigger near the eye and smaller (or gone) toward the
+# horizon, and the near foreground gets the detail of its own (closer) zoom.
+# The last shots show the "not downloaded" hatch laid on the tilted ground.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-labels.osmscript --window-size 1400x900
+# Captures go to out/ (not committed). Needs the network for the base tiles.
+
+window 1400 900
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9790 -93.2585 17.5
+wait_idle 15s
+capture out/tilt-labels-00-flat.png
+
+action map::SetCamera {"pitch":45,"bearing":0}
+wait_idle 10s
+capture out/tilt-labels-01-pitch45.png
+
+action map::SetCamera {"pitch":60,"bearing":0}
+wait_idle 10s
+capture out/tilt-labels-02-pitch60.png
+
+action map::SetCamera {"pitch":60,"bearing":35}
+wait_idle 10s
+capture out/tilt-labels-03-pitch60-bearing35.png
+
+action map::SetCamera {"pitch":50,"bearing":160}
+wait_idle 10s
+capture out/tilt-labels-04-pitch50-bearing160.png
+
+# Closer in: the foreground at its own zoom.
+viewport 44.9790 -93.2585 16.5
+action map::SetCamera {"pitch":60,"bearing":20}
+wait_idle 10s
+capture out/tilt-labels-05-z16-pitch60.png
+
+# The same spot flat, to compare.
+action map::SetCamera {"pitch":0,"bearing":0}
+wait_idle 5s
+capture out/tilt-labels-06-z16-flat.png
+
+# The not-downloaded hatch on the tilted ground.
+load_osm docs/screenshots/fixtures/downloaded-area-a.osm
+viewport 40.7150 -73.9990 17
+action map::SetCamera {"pitch":55,"bearing":25}
+wait_idle 10s
+capture out/tilt-labels-07-hatch.png

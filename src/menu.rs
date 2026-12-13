@@ -10,6 +10,7 @@ use osm_gpui::imagery;
 use osm_gpui::tr;
 use osm_gpui::ui::settings_window::SettingsPage;
 
+use crate::camera_controls as camera;
 use crate::gps_traces_ui::DownloadGpsTraces;
 use crate::history_actions::ShowObjectHistory;
 use crate::notes_ui::{NewNote, RefreshNotes, ToggleNotes};
@@ -1090,6 +1091,13 @@ fn build_menus(
                 MenuItem::action(tr!("menu.view.zoom_to_data"), ZoomToData),
                 MenuItem::action(tr!("menu.view.zoom_to_selection"), ZoomToSelection),
                 MenuItem::action(tr!("menu.view.go_to_place"), GoToPlace),
+                MenuItem::separator(),
+                MenuItem::action(tr!("menu.view.reset_north"), camera::ResetNorth),
+                MenuItem::action(tr!("menu.view.reset_tilt"), camera::ResetTilt),
+                MenuItem::action(tr!("menu.view.rotate_left"), camera::RotateLeft),
+                MenuItem::action(tr!("menu.view.rotate_right"), camera::RotateRight),
+                MenuItem::action(tr!("menu.view.tilt_up"), camera::TiltUp),
+                MenuItem::action(tr!("menu.view.tilt_down"), camera::TiltDown),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.show_downloaded_area"), ToggleDownloadedArea)
                     .checked(toggles.show_downloaded_area),

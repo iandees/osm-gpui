@@ -128,6 +128,7 @@ An assertion that does not hold fails the run with a message naming the line.
 | `assert_layer_count COUNT` | Exactly COUNT layers (imagery and data) are on the map. |
 | `assert_pending COUNT` | The active layer has COUNT pending edits (created, modified and deleted). |
 | `assert_zoom LEVEL [tol=N]` | The map zoom, within the tolerance (default 0.001). |
+| `assert_camera PITCH BEARING [tol=DEGREES]` | The map's tilt and turn in degrees, each within the tolerance (default 0.01). |
 | `assert_status_contains TEXT` | The status bar message contains TEXT. |
 | `assert_dialog none\|editing\|in_flight\|failed\|sign_in\|notice\|delete_layer\|restore\|find\|history\|conflict [KIND] [node\|way\|relation]` | Which dialog is on screen. `conflict` may name a kind (`version_mismatch`, `already_deleted`, `still_in_use`, `missing_dependency`, `other`) and the object kind involved. |
 | `assert_find_preview TEXT` | The open Find dialog's match-count line contains TEXT. |

@@ -23,6 +23,69 @@ use crate::MapViewer;
 pub(crate) static SCRIPT_ACTIVE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// True only while the harness itself is dispatching an input event, so
+/// input that arrives any other way during a script (the person's own mouse
+/// or typing, which reaches a script window that took focus) can be told
+/// apart and dropped: see [`is_stray_input`].
+static SCRIPTED_INPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Run `dispatch` (a scripted input event) with [`SCRIPTED_INPUT`] set.
+fn as_scripted_input<R>(dispatch: impl FnOnce() -> R) -> R {
+    use std::sync::atomic::Ordering::Relaxed;
+    let outer = SCRIPTED_INPUT.swap(true, Relaxed);
+    let result = dispatch();
+    SCRIPTED_INPUT.store(outer, Relaxed);
+    result
+}
+
+/// Whether an input event reaching the window now came from outside the
+/// running script: a stray mouse move, click or key press while a script
+/// drives the app. Such events would hover, select or switch modes under
+/// the script and make it fail at random, so they are dropped until the
+/// script ends (`--keep-open` then hands the window back).
+pub(crate) fn is_stray_input() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    SCRIPT_ACTIVE.load(Relaxed) && !SCRIPTED_INPUT.load(Relaxed)
+}
+
+/// Drop keystrokes that don't come from the running script (see
+/// [`is_stray_input`]). Mouse events are dropped by the map view's root.
+pub(crate) fn ignore_stray_keystrokes(cx: &mut gpui::App) {
+    cx.intercept_keystrokes(|_, _, cx| {
+        if is_stray_input() {
+            cx.stop_propagation();
+        }
+    })
+    .detach();
+}
+
+/// An empty element that, while a script runs, stops mouse events that
+/// don't come from the script (see [`is_stray_input`]) in the capture phase,
+/// before any of the window's own handlers run. Painted first, so its
+/// listeners come first.
+pub(crate) fn stray_mouse_guard() -> impl gpui::IntoElement {
+    use gpui::{DispatchPhase, Styled};
+    fn stop<E>(_: &E, phase: DispatchPhase, _: &mut gpui::Window, cx: &mut gpui::App) {
+        if phase == DispatchPhase::Capture && is_stray_input() {
+            cx.stop_propagation();
+        }
+    }
+    gpui::canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            if !SCRIPT_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            window.on_mouse_event(stop::<MouseDownEvent>);
+            window.on_mouse_event(stop::<MouseUpEvent>);
+            window.on_mouse_event(stop::<MouseMoveEvent>);
+            window.on_mouse_event(stop::<ScrollWheelEvent>);
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 /// True for the whole process when launched with `--script`. Set in `main` before the window
 /// exists (unlike `SCRIPT_ACTIVE`), so window setup can lay out from defaults rather than saved
 /// preferences, keeping click coordinates and captures the same on every machine.
@@ -581,14 +644,18 @@ impl MapViewer {
                             click_count,
                             first_mouse: false,
                         };
-                        window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+                        as_scripted_input(|| {
+                            window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx)
+                        });
                         let up = MouseUpEvent {
                             button: btn,
                             position,
                             modifiers,
                             click_count,
                         };
-                        window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+                        as_scripted_input(|| {
+                            window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx)
+                        });
                     });
                 }
                 ScriptCommand::Pointer { kind, at, mods } => {
@@ -646,7 +713,7 @@ impl MapViewer {
                     // path a person's mouse takes and widgets that open on
                     // hover (menu bar dropdowns, tooltips) see it.
                     window.defer(cx, move |window, cx| {
-                        window.dispatch_event(event, cx);
+                        as_scripted_input(|| window.dispatch_event(event, cx));
                     });
                 }
                 ScriptCommand::Modifiers { mods, down } => {
@@ -660,13 +727,17 @@ impl MapViewer {
                         *held
                     };
                     window.defer(cx, move |window, cx| {
-                        window.dispatch_event(
-                            gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
-                                modifiers: script_modifiers(held),
-                                capslock: gpui::Capslock::default(),
-                            }),
-                            cx,
-                        );
+                        as_scripted_input(|| {
+                            window.dispatch_event(
+                                gpui::PlatformInput::ModifiersChanged(
+                                    gpui::ModifiersChangedEvent {
+                                        modifiers: script_modifiers(held),
+                                        capslock: gpui::Capslock::default(),
+                                    },
+                                ),
+                                cx,
+                            )
+                        });
                     });
                 }
                 ScriptCommand::Scroll { x, y, dx, dy } => {
@@ -683,7 +754,9 @@ impl MapViewer {
                         // Over the side panel: a real wheel event, so its
                         // scroll areas scroll instead of the map zooming.
                         window.defer(cx, move |window, cx| {
-                            window.dispatch_event(gpui::PlatformInput::ScrollWheel(ev), cx);
+                            as_scripted_input(|| {
+                                window.dispatch_event(gpui::PlatformInput::ScrollWheel(ev), cx)
+                            });
                         });
                     } else {
                         self.handle_scroll(&ev, cx);
@@ -1383,6 +1456,24 @@ impl MapViewer {
                     ))
                 }
             }
+            Check::Camera {
+                pitch,
+                bearing,
+                tolerance,
+            } => {
+                let (got_pitch, got_bearing) = (self.viewport.pitch(), self.viewport.bearing());
+                // Bearings compare round the circle: 359.99 is near 0.
+                let bearing_off = (got_bearing - bearing).rem_euclid(360.0);
+                let bearing_off = bearing_off.min(360.0 - bearing_off);
+                if (got_pitch - pitch).abs() <= *tolerance && bearing_off <= *tolerance {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "expected pitch {pitch} bearing {bearing} (within {tolerance}), \
+                         found pitch {got_pitch:.2} bearing {got_bearing:.2}"
+                    ))
+                }
+            }
             Check::ImageryOffset {
                 east,
                 north,
@@ -1545,7 +1636,7 @@ impl MapViewer {
             if !pending.is_empty() {
                 window.defer(cx, move |window, cx| {
                     for ks in pending {
-                        window.dispatch_keystroke(ks, cx);
+                        as_scripted_input(|| window.dispatch_keystroke(ks, cx));
                     }
                 });
             }
@@ -1972,6 +2063,21 @@ mod tests {
     use super::*;
 
     const MS: Duration = Duration::from_millis(1);
+
+    #[test]
+    fn scripted_input_is_marked_only_while_it_is_dispatched() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let marked = || SCRIPTED_INPUT.load(Relaxed);
+        assert!(!marked());
+        // A scripted event whose handling dispatches another (a click's
+        // press then release) stays scripted until the outer one returns.
+        as_scripted_input(|| {
+            assert!(marked());
+            as_scripted_input(|| assert!(marked()));
+            assert!(marked());
+        });
+        assert!(!marked());
+    }
 
     #[test]
     fn the_watchdog_stays_quiet_while_frames_arrive() {

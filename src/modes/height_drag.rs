@@ -9,8 +9,12 @@
 //! - drag a wall out or in to push or pull it: its corners slide along the
 //!   walls beside it, which get longer or shorter to meet it (see
 //!   `osm_gpui::extrude::plan_push_face`); hold Cmd (Ctrl) to move its two
-//!   corners straight out instead;
-//! - hold Option (Alt) to pull a new part out of the face instead: up from
+//!   corners straight out instead. A multipolygon building's walls, its
+//!   courtyards' among them, push and pull the same way: the wall's two
+//!   corners are nodes of its member ways (see
+//!   `osm_gpui::map3d::relation_walls`);
+//! - hold Option (Alt) to pull a new part out of the face instead (a way's
+//!   only: a multipolygon's new part would need a relation of its own): up from
 //!   the roof stacks a part on top (down cuts the building at that height);
 //!   out from a wall adds a wing on that wall (in cuts off a slice).
 //!
@@ -25,7 +29,7 @@ use osm_gpui::coordinates::{lat_lon_to_mercator, mercator_to_lat_lon, Mercator};
 use osm_gpui::extrude::{
     plan_extrude, plan_push_face, ExtrudeKind, ExtrudePlan, PlanNode, SegmentNode,
 };
-use osm_gpui::ids::WayId;
+use osm_gpui::ids::{NodeId, RelationId, WayId};
 use osm_gpui::interaction::DRAG_THRESHOLD;
 use osm_gpui::layers::osm_layer::BuildingPreview;
 use osm_gpui::layers::LayerId;
@@ -34,7 +38,7 @@ use osm_gpui::map3d::edit::{
     apply_vertical, drag_height, format_height, grabbed, level_height, retag_heights, snap_height,
     snap_to_floors, Heights, VerticalEdit, LEVEL_HEIGHT_M,
 };
-use osm_gpui::map3d::part_ops;
+use osm_gpui::map3d::{part_ops, relation_walls};
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 
 use crate::selection_actions::{record_edit, refused};
@@ -55,11 +59,13 @@ enum Grab {
         edit: VerticalEdit,
         current: Heights,
     },
-    /// A wall: the footprint, by an extrude of way segment `segment`.
+    /// A wall: the footprint, by an extrude of way segment `segment`. For
+    /// a multipolygon, segment `segment` of one of its rings (assembled
+    /// from its member ways), whose nodes are moved.
     Wall {
         segment: usize,
         kind: ExtrudeKind,
-        /// The way's nodes, at Mercator positions.
+        /// The way's (or the ring's) nodes, closed, at Mercator positions.
         nodes: Vec<SegmentNode>,
         /// The extrude for the pointer's current position, and how far it
         /// moves the wall (metres, + outward along the segment normal).
@@ -196,6 +202,17 @@ fn planned_ring(plan: &ExtrudePlan, nodes: &[SegmentNode]) -> Vec<[f64; 2]> {
         .collect()
 }
 
+/// The corners `plan` moves, from where they are to where it puts them.
+fn planned_moves(plan: &ExtrudePlan, nodes: &[SegmentNode]) -> Vec<([f64; 2], [f64; 2])> {
+    plan.moved
+        .iter()
+        .filter_map(|&(id, to)| {
+            let from = nodes.iter().find(|n| n.id == id)?.pos;
+            Some(([from.0, from.1], [to.0, to.1]))
+        })
+        .collect()
+}
+
 impl MapViewer {
     /// A Select-mode press on the roof, underside or a wall of a selected
     /// building on the tilted map starts a building drag. Returns whether
@@ -276,8 +293,45 @@ impl MapViewer {
                 current: start,
             },
             // A multipolygon's rings are assembled from its member ways:
-            // its walls are reshaped by editing those, not dragged here.
-            Face::Wall(_) if id.relation => return false,
+            // the wall is the ring segment nearest the grab, which must lie
+            // in one of those ways.
+            Face::Wall(_) if id.relation => {
+                let Some(editable) = self
+                    .layer_manager
+                    .find_layer(layer_id)
+                    .and_then(|l| l.as_editable())
+                else {
+                    return false;
+                };
+                let rel = RelationId(id.id);
+                let Some(rings) = relation_walls::relation_rings(editable, rel) else {
+                    return false;
+                };
+                let Some((r, segment)) = relation_walls::nearest_wall(&rings, (at[0], at[1]))
+                else {
+                    return false;
+                };
+                let ring = &rings[r];
+                let ids: Vec<NodeId> = ring.nodes.iter().map(|n| NodeId(n.id)).collect();
+                let owners = relation_walls::ring_segment_ways(
+                    &ids,
+                    &relation_walls::member_ways(editable, rel),
+                );
+                if owners.get(segment).copied().flatten().is_none() {
+                    return false;
+                }
+                Grab::Wall {
+                    segment,
+                    kind: if modifiers.secondary() {
+                        ExtrudeKind::Move
+                    } else {
+                        ExtrudeKind::Reshape
+                    },
+                    nodes: ring.nodes.clone(),
+                    plan: None,
+                    pull: None,
+                }
+            }
             Face::Wall(_) => {
                 let Some(nodes) = self.extrude_nodes(layer_id, WayId(id.id), |ll| {
                     let m = lat_lon_to_mercator(ll);
@@ -412,6 +466,7 @@ impl MapViewer {
                 way,
                 heights: current,
                 ring: None,
+                moves: Vec::new(),
             }));
         }
         if let Some(HeightDrag {
@@ -474,7 +529,9 @@ impl MapViewer {
             WALL_STEP_M * merc_per_m,
         );
         // The segment normal points left of its direction: inward in a
-        // counter-clockwise ring, outward in a clockwise one.
+        // counter-clockwise ring, outward in a clockwise one. For a
+        // courtyard, out is out of the courtyard: pushing its wall out
+        // grows it.
         let ccw = nodes
             .windows(2)
             .map(|w| w[0].pos.0 * w[1].pos.1 - w[1].pos.0 * w[0].pos.1)
@@ -506,7 +563,13 @@ impl MapViewer {
             });
             Some((p, outward * t.signum() * moved / merc_per_m))
         });
-        let ring = plan.as_ref().map(|(p, _)| planned_ring(p, nodes));
+        // A way is drawn with its new ring; a multipolygon with its moved
+        // corners, in whichever of its rings they are.
+        let (ring, moves) = match plan.as_ref() {
+            Some((p, _)) if way.relation => (None, planned_moves(p, nodes)),
+            Some((p, _)) => (Some(planned_ring(p, nodes)), Vec::new()),
+            None => (None, Vec::new()),
+        };
         let moved_m = plan.as_ref().map_or(0.0, |(_, m)| *m);
         if let Some(osm) = self
             .layer_manager
@@ -517,6 +580,7 @@ impl MapViewer {
                 way,
                 heights: start,
                 ring,
+                moves,
             }));
         }
         self.set_status(wall_label(moved_m));
@@ -580,6 +644,12 @@ impl MapViewer {
         match drag.grab {
             Grab::Vertical { current, .. } => {
                 self.commit_heights(drag.layer_id, drag.way, drag.start, current);
+            }
+            Grab::Wall {
+                plan: Some((plan, moved_m)),
+                ..
+            } if drag.way.relation => {
+                self.commit_relation_wall(drag.layer_id, drag.way.id, &plan, wall_label(moved_m));
             }
             Grab::Wall {
                 plan: Some((plan, moved_m)),
@@ -714,6 +784,45 @@ impl MapViewer {
                 }
             }
             Grab::Wall { pull: None, .. } => {}
+        }
+    }
+
+    /// Write a multipolygon wall push as one undo step: the nodes `plan`
+    /// moves, which carry every member way listing them along. The
+    /// relation stays selected.
+    fn commit_relation_wall(
+        &mut self,
+        layer_id: LayerId,
+        relation: i64,
+        plan: &ExtrudePlan,
+        label: String,
+    ) {
+        let Some(editable) = self
+            .layer_manager
+            .find_layer_mut(layer_id)
+            .and_then(|l| l.as_editable_mut())
+        else {
+            return;
+        };
+        let result = record_edit(layer_id, editable, |rec| {
+            relation_walls::move_wall_nodes(rec, &plan.moved).map_err(refused)
+        });
+        match result {
+            Ok(((), ops)) if !ops.is_empty() => {
+                // Undo and redo leave the building selected, not its corners.
+                let building = FeatureRef {
+                    layer_id,
+                    kind: FeatureKind::Relation,
+                    id: relation,
+                };
+                self.undo_stack.push(
+                    UndoableAction::edit(layer_id, EditLabel::Text(label.clone()), ops)
+                        .selecting(vec![building]),
+                );
+                self.set_status(label);
+            }
+            Ok(_) => {}
+            Err(message) => self.set_status(message),
         }
     }
 

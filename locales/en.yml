@@ -76,6 +76,16 @@ menu:
     zoom_to_data: "Zoom to Data"
     zoom_to_selection: "Zoom to Selection"
     go_to_place: "Go to Place…"
+    # Turn the map back so north is up, keeping any tilt.
+    reset_north: "Reset North"
+    # Lay a tilted map flat again (looking straight down), keeping any turn.
+    reset_tilt: "Reset Tilt"
+    # Turn the map anticlockwise / clockwise by 15°.
+    rotate_left: "Rotate Left"
+    rotate_right: "Rotate Right"
+    # Tilt the map 15° further toward the horizon / back toward straight down.
+    tilt_up: "Tilt Up"
+    tilt_down: "Tilt Down"
     show_downloaded_area: "Show Downloaded Area"
     show_lanes: "Show Lanes on Map"
     labels: "Labels"
@@ -227,7 +237,7 @@ status:
     select_empty: "Click to select · Shift-click to add · drag to box-select · Space-drag to pan"
     select_selection: "Drag: move · Alt: no snap · Delete: remove · Esc: deselect"
     select_building_3d: "Drag a face: push or pull it · Shift: a floor at a time · Cmd/Ctrl: lift the part, or move a wall straight · Alt-drag: pull out a new part · Esc: deselect"
-    select_building_3d_relation: "Drag the roof: change the height · Shift: a floor at a time · Cmd/Ctrl: lift the whole building · Esc: deselect"
+    select_building_3d_relation: "Drag the roof: change the height · Drag a wall: push or pull it · Shift: a floor at a time · Cmd/Ctrl: lift the whole building, or move a wall straight · Esc: deselect"
     select_relation: "Relation selected: its members are highlighted · Esc to deselect"
     select_member_way: "Drag to move · Delete to remove · Esc to deselect · pick its relation in the side panel"
     add_idle: "Click to place a node or start a way · hold Alt to place without snapping · Esc to exit"
@@ -563,6 +573,11 @@ panel:
     menu_add_left: "Add lane to the left"
     menu_add_right: "Add lane to the right"
     menu_remove: "Remove this lane"
+    menu_parking_type: "Parking type"
+    menu_parking_orientation: "Parking orientation"
+    menu_parking_remove: "Remove parking"
+    menu_cycle_type: "Cycleway type"
+    menu_cycle_remove: "Remove cycleway"
     # `%{lane}` counts from the left as the driver sees it; A and B are the
     # way's ends as the badges mark them.
     arrows_forward: "Arrows for lane %{lane} from the left, driving A → B"
@@ -1263,6 +1278,17 @@ shortcut_category:
   view: "View"
   modes: "Modes"
   actions: "Selection Actions"
+
+# Hover text of the camera control in the map's top-right corner.
+camera:
+  # The compass while the map is turned; %{bearing} is in degrees.
+  compass_north: "Turned %{bearing}°. Click to put north up (Alt-click also lays the map flat)"
+  # The compass while north is up but the map is tilted.
+  compass_flat: "Tilted %{pitch}°. Click to lay the map flat"
+  # The compass while the map is flat with north up.
+  compass_idle: "North is up"
+  tilt_up_tip: "Tilt Up (toward the horizon)"
+  tilt_down_tip: "Tilt Down (toward straight down)"
 
 # A layer protected by a Remote Control request (locked, do not upload).
 layer_protection:

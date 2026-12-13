@@ -414,6 +414,13 @@ impl Side {
             Side::Right => "right",
         }
     }
+
+    fn other(self) -> Side {
+        match self {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+        }
+    }
 }
 
 /// A cycle lane against a oneway (`oneway:bicycle=no`).
@@ -454,6 +461,18 @@ pub enum CycleKind {
     SharedLane,
     /// `share_busway`: cyclists may use the bus lane, nothing of its own.
     ShareBusway,
+}
+
+impl CycleKind {
+    /// The `cycleway:<side>` value.
+    pub fn tag(self) -> &'static str {
+        match self {
+            CycleKind::Lane => "lane",
+            CycleKind::Track => "track",
+            CycleKind::SharedLane => "shared_lane",
+            CycleKind::ShareBusway => "share_busway",
+        }
+    }
 }
 
 /// Which way bikes may ride in a side's lane or track, relative to the way's
@@ -575,8 +594,9 @@ pub struct LaneConfig {
     /// Contraflow cycling on a oneway, as the editor changes it. Read from
     /// the same tags as `cycle_left`/`cycle_right`, which are what's drawn.
     pub contraflow: Option<Contraflow>,
-    /// Each side's cycle lane or track (read only: the editor changes them
-    /// through `contraflow`).
+    /// Each side's cycle lane or track. The editor changes the kind through
+    /// `LaneEdit::Cycleway` (and contraflow lanes through `contraflow`); the
+    /// direction is only read.
     pub cycle_left: Option<CycleSide>,
     pub cycle_right: Option<CycleSide>,
     pub parking_left: ParkingSide,
@@ -642,6 +662,10 @@ pub enum LaneEdit {
         kind: String,
         orientation: String,
     },
+    /// Set a side's cycle lane or track to `kind`, or with `None` remove it.
+    /// Which way bikes ride keeps whatever the tags say (or the default for
+    /// the side).
+    Cycleway { side: Side, kind: Option<CycleKind> },
 }
 
 fn read_list(tags: &Tags, key: &str, count: usize) -> Option<Vec<String>> {
@@ -1099,6 +1123,37 @@ impl LaneConfig {
                 }
                 true
             }
+            LaneEdit::Cycleway { side, kind } => {
+                let slot = match side {
+                    Side::Left => &mut self.cycle_left,
+                    Side::Right => &mut self.cycle_right,
+                };
+                match (kind, slot.as_mut()) {
+                    (None, None) => return false,
+                    (None, Some(_)) => *slot = None,
+                    (Some(kind), Some(c)) if c.kind == kind => return false,
+                    (Some(kind), Some(c)) => {
+                        c.kind = kind;
+                        c.advisory &= kind == CycleKind::Lane;
+                    }
+                    (Some(kind), None) => {
+                        *slot = Some(CycleSide {
+                            kind,
+                            dir: CycleDir::Forward,
+                            advisory: false,
+                        });
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    /// A side's cycle lane or track.
+    pub fn cycle(&self, side: Side) -> Option<CycleSide> {
+        match side {
+            Side::Left => self.cycle_left,
+            Side::Right => self.cycle_right,
         }
     }
 
@@ -1201,6 +1256,59 @@ impl LaneConfig {
                     put(format!("{k}:oneway"), mine.map(|_| against.to_string()));
                     put(k, mine.map(str::to_string));
                 }
+            }
+        }
+        // A side's cycle lane or track, written only for a side whose kind
+        // changed. `cycleway:both` and a plain `cycleway` cover both sides at
+        // once, so before one side changes they are spelled out per side.
+        for side in [Side::Left, Side::Right] {
+            let (mine, was) = (
+                self.cycle(side).map(|c| c.kind),
+                base.cycle(side).map(|c| c.kind),
+            );
+            if mine == was {
+                continue;
+            }
+            let key = |s: Side| format!("cycleway:{}", s.name());
+            for s in [side, side.other()] {
+                let after = if s == side {
+                    mine
+                } else {
+                    base.cycle(s).map(|c| c.kind)
+                };
+                let Some(kind) = after else { continue };
+                if tags.get(&key(s)).is_none() {
+                    put(key(s), Some(kind.tag().to_string()));
+                    for suffix in ["oneway", "lane"] {
+                        let from = format!("cycleway:both:{suffix}");
+                        if let Some(v) = tags.get(&from) {
+                            put(format!("{}:{suffix}", key(s)), Some(v.to_string()));
+                        }
+                    }
+                }
+            }
+            for shorthand in [
+                "cycleway:both",
+                "cycleway:both:oneway",
+                "cycleway:both:lane",
+            ] {
+                put(shorthand.into(), None);
+            }
+            if tags
+                .get("cycleway")
+                .is_some_and(|v| !v.starts_with("opposite"))
+            {
+                put("cycleway".into(), None);
+            }
+            let k = key(side);
+            put(k.clone(), mine.map(|m| m.tag().to_string()));
+            match mine {
+                None => {
+                    put(format!("{k}:oneway"), None);
+                    put(format!("{k}:lane"), None);
+                }
+                Some(CycleKind::Lane) => {}
+                Some(_) => put(format!("{k}:lane"), None),
             }
         }
         // Parking.
@@ -1711,6 +1819,101 @@ mod tests {
         // Not on a two-way road.
         let mut two = LaneConfig::read(&Tags::from([("highway", "residential")]));
         assert!(!two.apply(cf(Side::Left, ContraflowKind::Lane)));
+    }
+
+    fn cycleway(side: Side, kind: Option<CycleKind>) -> LaneEdit {
+        LaneEdit::Cycleway { side, kind }
+    }
+
+    #[test]
+    fn a_side_gets_a_cycle_lane_changes_kind_or_loses_it() {
+        let bare = &[("highway", "secondary")][..];
+        let c = changes(bare, |c| {
+            assert!(c.apply(cycleway(Side::Right, Some(CycleKind::Lane))));
+        });
+        assert_eq!(c, [set("cycleway:right", "lane")]);
+        // The same kind again is no change.
+        let mut same = LaneConfig::read(&Tags::from([
+            ("highway", "secondary"),
+            ("cycleway:right", "lane"),
+        ]));
+        assert!(!same.apply(cycleway(Side::Right, Some(CycleKind::Lane))));
+        assert!(!same.apply(cycleway(Side::Left, None)));
+        // Another kind replaces it, and an advisory dash goes: only a lane has one.
+        let lane = &[
+            ("highway", "secondary"),
+            ("cycleway:right", "lane"),
+            ("cycleway:right:lane", "advisory"),
+        ][..];
+        let c = changes(lane, |c| {
+            c.apply(cycleway(Side::Right, Some(CycleKind::Track)));
+        });
+        assert_eq!(
+            c,
+            [set("cycleway:right", "track"), unset("cycleway:right:lane")]
+        );
+        // Removing clears the side's own keys.
+        let tagged = &[
+            ("highway", "secondary"),
+            ("cycleway:right", "track"),
+            ("cycleway:right:oneway", "no"),
+        ][..];
+        let c = changes(tagged, |c| {
+            assert!(c.apply(cycleway(Side::Right, None)));
+        });
+        assert_eq!(c, [unset("cycleway:right"), unset("cycleway:right:oneway")]);
+        // A oneway gets one too.
+        let oneway = &[("highway", "residential"), ("oneway", "yes")][..];
+        let c = changes(oneway, |c| {
+            c.apply(cycleway(Side::Right, Some(CycleKind::SharedLane)));
+        });
+        assert_eq!(c, [set("cycleway:right", "shared_lane")]);
+    }
+
+    #[test]
+    fn changing_one_side_spells_out_the_shorthand_for_the_other() {
+        // `cycleway:both` and its direction go to the side that stays.
+        let both = &[
+            ("highway", "secondary"),
+            ("cycleway:both", "lane"),
+            ("cycleway:both:oneway", "no"),
+        ][..];
+        let c = changes(both, |c| {
+            c.apply(cycleway(Side::Right, None));
+        });
+        assert_eq!(
+            c,
+            [
+                unset("cycleway:both"),
+                unset("cycleway:both:oneway"),
+                set("cycleway:left", "lane"),
+                set("cycleway:left:oneway", "no"),
+            ]
+        );
+        // A plain `cycleway` means both sides of a two-way road.
+        let plain = &[("highway", "secondary"), ("cycleway", "lane")][..];
+        let c = changes(plain, |c| {
+            c.apply(cycleway(Side::Right, Some(CycleKind::Track)));
+        });
+        assert_eq!(
+            c,
+            [
+                unset("cycleway"),
+                set("cycleway:left", "lane"),
+                set("cycleway:right", "track"),
+            ]
+        );
+        // Written back, the road reads as the edit says.
+        let mut tags = Tags::from(plain);
+        for (k, v) in c {
+            match v {
+                Some(v) => tags.insert(k, v),
+                None => tags.remove(&k),
+            };
+        }
+        let read = LaneConfig::read(&tags);
+        assert_eq!(read.cycle_left.map(|c| c.kind), Some(CycleKind::Lane));
+        assert_eq!(read.cycle_right.map(|c| c.kind), Some(CycleKind::Track));
     }
 
     fn sides(tags: &[(&str, &str)]) -> (Option<CycleSide>, Option<CycleSide>) {

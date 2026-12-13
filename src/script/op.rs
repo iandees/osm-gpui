@@ -313,6 +313,13 @@ pub enum Check {
         level: f64,
         tolerance: f64,
     },
+    /// The map camera is tilted `pitch` and turned to `bearing` degrees,
+    /// each within `tolerance`.
+    Camera {
+        pitch: f64,
+        bearing: f64,
+        tolerance: f64,
+    },
     /// The imagery offset (of the layer being adjusted, else the topmost
     /// visible imagery layer) is `east`/`north` metres, within `tolerance`.
     ImageryOffset {
@@ -516,6 +523,12 @@ pub enum Op {
         level: f64,
         tolerance: f64,
     },
+    /// `assert_camera PITCH BEARING [tol=DEGREES]`.
+    AssertCamera {
+        pitch: f64,
+        bearing: f64,
+        tolerance: f64,
+    },
     /// `assert_imagery_offset EAST NORTH [tol=METRES]`.
     AssertImageryOffset {
         east: f64,
@@ -676,6 +689,7 @@ impl Op {
             | Op::AssertWayNodes { .. }
             | Op::AssertNodeShared { .. }
             | Op::AssertZoom { .. }
+            | Op::AssertCamera { .. }
             | Op::AssertImageryOffset { .. }
             | Op::AssertAdjustingOffset { .. }
             | Op::AssertDialog { .. }
