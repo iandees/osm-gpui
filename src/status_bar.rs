@@ -430,6 +430,7 @@ mod tests {
             );
         }
         assert!(tr!("status.hint.select_building_3d").contains("Alt"));
+        assert!(tr!("status.hint.select_building_3d_relation").contains("wall"));
     }
 
     #[test]
