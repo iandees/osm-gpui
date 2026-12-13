@@ -198,6 +198,7 @@ mod tests {
                         top_m: 20.0,
                         wall: [0.0; 4],
                         roof: [0.0; 4],
+                        shape: crate::map3d::roof::Roof::FLAT,
                     });
                     x += 40.0;
                 }

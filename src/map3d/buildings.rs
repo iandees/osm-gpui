@@ -9,6 +9,7 @@ use rstar::{RTree, AABB};
 
 use crate::coordinates::{Camera, MercatorProjector};
 use crate::map3d::gpu::MeshVertex;
+pub use crate::map3d::roof::{Roof, RoofShape};
 use crate::tags::Tags;
 use crate::tiles::TileCoord;
 
@@ -32,9 +33,12 @@ pub struct Solid {
     /// Courtyards: inner rings, open, of a multipolygon building.
     pub holes: Vec<Vec<[f64; 2]>>,
     pub min_m: f64,
+    /// The top of the solid: of its roof when that is pitched.
     pub top_m: f64,
     pub wall: [f32; 4],
     pub roof: [f32; 4],
+    /// The roof's shape and height (see `roof::plan`).
+    pub shape: Roof,
 }
 
 /// Which feature a solid is drawn for: a way, or a multipolygon relation.
@@ -59,6 +63,14 @@ impl Solid {
             id: self.way,
             relation: self.relation,
         }
+    }
+
+    /// Where its walls stop (metres): under a pitched roof, the eaves.
+    pub fn wall_top_m(&self) -> f64 {
+        if self.shape.is_flat() {
+            return self.top_m;
+        }
+        (self.top_m - self.shape.height_m).clamp(self.min_m, self.top_m)
     }
 }
 
@@ -292,17 +304,23 @@ impl Entry {
         let roof = tag(tags, "roof:colour")
             .and_then(colour)
             .unwrap_or(DEFAULT_ROOF);
+        let explicit_top = number(tags, "height").is_some();
         let solids: Vec<Solid> = polygons
             .iter()
-            .map(|(ring, holes)| Solid {
-                way: id.id,
-                relation: id.relation,
-                ring: ring.clone(),
-                holes: holes.clone(),
-                min_m,
-                top_m,
-                wall,
-                roof,
+            .map(|(ring, holes)| {
+                let (shape, top_m) =
+                    crate::map3d::roof::plan(tags, ring, holes, min_m, top_m, explicit_top);
+                Solid {
+                    way: id.id,
+                    relation: id.relation,
+                    ring: ring.clone(),
+                    holes: holes.clone(),
+                    min_m,
+                    top_m,
+                    wall,
+                    roof,
+                    shape,
+                }
             })
             .collect();
         let centroids = if part {
@@ -699,6 +717,26 @@ fn mesh_chunk<'a>(
 }
 
 fn push_solid(chunk: &mut Chunk, s: &Solid, origin: [f64; 2], merc_per_m: f64) {
+    if !s.shape.is_flat() && s.holes.is_empty() {
+        let ring: Vec<[f64; 2]> = s
+            .ring
+            .iter()
+            .map(|p| [p[0] - origin[0], p[1] - origin[1]])
+            .collect();
+        if crate::map3d::roof::push_pitched(
+            &mut chunk.vertices,
+            &mut chunk.indices,
+            &ring,
+            &s.shape,
+            s.min_m * merc_per_m,
+            s.wall_top_m() * merc_per_m,
+            s.top_m * merc_per_m,
+            s.wall,
+            s.roof,
+        ) {
+            return;
+        }
+    }
     let (z0, z1) = ((s.min_m * merc_per_m) as f32, (s.top_m * merc_per_m) as f32);
     let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
     // Walls around the outer ring and around each courtyard (shading uses
@@ -809,6 +847,9 @@ struct Prism {
     rings: Vec<Vec<[f64; 2]>>,
     min_z: f64,
     top_z: f64,
+    /// Where its walls stop: under a pitched roof, its eaves. The prism
+    /// stands to `top_z` all the same; above this it is roof.
+    eave_z: f64,
     /// Its ground box (the outer ring's), as it is in the R-tree.
     lo: [f64; 2],
     hi: [f64; 2],
@@ -909,6 +950,7 @@ fn prism_of(s: &Solid, merc_per_m: f64) -> Option<(Prism, PrismBox)> {
         rings,
         min_z: s.min_m * merc_per_m,
         top_z: s.top_m * merc_per_m,
+        eave_z: s.wall_top_m() * merc_per_m,
         lo,
         hi,
     };
@@ -1078,10 +1120,17 @@ impl Occluders {
                 if let Some(t) = segment_cross(o2, d2, a, b) {
                     let p = at(t);
                     if p[2] >= prism.min_z && p[2] <= prism.top_z {
+                        // Over the eaves of a pitched roof: the roof (the
+                        // prism's side there stands in for its slope).
+                        let face = if p[2] > prism.eave_z + 1e-9 {
+                            Face::Roof
+                        } else {
+                            Face::Wall(i)
+                        };
                         consider(Pick {
                             way: prism.way,
                             relation: prism.relation,
-                            face: Face::Wall(i),
+                            face,
                             at: p,
                             t,
                         });
@@ -1203,6 +1252,7 @@ mod tests {
             top_m: 20.0,
             wall: [0.0; 4],
             roof: [0.0; 4],
+            shape: Roof::FLAT,
         };
         let occ = Occluders::new(&[solid], 1.0);
         let eye = (0.0, 100.0, 100.0);
@@ -1256,6 +1306,7 @@ mod tests {
             top_m,
             wall: [0.0; 4],
             roof: [0.0; 4],
+            shape: Roof::FLAT,
         };
         // A 20 m block at y 10..20 and a 40 m tower behind it at y -20..-10.
         let occ = Occluders::new(
@@ -1292,6 +1343,7 @@ mod tests {
             top_m,
             wall: [0.0; 4],
             roof: [0.0; 4],
+            shape: Roof::FLAT,
         };
         let occ = Occluders::new(
             &[
@@ -1538,6 +1590,7 @@ mod tests {
             top_m: 9.0,
             wall: DEFAULT_WALL,
             roof: DEFAULT_ROOF,
+            shape: Roof::FLAT,
         };
         let chunks = mesh_chunks(&[s], [0.0, 0.0], 1.0);
         assert_eq!(chunks.len(), 1);
@@ -1563,6 +1616,7 @@ mod tests {
             top_m: 1.0,
             wall: [0.0; 4],
             roof: [0.0; 4],
+            shape: Roof::FLAT,
         })
     }
 
@@ -1688,7 +1742,11 @@ mod tests {
     fn edits_patched_in_mesh_and_pick_as_a_full_rebuild_does() {
         let leak = |kv: &[(&str, &str)]| -> &'static Tags { Box::leak(Box::new(tags(kv))) };
         let b = leak(&[("building", "yes")]);
-        let b2 = leak(&[("building", "yes"), ("building:levels", "7")]);
+        let b2 = leak(&[
+            ("building", "yes"),
+            ("building:levels", "7"),
+            ("roof:shape", "hipped"),
+        ]);
         let p = leak(&[("building:part", "yes"), ("height", "40")]);
         let rel_b = leak(&[("building", "yes"), ("height", "20")]);
         let rel_p = leak(&[("building:part", "yes"), ("height", "25")]);
@@ -1808,6 +1866,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_pitched_roof_is_meshed_and_picked_as_roof_above_its_eaves() {
+        let t = tags(&[
+            ("building", "house"),
+            ("height", "10"),
+            ("roof:shape", "gabled"),
+            ("roof:height", "4"),
+        ]);
+        let ways = [WayInput {
+            id: 3,
+            tags: &t,
+            ring: vec![
+                [0.0, 0.0],
+                [20.0, 0.0],
+                [20.0, 10.0],
+                [0.0, 10.0],
+                [0.0, 0.0],
+            ],
+        }];
+        let out = solids(&ways);
+        assert_eq!(out[0].shape.shape, RoofShape::Gabled);
+        assert_eq!((out[0].wall_top_m(), out[0].top_m), (6.0, 10.0));
+        let c = &mesh_chunks(&out, [0.0, 0.0], 1.0)[0];
+        let top = c.vertices.iter().map(|v| v.pos[2]).fold(0.0f32, f32::max);
+        assert_eq!(top, 10.0);
+        let occ = Occluders::new(&out, 1.0);
+        // From the east into the gable end: low, the wall; high, the roof.
+        let wall = occ.pick([100.0, 5.0, 3.0], [-1.0, 0.0, -0.0001]).unwrap();
+        assert_eq!(wall.face, Face::Wall(1));
+        let roof = occ.pick([100.0, 5.0, 8.0], [-1.0, 0.0, -0.0001]).unwrap();
+        assert_eq!((roof.way, roof.face), (3, Face::Roof));
+        // From above onto a slope.
+        let down = occ.pick([5.0, 2.0, 50.0], [0.0, 0.0, -1.0]).unwrap();
+        assert_eq!((down.way, down.face), (3, Face::Roof));
     }
 
     #[test]
