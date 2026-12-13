@@ -1,0 +1,32 @@
+# Roof shapes on the tilted map: a street of houses, each with a different
+# roof:shape (see fixtures/roof-shapes.osm), from the south-west, the
+# north-east and straight down; then one selected, with its face handles.
+#   cargo run --release --features screenshots --bin osm-gpui -- --script docs/screenshots/tilt-roofs.osmscript --window-size 1400x900
+# Captures go to out/ (not committed). Needs the network for the base tiles.
+
+window 1400 900
+load_osm docs/screenshots/fixtures/roof-shapes.osm
+viewport 44.99999 -92.99912 19.4
+wait_idle 10s
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+capture out/tilt-roofs-01-south-west.png
+
+action map::SetCamera {"pitch":55,"bearing":200}
+wait_idle 10s
+capture out/tilt-roofs-02-north-east.png
+
+action map::SetCamera {"pitch":70,"bearing":-30}
+wait_idle 10s
+capture out/tilt-roofs-03-low.png
+
+action map::SetCamera {"pitch":0,"bearing":0}
+wait_idle 5s
+capture out/tilt-roofs-04-flat.png
+
+# Clicking a sloped roof selects the house.
+action map::SetCamera {"pitch":55,"bearing":20}
+wait_idle 10s
+click geo:45.000144,-92.999631
+wait_idle 2s
+capture out/tilt-roofs-05-selected.png

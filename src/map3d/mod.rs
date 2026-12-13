@@ -8,6 +8,7 @@ pub mod gpu;
 pub mod ground;
 pub mod part_ops;
 pub mod relation_walls;
+pub mod roof;
 pub mod tiles;
 
 use std::sync::{Arc, Mutex, OnceLock};
