@@ -60,7 +60,7 @@ impl OsmLayer {
         } = cache;
         let vis = tuning.vis;
         nodes
-            .entry(id.get())
+            .entry((id.get(), zoom.floor() as i32))
             .or_insert_with(|| {
                 let tags = &self.store.osm_data.as_ref()?.nodes.get(&id)?.tags;
                 let st = self.store.stylesheet.node_text_style(tags, zoom);
@@ -98,7 +98,7 @@ impl OsmLayer {
         key: labels::Key,
         zoom: f64,
     ) -> Option<Arc<area_labels::AreaLabel>> {
-        cache.areas.label(key, || {
+        cache.areas.label(key, zoom, || {
             let data = self.store.osm_data.as_ref()?;
             if key.0 == labels::KIND_REL {
                 let e = self.derived.mp.entries.get(&RelationId(key.1))?;
@@ -255,8 +255,21 @@ impl OsmLayer {
         let ppm = view.ppm;
         // (key, label, longer side in px)
         let mut found: Vec<(labels::Key, Arc<area_labels::AreaLabel>, f32)> = Vec::new();
-        let tiny =
-            |w: f64, h: f64| (w * ppm) < MIN_AREA_PX.0 as f64 || (h * ppm) < MIN_AREA_PX.1 as f64;
+        // Tilted, an area is judged at the zoom (and scale) its nearest
+        // part on screen is drawn at; flat, at the view's.
+        let tilted = viewport.pitch() > 0.0;
+        let proj = viewport.projector();
+        let near = |b: (f64, f64, f64, f64)| -> f64 {
+            if tilted {
+                proj.nearest_zoom_offset(b, (vmin_x, vmax_x, vmin_y, vmax_y))
+            } else {
+                0.0
+            }
+        };
+        let tiny = |w: f64, h: f64, off: f64| {
+            let ppm = ppm * off.exp2();
+            (w * ppm) < MIN_AREA_PX.0 as f64 || (h * ppm) < MIN_AREA_PX.1 as f64
+        };
         let env = AABB::from_corners([vmin_x, vmin_y], [vmax_x, vmax_y]);
         for g in self.derived.way_index.locate_in_envelope_intersecting(env) {
             let id = g.data;
@@ -271,10 +284,11 @@ impl OsmLayer {
                 continue;
             };
             let (bw, bh) = (b.max_x - b.min_x, b.max_y - b.min_y);
-            if tiny(bw, bh) && !forced.contains(&key) {
+            let off = near((b.min_x, b.max_x, b.min_y, b.max_y));
+            if tiny(bw, bh, off) && !forced.contains(&key) {
                 continue;
             }
-            if let Some(l) = self.area_label_for(cache, key, zoom) {
+            if let Some(l) = self.area_label_for(cache, key, zoom + off) {
                 found.push((key, l, ((bw.max(bh)) * ppm) as f32));
             }
         }
@@ -288,10 +302,11 @@ impl OsmLayer {
                 continue;
             }
             let (bw, bh) = (b.max_x - b.min_x, b.max_y - b.min_y);
-            if tiny(bw, bh) && !forced.contains(&key) {
+            let off = near((b.min_x, b.max_x, b.min_y, b.max_y));
+            if tiny(bw, bh, off) && !forced.contains(&key) {
                 continue;
             }
-            if let Some(l) = self.area_label_for(cache, key, zoom) {
+            if let Some(l) = self.area_label_for(cache, key, zoom + off) {
                 found.push((key, l, ((bw.max(bh)) * ppm) as f32));
             }
         }
@@ -581,7 +596,9 @@ impl OsmLayer {
         cx: &App,
     ) {
         let zoom = viewport.zoom_level();
-        if self.store.osm_data.is_none() || zoom < labels::ANY_LABEL_MIN_ZOOM {
+        // Tilted, the near ground is drawn at a closer zoom than the centre.
+        let nearest_zoom = zoom + viewport.projector().max_scale().log2();
+        if self.store.osm_data.is_none() || nearest_zoom < labels::ANY_LABEL_MIN_ZOOM {
             return;
         }
         let (vmin_x, vmax_x, vmin_y, vmax_y) = viewport.mercator_view_bounds();
@@ -821,6 +838,9 @@ impl OsmLayer {
             return cands;
         };
         let (vmin_x, vmax_x, vmin_y, vmax_y) = viewport.mercator_view_bounds();
+        // Flat (or only turned), every way has the view's zoom.
+        let tilted = viewport.pitch() > 0.0;
+        let proj = viewport.projector();
         for (i, bbox) in self.derived.way_bboxes.iter().enumerate() {
             let Some(b) = bbox else { continue };
             if b.max_x < vmin_x
@@ -834,6 +854,22 @@ impl OsmLayer {
             let way_id = self.derived.way_ids[i];
             let Some(way) = data.ways.get(&way_id) else {
                 continue;
+            };
+            // Tilted, a way gets the zoom its nearest part on screen is
+            // drawn at: near streets are named as if zoomed in, far ones as
+            // if zoomed out.
+            let zoom = if tilted {
+                let z = zoom
+                    + proj.nearest_zoom_offset(
+                        (b.min_x, b.max_x, b.min_y, b.max_y),
+                        (vmin_x, vmax_x, vmin_y, vmax_y),
+                    );
+                if z < crate::layers::line_labels::MIN_ZOOM {
+                    continue;
+                }
+                z
+            } else {
+                zoom
             };
             let st = self
                 .store
@@ -904,6 +940,7 @@ impl OsmLayer {
                 &cache.tuning.line_knobs(),
                 to_screen,
                 &prev,
+                line_tilt(viewport).as_ref(),
             )
     }
 
@@ -923,6 +960,7 @@ impl OsmLayer {
             let sp = viewport.mercator_to_screen(Mercator::new(mx, my));
             (f32::from(sp.x), f32::from(sp.y))
         };
+        let tilt = line_tilt(viewport);
         let lc = self
             .render
             .line_labels
@@ -933,7 +971,7 @@ impl OsmLayer {
             .zip(ok)
             .filter(|(_, &ok)| ok)
             .map(|(s, _)| {
-                let p = lc.finish(&cands[s.ci], s, to_screen);
+                let p = lc.finish(&cands[s.ci], s, to_screen, tilt.as_ref());
                 // Boxes relative to the anchor, to re-project when kept.
                 let (ax, ay) = to_screen(p.mx, p.my);
                 let offs = s
@@ -973,7 +1011,7 @@ impl OsmLayer {
         repeat: u32,
         window: &mut Window,
     ) {
-        use crate::layers::line_labels::{emit_frame, FrameOut};
+        use crate::layers::line_labels::{emit_frame_with, FrameOut};
         if self.view.drag_preview.is_some() {
             return;
         }
@@ -989,12 +1027,14 @@ impl OsmLayer {
         let mut out = FrameOut::default();
         let origin = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
         let view = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-        emit_frame(
+        let proj = viewport.projector();
+        emit_frame_with(
             &placed.placed,
             |mx, my| {
                 let sp = viewport.mercator_to_screen(Mercator::new(mx, my));
                 (f32::from(sp.x), f32::from(sp.y))
             },
+            Some(&proj),
             origin,
             view,
             now,
@@ -1072,6 +1112,14 @@ impl OsmLayer {
             );
         out
     }
+}
+
+/// The tilted view street names are placed and drawn for, or `None` on the
+/// flat (possibly turned) map, where they keep their screen-space layout.
+fn line_tilt(viewport: &Viewport) -> Option<crate::layers::line_labels::Tilt> {
+    (viewport.pitch() > 0.0).then(|| crate::layers::line_labels::Tilt {
+        proj: viewport.projector(),
+    })
 }
 
 /// The [`labels::Item`] of a selected or hovered feature whose text placement

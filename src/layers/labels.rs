@@ -1329,8 +1329,10 @@ pub enum Step {
 pub struct LabelCache {
     pub shapes: ShapeCache,
     pub icons: IconCache,
-    /// Lazily resolved labels of nodes seen in view, valid for `built_for`.
-    pub nodes: HashMap<i64, Option<Arc<NodeLabel>>>,
+    /// Lazily resolved labels of nodes seen in view, by node id and the
+    /// whole zoom they were resolved at (on the tilted map nodes have
+    /// different zooms), valid for `built_for`.
+    pub nodes: HashMap<(i64, i32), Option<Arc<NodeLabel>>>,
     /// Area labels and their cached label points; see [`area_labels`].
     pub areas: AreaCaches,
     /// This layer's overrides (environment and script knobs).
@@ -2413,12 +2415,12 @@ mod tests {
     fn node_labels_are_invalidated_by_revision_sheet_and_bucket() {
         let mut c = LabelCache::default();
         c.validate(1, 1, 17);
-        c.nodes.insert(5, None);
+        c.nodes.insert((5, 17), None);
         c.validate(1, 1, 17);
         assert_eq!(c.nodes.len(), 1);
         c.validate(2, 1, 17);
         assert!(c.nodes.is_empty());
-        c.nodes.insert(5, None);
+        c.nodes.insert((5, 17), None);
         c.validate(2, 1, 18);
         assert!(c.nodes.is_empty());
     }

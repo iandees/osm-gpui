@@ -19,11 +19,22 @@
 //!
 //! Collision against already-placed labels is redone per frame; it is a
 //! handful of rectangle tests.
+//!
+//! On the tilted map (see [`Tilt`]) the same meshes are laid along the
+//! road's projected path: each glyph is placed along the path on screen and
+//! turned to its direction there, and each label is scaled by its distance
+//! (half the perspective, [`tilt_label_scale`]); names too small or on a
+//! road receding too steeply are left out. Glyphs are not foreshortened (the
+//! text stays readable at 60 degrees, where painting it flat would halve its
+//! height). A placed label keeps the stretch of road under it in Mercator
+//! ([`GroundPath`]) and is re-laid along it every frame, so it stays on its
+//! road while the camera pans, turns or tilts until the next placement.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::coordinates::MercatorProjector;
 use crate::ids::NodeId;
 use crate::layers::area_labels::Fingerprint;
 use crate::layers::labels::{
@@ -667,7 +678,8 @@ pub fn point_at(pts: &[Pt], m: &Metrics, s: f32) -> (Pt, f32) {
 }
 
 /// One glyph placed on the way: offset of its baseline-left origin from the
-/// layout reference point and the rotation to apply.
+/// layout reference point and the rotation to apply (`cos`, `sin` carry the
+/// label's scale, 1 on the flat map).
 #[derive(Debug, Clone)]
 pub struct PlacedGlyph {
     pub mesh: Arc<GlyphMesh>,
@@ -675,6 +687,11 @@ pub struct PlacedGlyph {
     pub y: f32,
     pub cos: f32,
     pub sin: f32,
+    /// Where the glyph's centre is along the text, from the middle of the
+    /// text, unscaled pixels: what the tilted map re-lays it out from.
+    pub mid: f32,
+    /// Half its advance, unscaled pixels.
+    pub half_adv: f32,
 }
 
 /// One label occurrence on a way.
@@ -689,6 +706,168 @@ pub struct PlacedLabel {
     /// reference point: what a placed label is anchored to, so it keeps
     /// following its way while the zoom changes.
     pub anchor: Pt,
+    /// Whether the text reads against the way's direction.
+    pub flip: bool,
+    /// The window's length along the way (text plus padding), pixels.
+    pub length: f32,
+    /// Font size and perpendicular offset of the style it was laid out
+    /// with, unscaled.
+    pub size: f32,
+    pub offset: f32,
+}
+
+/// The perpendicular offset of a label drawn `scale` times its style's size:
+/// the baseline keeps its distance from the road's edge (roads are stroked
+/// at a fixed width), so only the text's own half x-height scales.
+pub fn scaled_offset(offset: f32, size: f32, scale: f32) -> f32 {
+    if offset == 0.0 {
+        0.0
+    } else {
+        offset + offset.signum() * 0.35 * size * (scale - 1.0)
+    }
+}
+
+/// Smallest street-name size placed on the tilted map, pixels: names toward
+/// the horizon that would be drawn smaller are left out.
+pub const TILT_MIN_FONT_PX: f32 = 8.5;
+/// How foreshortened a stretch of road may be along its length on the tilted
+/// map (its length on screen over its length seen face-on at that spot) and
+/// still carry a name: one receding more steeply is left without.
+pub const TILT_MIN_ALONG: f32 = 0.45;
+
+/// Where a label window and its fallbacks sit on the tilted map, as shifts
+/// of its middle in label lengths: any two of them overlap, so at most one
+/// is placed.
+const TILT_WINDOW_SHIFTS: [f32; 5] = [0.0, -0.25, 0.25, -0.45, 0.45];
+
+/// How large a street name is drawn on the tilted map at a spot on the
+/// ground drawn `k` times as large as the view centre: half the perspective,
+/// so names grow toward the eye and shrink toward the horizon without
+/// reaching either extreme.
+pub fn tilt_label_scale(k: f64) -> f32 {
+    (0.5 + 0.5 * k).clamp(0.5, 1.6) as f32
+}
+
+/// The tilted view street names are placed and drawn for. Each label is
+/// laid out along its road's projected path, sized by [`tilt_label_scale`]
+/// at its middle, and re-laid along the path every frame (see
+/// [`emit_frame_with`]), so it stays on its road while the camera moves.
+#[derive(Debug, Clone, Copy)]
+pub struct Tilt {
+    pub proj: MercatorProjector,
+}
+
+impl Tilt {
+    /// The scale of a label of `font_px` centred at view point `c`, running
+    /// along unit vector `dir` on screen, or `None` where it would not read:
+    /// too small, or on a road receding too steeply.
+    pub fn fit(&self, c: Pt, dir: Pt, font_px: f32) -> Option<f32> {
+        const STEP: f32 = 8.0;
+        let (mx, my) = self.proj.to_ground(c.0, c.1)?;
+        let (ax, ay) = self
+            .proj
+            .to_ground(c.0 + dir.0 * STEP, c.1 + dir.1 * STEP)?;
+        let k = self.proj.scale_at(mx, my);
+        let face_on = ((ax - mx).hypot(ay - my) * self.proj.pixels_per_meter().0 * k) as f32;
+        if face_on.is_nan() || face_on <= 0.0 || STEP / face_on < TILT_MIN_ALONG {
+            return None;
+        }
+        let s = tilt_label_scale(k);
+        (font_px * s >= TILT_MIN_FONT_PX).then_some(s)
+    }
+
+    /// Changes whenever the camera does, so layouts made for one view are
+    /// not reused for another.
+    fn key(&self) -> [u64; 5] {
+        let (cx, cy) = self.proj.center();
+        let c = self.proj.camera();
+        [
+            cx.to_bits(),
+            cy.to_bits(),
+            c.sin_p.to_bits(),
+            c.sin_b.to_bits() ^ c.cos_b.to_bits().rotate_left(1),
+            c.d.to_bits(),
+        ]
+    }
+}
+
+/// The stretch of a way under a label on the tilted map, in Mercator
+/// meters, with the label's anchor on segment `seg`: re-projected each frame
+/// to lay the label along the road as it is seen now.
+#[derive(Debug, Clone)]
+pub struct GroundPath {
+    pub pts: Vec<(f64, f64)>,
+    pub seg: usize,
+}
+
+impl GroundPath {
+    /// The part of `verts` within about `reach` meters (along the way) of
+    /// the point `at` on it. A closed way is walked across its seam.
+    pub fn around(verts: &[(NodeId, f64, f64)], at: (f64, f64), reach: f64) -> Self {
+        let n = verts.len();
+        let p = |i: usize| (verts[i].1, verts[i].2);
+        let d = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+        let closed = n >= 4 && verts[0].0 == verts[n - 1].0;
+        // The segment nearest `at`.
+        let mut j = 0;
+        let mut best = f64::INFINITY;
+        for i in 0..n.saturating_sub(1) {
+            let (a, b) = (p(i), p(i + 1));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 {
+                (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let e = d(at, (a.0 + dx * t, a.1 + dy * t));
+            if e < best {
+                best = e;
+                j = i;
+            }
+        }
+        if n < 2 {
+            return Self {
+                pts: verts.iter().map(|&(_, x, y)| (x, y)).collect(),
+                seg: 0,
+            };
+        }
+        let prev = |i: usize| match i {
+            0 if closed => Some(n - 2),
+            0 => None,
+            _ => Some(i - 1),
+        };
+        let next = |i: usize| {
+            if i + 1 < n {
+                Some(i + 1)
+            } else if closed {
+                Some(1)
+            } else {
+                None
+            }
+        };
+        let mut back = vec![j];
+        let mut acc = d(at, p(j));
+        while acc < reach && back.len() < n {
+            let Some(q) = prev(back[back.len() - 1]) else {
+                break;
+            };
+            acc += d(p(q), p(back[back.len() - 1]));
+            back.push(q);
+        }
+        let mut fwd = vec![j + 1];
+        let mut acc = d(at, p(j + 1));
+        while acc < reach && fwd.len() < n {
+            let Some(q) = next(fwd[fwd.len() - 1]) else {
+                break;
+            };
+            acc += d(p(q), p(fwd[fwd.len() - 1]));
+            fwd.push(q);
+        }
+        let seg = back.len() - 1;
+        let pts = back.iter().rev().chain(fwd.iter()).map(|&i| p(i)).collect();
+        Self { pts, seg }
+    }
 }
 
 type LayoutSig = (Fingerprint, [u32; 3]);
@@ -766,6 +945,9 @@ pub struct LinePlaced {
     pub look: TextLook,
     /// When it started fading in; `None` once it is fully opaque.
     pub born: Option<Instant>,
+    /// Placed on the tilted map: the road under it, to lay it along each
+    /// frame. `None` on the flat map, where a pan only translates it.
+    pub ground: Option<Arc<GroundPath>>,
 }
 
 /// The street labels chosen at the last settle.
@@ -840,6 +1022,8 @@ pub struct LineLabelCache {
     face: rustybuzz::Face<'static>,
     pub tuning: Tuning,
     zoom_bits: u64,
+    /// The camera the cached layouts were made for, when tilted.
+    tilt_key: Option<[u64; 5]>,
     glyphs: HashMap<(u16, u32, u32), Arc<GlyphMesh>>,
     layouts: HashMap<i64, CacheEntry>,
 }
@@ -883,6 +1067,7 @@ impl LineLabelCache {
             face: rustybuzz::Face::from_slice(FONT_BYTES, 0).expect("bundled font parses"),
             tuning,
             zoom_bits: 0,
+            tilt_key: None,
             glyphs: HashMap::new(),
             layouts: HashMap::new(),
         }
@@ -917,6 +1102,22 @@ impl LineLabelCache {
     /// point; no reference offset is applied). A closed ring (first point
     /// equal to the last) gets windows that may cross the seam.
     pub fn layout(&mut self, text: &str, pts: &[Pt], style: &LabelStyle) -> Vec<PlacedLabel> {
+        self.layout_fit(text, pts, style, None)
+    }
+
+    /// [`Self::layout`], with each label's scale chosen by `fit` from the
+    /// middle of its window and the unit direction of the way there (both
+    /// relative to the polyline's first point): `None` leaves that window
+    /// out. A scaled label keeps its window's middle and must still fit a
+    /// straight enough stretch. Without `fit` every label has scale 1.
+    #[allow(clippy::type_complexity)]
+    pub fn layout_fit(
+        &mut self,
+        text: &str,
+        pts: &[Pt],
+        style: &LabelStyle,
+        fit: Option<&dyn Fn(Pt, Pt) -> Option<f32>>,
+    ) -> Vec<PlacedLabel> {
         let mut pts = dedup(pts);
         if pts.len() < 2 {
             return Vec::new();
@@ -942,11 +1143,51 @@ impl LineLabelCache {
             self.tuning.spacing_px,
             self.tuning.max_per_way,
         );
-        let mut labels = Vec::new();
+        let end = *m.cum.last().unwrap_or(&0.0);
+        let base_length = length;
+        // (scale, start, length) of each window to lay a label in.
+        let mut windows: Vec<(f32, f32, f32)> = Vec::new();
+        let mut last_end = f32::NEG_INFINITY;
         for s0 in starts {
+            let Some(fit) = fit else {
+                windows.push((1.0, s0, base_length));
+                continue;
+            };
+            // Scaled about its middle, then the same slid a little either
+            // way along the road as fallbacks (each overlaps the others, so
+            // placement keeps at most one): the tilted map shows the markers
+            // along a road from closer up, and one often sits in the way.
+            let mut group_end = last_end;
+            for shift in TILT_WINDOW_SHIFTS {
+                let middle = s0 + base_length * (0.5 + shift);
+                if middle < 0.0 || middle > end {
+                    continue;
+                }
+                let (c, t) = point_at(&pts, &m, middle);
+                let Some(scale) = fit(c, (t.cos(), t.sin())) else {
+                    continue;
+                };
+                let len = width * scale + 2.0 * pad;
+                let st = (middle - len / 2.0).clamp(0.0, (end - len).max(0.0));
+                if st + len > end + 1e-3
+                    || st < last_end + 10.0
+                    || !window_ok(&m, st, st + len, MAX_VERTEX_TURN_DEG, MAX_TOTAL_TURN_DEG)
+                {
+                    continue;
+                }
+                windows.push((scale, st, len));
+                group_end = group_end.max(st + len);
+            }
+            last_end = group_end;
+        }
+        let group_len = if fit.is_some() { 1 } else { 3 };
+        let mut labels = Vec::new();
+        for (scale, s0, length) in windows {
             let (a, _) = point_at(&pts, &m, s0 + pad);
             let (b, _) = point_at(&pts, &m, s0 + length - pad);
             let flip = needs_flip(b.0 - a.0, b.1 - a.1);
+            // The glyph frame is scaled, so the offset is given in it.
+            let ly = 0.35 * size - scaled_offset(style.offset_px, size, scale) / scale;
             let mut glyphs = Vec::with_capacity(shaped.len());
             let mut boxes: Vec<[f32; 4]> = Vec::new();
             let mut group = [
@@ -958,7 +1199,7 @@ impl LineLabelCache {
             let mut bbox = group;
             for (gi, g) in shaped.iter().enumerate() {
                 // Arc length of the glyph's centre along the way.
-                let along = g.x + g.advance / 2.0;
+                let along = (g.x + g.advance / 2.0) * scale;
                 let s = if flip {
                     s0 + length - pad - along
                 } else {
@@ -971,12 +1212,13 @@ impl LineLabelCache {
                     tangent
                 };
                 let (sin, cos) = angle.sin_cos();
+                let (sin, cos) = (sin * scale, cos * scale);
                 // Local frame: x along the text, y down. Put the glyph's
                 // baseline-left so the x-height centre sits on the way, then
                 // lift it by `offset_px` toward the top of the glyphs. The
                 // shift lives in the text frame, so it follows the flip: a
                 // positive offset is always "above" the text.
-                let (lx, ly) = (-g.advance / 2.0, 0.35 * size - style.offset_px);
+                let lx = -g.advance / 2.0;
                 let ox = px_ + lx * cos - ly * sin;
                 let oy = py_ + lx * sin + ly * cos;
                 let mesh = self.mesh(g.id, style);
@@ -1003,9 +1245,14 @@ impl LineLabelCache {
                         y: oy,
                         cos,
                         sin,
+                        mid: g.x + g.advance / 2.0 - width / 2.0,
+                        half_adv: g.advance / 2.0,
                     });
                 }
-                if gi % 3 == 2 || gi + 1 == shaped.len() {
+                // A box per three glyphs; tilted, where roads run at every
+                // angle and markers crowd them, one per glyph, so a slanted
+                // name does not claim the corners of a box it never covers.
+                if gi % group_len == group_len - 1 || gi + 1 == shaped.len() {
                     boxes.push(group);
                     bbox = [
                         bbox[0].min(group[0]),
@@ -1027,6 +1274,10 @@ impl LineLabelCache {
                 boxes,
                 bbox,
                 anchor,
+                flip,
+                length,
+                size,
+                offset: style.offset_px,
             });
         }
         labels
@@ -1061,7 +1312,7 @@ impl LineLabelCache {
             self.layouts.clear();
             self.zoom_bits = zoom.to_bits();
         }
-        let (mut slots, built) = self.prepare(cands, zoom, knobs, &to_screen, prev);
+        let (mut slots, built) = self.prepare(cands, zoom, knobs, &to_screen, prev, None);
         slots.sort_by(|a, b| {
             b.priority
                 .cmp(&a.priority)
@@ -1091,7 +1342,7 @@ impl LineLabelCache {
             for r in &s.rects {
                 grid.insert(*r, out.len() as u32);
             }
-            out.push(self.finish(&cands[s.ci], s, &to_screen));
+            out.push(self.finish(&cands[s.ci], s, &to_screen, None));
         }
         (out, built)
     }
@@ -1099,6 +1350,11 @@ impl LineLabelCache {
     /// Lay out the candidates (reusing cached layouts) and return one
     /// [`LineSlot`] per label slot, with its screen rectangles and its
     /// priority (hysteresis bonus applied for the `prev` pairs). Unsorted.
+    ///
+    /// `tilt` is the tilted view `to_screen` projects for, if it is tilted:
+    /// labels are then sized by their distance and left out where they would
+    /// not read (see [`Tilt::fit`]), and the candidates were already chosen
+    /// by their own zoom, so `zoom` (the centre's) does not gate them.
     pub fn prepare(
         &mut self,
         cands: &[Candidate<'_>],
@@ -1106,8 +1362,9 @@ impl LineLabelCache {
         knobs: &BenchKnobs,
         to_screen: impl Fn(f64, f64) -> Pt,
         prev: &HashSet<(i64, usize)>,
+        tilt: Option<&Tilt>,
     ) -> (Vec<LineSlot>, usize) {
-        if zoom < MIN_ZOOM || !knobs.labels {
+        if (zoom < MIN_ZOOM && tilt.is_none()) || !knobs.labels {
             return (Vec::new(), 0);
         }
         if knobs.halo != self.tuning.halo_mode {
@@ -1118,6 +1375,14 @@ impl LineLabelCache {
         if zoom.to_bits() != self.zoom_bits {
             self.layouts.clear();
             self.zoom_bits = zoom.to_bits();
+        }
+        // Tilted, a pan changes every label's projected path and size.
+        let key = tilt.map(Tilt::key);
+        if key.is_some() || self.tilt_key.is_some() {
+            if key != self.tilt_key {
+                self.layouts.clear();
+            }
+            self.tilt_key = key;
         }
         let mut built = 0;
         let mut order: Vec<LineSlot> = Vec::new();
@@ -1144,8 +1409,16 @@ impl LineLabelCache {
                         (sx - rx, sy - ry)
                     })
                     .collect();
+                let font_px = style.look.font_px;
+                let fit =
+                    tilt.map(|t| move |c: Pt, dir: Pt| t.fit((c.0 + rx, c.1 + ry), dir, font_px));
                 let labels = self
-                    .layout(&c.text, &rel, &style)
+                    .layout_fit(
+                        &c.text,
+                        &rel,
+                        &style,
+                        fit.as_ref().map(|f| f as &dyn Fn(Pt, Pt) -> Option<f32>),
+                    )
                     .into_iter()
                     .map(Arc::new)
                     .collect();
@@ -1183,8 +1456,33 @@ impl LineLabelCache {
         c: &Candidate<'_>,
         s: &LineSlot,
         to_screen: impl Fn(f64, f64) -> Pt,
+        tilt: Option<&Tilt>,
     ) -> LinePlaced {
         let slot = s.slot;
+        if let Some(t) = tilt {
+            let label = self.layouts[&c.way_id].labels[slot].clone();
+            let (x0, y0) = to_screen(c.verts[0].1, c.verts[0].2);
+            let at = (x0 + label.anchor.0, y0 + label.anchor.1);
+            let (mx, my) = t
+                .proj
+                .to_ground(at.0, at.1)
+                .unwrap_or((c.verts[0].1, c.verts[0].2));
+            // Enough road either side for the label even where it recedes as
+            // steeply as a name may.
+            let ppm = t.proj.pixels_per_meter().0 * t.proj.scale_at(mx, my);
+            let reach = f64::from(label.length) / (ppm * f64::from(TILT_MIN_ALONG)).max(1e-9);
+            let ground = GroundPath::around(c.verts, (mx, my), reach);
+            return LinePlaced {
+                way_id: c.way_id,
+                slot,
+                mx,
+                my,
+                label,
+                look: c.style.look,
+                born: None,
+                ground: Some(Arc::new(ground)),
+            };
+        }
         {
             let label = self.layouts[&c.way_id].labels[slot].clone();
             // Mercator position of the label's anchor: the way's first vertex
@@ -1207,6 +1505,7 @@ impl LineLabelCache {
                 label,
                 look: c.style.look,
                 born: None,
+                ground: None,
             }
         }
     }
@@ -1247,7 +1546,29 @@ pub fn emit_frame(
     now: Instant,
     out: &mut FrameOut,
 ) {
+    emit_frame_with(placed, to_screen, None, origin, view, now, out);
+}
+
+/// [`emit_frame`] for a view `proj` projects: labels placed on the tilted
+/// map (with a [`GroundPath`]) are laid along their road as `proj` sees it,
+/// glyph by glyph, each turned to the road's direction on screen there and
+/// the whole label sized by its distance; the others are moved with their
+/// anchor as on the flat map.
+pub fn emit_frame_with(
+    placed: &[LinePlaced],
+    to_screen: impl Fn(f64, f64) -> Pt,
+    proj: Option<&MercatorProjector>,
+    origin: Pt,
+    view: (f32, f32),
+    now: Instant,
+    out: &mut FrameOut,
+) {
+    let mut path: Vec<Pt> = Vec::new();
     for p in placed {
+        if let (Some(g), Some(proj)) = (&p.ground, proj) {
+            emit_on_ground(p, g, proj, origin, view, now, &mut path, out);
+            continue;
+        }
         let (sx, sy) = to_screen(p.mx, p.my);
         // The reference point (the way's first vertex) at today's scale
         // relative to the anchor.
@@ -1270,6 +1591,72 @@ pub fn emit_frame(
             batch(&mut out.halo, halo_c).extend(g.mesh.halo.iter().map(xf));
             batch(&mut out.fill, fill_c).extend(g.mesh.fill.iter().map(xf));
         }
+    }
+}
+
+/// One tilted-map label laid along its road as `proj` sees it now (see
+/// [`emit_frame_with`]). `path` is scratch space.
+#[allow(clippy::too_many_arguments)]
+fn emit_on_ground(
+    p: &LinePlaced,
+    g: &GroundPath,
+    proj: &MercatorProjector,
+    origin: Pt,
+    view: (f32, f32),
+    now: Instant,
+    path: &mut Vec<Pt>,
+    out: &mut FrameOut,
+) {
+    let label = &p.label;
+    let a = proj.to_screen(p.mx, p.my);
+    let scale = tilt_label_scale(proj.scale_at(p.mx, p.my));
+    let reach = label.length * scale;
+    if !(a.0.is_finite() && a.1.is_finite())
+        || a.0 + reach < 0.0
+        || a.1 + reach < 0.0
+        || a.0 - reach > view.0
+        || a.1 - reach > view.1
+        || g.pts.len() < 2
+    {
+        return;
+    }
+    path.clear();
+    path.extend(g.pts.iter().map(|&(x, y)| proj.to_screen(x, y)));
+    if path.iter().any(|q| !(q.0.is_finite() && q.1.is_finite())) {
+        return;
+    }
+    let m = metrics(path);
+    let seg = g.seg.min(path.len() - 2);
+    // Arc length of the anchor along the path on screen.
+    let at = m.cum[seg] + dist2(path[seg], a).sqrt();
+    out.labels += 1;
+    let fade = crate::layers::labels::fade_alpha(p.born, now);
+    let look = &p.look;
+    let (fill_c, halo_c) = (
+        rgba(look.color, fade),
+        rgba(look.halo_color, look.halo_alpha * fade),
+    );
+    let ly = 0.35 * label.size - scaled_offset(label.offset, label.size, scale) / scale;
+    for gl in &label.glyphs {
+        let s = if label.flip {
+            at - gl.mid * scale
+        } else {
+            at + gl.mid * scale
+        };
+        let ((x, y), tangent) = point_at(path, &m, s);
+        let angle = if label.flip {
+            tangent + std::f32::consts::PI
+        } else {
+            tangent
+        };
+        let (sin, cos) = angle.sin_cos();
+        let (sin, cos) = (sin * scale, cos * scale);
+        let lx = -gl.half_adv;
+        let gx = origin.0 + x + lx * cos - ly * sin;
+        let gy = origin.1 + y + lx * sin + ly * cos;
+        let xf = |&(vx, vy): &Pt| (gx + vx * cos - vy * sin, gy + vx * sin + vy * cos);
+        batch(&mut out.halo, halo_c).extend(gl.mesh.halo.iter().map(xf));
+        batch(&mut out.fill, fill_c).extend(gl.mesh.fill.iter().map(xf));
     }
 }
 
@@ -1990,5 +2377,173 @@ mod tests {
             &mut low,
         );
         assert_eq!(low.labels, 0);
+    }
+
+    #[test]
+    fn scaled_offset_keeps_scale_one_zero_and_sign() {
+        assert_eq!(scaled_offset(7.5, 12.0, 1.0), 7.5);
+        assert_eq!(scaled_offset(0.0, 12.0, 1.4), 0.0);
+        assert!(scaled_offset(7.5, 12.0, 1.4) > 7.5);
+        assert!(scaled_offset(-7.5, 12.0, 1.4) < -7.5);
+        assert!(scaled_offset(7.5, 12.0, 0.7) < 7.5);
+    }
+
+    #[test]
+    fn layout_fit_scales_each_label_and_drops_the_unreadable() {
+        let mut c = LineLabelCache::default();
+        let st = LabelStyle::default();
+        let pts = straight(400.0);
+        let plain = c.layout("Main Street", &pts, &st);
+        let same = c.layout_fit("Main Street", &pts, &st, None);
+        assert_eq!(plain.len(), 1);
+        assert_eq!(plain[0].length, same[0].length);
+        assert_eq!(plain[0].glyphs[0].x, same[0].glyphs[0].x);
+
+        let big = |_: Pt, _: Pt| Some(1.5);
+        let scaled = c.layout_fit("Main Street", &pts, &st, Some(&big));
+        // The first window, and the fallbacks slid along the road.
+        assert!(!scaled.is_empty());
+        let l = &scaled[0];
+        let pad = c.tuning.pad_px;
+        assert!(((l.length - 2.0 * pad) - 1.5 * (plain[0].length - 2.0 * pad)).abs() < 0.01);
+        let g = &l.glyphs[0];
+        assert!(((g.cos * g.cos + g.sin * g.sin).sqrt() - 1.5).abs() < 1e-4);
+        // Same middle.
+        assert!((l.anchor.0 - plain[0].anchor.0).abs() < 0.5);
+
+        let never = |_: Pt, _: Pt| None;
+        assert!(c
+            .layout_fit("Main Street", &pts, &st, Some(&never))
+            .is_empty());
+    }
+
+    #[test]
+    fn tilted_fallback_windows_all_overlap_the_first() {
+        let mut c = LineLabelCache::default();
+        let st = LabelStyle::default();
+        let one = |_: Pt, _: Pt| Some(1.0);
+        // Short enough for one window (and its fallbacks).
+        let l = c.layout_fit("Main Street", &straight(260.0), &st, Some(&one));
+        assert!(l.len() > 1);
+        let span = |p: &PlacedLabel| (p.anchor.0 - p.length / 2.0, p.anchor.0 + p.length / 2.0);
+        for a in &l {
+            for b in &l {
+                let (a0, a1) = span(a);
+                let (b0, b1) = span(b);
+                assert!(a0 < b1 - 5.0 && b0 < a1 - 5.0, "{a0}..{a1} vs {b0}..{b1}");
+            }
+        }
+    }
+
+    #[test]
+    fn ground_path_walks_both_ways_and_across_a_ring_seam() {
+        let line = way(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (20.0, 0.0),
+            (30.0, 0.0),
+            (40.0, 0.0),
+        ]);
+        let g = GroundPath::around(&line, (21.0, 0.0), 5.0);
+        assert_eq!(g.pts[g.seg], (20.0, 0.0));
+        assert_eq!(g.pts[g.seg + 1], (30.0, 0.0));
+        assert_eq!(g.pts.first(), Some(&(10.0, 0.0)));
+        // At an end it stops there.
+        let g = GroundPath::around(&line, (1.0, 0.0), 15.0);
+        assert_eq!(g.pts[0], (0.0, 0.0));
+        assert_eq!(g.seg, 0);
+        // A closed square: the walk back from the first side continues on
+        // the last one.
+        let mut ring = way(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+            (0.0, 0.0),
+        ]);
+        ring[4].0 = ring[0].0;
+        let g = GroundPath::around(&ring, (1.0, 0.0), 6.0);
+        assert_eq!(g.pts[g.seg], (0.0, 0.0));
+        assert_eq!(g.pts[g.seg - 1], (0.0, 10.0));
+    }
+
+    fn tilted_view(pitch: f64, bearing: f64, x: f64) -> crate::coordinates::CoordinateTransform {
+        crate::coordinates::CoordinateTransform::with_camera(
+            crate::coordinates::LatLon::new(0.0, x),
+            17.0,
+            gpui::size(gpui::px(800.0), gpui::px(600.0)),
+            pitch,
+            bearing,
+        )
+    }
+
+    #[test]
+    fn tilt_fit_grows_names_near_the_eye_and_drops_far_or_receding_ones() {
+        let t = Tilt {
+            proj: tilted_view(60.0, 0.0, 0.0).projector(),
+        };
+        let size = LabelStyle::default().look.font_px;
+        let near = t.fit((400.0, 560.0), (1.0, 0.0), size).unwrap();
+        let mid = t.fit((400.0, 300.0), (1.0, 0.0), size).unwrap();
+        assert!(near > mid && (mid - 1.0).abs() < 0.05, "{near} {mid}");
+        // At the top edge a name is drawn at about 0.7 times its size: an
+        // 11 px one is then too small to keep.
+        assert!(t.fit((400.0, 10.0), (1.0, 0.0), 11.0).is_none(), "too far");
+        // Straight up the screen recedes steeply near the top.
+        assert!(t.fit((400.0, 120.0), (0.0, -1.0), size).is_none());
+    }
+
+    #[test]
+    fn a_tilted_label_follows_its_road_while_the_view_pans() {
+        use crate::coordinates::{lat_lon_to_mercator, LatLon};
+        // An east-west road through the view centre.
+        let m = |lon: f64| lat_lon_to_mercator(LatLon::new(0.0, lon));
+        let verts: Vec<(NodeId, f64, f64)> = (0..=10)
+            .map(|i| {
+                let p = m(-0.002 + i as f64 * 0.0004);
+                (NodeId(i), p.x, p.y)
+            })
+            .collect();
+        let cands = [cand(1, "Main Street", &verts)];
+        let view = tilted_view(50.0, 0.0, 0.0);
+        let proj = view.projector();
+        let tilt = Tilt { proj };
+        let mut cache = LineLabelCache::default();
+        let to_screen = |x: f64, y: f64| proj.to_screen(x, y);
+        let (slots, _) = cache.prepare(
+            &cands,
+            17.0,
+            &BenchKnobs::default(),
+            to_screen,
+            &HashSet::new(),
+            Some(&tilt),
+        );
+        assert!(!slots.is_empty());
+        let placed = cache.finish(&cands[slots[0].ci], &slots[0], to_screen, Some(&tilt));
+        assert!(placed.ground.is_some());
+        // Pan east: the road stays on the same screen row, the label moves
+        // with its anchor and stays on the road.
+        for x in [0.0, 0.0003] {
+            let p = tilted_view(50.0, 0.0, x).projector();
+            let mut out = FrameOut::default();
+            emit_frame_with(
+                std::slice::from_ref(&placed),
+                |a, b| p.to_screen(a, b),
+                Some(&p),
+                (0.0, 0.0),
+                (800.0, 600.0),
+                Instant::now(),
+                &mut out,
+            );
+            assert_eq!(out.labels, 1);
+            let (ax, ay) = p.to_screen(placed.mx, placed.my);
+            let fill = &out.fill[0].1;
+            let n = fill.len() as f32;
+            let cx = fill.iter().map(|v| v.0).sum::<f32>() / n;
+            let cy = fill.iter().map(|v| v.1).sum::<f32>() / n;
+            assert!((cx - ax).abs() < 20.0, "x {cx} vs anchor {ax}");
+            // Above the road (default offset), within a line of it.
+            assert!(cy < ay && ay - cy < 20.0, "y {cy} vs anchor {ay}");
+        }
     }
 }
