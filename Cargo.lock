@@ -5177,7 +5177,7 @@ dependencies = [
  "osm-tag-trie",
  "osmpbf",
  "phonenumber",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "quick-xml 0.42.0",
  "rand 0.10.5",
  "rayon",
