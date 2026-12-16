@@ -6,6 +6,7 @@ pub mod buildings;
 pub mod edit;
 pub mod gpu;
 pub mod ground;
+pub mod lidar;
 pub mod part_ops;
 pub mod relation_walls;
 pub mod roof;

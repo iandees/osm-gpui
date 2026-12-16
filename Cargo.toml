@@ -51,6 +51,9 @@ earcutr = "0.5"
 wgpu = { git = "https://github.com/zed-industries/wgpu.git", rev = "357a0c56e0070480ad9daea5d2eaa83150b79e88" }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1.0"
+# LIDAR point clouds on the tilted map: LAZ nodes of USGS 3DEP's EPT octrees
+# (see `src/map3d/lidar.rs`).
+las = { version = "0.11", features = ["laz"] }
 # Polygon stroke + intersection for the inner band of large area fills
 # (`src/layers/osm_layer/partial_fill.rs`).
 i_overlay = "9.1"

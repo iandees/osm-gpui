@@ -1398,6 +1398,7 @@ impl MapViewer {
             }),
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
             lanes: osm_gpui::settings_store::snapshot().show_lanes_on_map,
+            lidar: osm_gpui::settings_store::snapshot().show_lidar_points,
             can_upload: self.has_uploadable_changes(),
         }
     }
@@ -5976,9 +5977,14 @@ impl MapViewer {
     fn sync_label_menu(&mut self, cx: &mut Context<Self>) {
         let vis = osm_gpui::settings_store::snapshot().label_visibility();
         let lanes = osm_gpui::settings_store::snapshot().show_lanes_on_map;
-        if vis != self.menu_sync.label_visibility || lanes != self.menu_sync.lanes {
+        let lidar = osm_gpui::settings_store::snapshot().show_lidar_points;
+        if vis != self.menu_sync.label_visibility
+            || lanes != self.menu_sync.lanes
+            || lidar != self.menu_sync.lidar
+        {
             self.menu_sync.label_visibility = vis;
             self.menu_sync.lanes = lanes;
+            self.menu_sync.lidar = lidar;
             cx.defer(menu::rebuild_menus_for_live_viewer);
         }
     }
@@ -8643,6 +8649,7 @@ fn main() {
     // picks up the same Arc.
     let idle = IdleTracker::new();
     GLOBAL_IDLE.set(idle.clone()).ok();
+    osm_gpui::map3d::lidar::set_idle_tracker(idle.clone());
 
     let bus = ScriptBus::new();
     SCRIPT_BUS.set(bus.clone()).ok();
