@@ -422,6 +422,8 @@ pub(crate) struct MenuToggles {
     pub(crate) labels: osm_gpui::layers::labels::LabelVisibility,
     /// The View > Show Lanes on Map check.
     pub(crate) lanes: bool,
+    /// The View > Show LIDAR Points check.
+    pub(crate) lidar: bool,
     pub(crate) can_upload: bool,
 }
 
@@ -435,6 +437,7 @@ impl Default for MenuToggles {
             overlay: None,
             labels: Default::default(),
             lanes: false,
+            lidar: false,
             can_upload: false,
         }
     }
@@ -1113,6 +1116,8 @@ fn build_menus(
                 MenuItem::separator(),
                 overlay_submenu(toggles.overlay),
                 MenuItem::action(tr!("menu.view.show_lanes"), ToggleLanes).checked(toggles.lanes),
+                MenuItem::action(tr!("menu.view.show_lidar"), ToggleLidarPoints)
+                    .checked(toggles.lidar),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: tr!("menu.view.labels"),
@@ -1219,6 +1224,13 @@ pub(crate) fn register_app_actions(cx: &mut App) {
         osm_gpui::settings_store::update(true, |s| s.show_lanes_on_map = on);
         cx.refresh_windows();
     });
+    // View > Show LIDAR Points: measured points among the tilted map's
+    // buildings.
+    cx.on_action(|_: &ToggleLidarPoints, cx: &mut App| {
+        let on = !osm_gpui::settings_store::snapshot().show_lidar_points;
+        osm_gpui::settings_store::update(true, |s| s.show_lidar_points = on);
+        cx.refresh_windows();
+    });
     cx.on_action(|action: &SetInvertScrollZoom, _cx: &mut App| {
         osm_gpui::settings_store::set_invert_scroll_zoom(action.on, true);
     });
@@ -1243,7 +1255,8 @@ actions!(
         TogglePoiIcons,
         ToggleStreetNames,
         ToggleAreaLabels,
-        ToggleLanes
+        ToggleLanes,
+        ToggleLidarPoints
     ]
 );
 
@@ -1349,6 +1362,12 @@ pub(crate) const BOOL_SETTINGS: &[BoolSetting] = &[
         label: || tr!("settings.appearance.show_lanes_on_map"),
         get: |s| s.show_lanes_on_map,
         set: |s, on| s.show_lanes_on_map = on,
+    },
+    BoolSetting {
+        key: "show_lidar_points",
+        label: || tr!("settings.appearance.show_lidar_points"),
+        get: |s| s.show_lidar_points,
+        set: |s, on| s.show_lidar_points = on,
     },
     BoolSetting {
         key: "left_hand_traffic",
