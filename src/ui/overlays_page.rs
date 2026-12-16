@@ -240,6 +240,66 @@ impl OverlaysPage {
         cx.notify();
     }
 
+    /// Open the built-in overlay `id` for editing as TOML. Nothing is written
+    /// until Save, which creates `<id>.toml` in the folder; that file then
+    /// replaces the built-in overlay.
+    fn edit_built_in(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(overlay), Some(dir)) = (map_overlay::built_in(id), self.dir.clone()) else {
+            self.error = Some(tr!("settings.overlays.no_folder"));
+            cx.notify();
+            return;
+        };
+        let text = map_overlay::overlay_to_toml(&overlay, &overlay.name.get());
+        Self::set(&self.toml, text, window, cx);
+        self.editing = Some(Editing {
+            path: Some(dir.join(format!("{id}.toml"))),
+            as_toml: true,
+        });
+        self.error = None;
+        self.confirm_remove = None;
+        cx.notify();
+    }
+
+    /// The row of a built-in overlay no file replaces yet.
+    fn render_built_in(&self, id: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(overlay) = map_overlay::built_in(id) else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        let summary = Self::describe(&overlay);
+        let id = id.to_string();
+        v_flex()
+            .gap_0p5()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(SharedString::from(overlay.name.get())),
+                    )
+                    .child(style::hint(tr!("settings.overlays.built_in"), cx))
+                    .child(
+                        Button::new(SharedString::from(format!("overlay-edit-built-in-{id}")))
+                            .small()
+                            .ghost()
+                            .label(tr!("settings.overlays.edit"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.edit_built_in(&id, window, cx)
+                            })),
+                    ),
+            )
+            .child(
+                Label::new(summary)
+                    .text_size(muted_text_size())
+                    .text_color(muted),
+            )
+            .into_any_element()
+    }
+
     fn cancel(&mut self, cx: &mut Context<Self>) {
         self.editing = None;
         self.error = None;
@@ -286,10 +346,13 @@ impl OverlaysPage {
 
     /// One line on what a loaded overlay does.
     fn summary(file: &OverlayFile) -> (SharedString, bool) {
-        let o = match &file.result {
-            Ok(o) => o,
-            Err(e) => return (e.clone().into(), true),
-        };
+        match &file.result {
+            Ok(o) => (Self::describe(o), false),
+            Err(e) => (e.clone().into(), true),
+        }
+    }
+
+    fn describe(o: &map_overlay::Overlay) -> SharedString {
         let applies = o.applies.join(", ");
         let colour = match &o.coloring {
             Coloring::ByKey { key, .. } => tr!("settings.overlays.by_key", key = key),
@@ -302,7 +365,13 @@ impl OverlaysPage {
             Editor::Sides { key } => tr!("settings.overlays.answers_sides", key = key),
             Editor::Tags { .. } => tr!("settings.overlays.answers_tags"),
         };
-        (format!("{applies} · {colour} · {answers}").into(), false)
+        format!("{applies} · {colour} · {answers}").into()
+    }
+
+    /// The built-in overlay `file` replaces, if it is named after one.
+    fn replaced_built_in(file: &OverlayFile) -> Option<String> {
+        let stem = file.path.file_stem()?.to_string_lossy().to_string();
+        map_overlay::built_in_ids().contains(&stem).then_some(stem)
     }
 
     fn render_file(
@@ -320,6 +389,7 @@ impl OverlaysPage {
         let (summary, failed) = Self::summary(file);
         let path = file.path.clone();
         let confirming = self.confirm_remove.as_ref() == Some(&file.path);
+        let replaces_built_in = Self::replaced_built_in(file).is_some();
         v_flex()
             .gap_0p5()
             .child(
@@ -344,10 +414,11 @@ impl OverlaysPage {
                             .small()
                             .ghost()
                             .when(confirming, |b| b.danger())
-                            .label(if confirming {
-                                tr!("settings.overlays.confirm_remove")
-                            } else {
-                                tr!("settings.overlays.remove")
+                            .label(match (replaces_built_in, confirming) {
+                                (true, true) => tr!("settings.overlays.confirm_reset"),
+                                (true, false) => tr!("settings.overlays.reset"),
+                                (false, true) => tr!("settings.overlays.confirm_remove"),
+                                (false, false) => tr!("settings.overlays.remove"),
                             })
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.remove(path.clone(), cx)),
@@ -474,11 +545,23 @@ impl OverlaysPage {
 impl Render for OverlaysPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let files: Vec<OverlayFile> = std::mem::take(&mut self.files);
-        let rows: Vec<gpui::AnyElement> = files
-            .iter()
-            .enumerate()
-            .map(|(i, f)| self.render_file(i, f, cx))
-            .collect();
+        // The built-in overlays first (each shown from its file when one
+        // replaces it), then the others.
+        let mut rows: Vec<gpui::AnyElement> = Vec::new();
+        for id in map_overlay::built_in_ids() {
+            match files
+                .iter()
+                .position(|f| Self::replaced_built_in(f).as_deref() == Some(id.as_str()))
+            {
+                Some(i) => rows.push(self.render_file(i, &files[i], cx)),
+                None => rows.push(self.render_built_in(&id, cx)),
+            }
+        }
+        for (i, f) in files.iter().enumerate() {
+            if Self::replaced_built_in(f).is_none() {
+                rows.push(self.render_file(i, f, cx));
+            }
+        }
         self.files = files;
         let editing = self.editing.take();
         let editor = editing.as_ref().map(|e| self.render_editor(e, cx));
@@ -487,11 +570,7 @@ impl Render for OverlaysPage {
             .w_full()
             .gap_3()
             .child(style::hint(tr!("settings.overlays.intro"), cx));
-        col = if rows.is_empty() {
-            col.child(style::hint(tr!("settings.overlays.none"), cx))
-        } else {
-            col.child(v_flex().gap_2().children(rows))
-        };
+        col = col.child(v_flex().gap_2().children(rows));
         if let (None, Some(error)) = (&self.editing, &self.error) {
             col = col.child(crate::ui::modal::error_text(error.clone(), cx));
         }
