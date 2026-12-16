@@ -503,11 +503,24 @@ pub fn by_id(id: &str) -> Option<Arc<Overlay>> {
 /// The overlay that is on stays on if it is still there; otherwise it is
 /// turned off.
 pub fn set_custom(custom: Vec<Overlay>) {
-    let list: Vec<Arc<Overlay>> = built_ins()
-        .into_iter()
-        .chain(custom)
-        .map(Arc::new)
-        .collect();
+    // A file named after a built-in overlay (`lit.toml`) replaces it, keeping
+    // its id and place in the menu.
+    let mut custom = custom;
+    let mut list: Vec<Arc<Overlay>> = Vec::new();
+    for built_in in built_ins() {
+        match custom
+            .iter()
+            .position(|o| o.id.strip_prefix("file:") == Some(built_in.id.as_str()))
+        {
+            Some(i) => {
+                let mut replacement = custom.remove(i);
+                replacement.id = built_in.id;
+                list.push(Arc::new(replacement));
+            }
+            None => list.push(Arc::new(built_in)),
+        }
+    }
+    list.extend(custom.into_iter().map(Arc::new));
     *REGISTRY.write().unwrap_or_else(|e| e.into_inner()) = Some(list);
     let active = active().map(|o| o.id.clone());
     set_active(active.as_deref());
@@ -1007,6 +1020,78 @@ pub fn parse_custom(id: &str, text: &str, source: Option<&Path>) -> Result<Overl
     Ok(overlay)
 }
 
+/// The ids of the built-in overlays, in menu order. A file named
+/// `<id>.toml` in the overlays folder replaces the built-in one.
+pub fn built_in_ids() -> Vec<String> {
+    built_ins().into_iter().map(|o| o.id).collect()
+}
+
+/// The built-in overlay `id`, as the app ships it (not any file replacing it).
+pub fn built_in(id: &str) -> Option<Overlay> {
+    built_ins().into_iter().find(|o| o.id == id)
+}
+
+/// `overlay` written as an overlay file (the format in `docs/overlays.md`),
+/// named `name`: a built-in one becomes a file the user can change.
+pub fn overlay_to_toml(overlay: &Overlay, name: &str) -> String {
+    let q = |s: &str| toml::Value::String(s.to_string()).to_string();
+    let mut out = format!("name = {}\n", q(name));
+    let applies: Vec<String> = overlay.applies.iter().map(|s| q(s)).collect();
+    out.push_str(&format!("applies = [\n  {},\n]\n", applies.join(",\n  ")));
+    match &overlay.coloring {
+        Coloring::ByKey {
+            key,
+            highlight_missing,
+        } => {
+            out.push_str(&format!("color_key = {}\n", q(key)));
+            if !highlight_missing {
+                out.push_str("highlight_missing = false\n");
+            }
+        }
+        Coloring::Classes { missing, .. } if missing.is_none() => {
+            out.push_str("highlight_missing = false\n");
+        }
+        Coloring::Classes { .. } => {}
+    }
+    match &overlay.editor {
+        Editor::Sides { key } => out.push_str(&format!("sides = {}\n", q(key))),
+        Editor::Tags { key: Some(key) } => {
+            let same = matches!(&overlay.coloring, Coloring::ByKey { key: k, .. } if k == key);
+            if !same {
+                out.push_str(&format!("edit_key = {}\n", q(key)));
+            }
+        }
+        Editor::Tags { key: None } | Editor::Choices(_) => {}
+    }
+    if let Coloring::Classes { classes, .. } = &overlay.coloring {
+        for c in classes {
+            let tests: Vec<String> = c.tests.iter().map(|t| q(t)).collect();
+            out.push_str(&format!(
+                "\n[[class]]\nlabel = {}\nmatch = [{}]\ncolor = \"#{:06x}\"\n",
+                q(&c.label.get()),
+                tests.join(", "),
+                c.color
+            ));
+        }
+    }
+    if let Editor::Choices(choices) = &overlay.editor {
+        for c in choices {
+            let tags: Vec<String> = c
+                .tags
+                .iter()
+                .map(|(k, v)| format!("{} = {}", q(k), q(v.as_deref().unwrap_or(""))))
+                .collect();
+            out.push_str(&format!(
+                "\n[[choice]]\nlabel = {}\ntags = {{ {} }}\ncolor = \"#{:06x}\"\n",
+                q(&c.label.get()),
+                tags.join(", "),
+                c.color
+            ));
+        }
+    }
+    out
+}
+
 /// Split MapCSS selectors at their top-level commas and line breaks (not
 /// inside `[...]` or quotes, where a regex's commas are), dropping empty ones.
 pub fn split_selectors(s: &str) -> Vec<String> {
@@ -1345,6 +1430,35 @@ mod tests {
 
     fn tags(pairs: &[(&str, &str)]) -> Tags {
         pairs.iter().copied().collect()
+    }
+
+    #[test]
+    fn built_ins_round_trip_through_toml() {
+        for o in built_ins() {
+            let text = overlay_to_toml(&o, "copy");
+            let back = parse_custom("file:copy", &text, None)
+                .unwrap_or_else(|e| panic!("{}: {e}\n{text}", o.id));
+            assert_eq!(back.applies, o.applies, "{}", o.id);
+            match (&o.coloring, &back.coloring) {
+                (Coloring::Classes { classes: a, .. }, Coloring::Classes { classes: b, .. }) => {
+                    assert_eq!(a.len(), b.len(), "{}", o.id);
+                    for (x, y) in a.iter().zip(b) {
+                        assert_eq!((&x.tests, x.color), (&y.tests, y.color), "{}", o.id);
+                    }
+                }
+                _ => panic!("{} should colour by classes", o.id),
+            }
+            match (&o.editor, &back.editor) {
+                (Editor::Choices(a), Editor::Choices(b)) => {
+                    assert_eq!(a.len(), b.len(), "{}", o.id);
+                    for (x, y) in a.iter().zip(b) {
+                        assert_eq!((&x.tags, x.color), (&y.tags, y.color), "{}", o.id);
+                    }
+                }
+                (Editor::Sides { key: a }, Editor::Sides { key: b }) => assert_eq!(a, b),
+                _ => panic!("{} editor changed", o.id),
+            }
+        }
     }
 
     #[test]
