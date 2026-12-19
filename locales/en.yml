@@ -2063,6 +2063,11 @@ live:
     start_failed: "Couldn't start a live session: %{error}"
     no_link: "That isn't a live session link (…/s/…)."
     ended: "The live session has ended."
+  photo:
+    loading: "Opening the photo…"
+    by: "Photo from %{name}"
+    by_caption: "Photo from %{name}: %{caption}"
+    failed: "Couldn't open the photo: %{error}"
   join_dialog:
     title: "Join Live Session"
     hint: "Paste the link someone shared. Everyone in the session will see your pointer, your view and your unsaved edits (as a drawing; nothing is added to their data). Chat and sketches are shared too."

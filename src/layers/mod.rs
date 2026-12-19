@@ -228,6 +228,8 @@ pub enum LayerHit {
     VectorFeature(std::sync::Arc<crate::layers::vector_tile_layer::VectorFeatureInfo>),
     /// One of an extension's markers: the extension's id and the marker's.
     ExtensionMarker { extension: String, marker: String },
+    /// A photo pinned in a live session; the photo's id.
+    LivePhoto(String),
 }
 
 impl LayerHit {
@@ -236,7 +238,7 @@ impl LayerHit {
     /// features, whatever order the layers are stacked in.
     fn rank(&self) -> u8 {
         match self {
-            LayerHit::Note(_) | LayerHit::ExtensionMarker { .. } => 0,
+            LayerHit::Note(_) | LayerHit::ExtensionMarker { .. } | LayerHit::LivePhoto(_) => 0,
             LayerHit::ReferenceFeature(_) => 1,
             LayerHit::VectorFeature(_) => 2,
         }

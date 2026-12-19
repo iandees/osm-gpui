@@ -2,10 +2,11 @@
 
 A live session lets other people watch a mapper work, in real time: their
 pointer, the edits they have not uploaded yet, chat, sketches drawn on the
-map, and the live location of anyone sharing it from a phone. Anyone with
-the link can watch in a browser; other mappers can join from osm-gpui or
-JOSM (the [josm-live-session](https://github.com/iandees/josm-live-session)
-plugin) and are seen the same way. How to use it is in the
+map, photos posted from the field and the live location of anyone sharing
+it from a phone. Anyone with the link can watch in a browser; other
+mappers can join from osm-gpui or JOSM (the
+[josm-live-session](https://github.com/iandees/josm-live-session) plugin)
+and are seen the same way. How to use it is in the
 [user guide](user-guide.md#11-live-sessions).
 
 Everything shared is **visual only**. A mapper's edits stay in their own
@@ -35,7 +36,8 @@ Joining a pasted link uses the server in the link.
 - `src/live_session_ui.rs`: starting, joining and leaving, publishing the
   pointer, view, selection and edits, sketching, and the Live panel.
 - `src/layers/live_layer.rs`: the Live session layer that draws the others'
-  edits, sketches, pinned chat, locations and pointers. It is not OSM data.
+  edits, sketches, pinned chat, photo pins, locations and pointers. It is
+  not OSM data.
 - `src/ui/join_live_dialog.rs`: the Join Live Session dialog.
 
 ## Joining through Remote Control

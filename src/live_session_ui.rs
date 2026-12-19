@@ -61,6 +61,9 @@ const CURSOR_EVERY: Duration = Duration::from_millis(60);
 /// Chat lines the panel shows.
 const CHAT_SHOWN: usize = 60;
 const PANEL_WIDTH: f32 = 300.0;
+/// The server allows at most 512 KiB for a thumbnail and 8 MiB for a photo.
+const MAX_THUMB_BYTES: u64 = 1024 * 1024;
+const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DrawTool {
@@ -94,6 +97,8 @@ pub(crate) struct LiveUi {
     /// Ids of the pinned messages on the map at the last tick, to repaint
     /// when one ages off.
     pins_on_map: Vec<String>,
+    /// Photos whose thumbnail has been asked for (once each).
+    thumbs_requested: std::collections::HashSet<String>,
 }
 
 impl LiveUi {
@@ -325,6 +330,7 @@ impl MapViewer {
         self.live.last_selection.clear();
         self.live.follow = None;
         self.live.collapsed = false;
+        self.live.thumbs_requested.clear();
 
         // Repaint (and react) whenever the connection changes the state.
         cx.spawn(async move |this, cx| {
@@ -472,6 +478,7 @@ impl MapViewer {
         if epoch != self.live.epoch || self.live.conn.is_none() {
             return false;
         }
+        self.fetch_live_thumbs(epoch, cx);
         // Pinned chat ages off the map with nothing arriving to repaint it.
         if let Some(state) = &self.live.state {
             let pins: Vec<String> = {
@@ -560,6 +567,107 @@ impl MapViewer {
             }
         }
         true
+    }
+
+    /// Fetch the thumbnails of photos that arrived since the last look.
+    fn fetch_live_thumbs(&mut self, epoch: u64, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let wanted: Vec<(String, String)> = {
+            let st = state.lock().unwrap();
+            st.photos
+                .iter()
+                .filter(|p| !self.live.thumbs_requested.contains(&p.id))
+                .map(|p| (p.id.clone(), st.photo_url(&p.id, true)))
+                .collect()
+        };
+        for (id, url) in wanted {
+            self.live.thumbs_requested.insert(id.clone());
+            let http = self.http.clone();
+            crate::idle_task(true);
+            cx.spawn(async move |this, cx| {
+                let image = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let resp = http
+                            .request_with_progress(
+                                osm_gpui::http::HttpRequest::get(&url),
+                                &mut |read, _| read <= MAX_THUMB_BYTES,
+                            )
+                            .map_err(|e| format!("{e:?}"))?;
+                        crate::image_viewer::decode(&resp.body)
+                    })
+                    .await;
+                crate::idle_task(false);
+                let _ = this.update(cx, |this, cx| {
+                    if this.live.epoch != epoch {
+                        return;
+                    }
+                    match image {
+                        Ok(image) => {
+                            if let Some(state) = &this.live.state {
+                                let mut st = state.lock().unwrap();
+                                // Still there (not removed while loading)?
+                                if st.photo(&id).is_some() {
+                                    st.thumbs.insert(id, Arc::new(image));
+                                    st.revision += 1;
+                                }
+                            }
+                            cx.notify();
+                        }
+                        Err(e) => eprintln!("live photo thumbnail {id}: {e}"),
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Open a posted photo full size, with who took it and its caption in
+    /// the status bar.
+    pub(crate) fn open_live_photo(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let (url, about) = {
+            let st = state.lock().unwrap();
+            let Some(p) = st.photo(id) else {
+                return;
+            };
+            let who = st.peer(&p.from).map(|p| p.name.clone()).unwrap_or_default();
+            let about = match p.caption.as_deref().filter(|c| !c.is_empty()) {
+                Some(c) => tr!("live.photo.by_caption", name = who, caption = c.to_string()),
+                None => tr!("live.photo.by", name = who),
+            };
+            (st.photo_url(id, false), about)
+        };
+        self.set_status(tr!("live.photo.loading"));
+        let http = self.http.clone();
+        crate::idle_task(true);
+        cx.spawn(async move |this, cx| {
+            let image = cx
+                .background_executor()
+                .spawn(async move {
+                    let resp = http
+                        .request_with_progress(
+                            osm_gpui::http::HttpRequest::get(&url),
+                            &mut |read, _| read <= MAX_PHOTO_BYTES,
+                        )
+                        .map_err(|e| format!("{e:?}"))?;
+                    crate::image_viewer::decode(&resp.body)
+                })
+                .await;
+            crate::idle_task(false);
+            let _ = this.update(cx, |this, cx| match image {
+                Ok(image) => {
+                    this.set_status(about);
+                    this.open_image_viewer(Arc::new(image), cx);
+                }
+                Err(e) => this.set_status(tr!("live.photo.failed", error = e)),
+            });
+        })
+        .detach();
     }
 
     /// Tell the session about a finished upload.

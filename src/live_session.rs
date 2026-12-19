@@ -172,6 +172,23 @@ fn chat_kind() -> String {
 /// How long a pinned chat message stays on the map; the chat list keeps it.
 pub const CHAT_ON_MAP_MS: i64 = 2 * 60 * 1000;
 
+/// A photo someone posted from the field, pinned to the map. Its image is
+/// at [`LiveState::photo_url`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Photo {
+    pub id: String,
+    pub from: String,
+    #[serde(default)]
+    pub ts: i64,
+    pub at: LonLat,
+    #[serde(default)]
+    pub caption: Option<String>,
+    #[serde(default)]
+    pub w: u32,
+    #[serde(default)]
+    pub h: u32,
+}
+
 /// Where a peer's device is, while they share it (a phone in the field).
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Location {
@@ -211,6 +228,8 @@ pub struct Welcome {
     pub views: HashMap<String, View>,
     #[serde(default)]
     pub locations: HashMap<String, Location>,
+    #[serde(default)]
+    pub photos: Vec<Photo>,
     /// The server's clock (ms), to age chat by.
     #[serde(default)]
     pub now: Option<i64>,
@@ -228,6 +247,10 @@ pub enum ServerMsg {
     Cursor { from: String, at: Option<LonLat> },
     #[serde(rename = "location")]
     Location { from: String, loc: Option<Location> },
+    #[serde(rename = "photo.add")]
+    PhotoAdd { photo: Photo },
+    #[serde(rename = "photo.remove")]
+    PhotoRemove { id: String },
     #[serde(rename = "view")]
     View { from: String, view: View },
     #[serde(rename = "select")]
@@ -533,6 +556,10 @@ pub struct LiveState {
     pub clock_offset_ms: i64,
     /// Others' shared device locations.
     pub locations: HashMap<String, Location>,
+    /// Photos pinned to the map, oldest first.
+    pub photos: Vec<Photo>,
+    /// Their thumbnails, as they arrive (the app fetches them).
+    pub thumbs: HashMap<String, Arc<gpui::RenderImage>>,
     /// Chat messages from others not yet seen.
     pub unread: usize,
     /// What this client last published, for patches and for the reset sent
@@ -566,6 +593,8 @@ impl LiveState {
             chat_shown_until: HashMap::new(),
             clock_offset_ms: 0,
             locations: HashMap::new(),
+            photos: Vec::new(),
+            thumbs: HashMap::new(),
             unread: 0,
             published: HashMap::new(),
             last_error: None,
@@ -584,6 +613,20 @@ impl LiveState {
 
     pub fn is_host(&self) -> bool {
         self.host_token.is_some()
+    }
+
+    /// Where photo `id`'s image is; `thumb` for the small one.
+    pub fn photo_url(&self, id: &str, thumb: bool) -> String {
+        format!(
+            "{}/api/sessions/{}/photos/{id}{}",
+            self.server,
+            self.session_id,
+            if thumb { "?thumb" } else { "" }
+        )
+    }
+
+    pub fn photo(&self, id: &str) -> Option<&Photo> {
+        self.photos.iter().find(|p| p.id == id)
     }
 
     /// Now, by the server's clock (ms since the epoch).
@@ -632,8 +675,12 @@ impl LiveState {
                     cursors,
                     views,
                     locations,
+                    photos,
                     now,
                 } = *w;
+                self.thumbs
+                    .retain(|id, _| photos.iter().any(|p| &p.id == id));
+                self.photos = photos;
                 if let Some(now) = now {
                     self.clock_offset_ms = 0;
                     self.clock_offset_ms = now - self.server_now_ms();
@@ -680,6 +727,14 @@ impl LiveState {
                     self.cursors.remove(&from);
                 }
             },
+            ServerMsg::PhotoAdd { photo } => {
+                self.photos.retain(|p| p.id != photo.id);
+                self.photos.push(photo);
+            }
+            ServerMsg::PhotoRemove { id } => {
+                self.photos.retain(|p| p.id != id);
+                self.thumbs.remove(&id);
+            }
             ServerMsg::Location { from, loc } => match loc {
                 Some(loc) => {
                     self.locations.insert(from, loc);
@@ -1328,6 +1383,34 @@ mod tests {
         // Asked for again, the old one comes back for a while.
         st.show_chat_again("m1");
         assert_eq!(ids(&st), ["m1", "m2"]);
+    }
+
+    #[test]
+    fn photos_come_and_go() {
+        let mut st = LiveState::new("abc".into(), String::new(), "https://live.example".into());
+        let welcome = r#"{"t":"welcome","self":"p2",
+            "photos":[{"id":"ph0000000000000a","from":"p1","ts":5,"at":[-93.2,44.9],"caption":"Bridge","w":4,"h":3}]}"#;
+        st.apply(serde_json::from_str(welcome).unwrap());
+        assert_eq!(st.photos.len(), 1);
+        assert_eq!(
+            st.photo("ph0000000000000a").unwrap().caption.as_deref(),
+            Some("Bridge")
+        );
+        assert_eq!(
+            st.photo_url("ph0000000000000a", true),
+            "https://live.example/api/sessions/abc/photos/ph0000000000000a?thumb"
+        );
+        let add = r#"{"t":"photo.add","photo":{"id":"ph0000000000000b","from":"p3","ts":6,"at":[0,0],"caption":null,"w":1,"h":1}}"#;
+        st.apply(serde_json::from_str(add).unwrap());
+        assert_eq!(st.photos.len(), 2);
+        st.apply(
+            serde_json::from_str(r#"{"t":"photo.remove","id":"ph0000000000000a","from":"p1"}"#)
+                .unwrap(),
+        );
+        assert_eq!(
+            st.photos.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["ph0000000000000b"]
+        );
     }
 
     #[test]

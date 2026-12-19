@@ -14,7 +14,7 @@ use gpui::{point, px, rgba, size, AnyElement, Bounds, Hsla, PathBuilder, Pixels,
 
 use crate::layers::labels::paint_glyphs;
 use crate::layers::paint::{circle_outline, paint_polygon, PaintFrame};
-use crate::layers::{LayerId, LayerKind, MapLayer};
+use crate::layers::{LayerHit, LayerId, LayerKind, MapLayer};
 use crate::live_session::{
     parse_hex_color, Drawing, DrawingKind, EditFeature, EditStatus, Geometry, LiveState, Location,
     LonLat,
@@ -372,6 +372,88 @@ fn paint_bubble(window: &mut Window, (x, y): (f32, f32), who: &str, text: &str, 
     );
 }
 
+/// A photo pin's frame, in map-local pixels, for a pin whose tip is at
+/// `(x, y)`: `(left, top, size)`. The frame sits above a short stem.
+pub(crate) fn photo_frame(x: f32, y: f32) -> (f32, f32, f32) {
+    const SIZE: f32 = 44.0;
+    const STEM: f32 = 8.0;
+    (x - SIZE / 2.0, y - STEM - SIZE, SIZE)
+}
+
+/// A posted photo: its thumbnail (or a camera, while it loads) in a frame
+/// of its poster's colour, on a stem down to the spot.
+fn paint_photo(
+    window: &mut Window,
+    frame: &PaintFrame<'_>,
+    at: LonLat,
+    thumb: Option<&Arc<gpui::RenderImage>>,
+    rgb: u32,
+) {
+    let (lx, ly) = frame.local_geo(at[1], at[0]);
+    let (w, h) = frame.view_size();
+    if lx < -60.0 || ly < -10.0 || lx > w + 60.0 || ly > h + 70.0 {
+        return;
+    }
+    let (x, y) = frame.to_window((lx, ly));
+    let (left, top, side) = photo_frame(x, y);
+    paint_line(
+        window,
+        &[(x, top + side), (x, y)],
+        with_alpha(rgb, 0xff),
+        3.0,
+    );
+    let outer = Bounds {
+        origin: point(px(left - 3.0), px(top - 3.0)),
+        size: size(px(side + 6.0), px(side + 6.0)),
+    };
+    window.paint_quad(gpui::fill(outer, hsla(rgb, 0xff)).corner_radii(px(9.0)));
+    let inner = Bounds {
+        origin: point(px(left), px(top)),
+        size: size(px(side), px(side)),
+    };
+    window.paint_quad(gpui::fill(inner, hsla(WHITE, 0xff)).corner_radii(px(6.0)));
+    match thumb {
+        Some(image) => {
+            // Fit the whole picture in the frame.
+            let s = image.size(0);
+            let (iw, ih) = (s.width.0 as f32, s.height.0 as f32);
+            let k = side / iw.max(ih).max(1.0);
+            let (dw, dh) = (iw * k, ih * k);
+            let b = Bounds {
+                origin: point(px(left + (side - dw) / 2.0), px(top + (side - dh) / 2.0)),
+                size: size(px(dw), px(dh)),
+            };
+            let _ = window.paint_image(b, gpui::Corners::all(px(6.0)), image.clone(), 0, false);
+        }
+        None => {
+            // A camera.
+            let (cx, cy) = (left + side / 2.0, top + side / 2.0 + 2.0);
+            let body = Bounds {
+                origin: point(px(cx - 12.0), px(cy - 8.0)),
+                size: size(px(24.0), px(16.0)),
+            };
+            window.paint_quad(gpui::fill(body, hsla(rgb, 0xff)).corner_radii(px(3.0)));
+            let bump = Bounds {
+                origin: point(px(cx - 5.0), px(cy - 11.0)),
+                size: size(px(10.0), px(4.0)),
+            };
+            window.paint_quad(gpui::fill(bump, hsla(rgb, 0xff)).corner_radii(px(1.5)));
+            paint_polygon(
+                window,
+                &circle_outline(cx, cy, 5.0),
+                with_alpha(WHITE, 0xff),
+                None,
+            );
+            paint_polygon(
+                window,
+                &circle_outline(cx, cy, 3.0),
+                with_alpha(rgb, 0xff),
+                None,
+            );
+        }
+    }
+}
+
 /// A peer's shared location: a translucent ring as wide as its accuracy,
 /// then a white-ringed dot in their colour with their name.
 fn paint_location(
@@ -434,6 +516,22 @@ impl MapLayer for LiveLayer {
         self.visible = visible;
     }
 
+    fn hit_test_point(&self, viewport: &Viewport, point: gpui::Point<Pixels>) -> Option<LayerHit> {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let (mx, my) = (point.x.as_f32(), point.y.as_f32());
+        // Newest is drawn on top, so test it first.
+        st.photos.iter().rev().find_map(|p| {
+            let s = viewport.geo_to_screen(crate::coordinates::LatLon::new(p.at[1], p.at[0]));
+            let (left, top, side) = photo_frame(s.x.as_f32(), s.y.as_f32());
+            let slop = 3.0;
+            let inside = mx >= left - slop
+                && mx <= left + side + slop
+                && my >= top - slop
+                && my <= top + side + slop;
+            inside.then(|| LayerHit::LivePhoto(p.id.clone()))
+        })
+    }
+
     fn render_elements(
         &self,
         _viewport: &Viewport,
@@ -482,6 +580,17 @@ impl MapLayer for LiveLayer {
             if let Some(loc) = st.locations.get(&peer.id) {
                 paint_location(window, &frame, loc, &peer.name, peer.rgb());
             }
+        }
+
+        // Photos from the field, oldest under newest.
+        for p in &st.photos {
+            paint_photo(
+                window,
+                &frame,
+                p.at,
+                st.thumbs.get(&p.id),
+                color_of(&p.from),
+            );
         }
 
         // Pinned chat: the latest few that have not aged off the map.
@@ -569,6 +678,33 @@ mod tests {
         assert!(layer.as_editable().is_none());
         assert!(layer.as_osm().is_none());
         assert_eq!(layer.kind(), LayerKind::Live);
+    }
+
+    #[test]
+    fn a_click_on_a_photo_pins_frame_hits_it_and_one_beside_it_does_not() {
+        use crate::coordinates::LatLon;
+        let st = Arc::new(Mutex::new(LiveState::new(
+            "x".into(),
+            String::new(),
+            String::new(),
+        )));
+        st.lock().unwrap().apply(
+            serde_json::from_str(
+                r#"{"t":"photo.add","photo":{"id":"ph0000000000000a","from":"p1","ts":1,"at":[20.0,10.0],"caption":null,"w":4,"h":3}}"#,
+            )
+            .unwrap(),
+        );
+        let layer = LiveLayer::new(LayerId(3), "Live".into(), st);
+        let vp = Viewport::new(LatLon::new(10.0, 20.0), 15.0, size(px(800.0), px(600.0)));
+        let tip = vp.geo_to_screen(LatLon::new(10.0, 20.0));
+        let (left, top, side) = photo_frame(tip.x.as_f32(), tip.y.as_f32());
+        let at = |x: f32, y: f32| layer.hit_test_point(&vp, point(px(x), px(y)));
+        assert_eq!(
+            at(left + side / 2.0, top + side / 2.0),
+            Some(LayerHit::LivePhoto("ph0000000000000a".into()))
+        );
+        assert_eq!(at(left + side + 20.0, top + side / 2.0), None);
+        assert_eq!(at(tip.x.as_f32(), tip.y.as_f32() + 30.0), None);
     }
 
     #[test]

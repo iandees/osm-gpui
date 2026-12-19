@@ -5035,6 +5035,11 @@ impl MapViewer {
                 self.extension_marker_clicked(&extension, &marker, cx);
                 true
             }
+            Some((_, LayerHit::LivePhoto(id))) => {
+                self.close_vector_feature();
+                self.open_live_photo(&id, cx);
+                true
+            }
             // Reference features only describe themselves when no OSM
             // feature is under the click (`select::click`).
             Some((_, LayerHit::ReferenceFeature(_))) | None => {

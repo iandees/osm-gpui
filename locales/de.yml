@@ -1965,6 +1965,11 @@ live:
     start_failed: "Live-Sitzung konnte nicht gestartet werden: %{error}"
     no_link: "Das ist kein Link zu einer Live-Sitzung (…/s/…)."
     ended: "Die Live-Sitzung wurde beendet."
+  photo:
+    loading: "Foto wird geöffnet…"
+    by: "Foto von %{name}"
+    by_caption: "Foto von %{name}: %{caption}"
+    failed: "Das Foto konnte nicht geöffnet werden: %{error}"
   join_dialog:
     title: "Live-Sitzung beitreten"
     hint: "Füge den geteilten Link ein. Alle in der Sitzung sehen deinen Zeiger, deine Ansicht und deine ungespeicherten Änderungen (als Zeichnung; ihre Daten bleiben unverändert). Chat und Skizzen werden ebenfalls geteilt."
