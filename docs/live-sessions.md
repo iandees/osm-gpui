@@ -68,7 +68,9 @@ The server answers with `welcome`, which is the whole current state:
  "chat": [ChatMessage],          // the latest 200, oldest first
  "cursors": {"p1": [-93.26, 44.98]},
  "views": {"p1": View},
- "selections": {"p1": ["w12"]}}
+ "selections": {"p1": ["w12"]},
+ "locations": {"p4": Location},  // others sharing their device's location
+ "now": 1734600000000}           // the server's clock, ms, for aging chat
 ```
 
 ```json
@@ -87,11 +89,17 @@ View = {"bbox": [west, south, east, north], "zoom": 17.2}
 | `{"t":"view","view":View}` | `{"t":"view","from":"p1","view":View}` | The visible area, so others can follow. Send when it settles, at most ~4 a second. |
 | `{"t":"select","ids":["w12","n-3"]}` | `{"t":"select","from":"p1","ids":[...]}` | What the mapper has selected (element keys, below). |
 | `{"t":"rename","name":"…"}` | `{"t":"peer","peer":Peer}` | |
+| `{"t":"location","loc":Location}` | `{"t":"location","from":"p1","loc":Location}` | The device's own position, for someone out in the field with a phone. Only ever sent while the person has turned sharing on; `"loc": null` when they turn it off. Send at most one every ~2 seconds. |
+
+```json
+Location = {"at": [lon, lat], "acc": 12.5 | null}   // acc: accuracy in metres, 0–100000
+```
 
 Others joining or leaving: `{"t":"peer","peer":Peer}` (a new peer, or one
 whose `online`/`name` changed). A peer who disconnects stays in the list with
 `online: false`, and their unuploaded edits stay visible, until the session
-ends.
+ends. Their cursor and shared location go with them: the server never
+stores a location, and clients drop it when the peer goes offline.
 
 ### Edits
 
@@ -144,8 +152,11 @@ ChatMessage = {"id": "m17", "from": "p1", "ts": 1734600000000,
 ```
 
 `text` is 1–1000 chars of plain text, shown as text, never as HTML. A message
-with `at` is pinned to that place on the map. The server adds an
-`"uploaded"` message when a peer announces an upload.
+with `at` is pinned to that place on the map for **two minutes** after its
+`ts` (by the server's clock: add `welcome.now` minus your own clock), then
+leaves the map; the chat list keeps it, and clicking it there shows it on
+the map again for another two minutes. The server adds an `"uploaded"`
+message when a peer announces an upload.
 
 ### Drawing
 
@@ -219,5 +230,6 @@ and `src/live_session_ui.rs` (the app side); the JOSM one is
    the difference from what it last sent as `edits.patch`.
 4. Send `cursor` from the map's mouse-motion listener and `view` when the
    map view settles.
-5. Draw the other peers' cursors, edit features, drawings and pinned chat
-   in a `Layer` of its own, never in the `OsmDataLayer`.
+5. Draw the other peers' cursors, edit features, drawings, shared
+   locations and pinned chat (only for its two minutes on the map) in a
+   `Layer` of its own, never in the `OsmDataLayer`.

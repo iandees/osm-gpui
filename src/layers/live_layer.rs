@@ -16,7 +16,8 @@ use crate::layers::labels::paint_glyphs;
 use crate::layers::paint::{circle_outline, paint_polygon, PaintFrame};
 use crate::layers::{LayerId, LayerKind, MapLayer};
 use crate::live_session::{
-    parse_hex_color, Drawing, DrawingKind, EditFeature, EditStatus, Geometry, LiveState, LonLat,
+    parse_hex_color, Drawing, DrawingKind, EditFeature, EditStatus, Geometry, LiveState, Location,
+    LonLat,
 };
 use crate::viewport::Viewport;
 
@@ -371,6 +372,47 @@ fn paint_bubble(window: &mut Window, (x, y): (f32, f32), who: &str, text: &str, 
     );
 }
 
+/// A peer's shared location: a translucent ring as wide as its accuracy,
+/// then a white-ringed dot in their colour with their name.
+fn paint_location(
+    window: &mut Window,
+    frame: &PaintFrame<'_>,
+    loc: &Location,
+    name: &str,
+    rgb: u32,
+) {
+    let (pts, near) = project(frame, &[loc.at]);
+    if !near {
+        return;
+    }
+    let (x, y) = pts[0];
+    if let Some(acc) = loc.acc.filter(|a| *a > 3.0) {
+        // Metres to pixels: how far a point `acc` metres north lands.
+        let north = [loc.at[0], (loc.at[1] + acc / 111_320.0).min(89.9)];
+        let (edge, _) = project(frame, &[north]);
+        let r = (y - edge[0].1).abs();
+        if r > 9.0 {
+            let mut ring = circle_outline(x, y, r.min(4000.0));
+            paint_polygon(window, &ring, with_alpha(rgb, 0x1c), None);
+            ring.push(ring[0]);
+            paint_line(window, &ring, with_alpha(rgb, 0x70), 1.0);
+        }
+    }
+    paint_polygon(
+        window,
+        &circle_outline(x, y, 9.0),
+        with_alpha(WHITE, 0xff),
+        None,
+    );
+    paint_polygon(
+        window,
+        &circle_outline(x, y, 6.5),
+        with_alpha(rgb, 0xff),
+        None,
+    );
+    paint_tag(window, name, (x + 12.0, y - 10.0), rgb, 12.0);
+}
+
 impl MapLayer for LiveLayer {
     fn name(&self) -> &str {
         &self.name
@@ -432,8 +474,18 @@ impl MapLayer for LiveLayer {
             paint_drawing(window, &frame, d);
         }
 
-        // Pinned chat: the latest few.
-        let pinned: Vec<_> = st.chat.iter().filter(|m| m.at.is_some()).collect();
+        // Shared device locations: an accuracy ring and a dot.
+        for peer in &st.peers {
+            if peer.id == me || !peer.online {
+                continue;
+            }
+            if let Some(loc) = st.locations.get(&peer.id) {
+                paint_location(window, &frame, loc, &peer.name, peer.rgb());
+            }
+        }
+
+        // Pinned chat: the latest few that have not aged off the map.
+        let pinned = st.chat_on_map(st.server_now_ms());
         for m in pinned.iter().rev().take(MAX_PINS).rev() {
             let at = m.at.unwrap();
             let (pts, near) = project(&frame, &[at]);

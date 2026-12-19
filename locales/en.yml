@@ -2053,8 +2053,9 @@ live:
     clear: "Clear my drawings"
     draw_hint: "Drag on the map"
     no_messages: "No messages yet. Say hi!"
-    pinned: "📍 on map"
+    pinned: "📍 pinned"
     pin: "Pin the next message to the map"
+    locate: "Show where %{name} is (sharing their location)"
     chat_placeholder: "Message everyone…"
   status:
     starting: "Starting a live session…"

@@ -168,6 +168,18 @@ fn chat_kind() -> String {
     "chat".to_string()
 }
 
+/// How long a pinned chat message stays on the map; the chat list keeps it.
+pub const CHAT_ON_MAP_MS: i64 = 2 * 60 * 1000;
+
+/// Where a peer's device is, while they share it (a phone in the field).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Location {
+    pub at: LonLat,
+    /// Horizontal accuracy in metres, if the device knows it.
+    #[serde(default)]
+    pub acc: Option<f64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub id: String,
@@ -177,33 +189,44 @@ pub struct SessionInfo {
     pub created_at: i64,
 }
 
+/// The whole session state, sent on joining.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Welcome {
+    #[serde(rename = "self")]
+    pub me: String,
+    #[serde(default)]
+    pub session: SessionInfo,
+    #[serde(default)]
+    pub peers: Vec<Peer>,
+    #[serde(default)]
+    pub edits: HashMap<String, Vec<EditFeature>>,
+    #[serde(default)]
+    pub drawings: Vec<Drawing>,
+    #[serde(default)]
+    pub chat: Vec<ChatMessage>,
+    #[serde(default)]
+    pub cursors: HashMap<String, Option<LonLat>>,
+    #[serde(default)]
+    pub views: HashMap<String, View>,
+    #[serde(default)]
+    pub locations: HashMap<String, Location>,
+    /// The server's clock (ms), to age chat by.
+    #[serde(default)]
+    pub now: Option<i64>,
+}
+
 /// What the server sends.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "t")]
 pub enum ServerMsg {
     #[serde(rename = "welcome")]
-    Welcome {
-        #[serde(rename = "self")]
-        me: String,
-        #[serde(default)]
-        session: SessionInfo,
-        #[serde(default)]
-        peers: Vec<Peer>,
-        #[serde(default)]
-        edits: HashMap<String, Vec<EditFeature>>,
-        #[serde(default)]
-        drawings: Vec<Drawing>,
-        #[serde(default)]
-        chat: Vec<ChatMessage>,
-        #[serde(default)]
-        cursors: HashMap<String, Option<LonLat>>,
-        #[serde(default)]
-        views: HashMap<String, View>,
-    },
+    Welcome(Box<Welcome>),
     #[serde(rename = "peer")]
     Peer { peer: Peer },
     #[serde(rename = "cursor")]
     Cursor { from: String, at: Option<LonLat> },
+    #[serde(rename = "location")]
+    Location { from: String, loc: Option<Location> },
     #[serde(rename = "view")]
     View { from: String, view: View },
     #[serde(rename = "select")]
@@ -503,6 +526,12 @@ pub struct LiveState {
     pub selections: HashMap<String, Vec<String>>,
     pub drawings: Vec<Drawing>,
     pub chat: Vec<ChatMessage>,
+    /// Pinned messages brought back onto the map, until this server time.
+    pub chat_shown_until: HashMap<String, i64>,
+    /// The server's clock minus ours, in ms.
+    pub clock_offset_ms: i64,
+    /// Others' shared device locations.
+    pub locations: HashMap<String, Location>,
     /// Chat messages from others not yet seen.
     pub unread: usize,
     /// What this client last published, for patches and for the reset sent
@@ -533,6 +562,9 @@ impl LiveState {
             selections: HashMap::new(),
             drawings: Vec::new(),
             chat: Vec::new(),
+            chat_shown_until: HashMap::new(),
+            clock_offset_ms: 0,
+            locations: HashMap::new(),
             unread: 0,
             published: HashMap::new(),
             last_error: None,
@@ -553,20 +585,59 @@ impl LiveState {
         self.host_token.is_some()
     }
 
+    /// Now, by the server's clock (ms since the epoch).
+    pub fn server_now_ms(&self) -> i64 {
+        let local = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        local + self.clock_offset_ms
+    }
+
+    /// When (server ms) a pinned message leaves the map.
+    pub fn off_map_at(&self, m: &ChatMessage) -> i64 {
+        let shown = self.chat_shown_until.get(&m.id).copied().unwrap_or(0);
+        (m.ts + CHAT_ON_MAP_MS).max(shown)
+    }
+
+    /// The pinned messages still on the map at server time `now`, oldest
+    /// first.
+    pub fn chat_on_map(&self, now: i64) -> Vec<&ChatMessage> {
+        self.chat
+            .iter()
+            .filter(|m| m.at.is_some() && self.off_map_at(m) > now)
+            .collect()
+    }
+
+    /// Put a pinned message back on the map for a while.
+    pub fn show_chat_again(&mut self, id: &str) {
+        let until = self.server_now_ms() + CHAT_ON_MAP_MS;
+        self.chat_shown_until.insert(id.to_string(), until);
+        self.revision += 1;
+    }
+
     /// Apply one message from the server.
     pub fn apply(&mut self, msg: ServerMsg) {
         self.revision += 1;
         match msg {
-            ServerMsg::Welcome {
-                me,
-                session,
-                peers,
-                edits,
-                drawings,
-                chat,
-                cursors,
-                views,
-            } => {
+            ServerMsg::Welcome(w) => {
+                let Welcome {
+                    me,
+                    session,
+                    peers,
+                    edits,
+                    drawings,
+                    chat,
+                    cursors,
+                    views,
+                    locations,
+                    now,
+                } = *w;
+                if let Some(now) = now {
+                    self.clock_offset_ms = 0;
+                    self.clock_offset_ms = now - self.server_now_ms();
+                }
+                self.locations = locations;
                 self.status = Status::Connected;
                 self.me = Some(me);
                 self.title = session.title;
@@ -587,6 +658,7 @@ impl LiveState {
             ServerMsg::Peer { peer } => {
                 if !peer.online {
                     self.cursors.remove(&peer.id);
+                    self.locations.remove(&peer.id);
                 }
                 match self.peers.iter_mut().find(|p| p.id == peer.id) {
                     Some(p) => *p = peer,
@@ -605,6 +677,14 @@ impl LiveState {
                 }
                 None => {
                     self.cursors.remove(&from);
+                }
+            },
+            ServerMsg::Location { from, loc } => match loc {
+                Some(loc) => {
+                    self.locations.insert(from, loc);
+                }
+                None => {
+                    self.locations.remove(&from);
                 }
             },
             ServerMsg::View { from, view } => {
@@ -977,7 +1057,7 @@ fn session_loop(
                         continue;
                     }
                 };
-                let is_welcome = matches!(msg, ServerMsg::Welcome { .. });
+                let is_welcome = matches!(msg, ServerMsg::Welcome(_));
                 let ended = matches!(msg, ServerMsg::SessionEnd);
                 let published: Vec<EditFeature> = {
                     let mut st = state.lock().unwrap();
@@ -1220,6 +1300,63 @@ mod tests {
         st.apply(serde_json::from_str(r#"{"t":"something.new","x":1}"#).unwrap());
         st.apply(serde_json::from_str(r#"{"t":"session.end"}"#).unwrap());
         assert_eq!(st.status, Status::Ended);
+    }
+
+    #[test]
+    fn pinned_chat_leaves_the_map_after_a_while_by_the_servers_clock() {
+        let mut st = LiveState::new("abc".into(), String::new(), String::new());
+        // The server's clock is an hour ahead of ours.
+        let server_now = st.server_now_ms() + 3_600_000;
+        let msg = |id: &str, age: i64, at: bool| {
+            serde_json::json!({"id": id, "from": "p1", "ts": server_now - age, "text": "x",
+                               "at": if at { serde_json::json!([1.0, 2.0]) } else { serde_json::Value::Null }})
+        };
+        let welcome = serde_json::json!({"t": "welcome", "self": "p2", "now": server_now,
+            "chat": [msg("m1", CHAT_ON_MAP_MS + 1000, true), msg("m2", 1000, true), msg("m3", 1000, false)]});
+        st.apply(serde_json::from_value(welcome).unwrap());
+        let ids = |st: &LiveState| {
+            st.chat_on_map(st.server_now_ms())
+                .iter()
+                .map(|m| m.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&st), ["m2"]);
+        // Later, m2 has gone too.
+        let later = st.server_now_ms() + CHAT_ON_MAP_MS;
+        assert!(st.chat_on_map(later).is_empty());
+        // Asked for again, the old one comes back for a while.
+        st.show_chat_again("m1");
+        assert_eq!(ids(&st), ["m1", "m2"]);
+    }
+
+    #[test]
+    fn shared_locations_come_and_go() {
+        let mut st = LiveState::new("abc".into(), String::new(), String::new());
+        let welcome = r##"{"t":"welcome","self":"p2",
+            "peers":[{"id":"p1","name":"ann","color":"#e6194b","client":"web","editor":false,"host":false,"online":true}],
+            "locations":{"p1":{"at":[-93.2,44.9],"acc":8.5}}}"##;
+        st.apply(serde_json::from_str(welcome).unwrap());
+        assert_eq!(
+            st.locations["p1"],
+            Location {
+                at: [-93.2, 44.9],
+                acc: Some(8.5)
+            }
+        );
+        st.apply(
+            serde_json::from_str(r#"{"t":"location","from":"p1","loc":{"at":[-93.3,44.8]}}"#)
+                .unwrap(),
+        );
+        assert_eq!(st.locations["p1"].acc, None);
+        st.apply(serde_json::from_str(r#"{"t":"location","from":"p1","loc":null}"#).unwrap());
+        assert!(st.locations.is_empty());
+        st.apply(
+            serde_json::from_str(r#"{"t":"location","from":"p1","loc":{"at":[0,0],"acc":3}}"#)
+                .unwrap(),
+        );
+        let offline = r##"{"t":"peer","peer":{"id":"p1","name":"ann","color":"#e6194b","client":"web","editor":false,"host":false,"online":false}}"##;
+        st.apply(serde_json::from_str(offline).unwrap());
+        assert!(st.locations.is_empty());
     }
 
     #[test]

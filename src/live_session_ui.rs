@@ -91,6 +91,9 @@ pub(crate) struct LiveUi {
     follow: Option<String>,
     followed_view: Option<View>,
     collapsed: bool,
+    /// Ids of the pinned messages on the map at the last tick, to repaint
+    /// when one ages off.
+    pins_on_map: Vec<String>,
 }
 
 impl LiveUi {
@@ -468,6 +471,20 @@ impl MapViewer {
     fn live_tick(&mut self, epoch: u64, cx: &mut Context<Self>) -> bool {
         if epoch != self.live.epoch || self.live.conn.is_none() {
             return false;
+        }
+        // Pinned chat ages off the map with nothing arriving to repaint it.
+        if let Some(state) = &self.live.state {
+            let pins: Vec<String> = {
+                let st = state.lock().unwrap();
+                st.chat_on_map(st.server_now_ms())
+                    .iter()
+                    .map(|m| m.id.clone())
+                    .collect()
+            };
+            if pins != self.live.pins_on_map {
+                self.live.pins_on_map = pins;
+                cx.notify();
+            }
         }
         // The view.
         let view = self.current_live_view();
@@ -916,7 +933,26 @@ impl MapViewer {
                                 .text_color(theme.muted_foreground)
                                 .child(tr!("live.panel.host")),
                         )
-                    }),
+                    })
+                    .when_some(
+                        st.locations
+                            .get(&peer.id)
+                            .filter(|_| !is_me && peer.online)
+                            .map(|l| l.at),
+                        |c, at| {
+                            c.child(
+                                Button::new(SharedString::from(format!("live-locate-{}", peer.id)))
+                                    .icon(IconName::Map)
+                                    .ghost()
+                                    .xsmall()
+                                    .tooltip(tr!("live.panel.locate", name = peer.name.clone()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.fly_to(at, cx);
+                                    })),
+                            )
+                        },
+                    ),
             );
         }
         panel = panel.child(people);
@@ -1039,10 +1075,17 @@ impl MapViewer {
                         .child(m.text.clone()),
                 );
             if let Some(at) = at {
+                let id = m.id.clone();
                 line = line
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.accent))
-                    .on_click(cx.listener(move |this, _, _, cx| this.fly_to(at, cx)));
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // Back on the map for a while, if it had aged off.
+                        if let Some(state) = &this.live.state {
+                            state.lock().unwrap().show_chat_again(&id);
+                        }
+                        this.fly_to(at, cx);
+                    }));
             }
             lines = lines.child(line);
         }
