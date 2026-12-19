@@ -390,6 +390,7 @@ impl MapViewer {
             Command::Imagery(spec) => self.remote_add_imagery(spec, cx),
             Command::AddNode { lat, lon, tags } => self.remote_add_node(lat, lon, tags, cx),
             Command::AddWay { points, tags } => self.remote_add_way(points, tags, cx),
+            Command::JoinLiveSession { url } => self.join_live_link(&url, cx),
         }
     }
 

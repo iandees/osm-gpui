@@ -4,13 +4,14 @@ use osm_gpui::ui::{
     about_dialog::AboutDialog, command_palette::CommandPalette,
     custom_imagery_dialog::CustomImageryDialog, delete_layer_dialog::DeleteLayerDialog,
     download_object_dialog::DownloadObjectDialog, esri_layer_dialog::EsriLayerDialog,
-    find_dialog::FindDialog, notice_dialog::NoticeDialog, nsi_dialog::NsiPresetDialog,
-    opening_hours_dialog::OpeningHoursDialog, parallel_dialog::ParallelDialog,
-    pmtiles_dialog::PmtilesDialog, preset_picker_dialog::PresetPickerDialog,
-    quit_confirm_dialog::QuitConfirmDialog, relation_picker_dialog::RelationPickerDialog,
-    restore_dialog::RestoreDialog, revert_changeset_dialog::RevertChangesetDialog,
-    sign_in_dialog::SignInDialog, split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog,
-    update_dialog::UpdateDialog, upload_dialog::UploadDialog,
+    find_dialog::FindDialog, join_live_dialog::JoinLiveDialog, notice_dialog::NoticeDialog,
+    nsi_dialog::NsiPresetDialog, opening_hours_dialog::OpeningHoursDialog,
+    parallel_dialog::ParallelDialog, pmtiles_dialog::PmtilesDialog,
+    preset_picker_dialog::PresetPickerDialog, quit_confirm_dialog::QuitConfirmDialog,
+    relation_picker_dialog::RelationPickerDialog, restore_dialog::RestoreDialog,
+    revert_changeset_dialog::RevertChangesetDialog, sign_in_dialog::SignInDialog,
+    split_way_dialog::SplitWayDialog, terrace_dialog::TerraceDialog, update_dialog::UpdateDialog,
+    upload_dialog::UploadDialog,
 };
 
 /// Each dialog is `Some` while it is open. `MapViewer::open_modals` lists them
@@ -76,6 +77,8 @@ pub(crate) struct Dialogs {
     pub(crate) terrace_parts: usize,
     pub(crate) revert_dialog: Option<gpui::Entity<RevertChangesetDialog>>,
     pub(crate) download_object_dialog: Option<gpui::Entity<DownloadObjectDialog>>,
+    /// File > Live Session > "Join Live Session…", if open.
+    pub(crate) join_live_dialog: Option<gpui::Entity<JoinLiveDialog>>,
     /// Active NSI preset search dialog, if open.
     pub(crate) nsi_dialog: Option<gpui::Entity<NsiPresetDialog>>,
     /// Active "change feature type" preset picker dialog, if open.
@@ -106,6 +109,9 @@ pub(crate) enum PendingOpen {
     /// File > "Download Object…", with what a script asked it to be answered
     /// with.
     DownloadObject(Option<String>),
+    /// File > Live Session > "Join Live Session…", with the link to start
+    /// with (one found on the clipboard).
+    JoinLive(Option<String>),
     /// A notice (title, message) a background task wants shown.
     Notice(String, String),
     /// Ask before a Delete or Delete Way Segment (the action id) that changes

@@ -16,6 +16,7 @@ osm-gpui can upload to the live OpenStreetMap database. Read the [OSM editing gu
 8. [GPS traces, GPX and GeoJSON](#8-gps-traces-gpx-and-geojson)
 9. [Shortcuts, undo and saving](#9-shortcuts-undo-and-saving)
 10. [Other servers](#10-other-servers)
+11. [Live sessions](#11-live-sessions)
 
 ## 1. Sign in
 
@@ -73,6 +74,7 @@ Any web page can send a request to your own computer, so a request that would re
 | Open data sent in the request | `load_data` | yes |
 | Add a background imagery layer | `imagery` | yes |
 | Create objects and change tags | `add_node`, `add_way`, `addtags`, osmChange files | yes |
+| Join a live session | `join_live_session` | yes |
 
 A request that is a mix asks about the part that needs it: `load_and_zoom` with `addtags` asks (to edit data), without it does not.
 
@@ -94,8 +96,9 @@ All parameters are URL-encoded, as `encodeURIComponent` does. The responses foll
 | `imagery` | `url` (**last**) or `id`; optional `title` (or `name`), `type` (`tms`, `wms`, `bing`), `min_zoom`, `max_zoom` | TMS addresses with `{zoom}` or `{z}`, `{x}`, `{y}` (or `{-y}`) and WMS addresses with `{bbox}` become a layer for this session. `id` picks an entry of the imagery list (for example `Bing`). The layer is not added to your saved custom imagery. Other parameters are ignored. |
 | `add_node` | `lat`, `lon`; optional `addtags` | Adds a node to the active layer (a new layer if there is none) as one undoable edit, and selects it. |
 | `add_way` | `way=lat,lon;lat,lon;...` (latitude first), optional `addtags` | Adds a way and its nodes as one undoable edit, and selects it. |
+| `join_live_session` | `url` (**last**): a live session link (`https://…/s/<id>`) | Joins that [live session](#11-live-sessions), leaving any other. Sent by the session page's **Join in my editor** button. |
 
-`import` and `imagery`: their `url` runs to the end of the request, so any `&` in it belongs to the address; a whole-address `encodeURIComponent` is decoded once.
+`import`, `imagery` and `join_live_session`: their `url` runs to the end of the request, so any `&` in it belongs to the address; a whole-address `encodeURIComponent` is decoded once.
 
 Shared parameters:
 
@@ -324,3 +327,13 @@ Each server has its own accounts and its own data. You sign in to each one separ
 ### Custom
 
 Enter the address of any other server that runs the OSM software, such as one you host yourself. To sign in there, register an OAuth 2 application on that server, and leave **Confidential application?** unchecked. The app signs in through your browser, and the answer comes back to `http://127.0.0.1:<port>/callback` on a random port, so the application's redirect URI must allow that. Then enter the application's client ID under **Settings > Account > OAuth Client ID**.
+
+## 11. Live sessions
+
+A live session lets others watch you map in real time, for mapathons and teaching: your pointer, your view, your unsaved edits, chat and sketches on the map. Anyone with the link can watch in a web browser, and other mappers can join from osm-gpui and are seen the same way. Everything shared is only a drawing: other people's edits never enter your data, and nothing is uploaded by the session.
+
+- **Start:** **File > Live Session > Start Live Session**. The link is copied; share it. A **Live** panel opens over the map.
+- **Join:** **File > Live Session > Join Live Session…** and paste the link (one already on the clipboard is filled in). Or click **Join in my editor** on the session's web page; that sends a Remote Control request (see above), which asks you before joining.
+- **The panel:** who is here (click a name to follow their view; click again to stop), **Draw** and **Arrow** to sketch on the map (drag on the map while one is on; the bin clears your sketches), and chat. The map button pins your next message to the map at your pointer. **Copy link** and leave are in its title bar; when the host leaves, the session ends for everyone.
+- **On the map:** the **Live session** layer shows the others' unsaved edits in their colour (new: solid, changed: dashed, deleted: red dashed), their pointers with names, sketches and pinned messages. Hide it like any layer.
+- What others see of you: your name (your OpenStreetMap name if you are signed in), pointer, view, selection and the objects you have changed and not yet uploaded. When you upload, the session is told the changeset number.

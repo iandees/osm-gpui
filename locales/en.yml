@@ -751,6 +751,7 @@ settings:
       load_data: "Open data sent in the request (load_data)"
       imagery: "Add a background imagery layer (imagery)"
       edit_data: "Create objects and change tags (add_node, add_way, addtags)"
+      join_live_session: "Join a live session, sharing your pointer and unsaved edits (join_live_session)"
     taginfo_group: "Tag suggestions"
     taginfo: "Suggest related tags from taginfo"
     taginfo_description: "Send the selected feature's main tag (e.g. amenity=bank) to taginfo.openstreetmap.org for better suggestions. Names and addresses are never sent. When off, suggestions use offline data only."
@@ -2022,6 +2023,52 @@ pmtiles:
       line: "Line"
       polygon: "Area"
 
+
+live:
+  layer_name: "Live session"
+  menu:
+    title: "Live Session"
+    start: "Start Live Session"
+    join: "Join Live Session…"
+    copy_link: "Copy Live Session Link"
+    leave: "Leave Live Session"
+  panel:
+    title: "Live"
+    connecting: "Connecting…"
+    reconnecting: "Reconnecting…"
+    ended: "Session ended"
+    people:
+      one: "%{count} here"
+      other: "%{count} here"
+    copy_link: "Copy link to share"
+    copied: "Live session link copied: anyone with it can watch"
+    leave: "Leave session"
+    end: "End session for everyone"
+    you: "you"
+    host: "host"
+    watching: "watching"
+    following: "Following %{name}'s view. Click their name again to stop."
+    pen: "Draw"
+    arrow: "Arrow"
+    clear: "Clear my drawings"
+    draw_hint: "Drag on the map"
+    no_messages: "No messages yet. Say hi!"
+    pinned: "📍 on map"
+    pin: "Pin the next message to the map"
+    chat_placeholder: "Message everyone…"
+  status:
+    starting: "Starting a live session…"
+    started: "Live session started. Link copied: share it so others can watch."
+    start_failed: "Couldn't start a live session: %{error}"
+    no_link: "That isn't a live session link (…/s/…)."
+    ended: "The live session has ended."
+  join_dialog:
+    title: "Join Live Session"
+    hint: "Paste the link someone shared. Everyone in the session will see your pointer, your view and your unsaved edits (as a drawing; nothing is added to their data). Chat and sketches are shared too."
+    field: "Link"
+    placeholder: "https://live.mapki.com/s/…"
+    action: "Join"
+    not_a_link: "That isn't a live session link. It looks like https://live.mapki.com/s/abc123…"
 
 notes:
   layer_name: "Notes"

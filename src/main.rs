@@ -50,6 +50,7 @@ mod junction_edit;
 mod junction_view;
 mod lanes_view;
 mod layer_protection_ui;
+mod live_session_ui;
 mod menu;
 mod menu_sync;
 mod mode_panel;
@@ -1141,6 +1142,8 @@ struct MapViewer {
     canvas_retired: Vec<Arc<gpui::RenderImage>>,
     /// The to-do list and its side-panel section (see `todo_ui`).
     todo: todo_ui::TodoState,
+    /// The live session, if one is open (see `live_session_ui`).
+    live: live_session_ui::LiveUi,
     /// The map overlay's answer popup and value counts (see `overlay_ui`).
     overlay: overlay_ui::OverlayState,
     /// Installed extensions, their markers and panel (see `extensions_ui`).
@@ -1362,6 +1365,7 @@ impl MapViewer {
             photo_adjust: None,
             notes: Default::default(),
             todo: Default::default(),
+            live: Default::default(),
             overlay: Default::default(),
             image_viewer: None,
             shown_images: Vec::new(),
@@ -1399,6 +1403,7 @@ impl MapViewer {
             labels: osm_gpui::settings_store::snapshot().label_visibility(),
             lanes: osm_gpui::settings_store::snapshot().show_lanes_on_map,
             can_upload: self.has_uploadable_changes(),
+            live: self.live.is_active(),
         }
     }
 
@@ -3026,6 +3031,7 @@ impl MapViewer {
                 PendingOpen::Parallel => self.open_parallel_dialog(window, cx),
                 PendingOpen::Terrace => self.open_terrace_dialog(window, cx),
                 PendingOpen::Revert(answer) => self.open_revert_dialog(answer, window, cx),
+                PendingOpen::JoinLive(initial) => self.open_join_live_dialog(initial, window, cx),
                 PendingOpen::DownloadObject(answer) => {
                     self.open_download_object_dialog(answer, window, cx)
                 }
@@ -4379,6 +4385,7 @@ impl MapViewer {
             open_modal(&self.dialogs.terrace_dialog, cx),
             open_modal(&self.dialogs.revert_dialog, cx),
             open_modal(&self.dialogs.download_object_dialog, cx),
+            open_modal(&self.dialogs.join_live_dialog, cx),
             open_modal(&self.dialogs.upload_dialog, cx),
             open_modal(&self.dialogs.sign_in_dialog, cx),
             open_modal(&self.dialogs.notice_dialog, cx),
@@ -4616,6 +4623,11 @@ impl MapViewer {
         let left_pressed = event.pressed_button == Some(gpui::MouseButton::Left);
         self.pointer.last_mouse_pos = Some(adjusted_position);
         self.pointer.last_modifiers = event.modifiers;
+        // Others in a live session see the pointer; a sketch in progress
+        // takes the move.
+        if self.live_pointer_moved(adjusted_position, cx) {
+            return;
+        }
         self.update_improve_lock();
         // Holding Cmd/Ctrl+Shift and moving the pointer starts a Rotate of
         // the selection. Starting on the move (not on the modifier press)
@@ -6608,6 +6620,8 @@ impl MapViewer {
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .map_or(0, |d| d.as_secs() as i64);
                             this.remember_uploaded_edits(&done.result, done.changeset_id, now);
+                            let (c, m, d) = done.chunk.counts();
+                            this.live_announce_upload(done.changeset_id, c + m + d);
                             // History that names objects the server has now
                             // created or deleted can't be replayed (it holds
                             // placeholder ids or deleted objects).
@@ -8008,6 +8022,7 @@ impl MapViewer {
                 this.clear_vertex_preview();
                 this.pointer.snap_preview = None;
                 this.pointer.last_mouse_pos = None;
+                this.live_pointer_left();
                 cx.notify();
             }
         }))
@@ -8129,6 +8144,11 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_download_gps_traces))
             .on_action(cx.listener(Self::on_toggle_notes))
             .on_action(cx.listener(Self::on_toggle_todo_list))
+            .on_action(cx.listener(Self::on_start_live_session))
+            .on_action(cx.listener(Self::on_join_live_session))
+            .on_action(cx.listener(Self::on_open_join_live_session))
+            .on_action(cx.listener(Self::on_copy_live_session_link))
+            .on_action(cx.listener(Self::on_leave_live_session))
             .on_action(cx.listener(Self::on_set_overlay))
             .on_action(cx.listener(Self::on_manage_overlays))
             .on_action(cx.listener(Self::on_run_extension_command))
@@ -8543,6 +8563,7 @@ impl MapViewer {
                             .children(self.render_overlay_legend(cx))
                             .children(self.render_overlay_popup(cx))
                             .children(self.render_lane_end_markers())
+                            .children(self.render_live_panel(window, cx))
                             .child(self.render_attribution(cx))
                             .child(self.render_scale_bar(cx))
                             .child(self.render_camera_controls(cx))

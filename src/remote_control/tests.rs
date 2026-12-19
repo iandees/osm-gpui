@@ -325,6 +325,34 @@ fn import_takes_the_url_to_the_end_of_the_query_and_decodes_it() {
 }
 
 #[test]
+fn join_live_session_takes_a_session_link_and_asks_first() {
+    let url = "https://live.mapki.com/s/abcdef0123456789";
+    assert_eq!(
+        cmd(&format!("/join_live_session?url={url}")),
+        Command::JoinLiveSession { url: url.into() }
+    );
+    // As `encodeURIComponent` writes it.
+    assert_eq!(
+        cmd("/join_live_session?url=http%3A%2F%2F127.0.0.1%3A8787%2Fs%2Fabcdef0123456789"),
+        Command::JoinLiveSession {
+            url: "http://127.0.0.1:8787/s/abcdef0123456789".into()
+        }
+    );
+    // It shares what the mapper does with a server: never without asking.
+    assert_eq!(
+        perms(&format!("/join_live_session?url={url}")),
+        vec![Permission::JoinLiveSession]
+    );
+    assert_rejected(&[
+        "/join_live_session",
+        "/join_live_session?url=",
+        "/join_live_session?url=https://example.com/",
+        "/join_live_session?url=javascript:alert(1)",
+        "/join_live_session?url=https://live.mapki.com/s/x",
+    ]);
+}
+
+#[test]
 fn open_file_checks_the_name_but_not_the_disk() {
     assert_eq!(
         cmd("/open_file?filename=/tmp/not-there-at-all.osm"),
