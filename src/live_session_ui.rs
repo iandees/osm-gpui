@@ -38,14 +38,15 @@ actions!(
     osm_gpui,
     [
         StartLiveSession,
-        JoinLiveSessionFromClipboard,
+        OpenJoinLiveSession,
         CopyLiveSessionLink,
         LeaveLiveSession,
     ]
 );
 
-/// Join the session at `url` (a `…/s/<id>` link). For scripts; people use
-/// [`JoinLiveSessionFromClipboard`].
+/// Join the session at `url` (a `…/s/<id>` link) without asking. For scripts;
+/// people use [`OpenJoinLiveSession`] (a dialog) or Remote Control's
+/// `join_live_session`.
 #[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
 #[action(namespace = osm_gpui)]
 #[serde(deny_unknown_fields)]
@@ -169,17 +170,51 @@ impl MapViewer {
         cx.notify();
     }
 
-    pub(crate) fn on_join_live_session_from_clipboard(
+    /// The open session's shared state, for tests.
+    #[cfg(test)]
+    pub(crate) fn live_session_state(&self) -> Option<Arc<Mutex<LiveState>>> {
+        self.live.state.clone()
+    }
+
+    pub(crate) fn on_open_join_live_session(
         &mut self,
-        _: &JoinLiveSessionFromClipboard,
+        _: &OpenJoinLiveSession,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text = cx
+        // A link on the clipboard is most likely the one to join.
+        let initial = cx
             .read_from_clipboard()
             .and_then(|c| c.text())
-            .unwrap_or_default();
-        self.join_live_link(&text, cx);
+            .map(|t| t.trim().to_string())
+            .filter(|t| live::parse_session_link(t).is_some());
+        self.dialogs
+            .request(crate::dialogs::PendingOpen::JoinLive(initial));
+        cx.notify();
+    }
+
+    pub(crate) fn open_join_live_dialog(
+        &mut self,
+        initial: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use osm_gpui::ui::join_live_dialog::{DialogEvent, JoinLiveDialog};
+        if self.dialogs.join_live_dialog.is_some() {
+            return;
+        }
+        let dialog = cx.new(|cx| JoinLiveDialog::new(initial, window, cx));
+        self.open_dialog(
+            |d| &mut d.join_live_dialog,
+            dialog,
+            |this, _, event: &DialogEvent, cx| {
+                if let DialogEvent::Submit { link } = event {
+                    this.join_live_link(link, cx);
+                }
+                true
+            },
+            cx,
+        );
     }
 
     pub(crate) fn on_join_live_session(
@@ -191,7 +226,7 @@ impl MapViewer {
         self.join_live_link(&action.url, cx);
     }
 
-    fn join_live_link(&mut self, link: &str, cx: &mut Context<Self>) {
+    pub(crate) fn join_live_link(&mut self, link: &str, cx: &mut Context<Self>) {
         let Some((server, id)) = live::parse_session_link(link) else {
             self.set_status(tr!("live.status.no_link"));
             cx.notify();

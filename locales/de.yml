@@ -714,6 +714,7 @@ settings:
       load_data: "In der Anfrage gesendete Daten öffnen (load_data)"
       imagery: "Eine Luftbildebene hinzufügen (imagery)"
       edit_data: "Objekte erstellen und Tags ändern (add_node, add_way, addtags)"
+      join_live_session: "Einer Live-Sitzung beitreten und dabei Zeiger und ungespeicherte Änderungen teilen (join_live_session)"
     taginfo_group: "Tag-Vorschläge"
     taginfo: "Verwandte Tags von taginfo vorschlagen"
     taginfo_description: "Den Haupt-Tag des gewählten Objekts (z. B. amenity=bank) für bessere Vorschläge an taginfo.openstreetmap.org senden. Namen und Adressen werden nie gesendet. Ausgeschaltet kommen Vorschläge nur aus Offline-Daten."
@@ -1930,7 +1931,7 @@ live:
   menu:
     title: "Live-Sitzung"
     start: "Live-Sitzung starten"
-    join: "Live-Sitzung über kopierten Link beitreten"
+    join: "Live-Sitzung beitreten…"
     copy_link: "Link zur Live-Sitzung kopieren"
     leave: "Live-Sitzung verlassen"
   panel:
@@ -1961,8 +1962,15 @@ live:
     starting: "Live-Sitzung wird gestartet…"
     started: "Live-Sitzung gestartet. Link kopiert: Teile ihn, damit andere zusehen können."
     start_failed: "Live-Sitzung konnte nicht gestartet werden: %{error}"
-    no_link: "Kopiere zuerst einen Link zu einer Live-Sitzung (…/s/…) und wähle dann Beitreten."
+    no_link: "Das ist kein Link zu einer Live-Sitzung (…/s/…)."
     ended: "Die Live-Sitzung wurde beendet."
+  join_dialog:
+    title: "Live-Sitzung beitreten"
+    hint: "Füge den geteilten Link ein. Alle in der Sitzung sehen deinen Zeiger, deine Ansicht und deine ungespeicherten Änderungen (als Zeichnung; ihre Daten bleiben unverändert). Chat und Skizzen werden ebenfalls geteilt."
+    field: "Link"
+    placeholder: "https://live.mapki.com/s/…"
+    action: "Beitreten"
+    not_a_link: "Das ist kein Link zu einer Live-Sitzung. Er sieht so aus: https://live.mapki.com/s/abc123…"
 
 notes:
   layer_name: "Hinweise"

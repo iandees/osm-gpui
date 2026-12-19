@@ -180,6 +180,26 @@ most 2,000 drawings per session.
 - `{"t":"session.end"}` when the host ends the session; the server then
   closes every socket with code 4001.
 
+## Joining through Remote Control
+
+Editors join from a web page the same way "Edit in JOSM" links work: a
+request to the JOSM Remote Control port on the mapper's own machine.
+
+```
+GET http://127.0.0.1:8111/join_live_session?url=<session link, URL-encoded>
+```
+
+- `url` is the `https://…/s/<id>` link. As with `import`, it runs to the end
+  of the query, so it may also be sent unencoded as the last parameter.
+- Any web page can send this, and joining shares the mapper's pointer, view
+  and unsaved edits with a server, so the editor must ask first (in
+  osm-gpui it is the `join_live_session` permission, off by default).
+- An editor already in a session leaves it and joins the new one.
+- `/version` lists `join_live_session` among the commands, so a page can
+  tell whether the running editor supports it.
+
+The web viewer's "Join in my editor" button sends this request.
+
 ## Writing a client
 
 The osm-gpui client is `src/live_session.rs` (protocol and edit features)
@@ -188,10 +208,14 @@ and `src/live_session_ui.rs` (the app side). A JOSM plugin needs to:
 1. `POST /api/sessions` to start one (or take a pasted `/s/<id>` link to
    join), open the socket, and send `hello` with a `key` it keeps for the
    session.
-2. Listen for `DataSet` changes and, throttled to a few a second, turn the
+2. Register a Remote Control handler for `join_live_session` (see "Joining
+   through Remote Control" above) with `RemoteControl.addRequestHandler`,
+   with its own permission that asks the user, so the viewer's "Join in my
+   editor" button works with JOSM too.
+3. Listen for `DataSet` changes and, throttled to a few a second, turn the
    layer's modified/new/deleted primitives into `EditFeature`s, then send
    the difference from what it last sent as `edits.patch`.
-3. Send `cursor` from the map's mouse-motion listener and `view` when the
+4. Send `cursor` from the map's mouse-motion listener and `view` when the
    map view settles.
-4. Draw the other peers' cursors, edit features, drawings and pinned chat
+5. Draw the other peers' cursors, edit features, drawings and pinned chat
    in a `Layer` of its own, never in the `OsmDataLayer`.

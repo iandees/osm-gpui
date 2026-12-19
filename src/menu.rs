@@ -969,7 +969,7 @@ fn build_menus(
                 .disabled(toggles.live),
                 MenuItem::action(
                     tr!("live.menu.join"),
-                    crate::live_session_ui::JoinLiveSessionFromClipboard,
+                    crate::live_session_ui::OpenJoinLiveSession,
                 ),
                 MenuItem::separator(),
                 MenuItem::action(

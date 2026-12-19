@@ -3031,6 +3031,7 @@ impl MapViewer {
                 PendingOpen::Parallel => self.open_parallel_dialog(window, cx),
                 PendingOpen::Terrace => self.open_terrace_dialog(window, cx),
                 PendingOpen::Revert(answer) => self.open_revert_dialog(answer, window, cx),
+                PendingOpen::JoinLive(initial) => self.open_join_live_dialog(initial, window, cx),
                 PendingOpen::DownloadObject(answer) => {
                     self.open_download_object_dialog(answer, window, cx)
                 }
@@ -4384,6 +4385,7 @@ impl MapViewer {
             open_modal(&self.dialogs.terrace_dialog, cx),
             open_modal(&self.dialogs.revert_dialog, cx),
             open_modal(&self.dialogs.download_object_dialog, cx),
+            open_modal(&self.dialogs.join_live_dialog, cx),
             open_modal(&self.dialogs.upload_dialog, cx),
             open_modal(&self.dialogs.sign_in_dialog, cx),
             open_modal(&self.dialogs.notice_dialog, cx),
@@ -8144,7 +8146,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_toggle_todo_list))
             .on_action(cx.listener(Self::on_start_live_session))
             .on_action(cx.listener(Self::on_join_live_session))
-            .on_action(cx.listener(Self::on_join_live_session_from_clipboard))
+            .on_action(cx.listener(Self::on_open_join_live_session))
             .on_action(cx.listener(Self::on_copy_live_session_link))
             .on_action(cx.listener(Self::on_leave_live_session))
             .on_action(cx.listener(Self::on_set_overlay))

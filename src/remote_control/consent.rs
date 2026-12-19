@@ -33,10 +33,13 @@ pub enum Permission {
     Imagery,
     /// `add_node`, `add_way`, `addtags` and change files: change the data.
     EditData,
+    /// `join_live_session`: share the pointer, view and pending edits with
+    /// a live session's server.
+    JoinLiveSession,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 8] = [
+    pub const ALL: [Permission; 9] = [
         Permission::LoadApi,
         Permission::ChangeViewport,
         Permission::ChangeSelection,
@@ -45,6 +48,7 @@ impl Permission {
         Permission::LoadData,
         Permission::Imagery,
         Permission::EditData,
+        Permission::JoinLiveSession,
     ];
 
     /// The name stored in the settings file.
@@ -58,6 +62,7 @@ impl Permission {
             Permission::LoadData => "load_data",
             Permission::Imagery => "imagery",
             Permission::EditData => "edit_data",
+            Permission::JoinLiveSession => "join_live_session",
         }
     }
 }
@@ -393,6 +398,7 @@ mod tests {
             Permission::LoadData,
             Permission::Imagery,
             Permission::EditData,
+            Permission::JoinLiveSession,
         ] {
             assert!(!is_allowed(&stored, risky), "{risky:?}");
         }

@@ -13,6 +13,7 @@ mod find;
 mod hidden_types;
 mod junction_edits;
 mod lane_edits;
+mod live_session;
 mod move_layer;
 mod palette;
 mod preset_fields;
