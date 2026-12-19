@@ -1,6 +1,7 @@
 //! Live sessions: others watch a mapper work in real time — their pointer,
 //! their unuploaded edits, chat and sketches on the map — through a relay
-//! server (`workers/live`). The wire protocol is `docs/live-sessions.md`.
+//! server ([osm-live](https://github.com/iandees/osm-live), whose
+//! `PROTOCOL.md` is the wire protocol; see also `docs/live-sessions.md`).
 //!
 //! Everything shared is visual only: other people's edits are drawn by
 //! [`crate::layers::live_layer::LiveLayer`] and never enter any data layer.
@@ -339,8 +340,8 @@ fn way_line(data: &OsmData, nodes: &[crate::ids::NodeId]) -> Option<Geometry> {
 }
 
 /// Every pending change between `original` (the server's copy) and
-/// `current`, as the features others draw. See "Edits" in
-/// `docs/live-sessions.md` for what is included.
+/// `current`, as the features others draw. See "Edits" in osm-live's
+/// `PROTOCOL.md` for what is included.
 pub fn edit_features(original: &OsmData, current: &OsmData, suffix: &str) -> Vec<EditFeature> {
     let diff = diff_osm_data(original, current);
     let mut out = Vec::new();
