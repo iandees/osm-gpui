@@ -84,6 +84,11 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Typing in a text field drawn over the map: the keys are text, not
+        // shortcuts (overlay choices included).
+        if self.live_chat_focused(window, cx) {
+            return;
+        }
         let key = ev.keystroke.key.as_str();
         let modifiers = ev.keystroke.modifiers;
         if self.overlay_key(key, modifiers, cx) {

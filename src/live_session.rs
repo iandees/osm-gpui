@@ -783,6 +783,18 @@ impl Connection {
         Self { tx, stop, state }
     }
 
+    /// A connection that never connects: what is sent goes nowhere, and no
+    /// thread runs. For testing the app side, where a thread waking UI tasks
+    /// would upset the test executor.
+    pub fn offline(state: Arc<Mutex<LiveState>>) -> Self {
+        let (tx, _rx) = mpsc::channel();
+        Self {
+            tx,
+            stop: Arc::new(AtomicBool::new(true)),
+            state,
+        }
+    }
+
     pub fn send(&self, msg: ClientMsg) {
         let _ = self.tx.send(msg);
     }

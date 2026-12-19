@@ -299,7 +299,13 @@ impl MapViewer {
             editor: true,
             osm_user,
         };
-        let conn = Connection::open(live::ws_url(&server, &id), identity, state.clone(), notify);
+        // Tests drive the state directly: a connection thread waking the UI
+        // task would trip gpui's test executor.
+        let conn = if cfg!(test) {
+            Connection::offline(state.clone())
+        } else {
+            Connection::open(live::ws_url(&server, &id), identity, state.clone(), notify)
+        };
 
         let layer_id = self.layer_manager.alloc_id();
         self.layer_manager.add_layer(Box::new(LiveLayer::new(
@@ -676,6 +682,20 @@ impl MapViewer {
         self.live.pin_next = false;
         input.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
+    }
+
+    /// The chat box, once the panel has drawn it; for tests.
+    #[cfg(test)]
+    pub(crate) fn live_chat_input(&self) -> Option<Entity<InputState>> {
+        self.live.chat_input.clone()
+    }
+
+    /// Whether the Live panel's chat box has focus. It sits over the map, so
+    /// the map's single-key shortcuts must leave its keys alone.
+    pub(crate) fn live_chat_focused(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.live.chat_input.as_ref().is_some_and(|input| {
+            gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        })
     }
 
     fn ensure_chat_input(
