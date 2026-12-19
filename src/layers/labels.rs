@@ -1476,7 +1476,7 @@ fn rgb_hsla(c: u32, alpha: f32) -> Hsla {
     h
 }
 
-fn paint_glyphs(window: &mut Window, line: &ShapedLine, origin: Point<Pixels>, color: Hsla) {
+pub fn paint_glyphs(window: &mut Window, line: &ShapedLine, origin: Point<Pixels>, color: Hsla) {
     for run in &line.runs {
         for g in &run.glyphs {
             if g.is_emoji || line.text.as_bytes().get(g.index) == Some(&b' ') {

@@ -423,6 +423,8 @@ pub(crate) struct MenuToggles {
     /// The View > Show Lanes on Map check.
     pub(crate) lanes: bool,
     pub(crate) can_upload: bool,
+    /// A live session is open (File > Live Session).
+    pub(crate) live: bool,
 }
 
 impl Default for MenuToggles {
@@ -436,6 +438,7 @@ impl Default for MenuToggles {
             labels: Default::default(),
             lanes: false,
             can_upload: false,
+            live: false,
         }
     }
 }
@@ -955,6 +958,33 @@ fn build_menus(
             RevertChangeset::default(),
         ),
         MenuItem::action(tr!("menu.file.upload"), UploadToOsm).disabled(!toggles.can_upload),
+        MenuItem::separator(),
+        MenuItem::submenu(Menu {
+            name: tr!("live.menu.title"),
+            items: vec![
+                MenuItem::action(
+                    tr!("live.menu.start"),
+                    crate::live_session_ui::StartLiveSession,
+                )
+                .disabled(toggles.live),
+                MenuItem::action(
+                    tr!("live.menu.join"),
+                    crate::live_session_ui::JoinLiveSessionFromClipboard,
+                ),
+                MenuItem::separator(),
+                MenuItem::action(
+                    tr!("live.menu.copy_link"),
+                    crate::live_session_ui::CopyLiveSessionLink,
+                )
+                .disabled(!toggles.live),
+                MenuItem::action(
+                    tr!("live.menu.leave"),
+                    crate::live_session_ui::LeaveLiveSession,
+                )
+                .disabled(!toggles.live),
+            ],
+            disabled: false,
+        }),
     ]);
     let mut edit_tail = vec![];
     let mut help_items = vec![

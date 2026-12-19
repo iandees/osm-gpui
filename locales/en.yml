@@ -2023,6 +2023,45 @@ pmtiles:
       polygon: "Area"
 
 
+live:
+  layer_name: "Live session"
+  menu:
+    title: "Live Session"
+    start: "Start Live Session"
+    join: "Join Live Session from Copied Link"
+    copy_link: "Copy Live Session Link"
+    leave: "Leave Live Session"
+  panel:
+    title: "Live"
+    connecting: "Connecting…"
+    reconnecting: "Reconnecting…"
+    ended: "Session ended"
+    people:
+      one: "%{count} here"
+      other: "%{count} here"
+    copy_link: "Copy link to share"
+    copied: "Live session link copied: anyone with it can watch"
+    leave: "Leave session"
+    end: "End session for everyone"
+    you: "you"
+    host: "host"
+    watching: "watching"
+    following: "Following %{name}'s view. Click their name again to stop."
+    pen: "Draw"
+    arrow: "Arrow"
+    clear: "Clear my drawings"
+    draw_hint: "Drag on the map"
+    no_messages: "No messages yet. Say hi!"
+    pinned: "📍 on map"
+    pin: "Pin the next message to the map"
+    chat_placeholder: "Message everyone…"
+  status:
+    starting: "Starting a live session…"
+    started: "Live session started. Link copied: share it so others can watch."
+    start_failed: "Couldn't start a live session: %{error}"
+    no_link: "Copy a live session link (…/s/…) first, then choose Join."
+    ended: "The live session has ended."
+
 notes:
   layer_name: "Notes"
   menu:

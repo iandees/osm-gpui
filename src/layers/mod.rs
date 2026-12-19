@@ -14,6 +14,7 @@ pub mod extension_layer;
 pub mod image_overlay;
 pub mod labels;
 pub mod line_labels;
+pub mod live_layer;
 pub mod merge;
 pub mod node_markers;
 pub mod notes_layer;
@@ -167,6 +168,8 @@ pub enum LayerKind {
     Extension,
     /// A photo or scanned map stretched over the map by the user.
     ImageOverlay,
+    /// What the others in a live session are doing.
+    Live,
 }
 
 impl LayerKind {
@@ -179,7 +182,10 @@ impl LayerKind {
     /// Pins drawn over the map (notes, extension markers), kept above the
     /// data when a data layer is added.
     fn is_pin(self) -> bool {
-        matches!(self, LayerKind::Notes | LayerKind::Extension)
+        matches!(
+            self,
+            LayerKind::Notes | LayerKind::Extension | LayerKind::Live
+        )
     }
 }
 
@@ -852,7 +858,7 @@ impl LayerManager {
                     .count();
                 len - pins_on_top
             }
-            LayerKind::Notes | LayerKind::Extension => len,
+            LayerKind::Notes | LayerKind::Extension | LayerKind::Live => len,
         }
     }
 
@@ -1942,6 +1948,15 @@ mod tests {
                 "ext".into(),
                 "ext".into(),
                 MarkerStore::default(),
+            )),
+            LayerKind::Live => Box::new(live_layer::LiveLayer::new(
+                id,
+                "live".into(),
+                Arc::new(Mutex::new(crate::live_session::LiveState::new(
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ))),
             )),
             LayerKind::ImageOverlay => Box::new(image_overlay::ImageOverlayLayer::new(
                 id,

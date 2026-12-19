@@ -1925,6 +1925,45 @@ pmtiles:
       polygon: "Fläche"
 
 
+live:
+  layer_name: "Live-Sitzung"
+  menu:
+    title: "Live-Sitzung"
+    start: "Live-Sitzung starten"
+    join: "Live-Sitzung über kopierten Link beitreten"
+    copy_link: "Link zur Live-Sitzung kopieren"
+    leave: "Live-Sitzung verlassen"
+  panel:
+    title: "Live"
+    connecting: "Verbinde…"
+    reconnecting: "Verbinde erneut…"
+    ended: "Sitzung beendet"
+    people:
+      one: "%{count} dabei"
+      other: "%{count} dabei"
+    copy_link: "Link zum Teilen kopieren"
+    copied: "Link zur Live-Sitzung kopiert: Wer ihn hat, kann zusehen"
+    leave: "Sitzung verlassen"
+    end: "Sitzung für alle beenden"
+    you: "du"
+    host: "Gastgeber"
+    watching: "schaut zu"
+    following: "Du folgst der Ansicht von %{name}. Zum Beenden erneut auf den Namen klicken."
+    pen: "Zeichnen"
+    arrow: "Pfeil"
+    clear: "Meine Zeichnungen löschen"
+    draw_hint: "Auf der Karte ziehen"
+    no_messages: "Noch keine Nachrichten. Sag hallo!"
+    pinned: "📍 auf der Karte"
+    pin: "Nächste Nachricht an die Karte heften"
+    chat_placeholder: "Nachricht an alle…"
+  status:
+    starting: "Live-Sitzung wird gestartet…"
+    started: "Live-Sitzung gestartet. Link kopiert: Teile ihn, damit andere zusehen können."
+    start_failed: "Live-Sitzung konnte nicht gestartet werden: %{error}"
+    no_link: "Kopiere zuerst einen Link zu einer Live-Sitzung (…/s/…) und wähle dann Beitreten."
+    ended: "Die Live-Sitzung wurde beendet."
+
 notes:
   layer_name: "Hinweise"
   menu:

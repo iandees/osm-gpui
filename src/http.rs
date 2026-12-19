@@ -9,6 +9,7 @@ pub enum Method {
     Get,
     Post,
     Put,
+    Delete,
 }
 
 /// Request body. `Form` is `application/x-www-form-urlencoded` (OAuth token
@@ -247,6 +248,7 @@ impl HttpClient for UreqClient {
             Method::Get => "GET",
             Method::Post => "POST",
             Method::Put => "PUT",
+            Method::Delete => "DELETE",
         };
         let mut builder = ureq::http::Request::builder()
             .method(method)

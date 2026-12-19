@@ -80,7 +80,12 @@ impl MapViewer {
         match owner {
             PressOwner::Swallowed | PressOwner::Rotate => {}
             PressOwner::Pan => self.start_pan_drag(position, cx),
-            PressOwner::Map => self.handle_map_mouse_down(position, ev.modifiers),
+            PressOwner::Map => {
+                // A live-session sketching tool takes the left button.
+                if !self.live_draw_press(position, cx) {
+                    self.handle_map_mouse_down(position, ev.modifiers);
+                }
+            }
         }
     }
 
@@ -91,6 +96,9 @@ impl MapViewer {
         cx: &mut gpui::Context<Self>,
     ) {
         if std::mem::take(&mut self.pointer.menu_swallow_press) {
+            return;
+        }
+        if self.live_draw_release(cx) {
             return;
         }
         // A file dropped from Finder arrives as a left release with no
