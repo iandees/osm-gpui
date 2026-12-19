@@ -3,7 +3,8 @@
 A live session lets other people watch a mapper work, in real time: their
 pointer, the edits they have not uploaded yet, chat, and sketches drawn on
 the map. Anyone with the link can watch in a browser; other mappers can join
-from osm-gpui (or, later, JOSM) and are seen the same way.
+from osm-gpui or JOSM (the [josm-live-session](https://github.com/iandees/josm-live-session)
+plugin) and are seen the same way.
 
 Everything shared is **visual only**. A mapper's edits stay in their own
 data layer; what others see is a drawing of them. Nothing from a session is
@@ -203,7 +204,8 @@ The web viewer's "Join in my editor" button sends this request.
 ## Writing a client
 
 The osm-gpui client is `src/live_session.rs` (protocol and edit features)
-and `src/live_session_ui.rs` (the app side). A JOSM plugin needs to:
+and `src/live_session_ui.rs` (the app side); the JOSM one is
+[josm-live-session](https://github.com/iandees/josm-live-session). A client needs to (in JOSM terms):
 
 1. `POST /api/sessions` to start one (or take a pasted `/s/<id>` link to
    join), open the socket, and send `hello` with a `key` it keeps for the
