@@ -298,24 +298,28 @@ fn paint_drawing(window: &mut Window, frame: &PaintFrame<'_>, d: &Drawing) {
             paint_polygon(window, &tri, with_alpha(rgb, 0xff), None);
         }
         DrawingKind::Pin => {
+            // A map pin: a round head over a point whose tip is the spot.
             let (x, y) = pts[0];
+            let outline = pin_outline(x, y, PIN_HEAD + 1.5);
+            paint_polygon(window, &outline, with_alpha(WHITE, 0xf0), None);
             paint_polygon(
                 window,
-                &circle_outline(x, y, 8.0),
-                with_alpha(WHITE, 0xf0),
+                &pin_outline(x, y - 1.5, PIN_HEAD),
+                with_alpha(rgb, 0xff),
                 None,
             );
+            let head_y = y - PIN_RISE;
             paint_polygon(
                 window,
-                &circle_outline(x, y, 6.0),
-                with_alpha(rgb, 0xff),
+                &circle_outline(x, head_y, PIN_HEAD * 0.4),
+                with_alpha(WHITE, 0xff),
                 None,
             );
             if let Some(label) = d.label.as_deref().filter(|l| !l.is_empty()) {
                 paint_tag(
                     window,
                     &truncate(label, 40),
-                    (x + 10.0, y - 10.0),
+                    (x + PIN_HEAD + 4.0, head_y - 8.0),
                     rgb,
                     12.0,
                 );
@@ -323,6 +327,30 @@ fn paint_drawing(window: &mut Window, frame: &PaintFrame<'_>, d: &Drawing) {
         }
         _ => {}
     }
+}
+
+/// A sketched pin's head radius, and how far its centre sits above the tip.
+const PIN_HEAD: f32 = 8.0;
+const PIN_RISE: f32 = 20.0;
+
+/// The outline of a map pin whose tip is at `(x, y)` and whose round head
+/// has radius `r`: the head's arc, then down to the tip.
+fn pin_outline(x: f32, y: f32, r: f32) -> Vec<(f32, f32)> {
+    let cy = y - PIN_RISE;
+    // The tangents from the tip meet the head this far round from straight
+    // down on each side.
+    let half = (r / PIN_RISE).clamp(-1.0, 1.0).acos();
+    let start = std::f32::consts::FRAC_PI_2 + half;
+    let sweep = std::f32::consts::TAU - 2.0 * half;
+    let steps = 20;
+    let mut pts: Vec<(f32, f32)> = (0..=steps)
+        .map(|i| {
+            let a = start + sweep * i as f32 / steps as f32;
+            (x + r * a.cos(), cy + r * a.sin())
+        })
+        .collect();
+    pts.push((x, y));
+    pts
 }
 
 /// `s`, cut to `n` characters with an ellipsis.

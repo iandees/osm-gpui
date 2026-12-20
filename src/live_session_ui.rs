@@ -69,6 +69,9 @@ const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
 pub(crate) enum DrawTool {
     Pen,
     Arrow,
+    /// Drop a pin with a label: a click places it, the panel asks for
+    /// the label.
+    Pin,
 }
 
 #[derive(Default)]
@@ -106,6 +109,11 @@ pub(crate) struct LiveUi {
     ban_armed: Option<String>,
     /// The host panel shows the passcode instead of dots.
     show_passcode: bool,
+    /// The label box for a pin about to be dropped.
+    pin_input: Option<Entity<InputState>>,
+    _pin_subscription: Option<Subscription>,
+    /// A pin was just placed: the label box takes focus on the next draw.
+    focus_pin_label: bool,
     /// Keeps chat under the server's limit, so a message is never dropped.
     chat_bucket: Option<live::RateBucket>,
 }
@@ -511,6 +519,9 @@ impl MapViewer {
         self.live.managing = false;
         self.live.ban_armed = None;
         self.live.show_passcode = false;
+        self.live.pin_input = None;
+        self.live._pin_subscription = None;
+        self.live.focus_pin_label = false;
         self.refresh_live_menus(cx);
         cx.notify();
     }
@@ -826,6 +837,9 @@ impl MapViewer {
             return false;
         };
         match draft.kind {
+            // A pin waiting for its label stays where it was dropped, and
+            // the map goes on taking the pointer.
+            DrawingKind::Pin => return false,
             DrawingKind::Arrow => {
                 draft.coords.truncate(1);
                 draft.coords.push(at);
@@ -872,6 +886,7 @@ impl MapViewer {
             kind: match tool {
                 DrawTool::Pen => DrawingKind::Stroke,
                 DrawTool::Arrow => DrawingKind::Arrow,
+                DrawTool::Pin => DrawingKind::Pin,
             },
             coords: vec![at],
             color,
@@ -879,8 +894,94 @@ impl MapViewer {
             label: None,
         });
         drop(st);
+        if tool == DrawTool::Pin {
+            self.live.focus_pin_label = true;
+        }
         cx.notify();
         true
+    }
+
+    /// The pin waiting for its label, if one is.
+    fn pending_pin(&self) -> bool {
+        self.live.state.as_ref().is_some_and(|s| {
+            s.lock()
+                .unwrap()
+                .draft
+                .as_ref()
+                .is_some_and(|d| d.kind == DrawingKind::Pin)
+        })
+    }
+
+    /// Drop the pending pin with the label typed for it.
+    fn place_live_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let label = self
+            .live
+            .pin_input
+            .as_ref()
+            .map(|i| {
+                i.read(cx)
+                    .value()
+                    .trim()
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            })
+            .filter(|l| !l.is_empty());
+        let mut st = state.lock().unwrap();
+        let Some(mut pin) = st.draft.take_if(|d| d.kind == DrawingKind::Pin) else {
+            return;
+        };
+        pin.label = label;
+        st.drawings.retain(|d| d.id != pin.id);
+        st.drawings.push(pin.clone());
+        st.revision += 1;
+        drop(st);
+        if let Some(conn) = &self.live.conn {
+            conn.send(ClientMsg::DrawAdd { drawing: pin });
+        }
+        if let Some(input) = &self.live.pin_input {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    /// Forget the pending pin.
+    fn cancel_live_pin(&mut self, cx: &mut Context<Self>) {
+        if let Some(state) = &self.live.state {
+            let mut st = state.lock().unwrap();
+            if st
+                .draft
+                .as_ref()
+                .is_some_and(|d| d.kind == DrawingKind::Pin)
+            {
+                st.draft = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn ensure_pin_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some(input) = &self.live.pin_input {
+            return input.clone();
+        }
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("live.pin.placeholder")));
+        let sub = cx.subscribe_in(&input, window, |this, _input, event, window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                this.place_live_pin(window, cx);
+            }
+        });
+        self.live.pin_input = Some(input.clone());
+        self.live._pin_subscription = Some(sub);
+        input
     }
 
     /// A left release: finishes and sends a sketch in progress.
@@ -889,6 +990,14 @@ impl MapViewer {
             return false;
         };
         let mut st = state.lock().unwrap();
+        // A pin stays put until its label is given (or it is cancelled).
+        if st
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.kind == DrawingKind::Pin)
+        {
+            return self.live.tool == Some(DrawTool::Pin);
+        }
         let Some(draft) = st.draft.take() else {
             return false;
         };
@@ -935,14 +1044,24 @@ impl MapViewer {
         self.live.chat_input.clone()
     }
 
-    /// Whether one of the Live panel's text boxes (chat, passcode) has
-    /// focus. It sits over the map, so the map's single-key shortcuts must
+    /// Press a sketching tool's button; for tests.
+    #[cfg(test)]
+    pub(crate) fn live_pick_tool(&mut self, tool: DrawTool, cx: &mut Context<Self>) {
+        self.toggle_live_tool(tool, cx);
+    }
+
+    /// Whether one of the Live panel's text boxes (chat, passcode, pin label)
+    /// has focus. It sits over the map, so the map's single-key shortcuts must
     /// leave its keys alone.
     pub(crate) fn live_chat_focused(&self, window: &Window, cx: &gpui::App) -> bool {
-        [&self.live.chat_input, &self.live.passcode_input]
-            .into_iter()
-            .flatten()
-            .any(|input| gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window))
+        [
+            &self.live.chat_input,
+            &self.live.passcode_input,
+            &self.live.pin_input,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|input| gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window))
     }
 
     fn ensure_passcode_input(
@@ -999,6 +1118,9 @@ impl MapViewer {
     }
 
     fn toggle_live_tool(&mut self, tool: DrawTool, cx: &mut Context<Self>) {
+        // Switching away from the pin tool drops a pin still waiting for
+        // its label.
+        self.cancel_live_pin(cx);
         self.live.tool = if self.live.tool == Some(tool) {
             None
         } else {
@@ -1247,6 +1369,13 @@ impl MapViewer {
         let input = self.ensure_chat_input(window, cx);
         let needs_passcode = matches!(state.lock().unwrap().status, Status::NeedsPasscode { .. });
         let passcode_input = needs_passcode.then(|| self.ensure_passcode_input(window, cx));
+        let pin_input = self.pending_pin().then(|| {
+            let input = self.ensure_pin_input(window, cx);
+            if std::mem::take(&mut self.live.focus_pin_label) {
+                input.update(cx, |s, cx| s.focus(window, cx));
+            }
+            input
+        });
         let theme = cx.theme().clone();
         let st = state.lock().unwrap();
         let me = st.me.clone().unwrap_or_default();
@@ -1605,6 +1734,12 @@ impl MapViewer {
                     DrawTool::Arrow,
                     cx,
                 ))
+                .child(tool_button(
+                    "live-pin",
+                    tr!("live.panel.pin"),
+                    DrawTool::Pin,
+                    cx,
+                ))
                 .child(
                     Button::new("live-clear")
                         .icon(IconName::Delete)
@@ -1619,15 +1754,47 @@ impl MapViewer {
                         })),
                 )
                 .child(div().flex_1())
-                .when(tool.is_some(), |row| {
-                    row.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(tr!("live.panel.draw_hint")),
-                    )
+                .when(tool.is_some() && pin_input.is_none(), |row| {
+                    row.child(div().text_xs().text_color(theme.muted_foreground).child(
+                        if tool == Some(DrawTool::Pin) {
+                            tr!("live.panel.pin_hint")
+                        } else {
+                            tr!("live.panel.draw_hint")
+                        },
+                    ))
                 }),
         );
+
+        // The label for a pin just dropped.
+        if let Some(pin_input) = &pin_input {
+            panel = panel.child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(div().flex_1().child(Input::new(pin_input).small()))
+                    .child(
+                        Button::new("live-pin-place")
+                            .label(tr!("live.pin.place"))
+                            .primary()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.place_live_pin(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("live-pin-cancel")
+                            .icon(IconName::Close)
+                            .ghost()
+                            .xsmall()
+                            .tooltip(tr!("live.pin.cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.cancel_live_pin(cx);
+                            })),
+                    ),
+            );
+        }
 
         // Chat.
         let mut lines = v_flex().gap_1();

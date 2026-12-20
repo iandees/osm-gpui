@@ -1954,11 +1954,17 @@ live:
     arrow: "Pfeil"
     clear: "Meine Zeichnungen löschen"
     draw_hint: "Auf der Karte ziehen"
+    pin: "Stecknadel"
+    pin_hint: "Auf die Karte klicken"
     no_messages: "Noch keine Nachrichten. Sag hallo!"
     locate: "Zeigen, wo %{name} ist (teilt den Standort)"
     chat_placeholder: "Nachricht an alle…"
     passcode_needed: "Kennwort nötig"
     locked: "gesperrt"
+  pin:
+    placeholder: "Beschriftung (optional)"
+    place: "Setzen"
+    cancel: "Stecknadel verwerfen"
   passcode:
     prompt: "Diese Sitzung ist privat. Gib das Kennwort ein, das du mit dem Link bekommen hast."
     wrong: "Das Kennwort stimmt nicht. Prüfe es und versuche es noch einmal."

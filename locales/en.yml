@@ -2052,11 +2052,17 @@ live:
     arrow: "Arrow"
     clear: "Clear my drawings"
     draw_hint: "Drag on the map"
+    pin: "Pin"
+    pin_hint: "Click the map"
     no_messages: "No messages yet. Say hi!"
     locate: "Show where %{name} is (sharing their location)"
     chat_placeholder: "Message everyone…"
     passcode_needed: "Passcode needed"
     locked: "locked"
+  pin:
+    placeholder: "Label (optional)"
+    place: "Place"
+    cancel: "Cancel the pin"
   passcode:
     prompt: "This session is private. Enter the passcode from whoever shared the link."
     wrong: "That passcode didn't work. Check it and try again."

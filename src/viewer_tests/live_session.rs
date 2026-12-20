@@ -114,6 +114,88 @@ fn typing_in_the_chat_box_does_not_trigger_map_shortcuts(cx: &mut TestAppContext
     });
 }
 
+#[gpui::test]
+fn a_pin_is_dropped_with_the_label_typed_for_it(cx: &mut TestAppContext) {
+    use crate::live_session_ui::DrawTool;
+    use gpui::{point, px, size, AppContext};
+    use osm_gpui::edit_mode::EditMode;
+    use osm_gpui::live_session::DrawingKind;
+
+    cx.update(gpui_component::init);
+    let window = cx.add_window(|window, cx| {
+        let viewer = cx.new(|cx| crate::MapViewer::new(window, cx));
+        gpui_component::Root::new(viewer, window, cx)
+    });
+    let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let root = window.root(vcx).unwrap();
+    let viewer: gpui::Entity<crate::MapViewer> = root
+        .read_with(vcx, |root, _| root.view().clone())
+        .downcast()
+        .unwrap();
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        let root = root.clone();
+        vcx.draw(
+            point(px(0.0), px(0.0)),
+            size(
+                gpui::AvailableSpace::Definite(px(1200.0)),
+                gpui::AvailableSpace::Definite(px(800.0)),
+            ),
+            |_, _| gpui::AnyView::from(root),
+        );
+    };
+    viewer.update(vcx, |view, cx| {
+        view.viewport = crate::test_support::centered_viewport();
+        view.join_live_link(LINK_A, cx);
+        server_says(view, &welcome(false, &[]));
+        view.live_pick_tool(DrawTool::Pin, cx);
+        // A click on the map drops the pin; moving the pointer after it
+        // leaves it where it is.
+        assert!(view.live_draw_press(point(px(500.0), px(400.0)), cx));
+        assert!(view.live_draw_release(cx));
+        assert!(!view.live_pointer_moved(point(px(600.0), px(300.0)), cx));
+        let st = view.live_session_state().unwrap();
+        let st = st.lock().unwrap();
+        let pin = st.draft.as_ref().expect("a pin waits for its label");
+        assert_eq!(pin.kind, DrawingKind::Pin);
+        assert_eq!(pin.coords.len(), 1);
+        assert!(st.drawings.is_empty(), "not sent before it has a label");
+    });
+    // The panel draws the label box and gives it the keys.
+    draw(vcx);
+    let add_key = osm_gpui::keybindings::effective_spec(
+        &osm_gpui::settings_store::snapshot(),
+        EditMode::Add.shortcut_id(),
+    );
+    vcx.simulate_keystrokes(&format!("{add_key} space g a t e enter"));
+    draw(vcx);
+
+    viewer.update(vcx, |view, cx| {
+        assert_eq!(view.mode(), EditMode::Select, "the keys went to the label");
+        let st = view.live_session_state().unwrap();
+        let st = st.lock().unwrap();
+        assert!(st.draft.is_none());
+        let pins: Vec<_> = st
+            .drawings
+            .iter()
+            .filter(|d| d.kind == DrawingKind::Pin)
+            .collect();
+        assert_eq!(pins.len(), 1);
+        assert_eq!(
+            pins[0].label.as_deref(),
+            Some(format!("{add_key} gate").as_str())
+        );
+        assert_eq!(pins[0].from, "p1");
+        drop(st);
+
+        // Another click drops another pin; switching the tool off drops it.
+        assert!(view.live_draw_press(point(px(300.0), px(300.0)), cx));
+        view.live_pick_tool(DrawTool::Pin, cx);
+        let st = view.live_session_state().unwrap();
+        assert!(st.lock().unwrap().draft.is_none());
+        view.leave_live(false, cx);
+    });
+}
+
 /// Apply what the server would send to the open session.
 fn server_says(view: &crate::MapViewer, json: &str) {
     let state = view.live_session_state().expect("a session is open");
