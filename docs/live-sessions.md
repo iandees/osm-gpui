@@ -11,9 +11,9 @@ and are seen the same way. How to use it is in the
 
 Sessions are private by default: the link carries a passcode in its
 fragment (`#p=…`), which the editor sends when it joins and never shows or
-logs. The host can lock the session, change or drop the passcode, remove or
-ban people, and make others host, so a session can outlive whoever started
-it.
+logs. The passcode is set when the session is made and never changes. The
+host can lock the session, remove or ban people, and make others host, so a
+session can outlive whoever started it.
 
 Everything shared is **visual only**. A mapper's edits stay in their own
 data layer; what others see is a drawing of them. Nothing from a session is

@@ -369,31 +369,6 @@ impl MapViewer {
         cx.notify();
     }
 
-    /// Give the session a new passcode (a host control), and copy the link
-    /// that carries it.
-    fn live_new_passcode(&mut self, cx: &mut Context<Self>) {
-        let Some(state) = self.live.state.clone() else {
-            return;
-        };
-        let code = live::new_passcode();
-        {
-            let mut st = state.lock().unwrap();
-            st.passcode = Some(code.clone());
-            st.private = true;
-            st.revision += 1;
-        }
-        self.live_host_send(
-            ClientMsg::SessionSet {
-                locked: None,
-                passcode: Some(Some(code)),
-            },
-            cx,
-        );
-        let link = state.lock().unwrap().share_link();
-        cx.write_to_clipboard(ClipboardItem::new_string(link));
-        self.set_status(tr!("live.status.new_passcode"));
-    }
-
     /// Connect to session `id` on `server` and show it.
     fn open_live(
         &mut self,
@@ -1067,63 +1042,21 @@ impl MapViewer {
         let locked = st.locked;
         let private = st.private;
 
-        let settings = h_flex()
-            .flex_wrap()
-            .gap_1()
-            .child(
-                Button::new("live-lock")
-                    .label(if locked {
-                        tr!("live.manage.unlock")
-                    } else {
-                        tr!("live.manage.lock")
-                    })
-                    .outline()
-                    .xsmall()
-                    .tooltip(tr!("live.manage.lock_tip"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.live_host_send(
-                            ClientMsg::SessionSet {
-                                locked: Some(!locked),
-                                passcode: None,
-                            },
-                            cx,
-                        );
-                    })),
-            )
-            .child(
-                Button::new("live-new-passcode")
-                    .label(if private {
-                        tr!("live.manage.new_passcode")
-                    } else {
-                        tr!("live.manage.add_passcode")
-                    })
-                    .outline()
-                    .xsmall()
-                    .tooltip(tr!("live.manage.new_passcode_tip"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.live_new_passcode(cx);
-                    })),
-            )
-            .when(private, |row| {
-                row.child(
-                    Button::new("live-remove-passcode")
-                        .label(tr!("live.manage.remove_passcode"))
-                        .ghost()
-                        .xsmall()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.live_host_send(
-                                ClientMsg::SessionSet {
-                                    locked: None,
-                                    passcode: Some(None),
-                                },
-                                cx,
-                            );
-                        })),
-                )
-            });
+        let settings = h_flex().child(
+            Button::new("live-lock")
+                .label(if locked {
+                    tr!("live.manage.unlock")
+                } else {
+                    tr!("live.manage.lock")
+                })
+                .outline()
+                .xsmall()
+                .tooltip(tr!("live.manage.lock_tip"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.live_host_send(ClientMsg::SessionSet { locked: !locked }, cx);
+                })),
+        );
 
         let mut note = vec![if private {
             tr!("live.manage.private")
@@ -1132,9 +1065,6 @@ impl MapViewer {
         }];
         if locked {
             note.push(tr!("live.manage.locked_note"));
-        }
-        if private && st.passcode.is_none() {
-            note.push(tr!("live.manage.passcode_unknown"));
         }
 
         let mut rows = v_flex().gap_1();

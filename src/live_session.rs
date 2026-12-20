@@ -352,15 +352,10 @@ pub enum ClientMsg {
     Demote { peer: String },
     #[serde(rename = "end")]
     End,
-    /// Change the session's settings; a field left `None` stays as it is.
-    /// `passcode: Some(None)` removes the passcode.
+    /// Lock the session to newcomers, or unlock it. (The passcode is set
+    /// when the session is made and never changes.)
     #[serde(rename = "session.set")]
-    SessionSet {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        locked: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        passcode: Option<Option<String>>,
-    },
+    SessionSet { locked: bool },
 }
 
 /// The server's rate classes for what a client sends.
@@ -949,13 +944,7 @@ impl LiveState {
             }
             ServerMsg::SessionEnd => self.status = Status::Ended,
             ServerMsg::PeerBanned { peer } => self.forget_peer(&peer),
-            ServerMsg::SessionSettings { locked, passcode } => {
-                self.locked = locked;
-                self.private = passcode;
-                if !passcode {
-                    self.passcode = None;
-                }
-            }
+            ServerMsg::SessionSettings { locked, .. } => self.locked = locked,
             ServerMsg::Unknown => {}
         }
     }
@@ -1085,15 +1074,6 @@ pub fn share_link(server: &str, id: &str, passcode: Option<&str>) -> String {
 /// may be shown or logged.
 pub fn link_without_secrets(link: &str) -> &str {
     link.split('#').next().unwrap_or(link)
-}
-
-/// A new random passcode for a session: 8 characters that are easy to
-/// read out (no 0/o or 1/l).
-pub fn new_passcode() -> String {
-    const CHARS: &[u8] = b"23456789abcdefghijkmnpqrstuvwxyz";
-    (0..8)
-        .map(|_| CHARS[rand::random::<u32>() as usize % CHARS.len()] as char)
-        .collect()
 }
 
 /// The socket URL of session `id` on `server`.
@@ -1851,25 +1831,8 @@ mod tests {
         );
         assert_eq!(wire(ClientMsg::End), r#"{"t":"end"}"#);
         assert_eq!(
-            wire(ClientMsg::SessionSet {
-                locked: Some(true),
-                passcode: None
-            }),
+            wire(ClientMsg::SessionSet { locked: true }),
             r#"{"t":"session.set","locked":true}"#
-        );
-        assert_eq!(
-            wire(ClientMsg::SessionSet {
-                locked: None,
-                passcode: Some(None)
-            }),
-            r#"{"t":"session.set","passcode":null}"#
-        );
-        assert_eq!(
-            wire(ClientMsg::SessionSet {
-                locked: None,
-                passcode: Some(Some("abcd2345".into()))
-            }),
-            r#"{"t":"session.set","passcode":"abcd2345"}"#
         );
     }
 
@@ -1914,11 +1877,10 @@ mod tests {
             link_without_secrets("https://live.mapki.com/s/abcdef0123456789#host=tok&p=x"),
             "https://live.mapki.com/s/abcdef0123456789"
         );
-        assert_eq!(new_passcode().len(), 8);
     }
 
     #[test]
-    fn the_shared_link_has_the_passcode_only_while_the_session_is_private() {
+    fn the_shared_link_carries_the_passcode_and_locking_leaves_it() {
         let mut st = LiveState::new("abcdef0123456789".into(), "https://live.example".into());
         st.passcode = Some("abcd2345".into());
         st.apply(
@@ -1932,12 +1894,24 @@ mod tests {
             "https://live.example/s/abcdef0123456789#p=abcd2345"
         );
         st.apply(
-            serde_json::from_str(r#"{"t":"session.settings","locked":true,"passcode":false}"#)
+            serde_json::from_str(r#"{"t":"session.settings","locked":true,"passcode":true}"#)
                 .unwrap(),
         );
         assert!(st.locked);
-        assert_eq!(st.passcode, None);
-        assert_eq!(st.share_link(), "https://live.example/s/abcdef0123456789");
+        assert_eq!(
+            st.share_link(),
+            "https://live.example/s/abcdef0123456789#p=abcd2345"
+        );
+
+        // A session anyone with the link can join has a bare link.
+        let mut open = LiveState::new("abcdef0123456789".into(), "https://live.example".into());
+        open.apply(
+            serde_json::from_str(
+                r#"{"t":"welcome","self":"p1","session":{"id":"abcdef0123456789","passcode":false}}"#,
+            )
+            .unwrap(),
+        );
+        assert_eq!(open.share_link(), "https://live.example/s/abcdef0123456789");
     }
 
     #[test]
