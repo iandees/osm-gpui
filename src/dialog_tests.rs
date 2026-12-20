@@ -120,6 +120,10 @@ fn openers() -> Vec<(&'static str, Opener)> {
             v.dialogs.download_object_dialog =
                 Some(cx.new(|cx| ui::download_object_dialog::DownloadObjectDialog::new(w, cx)));
         }),
+        ("join live session", |v, w, cx| {
+            v.dialogs.join_live_dialog =
+                Some(cx.new(|cx| ui::join_live_dialog::JoinLiveDialog::new(None, w, cx)));
+        }),
         ("upload", |v, w, cx| {
             v.dialogs.upload_dialog =
                 Some(cx.new(|cx| ui::upload_dialog::UploadDialog::new(w, cx, Vec::new())));
@@ -463,6 +467,12 @@ fn escape_closes_every_dialog_in_its_initial_state(cx: &mut TestAppContext) {
         download_object_dialog::DownloadObjectDialog::new,
         download_object_dialog::DialogEvent,
         download_object_dialog::DialogEvent::Cancelled
+    );
+    closes_on_escape!(
+        cx,
+        |w, cx| join_live_dialog::JoinLiveDialog::new(None, w, cx),
+        join_live_dialog::DialogEvent,
+        join_live_dialog::DialogEvent::Cancelled
     );
     closes_on_escape!(
         cx,
@@ -862,4 +872,48 @@ fn uninstalling_an_extension_asks_first_and_cancel_backs_out(cx: &mut TestAppCon
         });
     });
     assert_eq!(events, [r#"Uninstall("maproulette")"#]);
+}
+
+fn join_live_event(e: &ui::join_live_dialog::DialogEvent) -> String {
+    match e {
+        ui::join_live_dialog::DialogEvent::Submit { link } => format!("Submit({link})"),
+        ui::join_live_dialog::DialogEvent::Cancelled => "Cancelled".into(),
+    }
+}
+
+#[gpui::test]
+fn join_live_dialog_joins_only_a_session_link(cx: &mut TestAppContext) {
+    use ui::join_live_dialog::JoinLiveDialog;
+    // Not a session link: an error, and the dialog stays.
+    let events = dialog_events(
+        cx,
+        |w, cx| JoinLiveDialog::new(None, w, cx),
+        join_live_event,
+        |vcx, dialog| {
+            dialog.update_in(vcx, |d, w, cx| {
+                d.set_text("https://www.openstreetmap.org/", w, cx);
+                d.press_join(cx);
+            });
+            assert!(dialog.read_with(vcx, |d, _| d.error().is_some()));
+        },
+    );
+    assert!(events.is_empty(), "{events:?}");
+
+    // Opened with a link from the clipboard: Join submits it, trimmed.
+    let events = dialog_events(
+        cx,
+        |w, cx| {
+            JoinLiveDialog::new(
+                Some(" https://live.mapki.com/s/abcdef0123456789 ".into()),
+                w,
+                cx,
+            )
+        },
+        join_live_event,
+        |vcx, dialog| dialog.update(vcx, |d, cx| d.press_join(cx)),
+    );
+    assert_eq!(
+        events,
+        ["Submit(https://live.mapki.com/s/abcdef0123456789)"]
+    );
 }

@@ -72,6 +72,7 @@ pub const COMMANDS: &[&str] = &[
     "imagery",
     "add_node",
     "add_way",
+    "join_live_session",
 ];
 
 /// One OSM object named by a request.
@@ -237,6 +238,10 @@ pub enum Command {
         points: Vec<(f64, f64)>,
         tags: Vec<TagChange>,
     },
+    /// Join the live session at `url` (a `…/s/<id>` link).
+    JoinLiveSession {
+        url: String,
+    },
 }
 
 impl Command {
@@ -252,6 +257,7 @@ impl Command {
             Command::Imagery(_) => "imagery",
             Command::AddNode { .. } => "add_node",
             Command::AddWay { .. } => "add_way",
+            Command::JoinLiveSession { .. } => "join_live_session",
         }
     }
 
@@ -306,6 +312,7 @@ impl Command {
                 !extras.addtags.is_empty() || files::looks_like_change_file(data.as_bytes()),
             ),
             Command::Imagery(_) => (Permission::Imagery, false, false),
+            Command::JoinLiveSession { .. } => (Permission::JoinLiveSession, false, false),
             Command::AddNode { .. } | Command::AddWay { .. } => {
                 (Permission::EditData, false, false)
             }
@@ -353,6 +360,11 @@ impl Command {
                 out.push((DetailKind::Position, format!("{} points", points.len())));
                 tags = t;
             }
+            // The link's fragment may hold the passcode: not for showing.
+            Command::JoinLiveSession { url } => out.push((
+                DetailKind::Url,
+                crate::live_session::link_without_secrets(url).to_string(),
+            )),
         }
         if !tags.is_empty() {
             out.push((DetailKind::Tags, format_tag_changes(tags)));
@@ -665,7 +677,7 @@ pub fn route(method: &str, url: &str, host: Option<&str>) -> Routed {
     }
     // `url` of `import` and `imagery` runs to the end of the query, `&`
     // included, so it is taken out before the rest is split.
-    let (query, last_url) = if matches!(command, "import" | "imagery") {
+    let (query, last_url) = if matches!(command, "import" | "imagery" | "join_live_session") {
         params::split_last_param(query, "url")
     } else {
         (query.to_string(), None)
@@ -791,6 +803,13 @@ fn route_command(
                 points: params::parse_way_points(way)?,
                 tags: addtags_of(p)?,
             })
+        }
+        "join_live_session" => {
+            let url = last_url.ok_or("Mandatory parameter 'url' missing")?;
+            if crate::live_session::parse_session_link(&url).is_none() {
+                return Err("The url must be a live session link (…/s/<id>)".into());
+            }
+            Routed::command(Command::JoinLiveSession { url })
         }
         _ => Routed::reply(Reply::text(400, "Unknown command")),
     })
