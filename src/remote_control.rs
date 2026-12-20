@@ -360,7 +360,11 @@ impl Command {
                 out.push((DetailKind::Position, format!("{} points", points.len())));
                 tags = t;
             }
-            Command::JoinLiveSession { url } => out.push((DetailKind::Url, url.clone())),
+            // The link's fragment may hold the passcode: not for showing.
+            Command::JoinLiveSession { url } => out.push((
+                DetailKind::Url,
+                crate::live_session::link_without_secrets(url).to_string(),
+            )),
         }
         if !tags.is_empty() {
             out.push((DetailKind::Tags, format_tag_changes(tags)));

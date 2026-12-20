@@ -114,6 +114,105 @@ fn typing_in_the_chat_box_does_not_trigger_map_shortcuts(cx: &mut TestAppContext
     });
 }
 
+/// Apply what the server would send to the open session.
+fn server_says(view: &crate::MapViewer, json: &str) {
+    let state = view.live_session_state().expect("a session is open");
+    state
+        .lock()
+        .unwrap()
+        .apply(serde_json::from_str(json).unwrap());
+}
+
+/// A welcome with me (`p1`, a host when `host`) and `others` online.
+fn welcome(host: bool, others: &[(&str, bool)]) -> String {
+    let mut peers = vec![serde_json::json!({
+        "id": "p1", "name": "me", "color": "#111111", "host": host, "online": true})];
+    for (id, is_host) in others {
+        peers.push(serde_json::json!({
+            "id": id, "name": format!("name-{id}"), "color": "#222222",
+            "host": is_host, "online": true}));
+    }
+    serde_json::json!({"t": "welcome", "self": "p1",
+        "session": {"id": "aaaaaaaaaaaaaaaa", "passcode": true}, "peers": peers})
+    .to_string()
+}
+
+#[gpui::test]
+fn a_link_with_a_passcode_keeps_it_for_the_link_it_shares(cx: &mut TestAppContext) {
+    let window = new_window(cx);
+    window
+        .update(cx, |view, _, cx| {
+            view.join_live_link(&format!("{LINK_A}#p=k7x%20q2"), cx);
+            let state = view.live_session_state().unwrap();
+            assert_eq!(state.lock().unwrap().passcode.as_deref(), Some("k7x q2"));
+            server_says(view, &welcome(false, &[]));
+            assert_eq!(
+                state.lock().unwrap().share_link(),
+                format!("{LINK_A}#p=k7x%20q2")
+            );
+            view.leave_live(false, cx);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_host_leaving_others_behind_is_offered_to_hand_over(cx: &mut TestAppContext) {
+    let window = new_window(cx);
+    window
+        .update(cx, |view, _, cx| {
+            // A host with someone else here: asked first, still in.
+            view.join_live_link(LINK_A, cx);
+            server_says(view, &welcome(true, &[("p2", false)]));
+            view.request_leave_live(cx);
+            assert!(view.live_leaving());
+            assert!(view.live.is_active());
+
+            // That someone leaves: there is nobody to hand to any more.
+            server_says(
+                view,
+                r##"{"t":"peer","peer":{"id":"p2","name":"b","color":"#222222","online":false}}"##,
+            );
+            assert!(view.live_state_changed(cx));
+            assert!(!view.live_leaving());
+
+            // A host on their own ends it, and is out.
+            view.request_leave_live(cx);
+            assert!(!view.live.is_active());
+
+            // Someone who is not a host just leaves.
+            view.join_live_link(LINK_B, cx);
+            server_says(view, &welcome(false, &[("p2", true)]));
+            view.request_leave_live(cx);
+            assert!(!view.live.is_active());
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_private_session_asks_for_its_passcode_and_a_refusal_leaves(cx: &mut TestAppContext) {
+    use osm_gpui::live_session::{Refusal, Status};
+    let window = new_window(cx);
+    window
+        .update(cx, |view, _, cx| {
+            view.join_live_link(LINK_A, cx);
+            let state = view.live_session_state().unwrap();
+            // Refused for want of a passcode: the panel asks, the session stays.
+            state.lock().unwrap().status = Status::NeedsPasscode { wrong: false };
+            assert!(view.live_state_changed(cx));
+            assert!(view.live.is_active());
+
+            // Removed by a host: out, and told why.
+            state.lock().unwrap().status = Status::Refused(Refusal::Removed);
+            assert!(!view.live_state_changed(cx));
+            assert!(!view.live.is_active());
+            assert_eq!(
+                crate::test_support::status_message(view).map(|s| s.to_string()),
+                Some(osm_gpui::tr!("live.status.removed").to_string())
+            );
+        })
+        .unwrap();
+}
+
 #[gpui::test]
 fn a_link_that_is_not_a_session_joins_nothing(cx: &mut TestAppContext) {
     let window = new_window(cx);

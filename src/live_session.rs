@@ -12,7 +12,7 @@
 //! the [`Connection`] thread that keeps the WebSocket open (reconnecting with
 //! the same identity) and applies what arrives to the state.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::ErrorKind;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,8 +61,12 @@ pub struct Peer {
     pub client: String,
     #[serde(default)]
     pub editor: bool,
+    /// Has the host controls (the starter, and anyone they promoted).
     #[serde(default)]
     pub host: bool,
+    /// Started the session (holds its host token); cannot be demoted.
+    #[serde(default)]
+    pub owner: bool,
     #[serde(default)]
     pub online: bool,
     #[serde(default, rename = "osmUser")]
@@ -200,6 +204,12 @@ pub struct SessionInfo {
     pub title: Option<String>,
     #[serde(default, rename = "createdAt")]
     pub created_at: i64,
+    /// Newcomers are refused.
+    #[serde(default)]
+    pub locked: bool,
+    /// Newcomers need a passcode (which is never sent).
+    #[serde(default)]
+    pub passcode: bool,
 }
 
 /// The whole session state, sent on joining.
@@ -277,6 +287,16 @@ pub enum ServerMsg {
     },
     #[serde(rename = "session.end")]
     SessionEnd,
+    /// A host banned `peer`: they and everything of theirs are gone.
+    #[serde(rename = "peer.banned")]
+    PeerBanned { peer: String },
+    #[serde(rename = "session.settings")]
+    SessionSettings {
+        #[serde(default)]
+        locked: bool,
+        #[serde(default)]
+        passcode: bool,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -293,6 +313,8 @@ pub enum ClientMsg {
         editor: bool,
         #[serde(rename = "hostToken", skip_serializing_if = "Option::is_none")]
         host_token: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        passcode: Option<String>,
         #[serde(rename = "osmUser", skip_serializing_if = "Option::is_none")]
         osm_user: Option<OsmUser>,
     },
@@ -319,6 +341,37 @@ pub enum ClientMsg {
     DrawRemove { id: String },
     #[serde(rename = "draw.clear")]
     DrawClear { mine: bool },
+    // Host controls.
+    #[serde(rename = "kick")]
+    Kick { peer: String },
+    #[serde(rename = "ban")]
+    Ban { peer: String },
+    #[serde(rename = "promote")]
+    Promote { peer: String },
+    #[serde(rename = "demote")]
+    Demote { peer: String },
+    #[serde(rename = "end")]
+    End,
+    /// Change the session's settings; a field left `None` stays as it is.
+    /// `passcode: Some(None)` removes the passcode.
+    #[serde(rename = "session.set")]
+    SessionSet {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        locked: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        passcode: Option<Option<String>>,
+    },
+}
+
+/// The server's rate classes for what a client sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RateClass {
+    /// Cursor and view: burst 60, 40 a second.
+    Presence,
+    /// Chat and `uploaded`: burst 5, one every two seconds.
+    Chat,
+    /// Everything else: burst 60, 20 a second.
+    Other,
 }
 
 impl ClientMsg {
@@ -329,6 +382,62 @@ impl ClientMsg {
             self,
             ClientMsg::EditsReset { .. } | ClientMsg::EditsPatch { .. }
         )
+    }
+
+    fn rate_class(&self) -> RateClass {
+        match self {
+            ClientMsg::Cursor { .. } | ClientMsg::View { .. } => RateClass::Presence,
+            ClientMsg::Chat { .. } | ClientMsg::Uploaded { .. } => RateClass::Chat,
+            _ => RateClass::Other,
+        }
+    }
+}
+
+/// A token bucket: `burst` at most, refilled at `per_sec`. The server
+/// limits each socket this way; keeping under its limits means nothing
+/// sent is dropped and the socket is never closed for flooding.
+#[derive(Debug, Clone)]
+pub struct RateBucket {
+    burst: f64,
+    per_sec: f64,
+    tokens: f64,
+    at: Instant,
+}
+
+impl RateBucket {
+    pub fn new(burst: f64, per_sec: f64) -> Self {
+        Self {
+            burst,
+            per_sec,
+            tokens: burst,
+            at: Instant::now(),
+        }
+    }
+
+    /// The server's chat limit: a burst of 5, then one every two seconds.
+    pub fn chat() -> Self {
+        Self::new(5.0, 0.5)
+    }
+
+    fn refill(&mut self, now: Instant) {
+        let secs = now.saturating_duration_since(self.at).as_secs_f64();
+        self.tokens = (self.tokens + secs * self.per_sec).min(self.burst);
+        self.at = now;
+    }
+
+    /// Take one token at `now`, if there is one.
+    pub fn take_at(&mut self, now: Instant) -> bool {
+        self.refill(now);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn take(&mut self) -> bool {
+        self.take_at(Instant::now())
     }
 }
 
@@ -509,8 +618,50 @@ pub enum Status {
     Reconnecting(String),
     /// The host ended it.
     Ended,
+    /// The session is private: it wants a passcode (`wrong`: the one sent
+    /// was not it). The connection has stopped; join again with one.
+    NeedsPasscode {
+        wrong: bool,
+    },
+    /// The server turned this client away for good, for `Refusal`.
+    Refused(Refusal),
     /// Refused for good (the session does not exist, …).
     Failed(String),
+}
+
+/// Why the server closed the socket for good (its close codes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// 4002: a host removed (kicked or banned) this client.
+    Removed,
+    /// 4004: the session is locked to newcomers.
+    Locked,
+    /// 4005: the session is full.
+    Full,
+    /// 4008: this client sent too much too fast.
+    TooFast,
+}
+
+/// What a WebSocket close code means for the connection.
+#[derive(Debug, Clone, PartialEq)]
+enum CloseMeaning {
+    /// Try again (a network hiccup, a server restart, 4000).
+    Reconnect,
+    Ended,
+    NeedsPasscode,
+    Refused(Refusal),
+}
+
+fn close_meaning(code: Option<u16>) -> CloseMeaning {
+    match code {
+        Some(4001) => CloseMeaning::Ended,
+        Some(4002) => CloseMeaning::Refused(Refusal::Removed),
+        Some(4003) => CloseMeaning::NeedsPasscode,
+        Some(4004) => CloseMeaning::Refused(Refusal::Locked),
+        Some(4005) => CloseMeaning::Refused(Refusal::Full),
+        Some(4008) => CloseMeaning::Refused(Refusal::TooFast),
+        _ => CloseMeaning::Reconnect,
+    }
 }
 
 /// A remote pointer: where, and when it last moved.
@@ -527,10 +678,15 @@ pub struct Cursor {
 pub struct LiveState {
     pub status: Status,
     pub session_id: String,
-    /// The `/s/<id>` page, to share.
-    pub view_url: String,
     pub server: String,
     pub host_token: Option<String>,
+    /// The session's passcode, when this client knows it (it started the
+    /// session, joined with it, or set it). It goes in the shared link.
+    pub passcode: Option<String>,
+    /// Whether newcomers need a passcode, as the server last said.
+    pub private: bool,
+    /// Whether the session is locked to newcomers.
+    pub locked: bool,
     /// This client's peer id, once welcomed.
     pub me: Option<String>,
     pub title: Option<String>,
@@ -562,13 +718,15 @@ pub struct LiveState {
 }
 
 impl LiveState {
-    pub fn new(session_id: String, view_url: String, server: String) -> Self {
+    pub fn new(session_id: String, server: String) -> Self {
         Self {
             status: Status::Connecting,
             session_id,
-            view_url,
             server,
             host_token: None,
+            passcode: None,
+            private: false,
+            locked: false,
             me: None,
             title: None,
             peers: Vec::new(),
@@ -597,8 +755,56 @@ impl LiveState {
         self.me.as_deref() == Some(id)
     }
 
+    fn my_peer(&self) -> Option<&Peer> {
+        self.me.as_deref().and_then(|me| self.peer(me))
+    }
+
+    /// Whether this client has the host controls: what the server says
+    /// once welcomed, else whether it holds the host token.
     pub fn is_host(&self) -> bool {
-        self.host_token.is_some()
+        self.my_peer().map_or(self.host_token.is_some(), |p| p.host)
+    }
+
+    /// Whether this client started the session (it may demote hosts).
+    pub fn is_owner(&self) -> bool {
+        self.my_peer()
+            .map_or(self.host_token.is_some(), |p| p.owner)
+    }
+
+    /// The others who are here now.
+    pub fn others_online(&self) -> impl Iterator<Item = &Peer> {
+        self.peers
+            .iter()
+            .filter(move |p| p.online && !self.is_me(&p.id))
+    }
+
+    /// The link to share: the viewer page, with the passcode in its
+    /// fragment when the session has one and this client knows it.
+    pub fn share_link(&self) -> String {
+        let passcode = self.passcode.as_deref().filter(|_| self.private);
+        share_link(&self.server, &self.session_id, passcode)
+    }
+
+    /// Drop peer `id` and everything of theirs (they were banned).
+    fn forget_peer(&mut self, id: &str) {
+        self.peers.retain(|p| p.id != id);
+        self.edits.remove(id);
+        self.cursors.remove(id);
+        self.views.remove(id);
+        self.selections.remove(id);
+        self.locations.remove(id);
+        self.drawings.retain(|d| d.from != id);
+        self.chat.retain(|m| m.from != id);
+        let gone: Vec<String> = self
+            .photos
+            .iter()
+            .filter(|p| p.from == id)
+            .map(|p| p.id.clone())
+            .collect();
+        self.photos.retain(|p| p.from != id);
+        for photo in gone {
+            self.thumbs.remove(&photo);
+        }
     }
 
     /// Where photo `id`'s image is; `thumb` for the small one.
@@ -639,6 +845,9 @@ impl LiveState {
                 self.status = Status::Connected;
                 self.me = Some(me);
                 self.title = session.title;
+                self.private = session.passcode;
+                self.locked = session.locked;
+                self.last_error = None;
                 self.peers = peers;
                 self.edits = edits
                     .into_iter()
@@ -739,6 +948,14 @@ impl LiveState {
                 self.last_error = Some(if message.is_empty() { code } else { message });
             }
             ServerMsg::SessionEnd => self.status = Status::Ended,
+            ServerMsg::PeerBanned { peer } => self.forget_peer(&peer),
+            ServerMsg::SessionSettings { locked, passcode } => {
+                self.locked = locked;
+                self.private = passcode;
+                if !passcode {
+                    self.passcode = None;
+                }
+            }
             ServerMsg::Unknown => {}
         }
     }
@@ -753,10 +970,15 @@ pub struct Created {
     pub id: String,
     #[serde(rename = "hostToken")]
     pub host_token: String,
+    /// The link to share: it carries the passcode in its fragment.
     #[serde(rename = "viewUrl")]
     pub view_url: String,
     #[serde(rename = "wsUrl")]
     pub ws_url: String,
+    /// What newcomers must send; `None` for a session anyone with the link
+    /// can join (and from servers older than passcodes).
+    #[serde(default)]
+    pub passcode: Option<String>,
 }
 
 /// `POST /api/sessions` on `server`.
@@ -784,21 +1006,94 @@ pub fn end_session(
     http.request(req).map(|_| ()).map_err(|e| format!("{e:?}"))
 }
 
+/// A session link, taken apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLink {
+    /// `scheme://host`.
+    pub server: String,
+    pub id: String,
+    /// From the fragment's `p=`: the session's passcode.
+    pub passcode: Option<String>,
+    /// From the fragment's `host=` (the starter's own link).
+    pub host_token: Option<String>,
+}
+
 /// A pasted session link (`https://host/s/<id>`, with or without a trailing
-/// slash or query) as `(server, id)`.
-pub fn parse_session_link(link: &str) -> Option<(String, String)> {
+/// slash, query or fragment). The fragment may carry the passcode
+/// (`#p=…`) and the host token (`#host=…&p=…`).
+pub fn parse_session_link(link: &str) -> Option<SessionLink> {
     let link = link.trim();
     let (scheme, rest) = link.split_once("://")?;
     if scheme != "http" && scheme != "https" {
         return None;
     }
-    let rest = rest.split(['?', '#']).next()?;
+    let (rest, fragment) = match rest.split_once('#') {
+        Some((r, f)) => (r, f),
+        None => (rest, ""),
+    };
+    let rest = rest.split('?').next()?;
     let (host, path) = rest.split_once('/')?;
     let id = path.strip_prefix("s/")?.trim_end_matches('/');
     let valid = !host.is_empty()
         && (8..=64).contains(&id.len())
         && id.chars().all(|c| c.is_ascii_alphanumeric());
-    valid.then(|| (format!("{scheme}://{host}"), id.to_string()))
+    if !valid {
+        return None;
+    }
+    let mut passcode = None;
+    let mut host_token = None;
+    for pair in fragment.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        // As the web viewer reads it (URLSearchParams): `+` is a space.
+        let spaced = v.replace('+', " ");
+        let Ok(v) = urlencoding::decode(&spaced) else {
+            continue;
+        };
+        let printable = |s: &str| s.chars().all(|c| !c.is_control());
+        match k {
+            "p" if !v.is_empty() && v.chars().count() <= 64 && printable(&v) => {
+                passcode = Some(v.into_owned());
+            }
+            "host"
+                if !v.is_empty() && v.len() <= 256 && v.chars().all(|c| c.is_ascii_graphic()) =>
+            {
+                host_token = Some(v.into_owned());
+            }
+            _ => {}
+        }
+    }
+    Some(SessionLink {
+        server: format!("{scheme}://{host}"),
+        id: id.to_string(),
+        passcode,
+        host_token,
+    })
+}
+
+/// The viewer link of session `id` on `server`, with `passcode` in its
+/// fragment (as the server writes it) when there is one.
+pub fn share_link(server: &str, id: &str, passcode: Option<&str>) -> String {
+    match passcode {
+        Some(p) => format!("{server}/s/{id}#p={}", urlencoding::encode(p)),
+        None => format!("{server}/s/{id}"),
+    }
+}
+
+/// `link` without its fragment, where the passcode and host token go: what
+/// may be shown or logged.
+pub fn link_without_secrets(link: &str) -> &str {
+    link.split('#').next().unwrap_or(link)
+}
+
+/// A new random passcode for a session: 8 characters that are easy to
+/// read out (no 0/o or 1/l).
+pub fn new_passcode() -> String {
+    const CHARS: &[u8] = b"23456789abcdefghijkmnpqrstuvwxyz";
+    (0..8)
+        .map(|_| CHARS[rand::random::<u32>() as usize % CHARS.len()] as char)
+        .collect()
 }
 
 /// The socket URL of session `id` on `server`.
@@ -831,17 +1126,31 @@ pub struct Identity {
     pub key: String,
     pub editor: bool,
     pub osm_user: Option<OsmUser>,
+    /// The session's passcode, for a newcomer to a private session.
+    pub passcode: Option<String>,
 }
 
 /// Called (from the connection thread) whenever the shared state changed.
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
 
+/// What the app hands the connection thread.
+enum Out {
+    Msg(ClientMsg),
+    /// Send what is queued, then disconnect.
+    Close,
+}
+
 /// The open session: a background thread that owns the socket.
 pub struct Connection {
-    tx: mpsc::Sender<ClientMsg>,
+    tx: mpsc::Sender<Out>,
     stop: Arc<AtomicBool>,
+    /// Set by [`Self::finish`]: the thread sends what is queued and stops.
+    draining: Arc<AtomicBool>,
     pub state: Arc<Mutex<LiveState>>,
 }
+
+/// How long a finishing connection may take to send its last messages.
+const DRAIN_FOR: Duration = Duration::from_secs(3);
 
 /// How long a read waits before the thread looks at its outgoing queue.
 const POLL: Duration = Duration::from_millis(30);
@@ -858,15 +1167,24 @@ impl Connection {
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
+        let draining = Arc::new(AtomicBool::new(false));
         {
             let state = state.clone();
-            let stop = stop.clone();
+            let flags = Flags {
+                stop: stop.clone(),
+                draining: draining.clone(),
+            };
             std::thread::Builder::new()
                 .name("live-session".into())
-                .spawn(move || run(ws_url, identity, state, notify, rx, stop))
+                .spawn(move || run(ws_url, identity, state, notify, rx, flags))
                 .expect("spawn live-session thread");
         }
-        Self { tx, stop, state }
+        Self {
+            tx,
+            stop,
+            draining,
+            state,
+        }
     }
 
     /// A connection that never connects: what is sent goes nowhere, and no
@@ -877,12 +1195,24 @@ impl Connection {
         Self {
             tx,
             stop: Arc::new(AtomicBool::new(true)),
+            draining: Arc::new(AtomicBool::new(false)),
             state,
         }
     }
 
     pub fn send(&self, msg: ClientMsg) {
-        let _ = self.tx.send(msg);
+        let _ = self.tx.send(Out::Msg(msg));
+    }
+
+    /// Send `last` (after anything already queued), then disconnect: for
+    /// leaving with a last word, such as handing the session to someone.
+    /// Dropping the connection afterwards does not cut that short.
+    pub fn finish(&self, last: Vec<ClientMsg>) {
+        for msg in last {
+            self.send(msg);
+        }
+        let _ = self.tx.send(Out::Close);
+        self.draining.store(true, Ordering::SeqCst);
     }
 
     /// Publish this client's current edit features: a patch from what was
@@ -905,14 +1235,36 @@ impl Connection {
         self.send(msg);
     }
 
+    /// Disconnect now; after [`Self::finish`], once its messages are sent
+    /// (or a few seconds have passed).
     pub fn close(&self) {
-        self.stop.store(true, Ordering::SeqCst);
+        if !self.draining.load(Ordering::SeqCst) {
+            self.stop.store(true, Ordering::SeqCst);
+        }
     }
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+/// The thread's stop signals.
+struct Flags {
+    /// Stop now.
+    stop: Arc<AtomicBool>,
+    /// Send what is queued, then stop.
+    draining: Arc<AtomicBool>,
+}
+
+impl Flags {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    fn draining(&self) -> bool {
+        self.draining.load(Ordering::SeqCst)
     }
 }
 
@@ -941,11 +1293,14 @@ fn run(
     identity: Identity,
     state: Arc<Mutex<LiveState>>,
     notify: Notify,
-    rx: mpsc::Receiver<ClientMsg>,
-    stop: Arc<AtomicBool>,
+    rx: mpsc::Receiver<Out>,
+    flags: Flags,
 ) {
     let mut backoff = Duration::from_millis(500);
-    while !stop.load(Ordering::SeqCst) {
+    // Kept across reconnects, so a reconnect cannot burst past the server's
+    // limits either.
+    let mut out = Outbox::new();
+    while !flags.stopped() && !flags.draining() {
         match tungstenite::connect(ws_url.as_str()) {
             Ok((mut socket, _)) => {
                 backoff = Duration::from_millis(500);
@@ -953,15 +1308,37 @@ fn run(
                     let _ = tcp.set_read_timeout(Some(POLL));
                     let _ = tcp.set_nodelay(true);
                 }
-                let end = session_loop(&mut socket, &identity, &state, &notify, &rx, &stop);
+                let end = session_loop(
+                    &mut socket,
+                    &identity,
+                    &state,
+                    &notify,
+                    &rx,
+                    &flags,
+                    &mut out,
+                );
                 let _ = socket.close(None);
                 let _ = socket.flush();
                 match end {
                     LoopEnd::Stopped => return,
-                    LoopEnd::Ended => {
+                    LoopEnd::Closed(CloseMeaning::Ended) => {
                         set_status(&state, &notify, Status::Ended);
                         return;
                     }
+                    LoopEnd::Closed(CloseMeaning::NeedsPasscode) => {
+                        let wrong = identity.passcode.is_some();
+                        set_status(&state, &notify, Status::NeedsPasscode { wrong });
+                        return;
+                    }
+                    LoopEnd::Closed(CloseMeaning::Refused(why)) => {
+                        set_status(&state, &notify, Status::Refused(why));
+                        return;
+                    }
+                    LoopEnd::Closed(CloseMeaning::Reconnect) => set_status(
+                        &state,
+                        &notify,
+                        Status::Reconnecting("the server closed the connection".into()),
+                    ),
                     LoopEnd::Lost(why) => {
                         set_status(&state, &notify, Status::Reconnecting(why));
                     }
@@ -980,7 +1357,7 @@ fn run(
         // Wait before trying again, still watching for `close`.
         let until = Instant::now() + backoff;
         while Instant::now() < until {
-            if stop.load(Ordering::SeqCst) {
+            if flags.stopped() || flags.draining() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -991,7 +1368,8 @@ fn run(
 
 enum LoopEnd {
     Stopped,
-    Ended,
+    /// The server closed the socket, with a code that says what to do.
+    Closed(CloseMeaning),
     Lost(String),
 }
 
@@ -1000,13 +1378,76 @@ fn send_now(socket: &mut Socket, msg: &ClientMsg) -> Result<(), tungstenite::Err
     socket.send(tungstenite::Message::text(text))
 }
 
+/// What waits to be sent: one queue per rate class, each let out no faster
+/// than the server allows that class, so nothing is dropped there and the
+/// socket is never closed for flooding.
+struct Outbox {
+    queues: [VecDeque<ClientMsg>; 3],
+    buckets: [RateBucket; 3],
+    /// The app asked to disconnect once the queues are empty.
+    close: bool,
+}
+
+impl Outbox {
+    fn new() -> Self {
+        Self {
+            queues: Default::default(),
+            buckets: [
+                RateBucket::new(60.0, 40.0),
+                RateBucket::chat(),
+                RateBucket::new(60.0, 20.0),
+            ],
+            close: false,
+        }
+    }
+
+    fn slot(class: RateClass) -> usize {
+        match class {
+            RateClass::Presence => 0,
+            RateClass::Chat => 1,
+            RateClass::Other => 2,
+        }
+    }
+
+    fn push(&mut self, msg: ClientMsg) {
+        let class = msg.rate_class();
+        let queue = &mut self.queues[Self::slot(class)];
+        if class == RateClass::Presence {
+            // Only the latest pointer and view matter.
+            let kind = std::mem::discriminant(&msg);
+            queue.retain(|m| std::mem::discriminant(m) != kind);
+        }
+        queue.push_back(msg);
+    }
+
+    /// Edits queued before a reconnect, which its `edits.reset` replaces.
+    fn drop_edits(&mut self) {
+        self.queues[Self::slot(RateClass::Other)].retain(|m| !m.is_edits());
+    }
+
+    /// The next message the limits let out at `now`.
+    fn pop_ready(&mut self, now: Instant) -> Option<ClientMsg> {
+        for (queue, bucket) in self.queues.iter_mut().zip(self.buckets.iter_mut()) {
+            if !queue.is_empty() && bucket.take_at(now) {
+                return queue.pop_front();
+            }
+        }
+        None
+    }
+
+    fn is_empty(&self) -> bool {
+        self.queues.iter().all(|q| q.is_empty())
+    }
+}
+
 fn session_loop(
     socket: &mut Socket,
     identity: &Identity,
     state: &Mutex<LiveState>,
     notify: &Notify,
-    rx: &mpsc::Receiver<ClientMsg>,
-    stop: &AtomicBool,
+    rx: &mpsc::Receiver<Out>,
+    flags: &Flags,
+    out: &mut Outbox,
 ) -> LoopEnd {
     let host_token = state.lock().unwrap().host_token.clone();
     let hello = ClientMsg::Hello {
@@ -1019,6 +1460,7 @@ fn session_loop(
         key: identity.key.clone(),
         editor: identity.editor,
         host_token,
+        passcode: identity.passcode.clone(),
         osm_user: identity.osm_user.clone(),
     };
     if let Err(e) = send_now(socket, &hello) {
@@ -1026,23 +1468,41 @@ fn session_loop(
     }
     let mut welcomed = false;
     let mut last_sent = Instant::now();
+    let mut draining_since: Option<Instant> = None;
+    let mut app_gone = false;
     loop {
-        if stop.load(Ordering::SeqCst) {
+        if flags.stopped() {
             return LoopEnd::Stopped;
         }
-        // Outgoing first, once the server has said hello back.
-        if welcomed {
-            loop {
-                match rx.try_recv() {
-                    Ok(msg) => {
-                        if let Err(e) = send_now(socket, &msg) {
-                            return LoopEnd::Lost(e.to_string());
-                        }
-                        last_sent = Instant::now();
-                    }
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => return LoopEnd::Stopped,
+        // What the app has asked to send.
+        loop {
+            match rx.try_recv() {
+                Ok(Out::Msg(msg)) => out.push(msg),
+                Ok(Out::Close) => out.close = true,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    app_gone = true;
+                    break;
                 }
+            }
+        }
+        if flags.draining() || out.close {
+            let since = *draining_since.get_or_insert_with(Instant::now);
+            // Nothing can be delivered before the welcome, and a last word
+            // that cannot get out in time is given up.
+            if !welcomed || (out.close && out.is_empty()) || since.elapsed() > DRAIN_FOR {
+                return LoopEnd::Stopped;
+            }
+        } else if app_gone {
+            return LoopEnd::Stopped;
+        }
+        // Then send, once the server has said hello back.
+        if welcomed {
+            while let Some(msg) = out.pop_ready(Instant::now()) {
+                if let Err(e) = send_now(socket, &msg) {
+                    return LoopEnd::Lost(e.to_string());
+                }
+                last_sent = Instant::now();
             }
             if last_sent.elapsed() > KEEPALIVE {
                 if let Err(e) = socket.send(tungstenite::Message::text("ping")) {
@@ -1076,31 +1536,25 @@ fn session_loop(
                 };
                 notify();
                 if ended {
-                    return LoopEnd::Ended;
+                    return LoopEnd::Closed(CloseMeaning::Ended);
                 }
                 if is_welcome {
                     welcomed = true;
                     // Queued edits describe an older state: the reset
                     // replaces them. Anything else still goes.
-                    let rest: Vec<ClientMsg> = rx.try_iter().filter(|m| !m.is_edits()).collect();
+                    out.drop_edits();
                     let mut features = published;
                     features.sort_by(|a, b| a.k.cmp(&b.k));
+                    out.buckets[Outbox::slot(RateClass::Other)].take_at(Instant::now());
                     if let Err(e) = send_now(socket, &ClientMsg::EditsReset { features }) {
                         return LoopEnd::Lost(e.to_string());
-                    }
-                    for msg in rest {
-                        if let Err(e) = send_now(socket, &msg) {
-                            return LoopEnd::Lost(e.to_string());
-                        }
                     }
                     last_sent = Instant::now();
                 }
             }
             Ok(tungstenite::Message::Close(frame)) => {
-                if frame.as_ref().map(|f| u16::from(f.code)) == Some(4001) {
-                    return LoopEnd::Ended;
-                }
-                return LoopEnd::Lost("the server closed the connection".into());
+                let code = frame.as_ref().map(|f| u16::from(f.code));
+                return LoopEnd::Closed(close_meaning(code));
             }
             Ok(_) => {}
             Err(tungstenite::Error::Io(e))
@@ -1277,7 +1731,7 @@ mod tests {
 
     #[test]
     fn server_messages_parse_and_apply() {
-        let mut st = LiveState::new("abc".into(), String::new(), String::new());
+        let mut st = LiveState::new("abc".into(), String::new());
         let welcome = r##"{"t":"welcome","self":"p2","session":{"id":"abc","title":"Mapathon","createdAt":1},
             "peers":[{"id":"p1","name":"ian","color":"#e6194b","client":"osm-gpui/0.23.0","editor":true,"host":true,"online":true,"osmUser":null},
                      {"id":"p2","name":"me","color":"#3cb44b","client":"osm-gpui","editor":true,"host":false,"online":true}],
@@ -1310,7 +1764,7 @@ mod tests {
 
     #[test]
     fn photos_come_and_go() {
-        let mut st = LiveState::new("abc".into(), String::new(), "https://live.example".into());
+        let mut st = LiveState::new("abc".into(), "https://live.example".into());
         let welcome = r#"{"t":"welcome","self":"p2",
             "photos":[{"id":"ph0000000000000a","from":"p1","ts":5,"at":[-93.2,44.9],"caption":"Bridge","w":4,"h":3}]}"#;
         st.apply(serde_json::from_str(welcome).unwrap());
@@ -1338,7 +1792,7 @@ mod tests {
 
     #[test]
     fn shared_locations_come_and_go() {
-        let mut st = LiveState::new("abc".into(), String::new(), String::new());
+        let mut st = LiveState::new("abc".into(), String::new());
         let welcome = r##"{"t":"welcome","self":"p2",
             "peers":[{"id":"p1","name":"ann","color":"#e6194b","client":"web","editor":false,"host":false,"online":true}],
             "locations":{"p1":{"at":[-93.2,44.9],"acc":8.5}}}"##;
@@ -1382,24 +1836,230 @@ mod tests {
             key: "k".into(),
             editor: true,
             host_token: None,
+            passcode: Some("s3cret".into()),
             osm_user: None,
         })
         .unwrap();
         assert_eq!(
             s,
-            r#"{"t":"hello","name":"a","client":"osm-gpui/1","key":"k","editor":true}"#
+            r#"{"t":"hello","name":"a","client":"osm-gpui/1","key":"k","editor":true,"passcode":"s3cret"}"#
+        );
+        let wire = |m: ClientMsg| serde_json::to_string(&m).unwrap();
+        assert_eq!(
+            wire(ClientMsg::Promote { peer: "p3".into() }),
+            r#"{"t":"promote","peer":"p3"}"#
+        );
+        assert_eq!(wire(ClientMsg::End), r#"{"t":"end"}"#);
+        assert_eq!(
+            wire(ClientMsg::SessionSet {
+                locked: Some(true),
+                passcode: None
+            }),
+            r#"{"t":"session.set","locked":true}"#
+        );
+        assert_eq!(
+            wire(ClientMsg::SessionSet {
+                locked: None,
+                passcode: Some(None)
+            }),
+            r#"{"t":"session.set","passcode":null}"#
+        );
+        assert_eq!(
+            wire(ClientMsg::SessionSet {
+                locked: None,
+                passcode: Some(Some("abcd2345".into()))
+            }),
+            r#"{"t":"session.set","passcode":"abcd2345"}"#
         );
     }
 
     #[test]
+    fn links_carry_the_passcode_in_the_fragment() {
+        let link =
+            parse_session_link("https://live.mapki.com/s/abcdef0123456789#p=k7x%20q%2B2").unwrap();
+        assert_eq!(link.id, "abcdef0123456789");
+        assert_eq!(link.passcode.as_deref(), Some("k7x q+2"));
+        assert_eq!(link.host_token, None);
+        // The host's own link, and `+` as the viewer reads it.
+        let link =
+            parse_session_link("https://live.mapki.com/s/abcdef0123456789#host=tok123&p=a+b")
+                .unwrap();
+        assert_eq!(link.passcode.as_deref(), Some("a b"));
+        assert_eq!(link.host_token.as_deref(), Some("tok123"));
+        // No passcode, an empty one, or a fragment of something else.
+        for bare in [
+            "https://live.mapki.com/s/abcdef0123456789",
+            "https://live.mapki.com/s/abcdef0123456789#",
+            "https://live.mapki.com/s/abcdef0123456789#p=",
+            "https://live.mapki.com/s/abcdef0123456789#top",
+        ] {
+            assert_eq!(parse_session_link(bare).unwrap().passcode, None, "{bare}");
+        }
+        // Round trip, as the server writes it.
+        let shared = share_link(
+            "https://live.mapki.com",
+            "abcdef0123456789",
+            Some("k7x q+2"),
+        );
+        assert_eq!(
+            shared,
+            "https://live.mapki.com/s/abcdef0123456789#p=k7x%20q%2B2"
+        );
+        assert_eq!(
+            parse_session_link(&shared).unwrap().passcode.as_deref(),
+            Some("k7x q+2")
+        );
+        // What may be shown keeps the secrets out.
+        assert_eq!(
+            link_without_secrets("https://live.mapki.com/s/abcdef0123456789#host=tok&p=x"),
+            "https://live.mapki.com/s/abcdef0123456789"
+        );
+        assert_eq!(new_passcode().len(), 8);
+    }
+
+    #[test]
+    fn the_shared_link_has_the_passcode_only_while_the_session_is_private() {
+        let mut st = LiveState::new("abcdef0123456789".into(), "https://live.example".into());
+        st.passcode = Some("abcd2345".into());
+        st.apply(
+            serde_json::from_str(
+                r#"{"t":"welcome","self":"p1","session":{"id":"abcdef0123456789","locked":false,"passcode":true}}"#,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            st.share_link(),
+            "https://live.example/s/abcdef0123456789#p=abcd2345"
+        );
+        st.apply(
+            serde_json::from_str(r#"{"t":"session.settings","locked":true,"passcode":false}"#)
+                .unwrap(),
+        );
+        assert!(st.locked);
+        assert_eq!(st.passcode, None);
+        assert_eq!(st.share_link(), "https://live.example/s/abcdef0123456789");
+    }
+
+    #[test]
+    fn close_codes() {
+        assert_eq!(close_meaning(Some(4001)), CloseMeaning::Ended);
+        assert_eq!(
+            close_meaning(Some(4002)),
+            CloseMeaning::Refused(Refusal::Removed)
+        );
+        assert_eq!(close_meaning(Some(4003)), CloseMeaning::NeedsPasscode);
+        assert_eq!(
+            close_meaning(Some(4004)),
+            CloseMeaning::Refused(Refusal::Locked)
+        );
+        assert_eq!(
+            close_meaning(Some(4005)),
+            CloseMeaning::Refused(Refusal::Full)
+        );
+        assert_eq!(
+            close_meaning(Some(4008)),
+            CloseMeaning::Refused(Refusal::TooFast)
+        );
+        // A missed hello, a restart, a dropped network: try again.
+        assert_eq!(close_meaning(Some(4000)), CloseMeaning::Reconnect);
+        assert_eq!(close_meaning(Some(1006)), CloseMeaning::Reconnect);
+        assert_eq!(close_meaning(None), CloseMeaning::Reconnect);
+    }
+
+    #[test]
+    fn hosts_owners_and_bans() {
+        let mut st = LiveState::new("abc".into(), String::new());
+        st.host_token = Some("tok".into());
+        // Before the welcome, the token is what says so.
+        assert!(st.is_host() && st.is_owner());
+        let welcome = r##"{"t":"welcome","self":"p1",
+            "peers":[{"id":"p1","name":"ian","color":"#111111","host":true,"owner":true,"online":true},
+                     {"id":"p2","name":"ana","color":"#222222","online":true},
+                     {"id":"p3","name":"bob","color":"#333333","online":true}],
+            "edits":{"p3":[{"k":"n-1","s":"created","tags":{},"g":{"type":"Point","coordinates":[1,2]}}]},
+            "drawings":[{"id":"d-p3-1","from":"p3","kind":"pin","coords":[[1,2]],"color":"#333333","width":3},
+                        {"id":"d-p2-1","from":"p2","kind":"pin","coords":[[1,2]],"color":"#222222","width":3}],
+            "chat":[{"id":"m1","from":"p3","ts":1,"text":"spam"},{"id":"m2","from":"p2","ts":2,"text":"hi"}],
+            "cursors":{"p3":[1,2]},
+            "photos":[{"id":"ph0000000000000a","from":"p3","ts":1,"at":[1,2]}]}"##;
+        st.apply(serde_json::from_str(welcome).unwrap());
+        assert_eq!(
+            st.others_online()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            ["p2", "p3"]
+        );
+        st.apply(serde_json::from_str(r#"{"t":"peer.banned","peer":"p3","from":"p1"}"#).unwrap());
+        assert!(st.peer("p3").is_none());
+        assert!(!st.edits.contains_key("p3") && !st.cursors.contains_key("p3"));
+        assert_eq!(st.drawings.len(), 1);
+        assert_eq!(
+            st.chat.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["m2"]
+        );
+        assert!(st.photos.is_empty());
+
+        // A promoted host is a host but not the owner, whatever the token.
+        let mut st = LiveState::new("abc".into(), String::new());
+        st.apply(
+            serde_json::from_str(
+                r##"{"t":"welcome","self":"p2","peers":[{"id":"p2","name":"ana","color":"#222222","host":true,"online":true}]}"##,
+            )
+            .unwrap(),
+        );
+        assert!(st.is_host() && !st.is_owner());
+    }
+
+    #[test]
+    fn rate_buckets_hold_to_the_servers_limits() {
+        let start = Instant::now();
+        let mut chat = RateBucket::chat();
+        assert!((0..5).all(|_| chat.take_at(start)));
+        assert!(!chat.take_at(start));
+        assert!(!chat.take_at(start + Duration::from_millis(1500)));
+        assert!(chat.take_at(start + Duration::from_millis(2100)));
+
+        // The outbox lets the pointer through at once and keeps only its
+        // latest position; chat over the burst waits its turn.
+        let mut out = Outbox::new();
+        for i in 0..7 {
+            out.push(ClientMsg::Chat {
+                text: i.to_string(),
+            });
+        }
+        out.push(ClientMsg::Cursor {
+            at: Some([1.0, 2.0]),
+        });
+        out.push(ClientMsg::Cursor {
+            at: Some([3.0, 4.0]),
+        });
+        let mut sent = Vec::new();
+        while let Some(m) = out.pop_ready(start) {
+            sent.push(serde_json::to_string(&m).unwrap());
+        }
+        assert_eq!(sent.len(), 6, "{sent:?}");
+        assert_eq!(sent[0], r#"{"t":"cursor","at":[3.0,4.0]}"#);
+        assert!(!out.is_empty());
+        assert!(out.pop_ready(start + Duration::from_secs(2)).is_some());
+        assert!(out.pop_ready(start + Duration::from_secs(4)).is_some());
+        assert!(out.is_empty());
+    }
+
+    #[test]
     fn session_links() {
+        let plain = |server: &str| SessionLink {
+            server: server.into(),
+            id: "abcdef0123456789".into(),
+            passcode: None,
+            host_token: None,
+        };
         assert_eq!(
             parse_session_link("https://live.mapki.com/s/abcdef0123456789"),
-            Some(("https://live.mapki.com".into(), "abcdef0123456789".into()))
+            Some(plain("https://live.mapki.com"))
         );
         assert_eq!(
             parse_session_link(" http://localhost:8787/s/abcdef0123456789/?x=1 "),
-            Some(("http://localhost:8787".into(), "abcdef0123456789".into()))
+            Some(plain("http://localhost:8787"))
         );
         assert_eq!(
             parse_session_link("https://live.mapki.com/x/abcdef0123"),

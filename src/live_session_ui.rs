@@ -26,8 +26,8 @@ use osm_gpui::coordinates::LatLon;
 use osm_gpui::layers::live_layer::LiveLayer;
 use osm_gpui::layers::LayerId;
 use osm_gpui::live_session::{
-    self as live, ClientMsg, Connection, Drawing, DrawingKind, Identity, LiveState, LonLat, Status,
-    View,
+    self as live, ClientMsg, Connection, Drawing, DrawingKind, Identity, LiveState, LonLat,
+    Refusal, Status, View,
 };
 use osm_gpui::selection::FeatureKind;
 use osm_gpui::{auth, settings_store, tr, tr_count};
@@ -95,6 +95,17 @@ pub(crate) struct LiveUi {
     collapsed: bool,
     /// Photos whose thumbnail has been asked for (once each).
     thumbs_requested: std::collections::HashSet<String>,
+    /// The passcode box, while a private session asks for one.
+    passcode_input: Option<Entity<InputState>>,
+    _passcode_subscription: Option<Subscription>,
+    /// A host leaving with others here: the panel offers to hand over.
+    leaving: bool,
+    /// The panel shows the host controls.
+    managing: bool,
+    /// The peer whose Ban button was pressed once (a second press bans).
+    ban_armed: Option<String>,
+    /// Keeps chat under the server's limit, so a message is never dropped.
+    chat_bucket: Option<live::RateBucket>,
 }
 
 impl LiveUi {
@@ -161,7 +172,9 @@ impl MapViewer {
                 this.live.starting = false;
                 match created {
                     Ok(c) => {
-                        this.open_live(server, c.id, c.view_url.clone(), Some(c.host_token), cx);
+                        this.open_live(server, c.id, c.passcode, Some(c.host_token), cx);
+                        // The server's link carries the passcode, so the
+                        // link alone lets people in.
                         cx.write_to_clipboard(ClipboardItem::new_string(c.view_url));
                         this.set_status(tr!("live.status.started"));
                     }
@@ -178,6 +191,19 @@ impl MapViewer {
     #[cfg(test)]
     pub(crate) fn live_session_state(&self) -> Option<Arc<Mutex<LiveState>>> {
         self.live.state.clone()
+    }
+
+    /// Whether the panel is offering to hand the session over; for tests.
+    #[cfg(test)]
+    pub(crate) fn live_leaving(&self) -> bool {
+        self.live.leaving
+    }
+
+    /// The connection's notice that the state changed, as the app gets it;
+    /// for tests, whose connections never run.
+    #[cfg(test)]
+    pub(crate) fn live_state_changed(&mut self, cx: &mut Context<Self>) -> bool {
+        self.live_changed(self.live.epoch, cx)
     }
 
     pub(crate) fn on_open_join_live_session(
@@ -231,7 +257,7 @@ impl MapViewer {
     }
 
     pub(crate) fn join_live_link(&mut self, link: &str, cx: &mut Context<Self>) {
-        let Some((server, id)) = live::parse_session_link(link) else {
+        let Some(link) = live::parse_session_link(link) else {
             self.set_status(tr!("live.status.no_link"));
             cx.notify();
             return;
@@ -239,8 +265,25 @@ impl MapViewer {
         if self.live.is_active() {
             self.leave_live(false, cx);
         }
-        let view_url = format!("{server}/s/{id}");
-        self.open_live(server, id, view_url, None, cx);
+        self.open_live(link.server, link.id, link.passcode, link.host_token, cx);
+        cx.notify();
+    }
+
+    /// Try the session that asked for a passcode again, with `passcode`.
+    fn retry_live_with_passcode(&mut self, passcode: String, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let (server, id, host_token) = {
+            let st = state.lock().unwrap();
+            (
+                st.server.clone(),
+                st.session_id.clone(),
+                st.host_token.clone(),
+            )
+        };
+        self.leave_live(false, cx);
+        self.open_live(server, id, Some(passcode), host_token, cx);
         cx.notify();
     }
 
@@ -258,7 +301,7 @@ impl MapViewer {
             .live
             .state
             .as_ref()
-            .map(|s| s.lock().unwrap().view_url.clone())
+            .map(|s| s.lock().unwrap().share_link())
         else {
             return;
         };
@@ -273,7 +316,82 @@ impl MapViewer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.request_leave_live(cx);
+    }
+
+    /// Leave as the user asked (the panel's close button, the menu). A host
+    /// with others here is offered to hand the session over first; a host
+    /// on their own ends it; anyone else just leaves.
+    pub(crate) fn request_leave_live(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let (host, others, connected) = {
+            let st = state.lock().unwrap();
+            (
+                st.is_host(),
+                st.others_online().count(),
+                st.status == Status::Connected,
+            )
+        };
+        if host && others > 0 && connected {
+            self.live.leaving = true;
+            self.live.collapsed = false;
+            cx.notify();
+        } else {
+            self.leave_live(host && connected, cx);
+        }
+    }
+
+    /// Make `peer` a host, then leave without ending the session.
+    fn hand_over_and_leave(&mut self, peer: String, cx: &mut Context<Self>) {
+        if let Some(conn) = &self.live.conn {
+            conn.finish(vec![ClientMsg::Promote { peer }]);
+        }
+        self.set_status(tr!("live.status.handed_over"));
         self.leave_live(false, cx);
+    }
+
+    /// Leave while another host carries on.
+    fn leave_live_quietly(&mut self, cx: &mut Context<Self>) {
+        if let Some(conn) = &self.live.conn {
+            conn.finish(Vec::new());
+        }
+        self.leave_live(false, cx);
+    }
+
+    /// Send a host control.
+    fn live_host_send(&mut self, msg: ClientMsg, cx: &mut Context<Self>) {
+        if let Some(conn) = &self.live.conn {
+            conn.send(msg);
+        }
+        self.live.ban_armed = None;
+        cx.notify();
+    }
+
+    /// Give the session a new passcode (a host control), and copy the link
+    /// that carries it.
+    fn live_new_passcode(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let code = live::new_passcode();
+        {
+            let mut st = state.lock().unwrap();
+            st.passcode = Some(code.clone());
+            st.private = true;
+            st.revision += 1;
+        }
+        self.live_host_send(
+            ClientMsg::SessionSet {
+                locked: None,
+                passcode: Some(Some(code)),
+            },
+            cx,
+        );
+        let link = state.lock().unwrap().share_link();
+        cx.write_to_clipboard(ClipboardItem::new_string(link));
+        self.set_status(tr!("live.status.new_passcode"));
     }
 
     /// Connect to session `id` on `server` and show it.
@@ -281,14 +399,15 @@ impl MapViewer {
         &mut self,
         server: String,
         id: String,
-        view_url: String,
+        passcode: Option<String>,
         host_token: Option<String>,
         cx: &mut Context<Self>,
     ) {
         self.live.epoch += 1;
         let epoch = self.live.epoch;
-        let mut st = LiveState::new(id.clone(), view_url, server.clone());
+        let mut st = LiveState::new(id.clone(), server.clone());
         st.host_token = host_token;
+        st.passcode = passcode.clone();
         let state = Arc::new(Mutex::new(st));
 
         let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
@@ -302,6 +421,7 @@ impl MapViewer {
             key: live::new_client_key(),
             editor: true,
             osm_user,
+            passcode,
         };
         // Tests drive the state directly: a connection thread waking the UI
         // task would trip gpui's test executor.
@@ -327,6 +447,10 @@ impl MapViewer {
         self.live.follow = None;
         self.live.collapsed = false;
         self.live.thumbs_requested.clear();
+        self.live.leaving = false;
+        self.live.managing = false;
+        self.live.ban_armed = None;
+        self.live.chat_bucket = Some(live::RateBucket::chat());
 
         // Repaint (and react) whenever the connection changes the state.
         cx.spawn(async move |this, cx| {
@@ -362,7 +486,6 @@ impl MapViewer {
             return;
         };
         self.live.epoch += 1;
-        conn.close();
         if end {
             let (server, id, token) = {
                 let st = conn.state.lock().unwrap();
@@ -372,17 +495,23 @@ impl MapViewer {
                     st.host_token.clone(),
                 )
             };
-            if let Some(token) = token {
-                let http = self.http.clone();
-                cx.background_executor()
-                    .spawn(async move {
-                        if let Err(e) = live::end_session(http.as_ref(), &server, &id, &token) {
-                            eprintln!("ending the live session failed: {e}");
-                        }
-                    })
-                    .detach();
+            match token {
+                Some(token) => {
+                    let http = self.http.clone();
+                    cx.background_executor()
+                        .spawn(async move {
+                            if let Err(e) = live::end_session(http.as_ref(), &server, &id, &token) {
+                                eprintln!("ending the live session failed: {e}");
+                            }
+                        })
+                        .detach();
+                }
+                // A host made so by another ends it over the socket.
+                None => conn.finish(vec![ClientMsg::End]),
             }
         }
+        // Stops the connection now, unless it was told to finish sending.
+        conn.close();
         if let Some(id) = self.live.layer.take() {
             if let Some(i) = self
                 .layer_manager
@@ -398,6 +527,11 @@ impl MapViewer {
         self.live.follow = None;
         self.live.chat_input = None;
         self.live._chat_subscription = None;
+        self.live.passcode_input = None;
+        self.live._passcode_subscription = None;
+        self.live.leaving = false;
+        self.live.managing = false;
+        self.live.ban_armed = None;
         self.refresh_live_menus(cx);
         cx.notify();
     }
@@ -436,7 +570,34 @@ impl MapViewer {
                 self.leave_live(false, cx);
                 return false;
             }
+            Status::Refused(why) => {
+                self.set_status(match why {
+                    Refusal::Removed => tr!("live.status.removed"),
+                    Refusal::Locked => tr!("live.status.locked"),
+                    Refusal::Full => tr!("live.status.full"),
+                    Refusal::TooFast => tr!("live.status.too_fast"),
+                });
+                self.leave_live(false, cx);
+                return false;
+            }
+            // The panel asks for it; the connection has stopped.
+            Status::NeedsPasscode { .. } => {}
             _ => {}
+        }
+        // Someone banned is gone, and so is following them.
+        let gone = |p: &String| state.lock().unwrap().peer(p).is_none();
+        if self.live.follow.as_ref().is_some_and(gone) {
+            self.live.follow = None;
+        }
+        {
+            let st = state.lock().unwrap();
+            // Handing over needs someone to hand to, and host controls a host.
+            if self.live.leaving && (!st.is_host() || st.others_online().next().is_none()) {
+                self.live.leaving = false;
+            }
+            if self.live.managing && !st.is_host() {
+                self.live.managing = false;
+            }
         }
         if let Some(view) = follow_view {
             if self.live.followed_view.as_ref() != Some(&view) {
@@ -773,6 +934,13 @@ impl MapViewer {
         if text.is_empty() {
             return;
         }
+        // Over the server's chat limit the message would be dropped: keep
+        // it in the box and say so.
+        if !self.live.chat_bucket.as_mut().is_none_or(|b| b.take()) {
+            self.set_status(tr!("live.status.chat_too_fast"));
+            cx.notify();
+            return;
+        }
         if let Some(conn) = &self.live.conn {
             conn.send(ClientMsg::Chat {
                 text: text.chars().take(1000).collect(),
@@ -788,12 +956,47 @@ impl MapViewer {
         self.live.chat_input.clone()
     }
 
-    /// Whether the Live panel's chat box has focus. It sits over the map, so
-    /// the map's single-key shortcuts must leave its keys alone.
+    /// Whether one of the Live panel's text boxes (chat, passcode) has
+    /// focus. It sits over the map, so the map's single-key shortcuts must
+    /// leave its keys alone.
     pub(crate) fn live_chat_focused(&self, window: &Window, cx: &gpui::App) -> bool {
-        self.live.chat_input.as_ref().is_some_and(|input| {
-            gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
-        })
+        [&self.live.chat_input, &self.live.passcode_input]
+            .into_iter()
+            .flatten()
+            .any(|input| gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window))
+    }
+
+    fn ensure_passcode_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some(input) = &self.live.passcode_input {
+            return input.clone();
+        }
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(tr!("live.passcode.placeholder"))
+        });
+        let sub = cx.subscribe_in(&input, window, |this, _input, event, _window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                this.submit_live_passcode(cx);
+            }
+        });
+        self.live.passcode_input = Some(input.clone());
+        self.live._passcode_subscription = Some(sub);
+        input
+    }
+
+    fn submit_live_passcode(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.live.passcode_input.clone() else {
+            return;
+        };
+        let code = input.read(cx).value().trim().to_string();
+        if !code.is_empty() {
+            self.retry_live_with_passcode(code, cx);
+        }
     }
 
     fn ensure_chat_input(
@@ -852,6 +1055,200 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// The host controls: lock, passcode, and each other person's role.
+    fn render_live_host_controls(
+        &self,
+        st: &LiveState,
+        me: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let owner = st.is_owner();
+        let locked = st.locked;
+        let private = st.private;
+
+        let settings = h_flex()
+            .flex_wrap()
+            .gap_1()
+            .child(
+                Button::new("live-lock")
+                    .label(if locked {
+                        tr!("live.manage.unlock")
+                    } else {
+                        tr!("live.manage.lock")
+                    })
+                    .outline()
+                    .xsmall()
+                    .tooltip(tr!("live.manage.lock_tip"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.live_host_send(
+                            ClientMsg::SessionSet {
+                                locked: Some(!locked),
+                                passcode: None,
+                            },
+                            cx,
+                        );
+                    })),
+            )
+            .child(
+                Button::new("live-new-passcode")
+                    .label(if private {
+                        tr!("live.manage.new_passcode")
+                    } else {
+                        tr!("live.manage.add_passcode")
+                    })
+                    .outline()
+                    .xsmall()
+                    .tooltip(tr!("live.manage.new_passcode_tip"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.live_new_passcode(cx);
+                    })),
+            )
+            .when(private, |row| {
+                row.child(
+                    Button::new("live-remove-passcode")
+                        .label(tr!("live.manage.remove_passcode"))
+                        .ghost()
+                        .xsmall()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.live_host_send(
+                                ClientMsg::SessionSet {
+                                    locked: None,
+                                    passcode: Some(None),
+                                },
+                                cx,
+                            );
+                        })),
+                )
+            });
+
+        let mut note = vec![if private {
+            tr!("live.manage.private")
+        } else {
+            tr!("live.manage.public")
+        }];
+        if locked {
+            note.push(tr!("live.manage.locked_note"));
+        }
+        if private && st.passcode.is_none() {
+            note.push(tr!("live.manage.passcode_unknown"));
+        }
+
+        let mut rows = v_flex().gap_1();
+        for peer in st.peers.iter().filter(|p| p.id != me) {
+            let id = peer.id.clone();
+            let armed = self.live.ban_armed.as_deref() == Some(peer.id.as_str());
+            let mut row = h_flex()
+                .gap_1()
+                .items_center()
+                .child(div().size(px(8.0)).rounded_full().bg(gpui::rgb(peer.rgb())))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .when(!peer.online, |d| d.text_color(theme.muted_foreground))
+                        .child(peer.name.clone()),
+                );
+            if peer.host {
+                // Only the starter may take a host's controls away, and
+                // never their own.
+                if owner && !peer.owner {
+                    let id = id.clone();
+                    row = row.child(
+                        Button::new(SharedString::from(format!("live-demote-{}", peer.id)))
+                            .label(tr!("live.manage.remove_host"))
+                            .ghost()
+                            .xsmall()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.live_host_send(ClientMsg::Demote { peer: id.clone() }, cx);
+                            })),
+                    );
+                } else {
+                    row = row.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("live.panel.host")),
+                    );
+                }
+            } else {
+                let (promote, kick) = (id.clone(), id.clone());
+                row = row
+                    .child(
+                        Button::new(SharedString::from(format!("live-promote-{}", peer.id)))
+                            .label(tr!("live.manage.make_host"))
+                            .ghost()
+                            .xsmall()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.live_host_send(
+                                    ClientMsg::Promote {
+                                        peer: promote.clone(),
+                                    },
+                                    cx,
+                                );
+                            })),
+                    )
+                    .when(peer.online, |r| {
+                        r.child(
+                            Button::new(SharedString::from(format!("live-kick-{}", peer.id)))
+                                .label(tr!("live.manage.kick"))
+                                .ghost()
+                                .xsmall()
+                                .tooltip(tr!("live.manage.kick_tip"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.live_host_send(ClientMsg::Kick { peer: kick.clone() }, cx);
+                                })),
+                        )
+                    })
+                    .child({
+                        let b = Button::new(SharedString::from(format!("live-ban-{}", peer.id)))
+                            .label(if armed {
+                                tr!("live.manage.ban_confirm")
+                            } else {
+                                tr!("live.manage.ban")
+                            })
+                            .xsmall()
+                            .tooltip(tr!("live.manage.ban_tip"));
+                        let b = if armed { b.danger() } else { b.ghost() };
+                        b.on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if this.live.ban_armed.as_deref() == Some(id.as_str()) {
+                                this.live_host_send(ClientMsg::Ban { peer: id.clone() }, cx);
+                            } else {
+                                this.live.ban_armed = Some(id.clone());
+                                cx.notify();
+                            }
+                        }))
+                    });
+            }
+            rows = rows.child(row);
+        }
+
+        v_flex()
+            .gap_1()
+            .p_1p5()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .child(settings)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(note.join(" ")),
+            )
+            .child(rows)
+            .into_any_element()
+    }
+
     /// The floating Live panel, over the map's top-left corner.
     pub(crate) fn render_live_panel(
         &mut self,
@@ -860,16 +1257,32 @@ impl MapViewer {
     ) -> Option<AnyElement> {
         let state = self.live.state.clone()?;
         let input = self.ensure_chat_input(window, cx);
+        let needs_passcode = matches!(state.lock().unwrap().status, Status::NeedsPasscode { .. });
+        let passcode_input = needs_passcode.then(|| self.ensure_passcode_input(window, cx));
         let theme = cx.theme().clone();
         let st = state.lock().unwrap();
         let me = st.me.clone().unwrap_or_default();
         let online = st.peers.iter().filter(|p| p.online).count();
+        let connected = st.status == Status::Connected;
+        let host = st.is_host() && connected;
 
         let (dot, status_text): (u32, SharedString) = match &st.status {
+            Status::Connected if st.locked => (
+                0x2f9e44,
+                format!(
+                    "{} · {}",
+                    tr_count!("live.panel.people", online),
+                    tr!("live.panel.locked")
+                )
+                .into(),
+            ),
             Status::Connected => (0x2f9e44, tr_count!("live.panel.people", online)),
             Status::Connecting => (0xf08c00, tr!("live.panel.connecting")),
             Status::Reconnecting(_) => (0xf08c00, tr!("live.panel.reconnecting")),
-            Status::Ended | Status::Failed(_) => (0xe03131, tr!("live.panel.ended")),
+            Status::NeedsPasscode { .. } => (0xf08c00, tr!("live.panel.passcode_needed")),
+            Status::Ended | Status::Failed(_) | Status::Refused(_) => {
+                (0xe03131, tr!("live.panel.ended"))
+            }
         };
 
         let header = h_flex()
@@ -899,6 +1312,24 @@ impl MapViewer {
                         .text_xs()
                         .child(st.unread.to_string()),
                 )
+            })
+            .when(host, |row| {
+                let b = Button::new("live-manage")
+                    .icon(IconName::Settings)
+                    .xsmall()
+                    .tooltip(tr!("live.manage.tooltip"));
+                let b = if self.live.managing {
+                    b.primary()
+                } else {
+                    b.ghost()
+                };
+                row.child(b.on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.live.managing = !this.live.managing;
+                    this.live.ban_armed = None;
+                    this.live.collapsed = false;
+                    cx.notify();
+                })))
             })
             .child(
                 Button::new("live-copy")
@@ -931,19 +1362,14 @@ impl MapViewer {
                     .icon(IconName::Close)
                     .ghost()
                     .xsmall()
-                    .tooltip(if st.is_host() {
+                    .tooltip(if host && st.others_online().next().is_none() {
                         tr!("live.panel.end")
                     } else {
                         tr!("live.panel.leave")
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        let host = this
-                            .live
-                            .state
-                            .as_ref()
-                            .is_some_and(|s| s.lock().unwrap().is_host());
-                        this.leave_live(host, cx);
+                        this.request_leave_live(cx);
                     })),
             );
 
@@ -969,6 +1395,110 @@ impl MapViewer {
 
         if self.live.collapsed {
             return Some(panel.into_any_element());
+        }
+
+        // A private session wants its passcode.
+        if let (Status::NeedsPasscode { wrong }, Some(passcode_input)) =
+            (&st.status, passcode_input)
+        {
+            let note = if *wrong {
+                tr!("live.passcode.wrong")
+            } else {
+                tr!("live.passcode.prompt")
+            };
+            panel = panel
+                .child(
+                    div()
+                        .text_xs()
+                        .when(*wrong, |d| d.text_color(gpui::rgb(0xe03131)))
+                        .child(note),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(div().flex_1().child(Input::new(&passcode_input).small()))
+                        .child(
+                            Button::new("live-passcode-join")
+                                .label(tr!("live.passcode.join"))
+                                .primary()
+                                .xsmall()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.submit_live_passcode(cx);
+                                })),
+                        ),
+                );
+            return Some(panel.into_any_element());
+        }
+
+        // A host leaving: hand over, or end it.
+        if self.live.leaving {
+            let mut choices = v_flex().gap_1().child(
+                div()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(tr!("live.leave.title")),
+            );
+            let another_host = st.others_online().any(|p| p.host);
+            if another_host {
+                choices = choices.child(
+                    Button::new("live-leave-keep")
+                        .label(tr!("live.leave.keep"))
+                        .outline()
+                        .xsmall()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.leave_live_quietly(cx);
+                        })),
+                );
+            } else {
+                choices = choices.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("live.leave.hint")),
+                );
+            }
+            for peer in st.others_online().filter(|p| !p.host) {
+                let id = peer.id.clone();
+                choices = choices.child(
+                    Button::new(SharedString::from(format!("live-hand-{}", peer.id)))
+                        .label(tr!("live.leave.hand_over", name = peer.name.clone()))
+                        .outline()
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.hand_over_and_leave(id.clone(), cx);
+                        })),
+                );
+            }
+            choices = choices.child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("live-leave-end")
+                            .label(tr!("live.leave.end"))
+                            .danger()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.leave_live(true, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("live-leave-cancel")
+                            .label(tr!("live.leave.cancel"))
+                            .ghost()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.live.leaving = false;
+                                cx.notify();
+                            })),
+                    ),
+            );
+            return Some(panel.child(choices).into_any_element());
         }
 
         // People: click one to follow their view.
@@ -1050,6 +1580,10 @@ impl MapViewer {
                     .text_color(theme.muted_foreground)
                     .child(tr!("live.panel.following", name = name)),
             );
+        }
+
+        if self.live.managing && host {
+            panel = panel.child(self.render_live_host_controls(&st, &me, cx));
         }
 
         // Sketching tools.

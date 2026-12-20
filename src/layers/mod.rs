@@ -1957,7 +1957,6 @@ mod tests {
                 Arc::new(Mutex::new(crate::live_session::LiveState::new(
                     String::new(),
                     String::new(),
-                    String::new(),
                 ))),
             )),
             LayerKind::ImageOverlay => Box::new(image_overlay::ImageOverlayLayer::new(

@@ -614,11 +614,7 @@ mod tests {
 
     #[test]
     fn the_layer_is_not_osm_data() {
-        let st = Arc::new(Mutex::new(LiveState::new(
-            "x".into(),
-            String::new(),
-            String::new(),
-        )));
+        let st = Arc::new(Mutex::new(LiveState::new("x".into(), String::new())));
         let layer = LiveLayer::new(LayerId(3), "Live".into(), st);
         assert!(layer.as_editable().is_none());
         assert!(layer.as_osm().is_none());
@@ -628,11 +624,7 @@ mod tests {
     #[test]
     fn a_click_on_a_photo_pins_frame_hits_it_and_one_beside_it_does_not() {
         use crate::coordinates::LatLon;
-        let st = Arc::new(Mutex::new(LiveState::new(
-            "x".into(),
-            String::new(),
-            String::new(),
-        )));
+        let st = Arc::new(Mutex::new(LiveState::new("x".into(), String::new())));
         st.lock().unwrap().apply(
             serde_json::from_str(
                 r#"{"t":"photo.add","photo":{"id":"ph0000000000000a","from":"p1","ts":1,"at":[20.0,10.0],"caption":null,"w":4,"h":3}}"#,
