@@ -104,6 +104,8 @@ pub(crate) struct LiveUi {
     managing: bool,
     /// The peer whose Ban button was pressed once (a second press bans).
     ban_armed: Option<String>,
+    /// The host panel shows the passcode instead of dots.
+    show_passcode: bool,
     /// Keeps chat under the server's limit, so a message is never dropped.
     chat_bucket: Option<live::RateBucket>,
 }
@@ -425,6 +427,7 @@ impl MapViewer {
         self.live.leaving = false;
         self.live.managing = false;
         self.live.ban_armed = None;
+        self.live.show_passcode = false;
         self.live.chat_bucket = Some(live::RateBucket::chat());
 
         // Repaint (and react) whenever the connection changes the state.
@@ -507,6 +510,7 @@ impl MapViewer {
         self.live.leaving = false;
         self.live.managing = false;
         self.live.ban_armed = None;
+        self.live.show_passcode = false;
         self.refresh_live_menus(cx);
         cx.notify();
     }
@@ -1058,6 +1062,59 @@ impl MapViewer {
                 })),
         );
 
+        // The passcode, to read out or send apart from the link: dots until
+        // asked, so it does not show on a shared screen by accident.
+        let passcode = st.passcode.clone().filter(|_| private).map(|code| {
+            let shown = self.live.show_passcode;
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("live.manage.passcode")),
+                )
+                .child(div().text_xs().font_family("monospace").child(if shown {
+                    code.clone()
+                } else {
+                    "•".repeat(code.chars().count())
+                }))
+                .child(
+                    Button::new("live-show-passcode")
+                        .icon(if shown {
+                            IconName::EyeOff
+                        } else {
+                            IconName::Eye
+                        })
+                        .ghost()
+                        .xsmall()
+                        .tooltip(if shown {
+                            tr!("live.manage.hide_passcode")
+                        } else {
+                            tr!("live.manage.show_passcode")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.live.show_passcode = !this.live.show_passcode;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("live-copy-passcode")
+                        .icon(IconName::Copy)
+                        .ghost()
+                        .xsmall()
+                        .tooltip(tr!("live.manage.copy_passcode"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                            this.set_status(tr!("live.manage.passcode_copied"));
+                            cx.notify();
+                        })),
+                )
+        });
+
         let mut note = vec![if private {
             tr!("live.manage.private")
         } else {
@@ -1169,6 +1226,7 @@ impl MapViewer {
             .border_1()
             .border_color(theme.border)
             .child(settings)
+            .children(passcode)
             .child(
                 div()
                     .text_xs()
