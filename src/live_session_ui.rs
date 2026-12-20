@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use osm_gpui::coordinates::LatLon;
-use osm_gpui::layers::live_layer::LiveLayer;
+use osm_gpui::layers::live_layer::{LiveLayer, SketchHit};
 use osm_gpui::layers::LayerId;
 use osm_gpui::live_session::{
     self as live, ClientMsg, Connection, Drawing, DrawingKind, Identity, LiveState, LonLat,
@@ -72,6 +72,9 @@ pub(crate) enum DrawTool {
     /// Drop a pin with a label: a click places it, the panel asks for
     /// the label.
     Pin,
+    /// Click a sketch, pin or photo to take it off the map: one's own, or
+    /// anyone's for a host.
+    Erase,
 }
 
 #[derive(Default)]
@@ -114,6 +117,12 @@ pub(crate) struct LiveUi {
     _pin_subscription: Option<Subscription>,
     /// A pin was just placed: the label box takes focus on the next draw.
     focus_pin_label: bool,
+    /// The panel shows the name and colour editor.
+    renaming: bool,
+    rename_input: Option<Entity<InputState>>,
+    _rename_subscription: Option<Subscription>,
+    /// The colour picked in the editor.
+    rename_color: Option<String>,
     /// Keeps chat under the server's limit, so a message is never dropped.
     chat_bucket: Option<live::RateBucket>,
 }
@@ -227,7 +236,12 @@ impl MapViewer {
             .read_from_clipboard()
             .and_then(|c| c.text())
             .map(|t| t.trim().to_string())
-            .filter(|t| live::parse_session_link(t).is_some());
+            .filter(|t| live::parse_session_link(t).is_some())
+            // Else the session last joined, to come back to it (its
+            // passcode is kept, so the link needs none).
+            .or_else(|| {
+                live::last_saved_session().map(|s| live::share_link(&s.server, &s.id, None))
+            });
         self.dialogs
             .request(crate::dialogs::PendingOpen::JoinLive(initial));
         cx.notify();
@@ -390,6 +404,22 @@ impl MapViewer {
     ) {
         self.live.epoch += 1;
         let epoch = self.live.epoch;
+        // Coming back to a session: be the same person (key), host again
+        // (host token), with the passcode the link needs.
+        let saved = live::saved_session(&server, &id);
+        let host_token = host_token.or_else(|| saved.as_ref()?.host_token.clone());
+        let passcode = passcode.or_else(|| saved.as_ref()?.passcode.clone());
+        let chosen_name = saved.as_ref().and_then(|s| s.name.clone());
+        let key = saved.map(|s| s.key).unwrap_or_else(live::new_client_key);
+        live::remember_session(live::SavedSession {
+            server: server.clone(),
+            id: id.clone(),
+            key: key.clone(),
+            host_token: host_token.clone(),
+            passcode: passcode.clone(),
+            name: chosen_name.clone(),
+            used: 0,
+        });
         let mut st = LiveState::new(id.clone(), server.clone());
         st.host_token = host_token;
         st.passcode = passcode.clone();
@@ -401,9 +431,10 @@ impl MapViewer {
             let _ = wake.lock().unwrap().unbounded_send(());
         });
         let (name, osm_user) = my_name();
+        let name = chosen_name.unwrap_or(name);
         let identity = Identity {
             name,
-            key: live::new_client_key(),
+            key,
             editor: true,
             osm_user,
             passcode,
@@ -481,6 +512,7 @@ impl MapViewer {
                     st.host_token.clone(),
                 )
             };
+            live::forget_session(&server, &id);
             match token {
                 Some(token) => {
                     let http = self.http.clone();
@@ -522,6 +554,10 @@ impl MapViewer {
         self.live.pin_input = None;
         self.live._pin_subscription = None;
         self.live.focus_pin_label = false;
+        self.live.renaming = false;
+        self.live.rename_input = None;
+        self.live._rename_subscription = None;
+        self.live.rename_color = None;
         self.refresh_live_menus(cx);
         cx.notify();
     }
@@ -551,6 +587,10 @@ impl MapViewer {
         };
         match status {
             Status::Ended => {
+                {
+                    let st = state.lock().unwrap();
+                    live::forget_session(&st.server, &st.session_id);
+                }
                 self.set_status(tr!("live.status.ended"));
                 self.leave_live(false, cx);
                 return false;
@@ -870,6 +910,10 @@ impl MapViewer {
         let (Some(tool), Some(state)) = (self.live.tool, self.live.state.clone()) else {
             return false;
         };
+        if tool == DrawTool::Erase {
+            self.live_erase_at(pos, cx);
+            return true;
+        }
         let at = lonlat(self.viewport.screen_to_geo(pos));
         let mut st = state.lock().unwrap();
         let Some(me) = st.me.clone() else {
@@ -887,6 +931,7 @@ impl MapViewer {
                 DrawTool::Pen => DrawingKind::Stroke,
                 DrawTool::Arrow => DrawingKind::Arrow,
                 DrawTool::Pin => DrawingKind::Pin,
+                DrawTool::Erase => unreachable!("erasing draws nothing"),
             },
             coords: vec![at],
             color,
@@ -899,6 +944,194 @@ impl MapViewer {
         }
         cx.notify();
         true
+    }
+
+    /// Open the panel's name and colour editor, filled in with this
+    /// mapper's.
+    fn start_live_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let (name, color) = {
+            let st = state.lock().unwrap();
+            let Some(me) = st.me.as_ref().and_then(|me| st.peer(me)) else {
+                return;
+            };
+            (me.name.clone(), me.color.clone())
+        };
+        let input = match &self.live.rename_input {
+            Some(input) => input.clone(),
+            None => {
+                let input = cx.new(|cx| InputState::new(window, cx));
+                let sub = cx.subscribe_in(&input, window, |this, _input, event, _window, cx| {
+                    if let InputEvent::PressEnter { .. } = event {
+                        this.save_live_rename(cx);
+                    }
+                });
+                self.live.rename_input = Some(input.clone());
+                self.live._rename_subscription = Some(sub);
+                input
+            }
+        };
+        input.update(cx, |s, cx| {
+            s.set_value(name, window, cx);
+            s.focus(window, cx);
+        });
+        self.live.rename_color = Some(color.to_lowercase());
+        self.live.renaming = true;
+        cx.notify();
+    }
+
+    /// Send the name and colour chosen, and keep the name for coming back.
+    fn save_live_rename(&mut self, cx: &mut Context<Self>) {
+        let (Some(state), Some(input)) = (self.live.state.clone(), self.live.rename_input.clone())
+        else {
+            return;
+        };
+        let name: String = input.read(cx).value().trim().chars().take(40).collect();
+        if name.is_empty() {
+            return;
+        }
+        let (server, id, current) = {
+            let st = state.lock().unwrap();
+            let current = st
+                .me
+                .as_ref()
+                .and_then(|me| st.peer(me))
+                .map(|p| p.color.to_lowercase());
+            (st.server.clone(), st.session_id.clone(), current)
+        };
+        let color = self
+            .live
+            .rename_color
+            .clone()
+            .filter(|c| Some(c) != current.as_ref());
+        if let Some(conn) = &self.live.conn {
+            conn.send(ClientMsg::Rename {
+                name: name.clone(),
+                color,
+            });
+        }
+        if let Some(mut saved) = live::saved_session(&server, &id) {
+            saved.name = Some(name);
+            live::remember_session(saved);
+        }
+        self.live.renaming = false;
+        cx.notify();
+    }
+
+    fn render_live_rename(
+        &mut self,
+        input: &Entity<InputState>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let chosen = self.live.rename_color.clone();
+        let mut colors: Vec<String> = live::PEER_COLORS.iter().map(|c| c.to_string()).collect();
+        // A colour of one's own (the server's, outside the list) stays on offer.
+        if let Some(c) = chosen.as_ref().filter(|c| !colors.contains(c)) {
+            colors.push(c.clone());
+        }
+        let mut swatches = h_flex().flex_wrap().gap_1();
+        for (i, color) in colors.into_iter().enumerate() {
+            let selected = chosen.as_deref() == Some(color.as_str());
+            let rgb = live::parse_hex_color(&color).unwrap_or(0x333333);
+            swatches = swatches.child(
+                div()
+                    .id(("live-swatch", i))
+                    .size(px(18.0))
+                    .rounded_full()
+                    .bg(gpui::rgb(rgb))
+                    .border_2()
+                    .border_color(if selected {
+                        theme.foreground
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.live.rename_color = Some(color.clone());
+                        cx.notify();
+                    })),
+            );
+        }
+        v_flex()
+            .gap_1()
+            .p_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("live.rename.title")),
+            )
+            .child(Input::new(input).small())
+            .child(swatches)
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("live-rename-save")
+                            .label(tr!("live.rename.save"))
+                            .primary()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.save_live_rename(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("live-rename-cancel")
+                            .label(tr!("live.rename.cancel"))
+                            .ghost()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.live.renaming = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Take the sketch, pin or photo at `pos` (map-local) off the map, if
+    /// this mapper may: their own, or anyone's for a host.
+    fn live_erase_at(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(state) = self.live.state.clone() else {
+            return;
+        };
+        let mut st = state.lock().unwrap();
+        let me = st.me.clone().unwrap_or_default();
+        let host = st.is_host();
+        let hit = osm_gpui::layers::live_layer::sketch_at(
+            &st,
+            &self.viewport,
+            (pos.x.as_f32(), pos.y.as_f32()),
+            |from| host || from == me,
+        );
+        let msg = match hit {
+            Some(SketchHit::Drawing(id)) => {
+                // The server tells everyone, this mapper included; drop it
+                // here now so the click is felt at once.
+                st.drawings.retain(|d| d.id != id);
+                ClientMsg::DrawRemove { id }
+            }
+            Some(SketchHit::Photo(id)) => {
+                st.photos.retain(|p| p.id != id);
+                ClientMsg::PhotoRemove { id }
+            }
+            None => return,
+        };
+        st.revision += 1;
+        drop(st);
+        if let Some(conn) = &self.live.conn {
+            conn.send(msg);
+        }
+        cx.notify();
     }
 
     /// The pin waiting for its label, if one is.
@@ -989,6 +1222,10 @@ impl MapViewer {
         let Some(state) = self.live.state.clone() else {
             return false;
         };
+        // The press that erased took the click.
+        if self.live.tool == Some(DrawTool::Erase) {
+            return true;
+        }
         let mut st = state.lock().unwrap();
         // A pin stays put until its label is given (or it is cancelled).
         if st
@@ -1044,6 +1281,22 @@ impl MapViewer {
         self.live.chat_input.clone()
     }
 
+    /// What the app has sent to the session since last asked; for tests.
+    #[cfg(test)]
+    pub(crate) fn live_sent(&self) -> Vec<String> {
+        self.live
+            .conn
+            .as_ref()
+            .map(|c| c.sent())
+            .unwrap_or_default()
+    }
+
+    /// Click one's own name in the panel; for tests.
+    #[cfg(test)]
+    pub(crate) fn live_click_my_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_live_rename(window, cx);
+    }
+
     /// Press a sketching tool's button; for tests.
     #[cfg(test)]
     pub(crate) fn live_pick_tool(&mut self, tool: DrawTool, cx: &mut Context<Self>) {
@@ -1058,6 +1311,7 @@ impl MapViewer {
             &self.live.chat_input,
             &self.live.passcode_input,
             &self.live.pin_input,
+            &self.live.rename_input,
         ]
         .into_iter()
         .flatten()
@@ -1168,21 +1422,34 @@ impl MapViewer {
         let locked = st.locked;
         let private = st.private;
 
-        let settings = h_flex().child(
-            Button::new("live-lock")
-                .label(if locked {
-                    tr!("live.manage.unlock")
-                } else {
-                    tr!("live.manage.lock")
-                })
-                .outline()
-                .xsmall()
-                .tooltip(tr!("live.manage.lock_tip"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.live_host_send(ClientMsg::SessionSet { locked: !locked }, cx);
-                })),
-        );
+        let settings = h_flex()
+            .child(
+                Button::new("live-lock")
+                    .label(if locked {
+                        tr!("live.manage.unlock")
+                    } else {
+                        tr!("live.manage.lock")
+                    })
+                    .outline()
+                    .xsmall()
+                    .tooltip(tr!("live.manage.lock_tip"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.live_host_send(ClientMsg::SessionSet { locked: !locked }, cx);
+                    })),
+            )
+            .gap_1()
+            .child(
+                Button::new("live-clear-all")
+                    .label(tr!("live.manage.clear_all"))
+                    .outline()
+                    .xsmall()
+                    .tooltip(tr!("live.manage.clear_all_tip"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.live_host_send(ClientMsg::DrawClear { mine: false }, cx);
+                    })),
+            );
 
         // The passcode, to read out or send apart from the link: dots until
         // asked, so it does not show on a shared screen by accident.
@@ -1645,12 +1912,22 @@ impl MapViewer {
                         theme.border
                     })
                     .when(!peer.online, |c| c.opacity(0.45))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.accent))
                     .when(!is_me, |c| {
-                        c.cursor_pointer()
-                            .hover(|s| s.bg(theme.accent))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_follow(id.clone(), cx);
-                            }))
+                        c.on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_follow(id.clone(), cx);
+                        }))
+                    })
+                    // Click yourself to change your name or colour.
+                    .when(is_me, |c| {
+                        c.tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(tr!("live.rename.tooltip"))
+                                .build(window, cx)
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.start_live_rename(window, cx);
+                        }))
                     })
                     .child(div().size(px(8.0)).rounded_full().bg(gpui::rgb(peer.rgb())))
                     .child(div().text_xs().child(label))
@@ -1684,6 +1961,9 @@ impl MapViewer {
             );
         }
         panel = panel.child(people);
+        if let (true, Some(input)) = (self.live.renaming, self.live.rename_input.clone()) {
+            panel = panel.child(self.render_live_rename(&input, cx));
+        }
         if let Some(name) = self
             .live
             .follow
@@ -1740,6 +2020,12 @@ impl MapViewer {
                     DrawTool::Pin,
                     cx,
                 ))
+                .child(tool_button(
+                    "live-erase",
+                    tr!("live.panel.erase"),
+                    DrawTool::Erase,
+                    cx,
+                ))
                 .child(
                     Button::new("live-clear")
                         .icon(IconName::Delete)
@@ -1752,18 +2038,18 @@ impl MapViewer {
                                 conn.send(ClientMsg::DrawClear { mine: true });
                             }
                         })),
-                )
-                .child(div().flex_1())
-                .when(tool.is_some() && pin_input.is_none(), |row| {
-                    row.child(div().text_xs().text_color(theme.muted_foreground).child(
-                        if tool == Some(DrawTool::Pin) {
-                            tr!("live.panel.pin_hint")
-                        } else {
-                            tr!("live.panel.draw_hint")
-                        },
-                    ))
-                }),
+                ),
         );
+        if let (Some(tool), None) = (tool, &pin_input) {
+            panel = panel.child(div().text_xs().text_color(theme.muted_foreground).child(
+                match tool {
+                    DrawTool::Pin => tr!("live.panel.pin_hint"),
+                    DrawTool::Erase if host => tr!("live.panel.erase_hint_host"),
+                    DrawTool::Erase => tr!("live.panel.erase_hint"),
+                    _ => tr!("live.panel.draw_hint"),
+                },
+            ));
+        }
 
         // The label for a pin just dropped.
         if let Some(pin_input) = &pin_input {

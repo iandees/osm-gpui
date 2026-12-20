@@ -114,6 +114,45 @@ fn typing_in_the_chat_box_does_not_trigger_map_shortcuts(cx: &mut TestAppContext
     });
 }
 
+/// A window as the app has it (the viewer inside gpui-component's Root,
+/// which text inputs need), with a way to draw it.
+struct PanelWindow {
+    vcx: gpui::VisualTestContext,
+    viewer: gpui::Entity<crate::MapViewer>,
+    root: gpui::Entity<gpui_component::Root>,
+}
+
+impl PanelWindow {
+    fn new(cx: &mut TestAppContext) -> Self {
+        use gpui::AppContext;
+        cx.update(gpui_component::init);
+        let window = cx.add_window(|window, cx| {
+            let viewer = cx.new(|cx| crate::MapViewer::new(window, cx));
+            gpui_component::Root::new(viewer, window, cx)
+        });
+        let mut vcx = gpui::VisualTestContext::from_window(window.into(), cx);
+        let root = window.root(&mut vcx).unwrap();
+        let viewer = root
+            .read_with(&vcx, |root, _| root.view().clone())
+            .downcast()
+            .unwrap();
+        Self { vcx, viewer, root }
+    }
+
+    fn draw(&mut self) {
+        use gpui::{point, px, size};
+        let root = self.root.clone();
+        self.vcx.draw(
+            point(px(0.0), px(0.0)),
+            size(
+                gpui::AvailableSpace::Definite(px(1200.0)),
+                gpui::AvailableSpace::Definite(px(800.0)),
+            ),
+            |_, _| gpui::AnyView::from(root),
+        );
+    }
+}
+
 #[gpui::test]
 fn a_pin_is_dropped_with_the_label_typed_for_it(cx: &mut TestAppContext) {
     use crate::live_session_ui::DrawTool;
@@ -194,6 +233,46 @@ fn a_pin_is_dropped_with_the_label_typed_for_it(cx: &mut TestAppContext) {
         assert!(st.lock().unwrap().draft.is_none());
         view.leave_live(false, cx);
     });
+}
+
+#[gpui::test]
+fn coming_back_to_a_session_is_the_same_person_and_still_host(cx: &mut TestAppContext) {
+    use osm_gpui::live_session as live;
+    const SERVER: &str = "http://127.0.0.1:9";
+    const ID: &str = "cccccccccccccccc";
+    let window = new_window(cx);
+    window
+        .update(cx, |view, _, cx| {
+            // Joined as the host, with the passcode, from the host link.
+            view.join_live_link(&format!("{SERVER}/s/{ID}#host=tok123&p=abcd2345"), cx);
+            let first = live::saved_session(SERVER, ID).expect("kept");
+            assert_eq!(first.host_token.as_deref(), Some("tok123"));
+            view.leave_live(false, cx);
+
+            // The plain link later (or after a restart): same key, host
+            // again, and the passcode for the link it shares.
+            view.join_live_link(&format!("{SERVER}/s/{ID}"), cx);
+            let again = live::saved_session(SERVER, ID).unwrap();
+            assert_eq!(again.key, first.key);
+            let st = view.live_session_state().unwrap();
+            {
+                let st = st.lock().unwrap();
+                assert_eq!(st.host_token.as_deref(), Some("tok123"));
+                assert_eq!(st.passcode.as_deref(), Some("abcd2345"));
+            }
+            // The Join dialog offers it, without the passcode.
+            assert_eq!(
+                live::last_saved_session().map(|s| live::share_link(&s.server, &s.id, None)),
+                Some(format!("{SERVER}/s/{ID}"))
+            );
+
+            // Once it ends there is nothing to come back to.
+            server_says(view, r#"{"t":"session.end"}"#);
+            view.live_state_changed(cx);
+            assert!(!view.live.is_active());
+            assert!(live::saved_session(SERVER, ID).is_none());
+        })
+        .unwrap();
 }
 
 /// Apply what the server would send to the open session.
@@ -303,6 +382,98 @@ fn a_link_that_is_not_a_session_joins_nothing(cx: &mut TestAppContext) {
             view.join_live_link("https://www.openstreetmap.org/", cx);
             assert!(!view.live.is_active());
             assert_eq!(live_layers(view), 0);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn clicking_my_name_changes_it_and_my_colour_and_keeps_the_name(cx: &mut TestAppContext) {
+    use osm_gpui::live_session as live;
+    let mut w = PanelWindow::new(cx);
+    w.viewer.update(&mut w.vcx, |view, cx| {
+        view.join_live_link(LINK_A, cx);
+        server_says(view, &welcome(false, &[]));
+        view.live_sent();
+    });
+    w.draw();
+    let viewer = w.viewer.clone();
+    w.vcx.update(|window, cx| {
+        viewer.update(cx, |view, cx| view.live_click_my_name(window, cx));
+    });
+    w.draw();
+    // The box holds my name ("me") and has the keys: type a new one, then
+    // Enter. The colour was left alone, so it is not sent.
+    w.vcx
+        .simulate_keystrokes("backspace backspace space A n a enter");
+    w.draw();
+
+    w.viewer.update(&mut w.vcx, |view, cx| {
+        let sent = view.live_sent();
+        assert_eq!(sent, vec![r#"{"t":"rename","name":"Ana"}"#.to_string()]);
+        let saved = live::saved_session("http://127.0.0.1:9", "aaaaaaaaaaaaaaaa").unwrap();
+        assert_eq!(saved.name.as_deref(), Some("Ana"));
+        view.leave_live(false, cx);
+    });
+}
+
+#[gpui::test]
+fn erasing_takes_my_sketches_off_and_a_host_can_take_anyones(cx: &mut TestAppContext) {
+    use crate::live_session_ui::DrawTool;
+    use osm_gpui::coordinates::LatLon;
+    let window = new_window(cx);
+    window
+        .update(cx, |view, _, cx| {
+            view.viewport = crate::test_support::centered_viewport();
+            let c = view.viewport.screen_to_geo(gpui::point(gpui::px(400.0), gpui::px(300.0)));
+            let at = |dx: f64| format!("[{},{}]", c.lon + dx, c.lat);
+            let screen = |view: &crate::MapViewer, dx: f64| {
+                view.viewport.geo_to_screen(LatLon::new(c.lat, c.lon + dx))
+            };
+            let session = |host: bool| {
+                format!(
+                    r##"{{"t":"welcome","self":"p1","session":{{"id":"aaaaaaaaaaaaaaaa"}},
+                    "peers":[{{"id":"p1","name":"me","color":"#111111","host":{host},"online":true}},
+                             {{"id":"p2","name":"other","color":"#222222","online":true}}],
+                    "drawings":[
+                      {{"id":"d-p1-1","from":"p1","kind":"stroke","coords":[{a},{b}],"color":"#111111","width":4}},
+                      {{"id":"d-p2-1","from":"p2","kind":"pin","coords":[{p}],"color":"#222222","width":3,"label":"x"}}],
+                    "photos":[{{"id":"ph1","from":"p2","ts":1,"at":{q}}}]}}"##,
+                    a = at(-0.001),
+                    b = at(0.0),
+                    p = at(0.002),
+                    q = at(0.004),
+                )
+            };
+            view.join_live_link(LINK_A, cx);
+            server_says(view, &session(false));
+            view.live_pick_tool(DrawTool::Erase, cx);
+            view.live_sent();
+
+            // Someone else's pin and photo stay; my stroke goes.
+            let pin_tip = screen(view, 0.002);
+            assert!(view.live_draw_press(pin_tip, cx));
+            assert!(view.live_draw_release(cx));
+            let photo = screen(view, 0.004);
+            assert!(view.live_draw_press(gpui::point(photo.x, photo.y - gpui::px(30.0)), cx));
+            assert!(view.live_sent().is_empty());
+            let on_stroke = screen(view, -0.0005);
+            view.live_draw_press(on_stroke, cx);
+            assert_eq!(view.live_sent(), vec![r#"{"t":"draw.remove","id":"d-p1-1"}"#]);
+            let st = view.live_session_state().unwrap();
+            assert_eq!(st.lock().unwrap().drawings.len(), 1);
+
+            // As a host, anyone's pin (by its head) and photo.
+            server_says(view, &session(true));
+            view.live_draw_press(gpui::point(pin_tip.x, pin_tip.y - gpui::px(20.0)), cx);
+            view.live_draw_press(gpui::point(photo.x, photo.y - gpui::px(30.0)), cx);
+            assert_eq!(
+                view.live_sent(),
+                vec![
+                    r#"{"t":"draw.remove","id":"d-p2-1"}"#.to_string(),
+                    r#"{"t":"photo.remove","id":"ph1"}"#.to_string(),
+                ]
+            );
+            view.leave_live(false, cx);
         })
         .unwrap();
 }

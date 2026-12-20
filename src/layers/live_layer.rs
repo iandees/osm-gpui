@@ -329,6 +329,74 @@ fn paint_drawing(window: &mut Window, frame: &PaintFrame<'_>, d: &Drawing) {
     }
 }
 
+/// Something of a session's that can be taken off the map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SketchHit {
+    Drawing(String),
+    Photo(String),
+}
+
+/// The sketch, pin or photo at `(mx, my)` (map-local pixels) that `may`
+/// remove (given who made it), the topmost first: photos, then pins, then
+/// strokes and arrows.
+pub fn sketch_at(
+    st: &LiveState,
+    viewport: &Viewport,
+    (mx, my): (f32, f32),
+    may: impl Fn(&str) -> bool,
+) -> Option<SketchHit> {
+    let screen = |c: &LonLat| {
+        let p = viewport.geo_to_screen(crate::coordinates::LatLon::new(c[1], c[0]));
+        (p.x.as_f32(), p.y.as_f32())
+    };
+    let slop = 3.0;
+    for p in st.photos.iter().rev().filter(|p| may(&p.from)) {
+        let (x, y) = screen(&p.at);
+        let (left, top, side) = photo_frame(x, y);
+        if mx >= left - slop
+            && mx <= left + side + slop
+            && my >= top - slop
+            && my <= top + side + slop
+        {
+            return Some(SketchHit::Photo(p.id.clone()));
+        }
+    }
+    let mine = || st.drawings.iter().rev().filter(|d| may(&d.from));
+    for d in mine().filter(|d| d.kind == DrawingKind::Pin) {
+        let Some((x, y)) = d.coords.first().map(screen) else {
+            continue;
+        };
+        let reach = PIN_HEAD + slop;
+        if (mx - x).abs() <= reach && my <= y + slop && my >= y - PIN_RISE - reach {
+            return Some(SketchHit::Drawing(d.id.clone()));
+        }
+    }
+    for d in mine().filter(|d| matches!(d.kind, DrawingKind::Stroke | DrawingKind::Arrow)) {
+        let pts: Vec<(f32, f32)> = d.coords.iter().map(screen).collect();
+        let reach = (d.width.clamp(1.0, 20.0) / 2.0 + 4.0).max(6.0);
+        let near = pts
+            .windows(2)
+            .any(|s| distance_to_segment((mx, my), s[0], s[1]) <= reach);
+        if near {
+            return Some(SketchHit::Drawing(d.id.clone()));
+        }
+    }
+    None
+}
+
+/// How far `p` is from the segment `a`–`b`.
+fn distance_to_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+    };
+    let (cx, cy) = (a.0 + t * dx, a.1 + t * dy);
+    ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt()
+}
+
 /// A sketched pin's head radius, and how far its centre sits above the tip.
 const PIN_HEAD: f32 = 8.0;
 const PIN_RISE: f32 = 20.0;

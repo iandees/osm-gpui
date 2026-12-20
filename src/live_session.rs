@@ -80,6 +80,13 @@ impl Peer {
     }
 }
 
+/// Colours to pick from, as the web viewer offers them: the server's
+/// palette without the ones too light to see on the map.
+pub const PEER_COLORS: [&str; 12] = [
+    "#e6194b", "#f58231", "#9a6324", "#808000", "#3cb44b", "#469990", "#42d4f4", "#4363d8",
+    "#000075", "#911eb4", "#f032e6", "#800000",
+];
+
 /// `#rrggbb` (or `#rgb`) as `0xRRGGBB`.
 pub fn parse_hex_color(s: &str) -> Option<u32> {
     let hex = s.strip_prefix('#')?;
@@ -341,6 +348,16 @@ pub enum ClientMsg {
     DrawRemove { id: String },
     #[serde(rename = "draw.clear")]
     DrawClear { mine: bool },
+    /// Change this peer's name and, if given, colour (`#rrggbb`).
+    #[serde(rename = "rename")]
+    Rename {
+        name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
+    /// Take a photo off the map (its poster, or a host).
+    #[serde(rename = "photo.remove")]
+    PhotoRemove { id: String },
     // Host controls.
     #[serde(rename = "kick")]
     Kick { peer: String },
@@ -1096,6 +1113,147 @@ pub fn new_client_key() -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Sessions joined before
+// ---------------------------------------------------------------------------
+
+/// What this app keeps about a session it has been in, so coming back (after
+/// leaving, or a restart) is the same person: the same `key` (so the same
+/// peer, colour and stored edits), the host token (so the starter is host
+/// again) and the passcode (for the link it shares). All three are secrets,
+/// so the file is owner-only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedSession {
+    pub server: String,
+    pub id: String,
+    pub key: String,
+    #[serde(default)]
+    pub host_token: Option<String>,
+    #[serde(default)]
+    pub passcode: Option<String>,
+    /// The name chosen in the session, if it was changed there.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// When it was last joined, ms since the epoch.
+    #[serde(default)]
+    pub used: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SavedSessions {
+    #[serde(default)]
+    sessions: Vec<SavedSession>,
+}
+
+/// How long a session is remembered after it was last joined. The server
+/// deletes a session a day after the last person leaves.
+const REMEMBER_FOR_MS: i64 = 3 * 24 * 60 * 60 * 1000;
+
+fn saved_sessions_path() -> Option<std::path::PathBuf> {
+    crate::persist::config_file("live-sessions.json")
+}
+
+/// Run `f` on the remembered sessions: read once from disk, then changed
+/// here and written through. Where nothing may touch the saved state (every
+/// test) they live on the calling thread only, so tests running side by
+/// side do not see each other's.
+fn with_saved_sessions<R>(f: impl FnOnce(&mut SavedSessions) -> R) -> R {
+    if crate::persist::policy() == crate::persist::Policy::Disabled {
+        thread_local! {
+            static LOCAL: std::cell::RefCell<SavedSessions> = Default::default();
+        }
+        return LOCAL.with(|s| f(&mut s.borrow_mut()));
+    }
+    static SAVED: std::sync::OnceLock<Mutex<SavedSessions>> = std::sync::OnceLock::new();
+    let saved = SAVED.get_or_init(|| {
+        Mutex::new(
+            saved_sessions_path()
+                .map(|p| crate::persist::load_json(&p, "live sessions"))
+                .unwrap_or_default(),
+        )
+    });
+    f(&mut saved.lock().unwrap())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn store_saved_sessions(saved: &SavedSessions) {
+    if let Some(path) = saved_sessions_path() {
+        if let Err(e) = crate::persist::save_json(
+            &path,
+            saved,
+            crate::persist::WriteOpts::new().restrict_permissions(),
+        ) {
+            eprintln!("live sessions: save failed: {e}");
+        }
+    }
+}
+
+/// `list` with `entry` put in place of any entry for the same session, and
+/// sessions not joined for a while dropped.
+fn with_saved(mut list: Vec<SavedSession>, entry: SavedSession, now: i64) -> Vec<SavedSession> {
+    list.retain(|s| {
+        !(s.server == entry.server && s.id == entry.id) && now - s.used < REMEMBER_FOR_MS
+    });
+    list.push(entry);
+    list
+}
+
+/// What this app kept about session `id` on `server`, if it has been in it
+/// lately.
+pub fn saved_session(server: &str, id: &str) -> Option<SavedSession> {
+    let now = now_ms();
+    with_saved_sessions(|saved| {
+        saved
+            .sessions
+            .iter()
+            .find(|s| s.server == server && s.id == id && now - s.used < REMEMBER_FOR_MS)
+            .cloned()
+    })
+}
+
+/// Keep `entry` (replacing what was kept for that session).
+pub fn remember_session(mut entry: SavedSession) {
+    let now = now_ms();
+    entry.used = now;
+    with_saved_sessions(|saved| {
+        saved.sessions = with_saved(std::mem::take(&mut saved.sessions), entry, now);
+        store_saved_sessions(saved);
+    });
+}
+
+/// Forget session `id` on `server` (it ended).
+pub fn forget_session(server: &str, id: &str) {
+    with_saved_sessions(|saved| {
+        let before = saved.sessions.len();
+        saved
+            .sessions
+            .retain(|s| !(s.server == server && s.id == id));
+        if saved.sessions.len() != before {
+            store_saved_sessions(saved);
+        }
+    });
+}
+
+/// The session this app joined last, if any is still remembered: the Join
+/// dialog offers its link.
+pub fn last_saved_session() -> Option<SavedSession> {
+    let now = now_ms();
+    with_saved_sessions(|saved| {
+        saved
+            .sessions
+            .iter()
+            .filter(|s| now - s.used < REMEMBER_FOR_MS)
+            .max_by_key(|s| s.used)
+            .cloned()
+    })
+}
+
+// ---------------------------------------------------------------------------
 // The connection
 // ---------------------------------------------------------------------------
 
@@ -1127,6 +1285,8 @@ pub struct Connection {
     /// Set by [`Self::finish`]: the thread sends what is queued and stops.
     draining: Arc<AtomicBool>,
     pub state: Arc<Mutex<LiveState>>,
+    /// An offline connection keeps what is sent here.
+    offline: Option<Mutex<mpsc::Receiver<Out>>>,
 }
 
 /// How long a finishing connection may take to send its last messages.
@@ -1164,20 +1324,38 @@ impl Connection {
             stop,
             draining,
             state,
+            offline: None,
         }
     }
 
-    /// A connection that never connects: what is sent goes nowhere, and no
-    /// thread runs. For testing the app side, where a thread waking UI tasks
-    /// would upset the test executor.
+    /// A connection that never connects: what is sent is only kept, for
+    /// [`Self::sent`], and no thread runs. For testing the app side, where a
+    /// thread waking UI tasks would upset the test executor.
     pub fn offline(state: Arc<Mutex<LiveState>>) -> Self {
-        let (tx, _rx) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         Self {
             tx,
             stop: Arc::new(AtomicBool::new(true)),
             draining: Arc::new(AtomicBool::new(false)),
             state,
+            offline: Some(Mutex::new(rx)),
         }
+    }
+
+    /// What has been sent on an offline connection since last asked (as
+    /// JSON, the way the server would get it); empty for a real one.
+    pub fn sent(&self) -> Vec<String> {
+        let Some(rx) = &self.offline else {
+            return Vec::new();
+        };
+        rx.lock()
+            .unwrap()
+            .try_iter()
+            .filter_map(|out| match out {
+                Out::Msg(msg) => serde_json::to_string(&msg).ok(),
+                Out::Close => None,
+            })
+            .collect()
     }
 
     pub fn send(&self, msg: ClientMsg) {
@@ -1429,9 +1607,19 @@ fn session_loop(
     flags: &Flags,
     out: &mut Outbox,
 ) -> LoopEnd {
-    let host_token = state.lock().unwrap().host_token.clone();
+    let (host_token, name) = {
+        let st = state.lock().unwrap();
+        // Coming back after a `rename`: keep the name chosen, which `hello`
+        // would otherwise put back.
+        let name = st
+            .me
+            .as_ref()
+            .and_then(|me| st.peer(me))
+            .map(|p| p.name.clone());
+        (st.host_token.clone(), name)
+    };
     let hello = ClientMsg::Hello {
-        name: identity.name.clone(),
+        name: name.unwrap_or_else(|| identity.name.clone()),
         client: crate::USER_AGENT
             .split_whitespace()
             .next()
@@ -1982,6 +2170,32 @@ mod tests {
             .unwrap(),
         );
         assert!(st.is_host() && !st.is_owner());
+    }
+
+    #[test]
+    fn saved_sessions_replace_their_own_entry_and_age_out() {
+        let entry = |id: &str, key: &str, used: i64| SavedSession {
+            server: "https://live.example".into(),
+            id: id.into(),
+            key: key.into(),
+            host_token: None,
+            passcode: None,
+            name: None,
+            used,
+        };
+        let day = 24 * 60 * 60 * 1000;
+        let list = vec![
+            entry("a", "k1", 0),
+            entry("b", "k2", 0),
+            entry("c", "k3", 0),
+        ];
+        // Four days on, "a" is joined again: its old entry goes, and so do
+        // the others, not joined for too long.
+        let list = with_saved(list, entry("a", "k1", 4 * day), 4 * day);
+        assert_eq!(list, vec![entry("a", "k1", 4 * day)]);
+        // A day later another session is joined; "a" is still kept.
+        let list = with_saved(list, entry("d", "k4", 5 * day), 5 * day);
+        assert_eq!(list.len(), 2);
     }
 
     #[test]

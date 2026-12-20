@@ -15,6 +15,12 @@ the host panel shows it, on request. The passcode is set when the session
 is made and never changes. The host can lock the session, remove or ban
 people, and make others host, so a session can outlive whoever started it.
 
+The editor keeps each session it joins for three days in
+`<config dir>/osm-gpui/live-sessions.json` (owner-only): the client `key`,
+the host token, the passcode and a name chosen in the session. Joining the
+same session again reuses them, so the server sees the same peer, and the
+starter is host again after a restart. An entry goes when its session ends.
+
 Everything shared is **visual only**. A mapper's edits stay in their own
 data layer; what others see is a drawing of them. Nothing from a session is
 ever written into anyone's OSM data, and nothing is uploaded to OSM by it.
