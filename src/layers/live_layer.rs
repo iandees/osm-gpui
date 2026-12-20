@@ -1,6 +1,7 @@
 //! The Live session layer: what the other people in a live session are
 //! doing, drawn over the map — their unuploaded edits in each person's
-//! colour, sketches, pinned chat and pointers with name tags.
+//! colour, sketches, photo pins, shared locations and pointers with name
+//! tags.
 //!
 //! Like the Notes layer, this is not OSM data: it is not editable, has no
 //! upload diff, export or autosave snapshot, and nothing on it can be
@@ -26,8 +27,6 @@ const DELETED_RGB: u32 = 0xe03131;
 const WHITE: u32 = 0xffffff;
 /// Pointers idle this long fade.
 const CURSOR_IDLE: Duration = Duration::from_secs(20);
-/// Pinned chat messages shown on the map at most.
-const MAX_PINS: usize = 30;
 
 pub struct LiveLayer {
     id: LayerId,
@@ -336,42 +335,6 @@ fn truncate(s: &str, n: usize) -> String {
     }
 }
 
-/// A speech bubble whose tail points at `(x, y)`.
-fn paint_bubble(window: &mut Window, (x, y): (f32, f32), who: &str, text: &str, rgb: u32) {
-    let name = shape(window, who, 11.0);
-    let body = shape(window, text, 12.5);
-    let pad = 7.0;
-    let line_h = 16.0;
-    let w = name.width.as_f32().max(body.width.as_f32()) + 2.0 * pad;
-    let h = 2.0 * line_h + 2.0 * pad - 4.0;
-    let (bx, by) = (x - 14.0, y - 10.0 - h);
-    let tail = [(x - 6.0, by + h - 1.0), (x + 6.0, by + h - 1.0), (x, y)];
-    let b = Bounds {
-        origin: point(px(bx), px(by)),
-        size: size(px(w), px(h)),
-    };
-    let border = Bounds {
-        origin: point(px(bx - 2.0), px(by - 2.0)),
-        size: size(px(w + 4.0), px(h + 4.0)),
-    };
-    window.paint_quad(gpui::fill(border, hsla(rgb, 0xff)).corner_radii(px(10.0)));
-    paint_polygon(window, &tail, with_alpha(rgb, 0xff), Some(4.0));
-    paint_polygon(window, &tail, with_alpha(WHITE, 0xff), None);
-    window.paint_quad(gpui::fill(b, hsla(WHITE, 0xff)).corner_radii(px(8.0)));
-    paint_glyphs(
-        window,
-        &name,
-        point(px(bx + pad), px(by + pad - 2.0) + name.ascent),
-        hsla(rgb, 0xff),
-    );
-    paint_glyphs(
-        window,
-        &body,
-        point(px(bx + pad), px(by + pad - 2.0 + line_h) + body.ascent),
-        hsla(0x1f2328, 0xff),
-    );
-}
-
 /// A photo pin's frame, in map-local pixels, for a pin whose tip is at
 /// `(x, y)`: `(left, top, size)`. The frame sits above a short stem.
 pub(crate) fn photo_frame(x: f32, y: f32) -> (f32, f32, f32) {
@@ -590,24 +553,6 @@ impl MapLayer for LiveLayer {
                 p.at,
                 st.thumbs.get(&p.id),
                 color_of(&p.from),
-            );
-        }
-
-        // Pinned chat: the latest few that have not aged off the map.
-        let pinned = st.chat_on_map(st.server_now_ms());
-        for m in pinned.iter().rev().take(MAX_PINS).rev() {
-            let at = m.at.unwrap();
-            let (pts, near) = project(&frame, &[at]);
-            if !near {
-                continue;
-            }
-            let who = st.peer(&m.from).map(|p| p.name.clone()).unwrap_or_default();
-            paint_bubble(
-                window,
-                pts[0],
-                &who,
-                &truncate(&m.text, 48),
-                color_of(&m.from),
             );
         }
 

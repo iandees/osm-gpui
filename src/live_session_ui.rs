@@ -87,16 +87,12 @@ pub(crate) struct LiveUi {
     last_selection: Vec<String>,
     chat_input: Option<Entity<InputState>>,
     _chat_subscription: Option<Subscription>,
-    pin_next: bool,
     tool: Option<DrawTool>,
     drawing_seq: u64,
     /// The peer whose view the map follows.
     follow: Option<String>,
     followed_view: Option<View>,
     collapsed: bool,
-    /// Ids of the pinned messages on the map at the last tick, to repaint
-    /// when one ages off.
-    pins_on_map: Vec<String>,
     /// Photos whose thumbnail has been asked for (once each).
     thumbs_requested: std::collections::HashSet<String>,
 }
@@ -479,20 +475,6 @@ impl MapViewer {
             return false;
         }
         self.fetch_live_thumbs(epoch, cx);
-        // Pinned chat ages off the map with nothing arriving to repaint it.
-        if let Some(state) = &self.live.state {
-            let pins: Vec<String> = {
-                let st = state.lock().unwrap();
-                st.chat_on_map(st.server_now_ms())
-                    .iter()
-                    .map(|m| m.id.clone())
-                    .collect()
-            };
-            if pins != self.live.pins_on_map {
-                self.live.pins_on_map = pins;
-                cx.notify();
-            }
-        }
         // The view.
         let view = self.current_live_view();
         if self.live.last_view.as_ref() != Some(&view) {
@@ -791,20 +773,11 @@ impl MapViewer {
         if text.is_empty() {
             return;
         }
-        let at = self.live.pin_next.then(|| {
-            let pos = self.pointer.last_mouse_pos;
-            lonlat(pos.map_or_else(
-                || self.viewport.center(),
-                |p| self.viewport.screen_to_geo(p),
-            ))
-        });
         if let Some(conn) = &self.live.conn {
             conn.send(ClientMsg::Chat {
                 text: text.chars().take(1000).collect(),
-                at,
             });
         }
-        self.live.pin_next = false;
         input.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
     }
@@ -1151,30 +1124,16 @@ impl MapViewer {
                 .map(|p| (p.name.clone(), p.rgb()))
                 .unwrap_or_else(|| ("?".into(), 0x888888));
             let system = m.kind != "chat";
-            let at = m.at;
-            let mut line = v_flex()
+            let line = v_flex()
                 .id(("live-chat", i))
                 .px_1()
                 .rounded_sm()
                 .child(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(gpui::rgb(rgb))
-                                .child(name),
-                        )
-                        .when(at.is_some(), |r| {
-                            r.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(tr!("live.panel.pinned")),
-                            )
-                        }),
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(gpui::rgb(rgb))
+                        .child(name),
                 )
                 .child(
                     div()
@@ -1182,19 +1141,6 @@ impl MapViewer {
                         .when(system, |d| d.italic().text_color(theme.muted_foreground))
                         .child(m.text.clone()),
                 );
-            if let Some(at) = at {
-                let id = m.id.clone();
-                line = line
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.accent))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        // Back on the map for a while, if it had aged off.
-                        if let Some(state) = &this.live.state {
-                            state.lock().unwrap().show_chat_again(&id);
-                        }
-                        this.fly_to(at, cx);
-                    }));
-            }
             lines = lines.child(line);
         }
         panel = panel.child(
@@ -1204,25 +1150,7 @@ impl MapViewer {
                 .overflow_y_scroll()
                 .child(lines),
         );
-        let pin_next = self.live.pin_next;
-        panel = panel.child(
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(div().flex_1().child(Input::new(&input).small()))
-                .child({
-                    let b = Button::new("live-pin")
-                        .icon(IconName::Map)
-                        .xsmall()
-                        .tooltip(tr!("live.panel.pin"));
-                    let b = if pin_next { b.primary() } else { b.ghost() };
-                    b.on_click(cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.live.pin_next = !this.live.pin_next;
-                        cx.notify();
-                    }))
-                }),
-        );
+        panel = panel.child(Input::new(&input).small());
         if let Some(err) = &st.last_error {
             panel = panel.child(
                 div()

@@ -1955,8 +1955,6 @@ live:
     clear: "Meine Zeichnungen löschen"
     draw_hint: "Auf der Karte ziehen"
     no_messages: "Noch keine Nachrichten. Sag hallo!"
-    pinned: "📍 angeheftet"
-    pin: "Nächste Nachricht an die Karte heften"
     locate: "Zeigen, wo %{name} ist (teilt den Standort)"
     chat_placeholder: "Nachricht an alle…"
   status:

@@ -36,8 +36,7 @@ Joining a pasted link uses the server in the link.
 - `src/live_session_ui.rs`: starting, joining and leaving, publishing the
   pointer, view, selection and edits, sketching, and the Live panel.
 - `src/layers/live_layer.rs`: the Live session layer that draws the others'
-  edits, sketches, pinned chat, photo pins, locations and pointers. It is
-  not OSM data.
+  edits, sketches, photo pins, locations and pointers. It is not OSM data.
 - `src/ui/join_live_dialog.rs`: the Join Live Session dialog.
 
 ## Joining through Remote Control
