@@ -597,6 +597,43 @@ pub fn edit_features(original: &OsmData, current: &OsmData, suffix: &str) -> Vec
     out
 }
 
+/// The most edit features the server keeps for one peer; it refuses a set
+/// any bigger.
+pub const MAX_EDIT_FEATURES: usize = 20_000;
+
+/// How big an edits frame may get: the server refuses frames over 512 KiB,
+/// so this leaves room for the frame's own fields.
+const MAX_EDITS_FRAME_BYTES: usize = 400 * 1024;
+
+/// An edits message as frames the server accepts: the first carries the
+/// reset (or the patch's deletions), and features that would make it too
+/// big follow in patches of their own.
+fn edits_frames(reset: bool, put: Vec<EditFeature>, del: Vec<String>) -> Vec<ClientMsg> {
+    let mut chunks: Vec<Vec<EditFeature>> = vec![Vec::new()];
+    let mut size = del.iter().map(|k| k.len() + 3).sum::<usize>();
+    for f in put {
+        let len = serde_json::to_string(&f).map_or(0, |s| s.len()) + 1;
+        if size + len > MAX_EDITS_FRAME_BYTES && !chunks.last().unwrap().is_empty() {
+            chunks.push(Vec::new());
+            size = 0;
+        }
+        size += len;
+        chunks.last_mut().unwrap().push(f);
+    }
+    let mut chunks = chunks.into_iter();
+    let first = chunks.next().unwrap_or_default();
+    let mut frames = vec![if reset {
+        ClientMsg::EditsReset { features: first }
+    } else {
+        ClientMsg::EditsPatch { put: first, del }
+    }];
+    frames.extend(chunks.map(|put| ClientMsg::EditsPatch {
+        put,
+        del: Vec::new(),
+    }));
+    frames
+}
+
 /// What changed from `prev` (keyed by `k`) to `next`: the features to put
 /// and the keys to delete.
 pub fn diff_features(
@@ -721,6 +758,9 @@ pub struct LiveState {
     /// What this client last published, for patches and for the reset sent
     /// after every (re)connect.
     pub published: HashMap<String, EditFeature>,
+    /// How many changes this mapper has when that is more than others are
+    /// sent ([`MAX_EDIT_FEATURES`]).
+    pub edits_over_limit: Option<usize>,
     /// The last error the server reported.
     pub last_error: Option<String>,
     /// This client's drawing in progress (not sent until it is done).
@@ -753,6 +793,7 @@ impl LiveState {
             thumbs: HashMap::new(),
             unread: 0,
             published: HashMap::new(),
+            edits_over_limit: None,
             last_error: None,
             draft: None,
             revision: 0,
@@ -1375,9 +1416,21 @@ impl Connection {
 
     /// Publish this client's current edit features: a patch from what was
     /// last published (nothing, when nothing changed).
-    pub fn publish_edits(&self, features: Vec<EditFeature>) {
-        let msg = {
+    pub fn publish_edits(&self, mut features: Vec<EditFeature>) {
+        let frames = {
             let mut st = self.state.lock().unwrap();
+            // The server keeps at most so many: send the first of them, in
+            // key order so the same ones go each time, and say so.
+            let total = features.len();
+            if total > MAX_EDIT_FEATURES {
+                features.sort_by(|a, b| a.k.cmp(&b.k));
+                features.truncate(MAX_EDIT_FEATURES);
+            }
+            let over = (total > MAX_EDIT_FEATURES).then_some(total);
+            if st.edits_over_limit != over {
+                st.edits_over_limit = over;
+                st.revision += 1;
+            }
             let (put, del) = diff_features(&st.published, &features);
             if put.is_empty() && del.is_empty() {
                 return;
@@ -1385,12 +1438,14 @@ impl Connection {
             st.published = features.iter().map(|f| (f.k.clone(), f.clone())).collect();
             // A patch bigger than the whole set goes as a reset.
             if put.len() + del.len() > features.len() {
-                ClientMsg::EditsReset { features }
+                edits_frames(true, features, Vec::new())
             } else {
-                ClientMsg::EditsPatch { put, del }
+                edits_frames(false, put, del)
             }
         };
-        self.send(msg);
+        for frame in frames {
+            self.send(frame);
+        }
     }
 
     /// Disconnect now; after [`Self::finish`], once its messages are sent
@@ -1544,6 +1599,11 @@ struct Outbox {
     buckets: [RateBucket; 3],
     /// The app asked to disconnect once the queues are empty.
     close: bool,
+    /// The latest view and selection the app gave, said again after a
+    /// reconnect: the server forgets them when the socket drops, and the
+    /// app only sends them when they change.
+    last_view: Option<ClientMsg>,
+    last_select: Option<ClientMsg>,
 }
 
 impl Outbox {
@@ -1556,6 +1616,25 @@ impl Outbox {
                 RateBucket::new(60.0, 20.0),
             ],
             close: false,
+            last_view: None,
+            last_select: None,
+        }
+    }
+
+    /// After a reconnect's `welcome`: queue the view and selection again,
+    /// unless newer ones are queued already.
+    fn resend_presence(&mut self) {
+        for msg in [self.last_view.clone(), self.last_select.clone()]
+            .into_iter()
+            .flatten()
+        {
+            let kind = std::mem::discriminant(&msg);
+            let queued = self.queues[Self::slot(msg.rate_class())]
+                .iter()
+                .any(|m| std::mem::discriminant(m) == kind);
+            if !queued {
+                self.push(msg);
+            }
         }
     }
 
@@ -1568,6 +1647,11 @@ impl Outbox {
     }
 
     fn push(&mut self, msg: ClientMsg) {
+        match &msg {
+            ClientMsg::View { .. } => self.last_view = Some(msg.clone()),
+            ClientMsg::Select { .. } => self.last_select = Some(msg.clone()),
+            _ => {}
+        }
         let class = msg.rate_class();
         let queue = &mut self.queues[Self::slot(class)];
         if class == RateClass::Presence {
@@ -1711,11 +1795,14 @@ fn session_loop(
                     // Queued edits describe an older state: the reset
                     // replaces them. Anything else still goes.
                     out.drop_edits();
+                    out.resend_presence();
                     let mut features = published;
                     features.sort_by(|a, b| a.k.cmp(&b.k));
-                    out.buckets[Outbox::slot(RateClass::Other)].take_at(Instant::now());
-                    if let Err(e) = send_now(socket, &ClientMsg::EditsReset { features }) {
-                        return LoopEnd::Lost(e.to_string());
+                    for frame in edits_frames(true, features, Vec::new()) {
+                        out.buckets[Outbox::slot(RateClass::Other)].take_at(Instant::now());
+                        if let Err(e) = send_now(socket, &frame) {
+                            return LoopEnd::Lost(e.to_string());
+                        }
                     }
                     last_sent = Instant::now();
                 }
@@ -1871,6 +1958,55 @@ mod tests {
         let fs = edit_features(&base(), &cur, "");
         assert_eq!(keys(&fs), vec![("r-1".into(), EditStatus::Created)]);
         assert_eq!(fs[0].g, None);
+    }
+
+    #[test]
+    fn big_edit_sets_go_in_frames_the_server_takes_and_stop_at_its_limit() {
+        // ~1 KiB a feature: 1,000 of them need a few frames.
+        let f = |i: usize| EditFeature {
+            k: format!("n-{i:05}"),
+            s: EditStatus::Created,
+            tags: [("note".to_string(), "x".repeat(1000))].into(),
+            g: None,
+        };
+        let frames = edits_frames(true, (0..1000).map(f).collect(), Vec::new());
+        assert!(frames.len() >= 3, "{} frames", frames.len());
+        assert!(matches!(frames[0], ClientMsg::EditsReset { .. }));
+        let mut seen = 0;
+        for frame in &frames {
+            assert!(serde_json::to_string(frame).unwrap().len() < 512 * 1024);
+            seen += match frame {
+                ClientMsg::EditsReset { features } => features.len(),
+                ClientMsg::EditsPatch { put, del } => {
+                    assert!(del.is_empty());
+                    put.len()
+                }
+                _ => panic!("not an edits frame"),
+            };
+        }
+        assert_eq!(seen, 1000);
+        // A small patch stays one frame, deletions and all.
+        let frames = edits_frames(false, vec![f(1)], vec!["w-1".into()]);
+        assert_eq!(frames.len(), 1);
+
+        // Over the server's limit: the first ones by key go, and it says so.
+        let state = Arc::new(Mutex::new(LiveState::new("s".into(), "x".into())));
+        let conn = Connection::offline(state.clone());
+        let small = |i: usize| EditFeature {
+            k: format!("n-{i:05}"),
+            s: EditStatus::Created,
+            tags: BTreeMap::new(),
+            g: None,
+        };
+        conn.publish_edits((0..MAX_EDIT_FEATURES + 5).rev().map(small).collect());
+        {
+            let st = state.lock().unwrap();
+            assert_eq!(st.published.len(), MAX_EDIT_FEATURES);
+            assert!(st.published.contains_key("n-00000"));
+            assert_eq!(st.edits_over_limit, Some(MAX_EDIT_FEATURES + 5));
+        }
+        conn.publish_edits(vec![small(1)]);
+        assert_eq!(state.lock().unwrap().edits_over_limit, None);
     }
 
     #[test]
@@ -2196,6 +2332,39 @@ mod tests {
         // A day later another session is joined; "a" is still kept.
         let list = with_saved(list, entry("d", "k4", 5 * day), 5 * day);
         assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn a_reconnect_says_the_view_and_selection_again() {
+        let view = |zoom: f64| ClientMsg::View {
+            view: View {
+                bbox: [0.0, 0.0, 1.0, 1.0],
+                zoom,
+            },
+        };
+        let mut out = Outbox::new();
+        out.push(view(10.0));
+        out.push(ClientMsg::Select {
+            ids: vec!["w1".into()],
+        });
+        out.push(view(12.0));
+        let now = Instant::now();
+        while out.pop_ready(now).is_some() {}
+        assert!(out.is_empty());
+
+        // The socket dropped and came back: both go again, the latest view.
+        out.resend_presence();
+        let mut sent: Vec<String> = std::iter::from_fn(|| out.pop_ready(now))
+            .map(|m| serde_json::to_string(&m).unwrap())
+            .collect();
+        sent.sort();
+        assert_eq!(
+            sent,
+            vec![
+                r#"{"t":"select","ids":["w1"]}"#.to_string(),
+                r#"{"t":"view","view":{"bbox":[0.0,0.0,1.0,1.0],"zoom":12.0}}"#.to_string(),
+            ]
+        );
     }
 
     #[test]

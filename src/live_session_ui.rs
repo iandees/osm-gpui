@@ -61,6 +61,9 @@ const CURSOR_EVERY: Duration = Duration::from_millis(60);
 /// Chat lines the panel shows.
 const CHAT_SHOWN: usize = 60;
 const PANEL_WIDTH: f32 = 300.0;
+/// The people list scrolls past this: four people and half of a fifth, so
+/// the cut-off row shows there are more.
+const PEOPLE_MAX_HEIGHT: f32 = 212.0;
 /// The server allows at most 512 KiB for a thumbnail and 8 MiB for a photo.
 const MAX_THUMB_BYTES: u64 = 1024 * 1024;
 const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
@@ -145,6 +148,18 @@ fn my_name() -> (String, Option<live::OsmUser>) {
                 .unwrap_or_else(|| "Mapper".to_string()),
             None,
         ),
+    }
+}
+
+/// What a peer's `client` (`osm-gpui/0.23.0`, `josm/…`, `web`) is called
+/// in the people list.
+fn client_label(client: &str) -> String {
+    let name = client.split('/').next().unwrap_or("").trim();
+    match name.to_ascii_lowercase().as_str() {
+        "" => tr!("live.panel.client_unknown").to_string(),
+        "web" => tr!("live.panel.client_web").to_string(),
+        "josm" => "JOSM".to_string(),
+        _ => name.to_string(),
     }
 }
 
@@ -350,20 +365,18 @@ impl MapViewer {
         let Some(state) = self.live.state.clone() else {
             return;
         };
-        let (host, others, connected) = {
+        let (host, connected) = {
             let st = state.lock().unwrap();
-            (
-                st.is_host(),
-                st.others_online().count(),
-                st.status == Status::Connected,
-            )
+            (st.is_host(), st.status == Status::Connected)
         };
-        if host && others > 0 && connected {
+        // A host is asked first: with others here, whether to hand over;
+        // alone, whether to end it or leave it open.
+        if host && connected {
             self.live.leaving = true;
             self.live.collapsed = false;
             cx.notify();
         } else {
-            self.leave_live(host && connected, cx);
+            self.leave_live(false, cx);
         }
     }
 
@@ -621,8 +634,8 @@ impl MapViewer {
         }
         {
             let st = state.lock().unwrap();
-            // Handing over needs someone to hand to, and host controls a host.
-            if self.live.leaving && (!st.is_host() || st.others_online().next().is_none()) {
+            // Leaving as host, and host controls, are for a host.
+            if self.live.leaving && !st.is_host() {
                 self.live.leaving = false;
             }
             if self.live.managing && !st.is_host() {
@@ -1336,6 +1349,8 @@ impl MapViewer {
                 this.submit_live_passcode(cx);
             }
         });
+        // Asked for, so typed into next: take the keys from the map.
+        input.update(cx, |s, cx| s.focus(window, cx));
         self.live.passcode_input = Some(input.clone());
         self.live._passcode_subscription = Some(sub);
         input
@@ -1746,11 +1761,7 @@ impl MapViewer {
                     .icon(IconName::Close)
                     .ghost()
                     .xsmall()
-                    .tooltip(if host && st.others_online().next().is_none() {
-                        tr!("live.panel.end")
-                    } else {
-                        tr!("live.panel.leave")
-                    })
+                    .tooltip(tr!("live.panel.leave"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.request_leave_live(cx);
@@ -1816,16 +1827,40 @@ impl MapViewer {
             return Some(panel.into_any_element());
         }
 
-        // A host leaving: hand over, or end it.
+        // A host leaving: hand over, or end it. On their own: leave it open
+        // to come back to, or end it, never without asking.
         if self.live.leaving {
+            let alone = st.others_online().next().is_none();
             let mut choices = v_flex().gap_1().child(
                 div()
                     .text_xs()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(tr!("live.leave.title")),
+                    .child(if alone {
+                        tr!("live.leave.alone_title")
+                    } else {
+                        tr!("live.leave.title")
+                    }),
             );
             let another_host = st.others_online().any(|p| p.host);
-            if another_host {
+            if alone {
+                choices = choices
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("live.leave.alone_hint")),
+                    )
+                    .child(
+                        Button::new("live-leave-open")
+                            .label(tr!("live.leave.keep_open"))
+                            .outline()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.leave_live_quietly(cx);
+                            })),
+                    );
+            } else if another_host {
                 choices = choices.child(
                     Button::new("live-leave-keep")
                         .label(tr!("live.leave.keep"))
@@ -1885,22 +1920,47 @@ impl MapViewer {
             return Some(panel.child(choices).into_any_element());
         }
 
-        // People: click one to follow their view.
-        let mut people = h_flex().flex_wrap().gap_1();
-        for peer in &st.peers {
+        // People, you first, then those online: click one to follow their
+        // view, or yourself to change your name or colour.
+        let mut order: Vec<&live::Peer> = st.peers.iter().collect();
+        order.sort_by_key(|p| (p.id != me, !p.online));
+        let mut people = v_flex()
+            .id("live-people")
+            .max_h(px(PEOPLE_MAX_HEIGHT))
+            .overflow_y_scroll()
+            .p_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .gap_0p5();
+        for peer in order {
             let following = self.live.follow.as_deref() == Some(peer.id.as_str());
             let is_me = peer.id == me;
-            let mut label = peer.name.clone();
+            let mut name = peer.name.clone();
             if is_me {
-                label.push_str(&format!(" ({})", tr!("live.panel.you")));
-            } else if !peer.editor {
-                label.push_str(&format!(" · {}", tr!("live.panel.watching")));
+                name.push_str(&format!(" ({})", tr!("live.panel.you")));
+            }
+            // What they use, and for a mapper how many unuploaded changes.
+            let mut about = vec![client_label(&peer.client)];
+            if peer.editor {
+                let count = if is_me {
+                    st.published.len()
+                } else {
+                    st.edits.get(&peer.id).map_or(0, |e| e.len())
+                };
+                about.push(tr_count!("live.panel.edits", count).to_string());
+            } else {
+                about.push(tr!("live.panel.watching").to_string());
+            }
+            if !peer.online {
+                about.push(tr!("live.panel.offline").to_string());
             }
             let id = peer.id.clone();
             people = people.child(
                 h_flex()
                     .id(SharedString::from(format!("live-peer-{}", peer.id)))
-                    .gap_1()
+                    .w_full()
+                    .gap_1p5()
                     .items_center()
                     .px_1p5()
                     .py_0p5()
@@ -1909,9 +1969,9 @@ impl MapViewer {
                     .border_color(if following {
                         gpui::rgb(peer.rgb()).into()
                     } else {
-                        theme.border
+                        gpui::transparent_black()
                     })
-                    .when(!peer.online, |c| c.opacity(0.45))
+                    .when(!peer.online, |c| c.opacity(0.5))
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.accent))
                     .when(!is_me, |c| {
@@ -1919,7 +1979,6 @@ impl MapViewer {
                             this.toggle_follow(id.clone(), cx);
                         }))
                     })
-                    // Click yourself to change your name or colour.
                     .when(is_me, |c| {
                         c.tooltip(|window, cx| {
                             gpui_component::tooltip::Tooltip::new(tr!("live.rename.tooltip"))
@@ -1929,16 +1988,39 @@ impl MapViewer {
                             this.start_live_rename(window, cx);
                         }))
                     })
-                    .child(div().size(px(8.0)).rounded_full().bg(gpui::rgb(peer.rgb())))
-                    .child(div().text_xs().child(label))
-                    .when(peer.host, |c| {
-                        c.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(tr!("live.panel.host")),
-                        )
-                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(8.0))
+                            .rounded_full()
+                            .bg(gpui::rgb(peer.rgb())),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(div().text_xs().truncate().child(name))
+                                    .when(peer.host, |c| {
+                                        c.child(
+                                            div()
+                                                .flex_none()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child(tr!("live.panel.host")),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .truncate()
+                                    .text_color(theme.muted_foreground)
+                                    .child(about.join(" · ")),
+                            ),
+                    )
                     .when_some(
                         st.locations
                             .get(&peer.id)
@@ -1961,6 +2043,13 @@ impl MapViewer {
             );
         }
         panel = panel.child(people);
+        if let Some(total) = st.edits_over_limit {
+            panel = panel.child(div().text_xs().text_color(gpui::rgb(0xe8590c)).child(tr!(
+                "live.panel.edits_over_limit",
+                shown = live::MAX_EDIT_FEATURES,
+                total = total
+            )));
+        }
         if let (true, Some(input)) = (self.live.renaming, self.live.rename_input.clone()) {
             panel = panel.child(self.render_live_rename(&input, cx));
         }

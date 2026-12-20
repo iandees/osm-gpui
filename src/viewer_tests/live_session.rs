@@ -328,17 +328,30 @@ fn a_host_leaving_others_behind_is_offered_to_hand_over(cx: &mut TestAppContext)
             assert!(view.live_leaving());
             assert!(view.live.is_active());
 
-            // That someone leaves: there is nobody to hand to any more.
+            // That someone leaves: the question stays (now: end it, or
+            // leave it open), and nothing has been sent.
             server_says(
                 view,
                 r##"{"t":"peer","peer":{"id":"p2","name":"b","color":"#222222","online":false}}"##,
             );
             assert!(view.live_state_changed(cx));
-            assert!(!view.live_leaving());
+            assert!(view.live_leaving());
+            assert!(view.live.is_active());
 
-            // A host on their own ends it, and is out.
+            // A host on their own is asked too, before anything ends.
             view.request_leave_live(cx);
-            assert!(!view.live.is_active());
+            assert!(view.live_leaving());
+            assert!(view.live.is_active());
+            assert!(view.live_sent().is_empty());
+
+            // Should the host stop being one, there is nothing to ask.
+            server_says(
+                view,
+                r##"{"t":"peer","peer":{"id":"p1","name":"me","color":"#111111","host":false,"online":true}}"##,
+            );
+            view.live_state_changed(cx);
+            assert!(!view.live_leaving());
+            view.leave_live(false, cx);
 
             // Someone who is not a host just leaves.
             view.join_live_link(LINK_B, cx);
