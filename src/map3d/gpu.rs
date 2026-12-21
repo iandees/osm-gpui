@@ -3,8 +3,9 @@
 //! gpui has no hook for custom render passes, so each pass draws into an
 //! offscreen texture and is read back as BGRA bytes that gpui paints as an
 //! image. Two passes: raster tiles on the ground (opaque, under the vector
-//! layers) and extruded buildings (transparent around them, over the vector
-//! ground features and under labels and markers).
+//! layers) and extruded buildings, with any LIDAR points among them
+//! (transparent around them, over the vector ground features and under
+//! labels and markers).
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -96,6 +97,16 @@ pub struct MeshVertex {
     pub color: [f32; 4],
 }
 
+/// A LIDAR point, drawn as one instance: Mercator meters relative to its
+/// cloud's origin (height above the ground in Mercator meters too), its
+/// radius in Mercator meters in `pos[3]`, and an RGBA colour.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PointVertex {
+    pub pos: [f32; 4],
+    pub color: [u8; 4],
+}
+
 /// One tile to draw: its texture (BGRA bytes, `size` texels square or not)
 /// and where it lies, as Mercator meters relative to the view centre.
 pub struct TileQuad<'a> {
@@ -141,19 +152,29 @@ struct MeshBuffers {
     count: u32,
 }
 
+struct PointBuffer {
+    instances: wgpu::Buffer,
+    count: u32,
+}
+
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     samples: u32,
     uniform_buf: wgpu::Buffer,
     uniform_bg: wgpu::BindGroup,
+    /// The view for LIDAR points, whose positions have their own origin.
+    point_uniform_buf: wgpu::Buffer,
+    point_uniform_bg: wgpu::BindGroup,
     tile_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     tile_pipeline: wgpu::RenderPipeline,
     mesh_pipeline: wgpu::RenderPipeline,
+    point_pipeline: wgpu::RenderPipeline,
     targets: Option<Targets>,
     tiles: HashMap<u64, TileTexture>,
     meshes: HashMap<u64, MeshBuffers>,
+    points: HashMap<u64, PointBuffer>,
     frame: u64,
 }
 
@@ -246,6 +267,20 @@ impl Renderer {
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: uniform_buf.as_entire_binding(),
+            }],
+        });
+        let point_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("point-view"),
+            size: std::mem::size_of::<ViewUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let point_uniform_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("point-view"),
+            layout: &uniform_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: point_uniform_buf.as_entire_binding(),
             }],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -351,6 +386,20 @@ impl Renderer {
             true,
             None,
         );
+        let point_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Unorm8x4];
+        let point_pipeline = pipeline(
+            "point",
+            &mesh_layout,
+            "vs_point",
+            "fs_point",
+            wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<PointVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &point_attrs,
+            },
+            true,
+            None,
+        );
 
         Ok(Self {
             device,
@@ -358,13 +407,17 @@ impl Renderer {
             samples,
             uniform_buf,
             uniform_bg,
+            point_uniform_buf,
+            point_uniform_bg,
             tile_layout,
             sampler,
             tile_pipeline,
             mesh_pipeline,
+            point_pipeline,
             targets: None,
             tiles: HashMap::new(),
             meshes: HashMap::new(),
+            points: HashMap::new(),
             frame: 0,
         })
     }
@@ -553,6 +606,33 @@ impl Renderer {
         self.meshes.remove(&key);
     }
 
+    /// Put a cloud of LIDAR points on the GPU under `key`.
+    pub fn upload_points(&mut self, key: u64, points: &[PointVertex]) {
+        if points.is_empty() {
+            self.points.remove(&key);
+            return;
+        }
+        let instances = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("points"),
+                contents: bytemuck::cast_slice(points),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        self.points.insert(
+            key,
+            PointBuffer {
+                instances,
+                count: points.len() as u32,
+            },
+        );
+    }
+
+    /// Drop the LIDAR points `key`.
+    pub fn remove_points(&mut self, key: u64) {
+        self.points.remove(&key);
+    }
+
     /// Draw `quads` in order (later over earlier) on `clear`, and read back.
     pub fn render_tiles(
         &mut self,
@@ -612,14 +692,21 @@ impl Renderer {
 
     /// Draw the building meshes `keys` on a transparent background. All
     /// meshes share one origin; `view` carries its offset from the centre.
+    /// `points`, if any, are LIDAR clouds drawn among them (sharing the depth
+    /// buffer), with their own origin in their view.
     pub fn render_meshes(
         &mut self,
         view: ViewUniform,
         width: u32,
         height: u32,
         keys: &[u64],
+        points: Option<(ViewUniform, &[u64])>,
     ) -> Result<Frame, String> {
         self.frame += 1;
+        if let Some((point_view, _)) = &points {
+            self.queue
+                .write_buffer(&self.point_uniform_buf, 0, bytemuck::bytes_of(point_view));
+        }
         self.draw(view, width, height, [0.0; 4], |pass, s| {
             pass.set_pipeline(&s.mesh_pipeline);
             for key in keys {
@@ -627,6 +714,17 @@ impl Renderer {
                     pass.set_vertex_buffer(0, m.vertices.slice(..));
                     pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..m.count, 0, 0..1);
+                }
+            }
+            let Some((_, point_keys)) = points else {
+                return;
+            };
+            pass.set_pipeline(&s.point_pipeline);
+            pass.set_bind_group(0, &s.point_uniform_bg, &[]);
+            for key in point_keys {
+                if let Some(p) = s.points.get(key) {
+                    pass.set_vertex_buffer(0, p.instances.slice(..));
+                    pass.draw(0..6, 0..p.count);
                 }
             }
         })
