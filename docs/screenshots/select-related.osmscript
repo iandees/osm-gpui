@@ -1,0 +1,42 @@
+# Select Connected / Select Similar on real downtown Minneapolis data.
+#
+# Washington Avenue South is a one-way dual carriageway split into 21 ways.
+# Click one piece, then Select Connected (the pieces joined to it with the
+# same highway=, name= and ref=), then Select Similar (every such piece in
+# the layer, connected or not). Then the same on the Minneapolis Skyway.
+
+window 1200 800
+load_osm docs/screenshots/fixtures/readme-real.osm
+viewport 44.9786 -93.2610 16.5
+wait_idle 5s
+
+click geo:44.97902,-93.26166
+wait_idle 2s
+assert_selected way 1031222974
+capture out/select-related-1-one-piece.png
+
+action selection::RunSelectionAction {"id":"select_connected"}
+wait_idle 2s
+assert_status_contains name=Washington Avenue South
+capture out/select-related-2-connected.png
+
+action selection::RunSelectionAction {"id":"select_similar"}
+wait_idle 2s
+assert_selected_count 21
+capture out/select-related-3-similar.png
+
+# The skyway: covered footbridges and the corridors between them.
+viewport 44.97815 -93.26340 18
+wait_idle 3s
+click geo:44.97801,-93.26359
+wait_idle 2s
+assert_selected way 256333448
+action selection::RunSelectionAction {"id":"select_connected"}
+wait_idle 2s
+capture out/select-related-4-skyway-connected.png
+
+action selection::RunSelectionAction {"id":"select_similar"}
+wait_idle 2s
+capture out/select-related-5-skyway-similar.png
+
+log done
