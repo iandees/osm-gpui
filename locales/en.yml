@@ -866,8 +866,10 @@ settings:
     no_storage: "Preset files cannot be saved in this run."
   overlays:
     title: "Overlays"
-    intro: "Your own map overlays, listed under View ▸ Overlay. Each colours the features it applies to by their answer and lets you answer from a popup."
-    none: "No overlays yet."
+    intro: "The map overlays, listed under View ▸ Overlay, built-in and your own. Editing a built-in one saves it as a file that replaces it; Reset brings the original back. Each colours the features it applies to by their answer and lets you answer from a popup."
+    built_in: "built-in"
+    reset: "Reset"
+    confirm_reset: "Click again to reset"
     new: "New Overlay"
     edit: "Edit"
     remove: "Remove"
