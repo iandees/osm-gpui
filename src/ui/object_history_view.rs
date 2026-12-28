@@ -23,9 +23,10 @@ use gpui_component::{
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
 
+use crate::geometry_change::Shape;
 use crate::object_history::{
     build_entries, format_date, format_distance, redacted_text, web_changeset_url, web_history_url,
-    web_user_url, HistoryEntry, HistoryError, HistoryVersion, LastEdit, ObjectHistory, ObjectState,
+    web_user_url, HistoryEntry, HistoryError, HistoryVersion, LastEdit, LocalObject, ObjectHistory,
     StateChange, TagChange, INITIAL_VERSIONS_SHOWN, SHOW_MORE_STEP,
 };
 use crate::selection::FeatureKind;
@@ -33,7 +34,27 @@ use crate::ui::restore_dialog::age_phrase;
 use crate::ui::style::{body_text_size, hint, muted_text_size};
 use crate::{tr, tr_count};
 
+/// The entry whose geometry change is drawn on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    Local,
+    Version(u32),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Geometry {
+    Loading,
+    /// Local edits are drawn from `local`, which stays current.
+    Local,
+    Ready(Shape),
+    Failed(HistoryError),
+}
+
 pub enum ViewEvent {
+    /// A way version is to be drawn: its old node positions are needed.
+    FetchGeometry { version: u32 },
+    /// What is drawn on the map changed.
+    GeometryChanged,
     /// Closed by the user (this also cancels a running request).
     Close,
     /// The Retry button after a network failure.
@@ -55,8 +76,9 @@ pub struct ObjectHistoryView {
     id: i64,
     state: LoadState,
     /// The object as it is in the editor now, for "your unsaved changes".
-    local: Option<ObjectState>,
+    local: Option<LocalObject>,
     entries: Vec<HistoryEntry>,
+    geometry: Option<(Which, Geometry)>,
     /// How many of `entries` are drawn.
     shown: usize,
     /// The website matching the API server, for links.
@@ -97,6 +119,9 @@ fn link(
 /// The widest the last-edit line's user name gets before it is cut short
 /// (the full name is in its tooltip).
 const LAST_EDIT_USER_MAX_WIDTH: f32 = 140.0;
+
+/// The width of the tag key column, so that values line up.
+const TAG_KEY_WIDTH: f32 = 130.0;
 
 /// The short form of a last edit for a row in the multi-selection list:
 /// `Name · 3 months ago`.
@@ -168,6 +193,18 @@ pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> An
         .into_any_element()
 }
 
+/// Where a node was before and after version `number`.
+fn node_shape(history: &ObjectHistory, number: u32) -> Shape {
+    let Some(index) = history.versions.iter().position(|v| v.version == number) else {
+        return Shape::default();
+    };
+    let at = |i: usize| history.versions[i].state.position.into_iter().collect();
+    Shape {
+        before: index.checked_sub(1).map_or_else(Vec::new, at),
+        after: at(index),
+    }
+}
+
 impl ObjectHistoryView {
     pub fn new(
         kind: FeatureKind,
@@ -182,6 +219,7 @@ impl ObjectHistoryView {
             state: LoadState::Loading,
             local: None,
             entries: Vec::new(),
+            geometry: None,
             shown: INITIAL_VERSIONS_SHOWN,
             web_base,
             server,
@@ -214,6 +252,7 @@ impl ObjectHistoryView {
 
     pub fn set_loading(&mut self, cx: &mut Context<Self>) {
         self.state = LoadState::Loading;
+        self.geometry = None;
         self.entries.clear();
         cx.notify();
     }
@@ -221,7 +260,7 @@ impl ObjectHistoryView {
     pub fn set_loaded(
         &mut self,
         history: ObjectHistory,
-        local: Option<ObjectState>,
+        local: Option<LocalObject>,
         cx: &mut Context<Self>,
     ) {
         self.local = local;
@@ -238,7 +277,7 @@ impl ObjectHistoryView {
     }
 
     /// The object changed locally (a revert, an undo): redo the diff.
-    pub fn set_local(&mut self, local: Option<ObjectState>, cx: &mut Context<Self>) {
+    pub fn set_local(&mut self, local: Option<LocalObject>, cx: &mut Context<Self>) {
         if self.local == local {
             return;
         }
@@ -257,6 +296,99 @@ impl ObjectHistoryView {
         cx.emit(ViewEvent::Retry);
     }
 
+    /// The geometry change to draw over the map, if any.
+    pub fn shape_to_draw(&self) -> Option<&Shape> {
+        match &self.geometry.as_ref()?.1 {
+            Geometry::Ready(shape) => Some(shape),
+            // Gone once the edits are undone or uploaded.
+            Geometry::Local if self.has_local_row() => self.local.as_ref().map(|l| &l.shape),
+            _ => None,
+        }
+    }
+
+    /// "Show on map" / "Hide from map" on the entry `which`.
+    pub fn press_geometry(&mut self, which: Which, cx: &mut Context<Self>) {
+        if self.geometry.as_ref().is_some_and(|(w, _)| *w == which) {
+            self.geometry = None;
+        } else {
+            let geometry = match which {
+                Which::Local => Geometry::Local,
+                Which::Version(version) => match (&self.state, self.kind) {
+                    (LoadState::Loaded(history), FeatureKind::Node) => {
+                        Geometry::Ready(node_shape(history, version))
+                    }
+                    (LoadState::Loaded(_), FeatureKind::Way) => {
+                        cx.emit(ViewEvent::FetchGeometry { version });
+                        Geometry::Loading
+                    }
+                    _ => return,
+                },
+            };
+            self.geometry = Some((which, geometry));
+        }
+        cx.emit(ViewEvent::GeometryChanged);
+        cx.notify();
+    }
+
+    /// The answer to `ViewEvent::FetchGeometry`.
+    pub fn set_geometry(
+        &mut self,
+        version: u32,
+        result: Result<Shape, HistoryError>,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = Some((Which::Version(version), Geometry::Loading));
+        if self.geometry != waiting {
+            return;
+        }
+        let geometry = match result {
+            Ok(shape) => Geometry::Ready(shape),
+            Err(error) => Geometry::Failed(error),
+        };
+        self.geometry = Some((Which::Version(version), geometry));
+        cx.emit(ViewEvent::GeometryChanged);
+        cx.notify();
+    }
+
+    /// The "Show on map" button of an entry, and under it what the map is
+    /// showing or why it cannot.
+    fn geometry_controls(
+        &self,
+        which: Which,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let selected = self.geometry.as_ref().filter(|(w, _)| *w == which);
+        let id = match which {
+            Which::Local => 0,
+            Which::Version(version) => version as usize,
+        };
+        let button = Button::new(("history-geometry", id))
+            .outline()
+            .small()
+            .icon(IconName::Map)
+            .label(if selected.is_some() {
+                tr!("object_history.hide_geometry")
+            } else {
+                tr!("object_history.show_geometry")
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.press_geometry(which, cx)))
+            .into_any_element();
+        let note = selected.map(|(_, geometry)| {
+            let text = match geometry {
+                Geometry::Loading => tr!("object_history.geometry_loading").to_string(),
+                Geometry::Failed(error) => error.message(&self.server),
+                Geometry::Ready(shape) if shape.before == shape.after => {
+                    tr!("object_history.geometry_same").to_string()
+                }
+                Geometry::Ready(_) | Geometry::Local => {
+                    tr!("object_history.geometry_legend").to_string()
+                }
+            };
+            hint(text, cx).into_any_element()
+        });
+        (button, note)
+    }
+
     pub fn press_show_more(&mut self, cx: &mut Context<Self>) {
         self.shown += SHOW_MORE_STEP;
         cx.notify();
@@ -273,62 +405,87 @@ impl ObjectHistoryView {
         }
     }
 
-    fn change_lines(&self, change: &StateChange, cx: &App) -> Vec<AnyElement> {
+    /// One tag change as a row of three columns: a `+`, `−` or `~` mark,
+    /// the key, and the old and new values.
+    fn tag_row(change: &TagChange, cx: &App) -> AnyElement {
         let success = cx.theme().success;
         let danger = cx.theme().danger;
         let muted = cx.theme().muted_foreground;
-        let size = muted_text_size();
-        let mut lines: Vec<AnyElement> = Vec::new();
-        let mut line = |color: Option<gpui::Hsla>, text: String| {
-            let mut d = div().text_size(size).min_w(px(0.)).child(text);
-            if let Some(c) = color {
-                d = d.text_color(c);
+        let (mark, color, key, old, new) = match change {
+            TagChange::Added { key, value } => ("+", success, key, None, Some(value)),
+            TagChange::Removed { key, value } => ("\u{2212}", danger, key, Some(value), None),
+            TagChange::Changed { key, old, new } => {
+                ("~", cx.theme().warning, key, Some(old), Some(new))
             }
-            lines.push(d.into_any_element());
         };
-        for t in &change.tags {
-            match t {
-                TagChange::Added { key, value } => {
-                    line(Some(success), format!("+ {key} = {value}"))
-                }
-                TagChange::Removed { key, value } => {
-                    line(Some(danger), format!("\u{2212} {key} = {value}"))
-                }
-                TagChange::Changed { key, old, new } => {
-                    line(None, format!("{key}: {old} \u{2192} {new}"))
-                }
-            }
-        }
-        if change.unchanged_tags > 0 {
-            line(
-                Some(muted),
-                tr_count!("object_history.unchanged_tags", change.unchanged_tags).to_string(),
-            );
-        }
+        let value = |text: &String, color: gpui::Hsla| {
+            div()
+                .min_w(px(0.))
+                .px_1()
+                .rounded_sm()
+                .bg(color.opacity(0.15))
+                .child(text.clone())
+        };
+        h_flex()
+            .items_start()
+            .gap_2()
+            .text_size(muted_text_size())
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(10.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(color)
+                    .child(mark),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(TAG_KEY_WIDTH))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(key.clone()),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_wrap()
+                    .items_start()
+                    .gap_1()
+                    .when_some(old, |this, old| {
+                        this.child(value(old, danger).line_through().text_color(muted))
+                    })
+                    .when(old.is_some() && new.is_some(), |this| {
+                        this.child(div().text_color(muted).child("\u{2192}"))
+                    })
+                    .when_some(new, |this, new| this.child(value(new, success))),
+            )
+            .into_any_element()
+    }
+
+    /// The tag changes as rows, then what else changed, in words.
+    fn change_lines(&self, change: &StateChange, cx: &App) -> Vec<AnyElement> {
+        let muted = cx.theme().muted_foreground;
+        let mut lines: Vec<AnyElement> = change.tags.iter().map(|t| Self::tag_row(t, cx)).collect();
+
+        let mut other: Vec<String> = Vec::new();
         if let Some(m) = change.moved_m {
-            line(
-                None,
-                tr!("object_history.moved", distance = format_distance(m)).to_string(),
-            );
+            other.push(tr!("object_history.moved", distance = format_distance(m)).to_string());
         }
         if change.nodes_added > 0 {
-            line(
-                Some(success),
-                tr_count!("object_history.nodes_added", change.nodes_added).to_string(),
-            );
+            other.push(tr_count!("object_history.nodes_added", change.nodes_added).to_string());
         }
         if change.nodes_removed > 0 {
-            line(
-                Some(danger),
-                tr_count!("object_history.nodes_removed", change.nodes_removed).to_string(),
-            );
+            other.push(tr_count!("object_history.nodes_removed", change.nodes_removed).to_string());
+        }
+        if change.nodes_moved > 0 {
+            other.push(tr_count!("object_history.nodes_moved", change.nodes_moved).to_string());
         }
         if change.nodes_reordered {
-            line(None, tr!("object_history.nodes_reordered").to_string());
+            other.push(tr!("object_history.nodes_reordered").to_string());
         }
         if let Some((before, after)) = change.member_counts {
-            line(
-                None,
+            other.push(
                 tr!(
                     "object_history.members_count",
                     before = before,
@@ -337,10 +494,24 @@ impl ObjectHistoryView {
                 .to_string(),
             );
         } else if change.members_changed {
-            line(None, tr!("object_history.members_changed").to_string());
+            other.push(tr!("object_history.members_changed").to_string());
         }
         if change.is_empty() && change.unchanged_tags == 0 {
-            line(Some(muted), tr!("object_history.no_changes").to_string());
+            other.push(tr!("object_history.no_changes").to_string());
+        }
+        if change.unchanged_tags > 0 {
+            other.push(
+                tr_count!("object_history.unchanged_tags", change.unchanged_tags).to_string(),
+            );
+        }
+        if !other.is_empty() {
+            lines.push(
+                div()
+                    .text_size(muted_text_size())
+                    .text_color(muted)
+                    .child(other.join(" \u{00b7} "))
+                    .into_any_element(),
+            );
         }
         lines
     }
@@ -377,6 +548,14 @@ impl ObjectHistoryView {
                     .child(tr!("object_history.deleted")),
             );
         }
+        if v.version == 1 && v.visible {
+            title = title.child(
+                div()
+                    .text_color(cx.theme().success)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(tr!("object_history.created")),
+            );
+        }
         title = title.child(hint(when, cx));
 
         let mut who = h_flex()
@@ -409,25 +588,41 @@ impl ObjectHistoryView {
             col = col.children(self.change_lines(change, cx));
         }
         let version = v.version;
+        // Not when the object is deleted here: there are no tags to set.
         let can_revert = v.visible
-            && self
-                .local
-                .as_ref()
-                .is_none_or(|local| local.tags != v.state.tags);
-        if can_revert {
-            col = col.child(
-                div().pt_1().flex().flex_row().child(
-                    Button::new(("history-revert", index))
-                        .ghost()
-                        .small()
-                        .label(tr!("object_history.revert_tags"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.press_revert(version, cx);
-                        })),
-                ),
-            );
+            && self.local.as_ref().is_none_or(|local| {
+                local
+                    .current
+                    .as_ref()
+                    .is_some_and(|current| current.tags != v.state.tags)
+            });
+        // A way's nodes can move without its node list changing, so every
+        // way version can be drawn. A node only where its position changed.
+        let can_draw = match self.kind {
+            FeatureKind::Way => true,
+            FeatureKind::Node => change.moved_m.is_some() || !v.visible || v.version == 1,
+            FeatureKind::Relation => false,
+        };
+        let geometry = can_draw.then(|| self.geometry_controls(Which::Version(version), cx));
+        let (show, note) = geometry.map_or((None, None), |(show, note)| (Some(show), note));
+        if show.is_some() || can_revert {
+            col = col.child(h_flex().pt_1().gap_2().flex_wrap().children(show).when(
+                can_revert,
+                |this| {
+                    this.child(
+                        Button::new(("history-revert", index))
+                            .outline()
+                            .small()
+                            .icon(IconName::Undo)
+                            .label(tr!("object_history.revert_tags"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.press_revert(version, cx);
+                            })),
+                    )
+                },
+            ));
         }
-        col.into_any_element()
+        col.children(note).into_any_element()
     }
 
     fn list(&mut self, history: &ObjectHistory, now: i64, cx: &mut Context<Self>) -> AnyElement {
@@ -443,14 +638,36 @@ impl ObjectHistoryView {
                 continue;
             }
             let row = match entry {
-                HistoryEntry::Local { change } => {
+                HistoryEntry::Local { change, deleted } => {
                     let mut col = v_flex().gap_0p5().pb_2().child(
                         Label::new(tr!("object_history.unsaved"))
                             .font_weight(gpui::FontWeight::SEMIBOLD),
                     );
-                    col = col.children(self.change_lines(change, cx));
+                    col = if *deleted {
+                        col.child(
+                            div()
+                                .text_color(cx.theme().danger)
+                                .child(tr!("object_history.deleted_here")),
+                        )
+                    } else {
+                        col.children(self.change_lines(change, cx))
+                    };
+                    let shaped = *deleted
+                        || change.nodes_added + change.nodes_removed + change.nodes_moved > 0
+                        || change.nodes_reordered
+                        || change.moved_m.is_some();
+                    if shaped && self.kind != FeatureKind::Relation {
+                        let (show, note) = self.geometry_controls(Which::Local, cx);
+                        col = col.child(h_flex().pt_1().child(show)).children(note);
+                    }
                     col.into_any_element()
                 }
+                HistoryEntry::Outdated { copy, latest } => div()
+                    .pb_2()
+                    .text_size(muted_text_size())
+                    .text_color(cx.theme().warning)
+                    .child(tr!("object_history.outdated", copy = copy, latest = latest))
+                    .into_any_element(),
                 HistoryEntry::Version { index, change } => {
                     version_rows += 1;
                     match history.versions.get(*index) {

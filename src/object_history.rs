@@ -42,6 +42,20 @@ pub struct ObjectState {
     pub members: Vec<OsmMember>,
 }
 
+/// The object as the editor holds it, next to what was downloaded.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LocalObject {
+    /// `None`: deleted in the editor.
+    pub current: Option<ObjectState>,
+    /// The downloaded object and its version, before any local edit. `None`
+    /// when that is not known (a loaded file records only that it changed).
+    pub baseline: Option<(u32, ObjectState)>,
+    /// Nodes of a way that stayed in it but were moved since the download.
+    pub nodes_moved: usize,
+    /// Where it was when downloaded and where it is now.
+    pub shape: crate::geometry_change::Shape,
+}
+
 /// One version of an object as the server recorded it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryVersion {
@@ -223,10 +237,28 @@ pub fn parse_history(
     kind: FeatureKind,
     id: i64,
 ) -> Result<ObjectHistory, HistoryParseError> {
+    let mut versions: Vec<HistoryVersion> =
+        parse_elements(xml, kind).map(|elements| elements.into_iter().map(|(_, v)| v).collect())?;
+    versions.retain(|v| v.version > 0);
+    versions.sort_by_key(|v| v.version);
+    versions.dedup_by_key(|v| v.version);
+    Ok(ObjectHistory { kind, id, versions })
+}
+
+/// Every element of `kind` in an OSM document, with its id, in order.
+pub fn parse_elements(
+    xml: &str,
+    kind: FeatureKind,
+) -> Result<Vec<(i64, HistoryVersion)>, HistoryParseError> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
-    let mut versions: Vec<HistoryVersion> = Vec::new();
-    let mut current: Option<HistoryVersion> = None;
+    let mut versions: Vec<(i64, HistoryVersion)> = Vec::new();
+    let mut current: Option<(i64, HistoryVersion)> = None;
+    let id_of = |attrs: &[(String, String)]| {
+        get(attrs, "id")
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
     let mut saw_osm = false;
     loop {
         match reader.read_event() {
@@ -235,8 +267,9 @@ pub fn parse_history(
                 if name.as_ref() == "osm" {
                     saw_osm = true;
                 } else if element_kind(name.as_ref()) == Some(kind) {
-                    current = Some(start_version(&attr_map(&e)?, kind));
-                } else if let Some(v) = current.as_mut() {
+                    let attrs = attr_map(&e)?;
+                    current = Some((id_of(&attrs), start_version(&attrs, kind)));
+                } else if let Some((_, v)) = current.as_mut() {
                     add_child(v, name.as_ref(), &attr_map(&e)?);
                 }
             }
@@ -245,8 +278,9 @@ pub fn parse_history(
                 if name.as_ref() == "osm" {
                     saw_osm = true;
                 } else if element_kind(name.as_ref()) == Some(kind) {
-                    versions.push(start_version(&attr_map(&e)?, kind));
-                } else if let Some(v) = current.as_mut() {
+                    let attrs = attr_map(&e)?;
+                    versions.push((id_of(&attrs), start_version(&attrs, kind)));
+                } else if let Some((_, v)) = current.as_mut() {
                     add_child(v, name.as_ref(), &attr_map(&e)?);
                 }
             }
@@ -265,10 +299,7 @@ pub fn parse_history(
     if !saw_osm {
         return Err(HistoryParseError("not an OSM document".to_string()));
     }
-    versions.retain(|v| v.version > 0);
-    versions.sort_by_key(|v| v.version);
-    versions.dedup_by_key(|v| v.version);
-    Ok(ObjectHistory { kind, id, versions })
+    Ok(versions)
 }
 
 /// `2021-03-14T09:26:53Z` as Unix seconds. Offsets other than `Z` and
@@ -321,6 +352,9 @@ pub struct StateChange {
     pub moved_m: Option<f64>,
     pub nodes_added: usize,
     pub nodes_removed: usize,
+    /// Way nodes moved. Only known for local edits: the server's history of
+    /// a way has no node positions.
+    pub nodes_moved: usize,
     /// Same nodes, different order.
     pub nodes_reordered: bool,
     /// Member counts `(before, after)` when they differ.
@@ -335,6 +369,7 @@ impl StateChange {
             && self.moved_m.is_none()
             && self.nodes_added == 0
             && self.nodes_removed == 0
+            && self.nodes_moved == 0
             && !self.nodes_reordered
             && self.member_counts.is_none()
             && !self.members_changed
@@ -397,25 +432,43 @@ pub fn diff_states(prev: Option<&ObjectState>, cur: &ObjectState) -> StateChange
 /// One row of the history view.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HistoryEntry {
-    /// The local object differs from the newest server version.
-    Local { change: StateChange },
+    /// What was edited locally and not uploaded.
+    Local { change: StateChange, deleted: bool },
+    /// The server has a newer version than the one downloaded.
+    Outdated { copy: u32, latest: u32 },
     /// A version the server served, with what it changed.
     Version { index: usize, change: StateChange },
     /// Versions the server will not serve (redacted).
     Redacted { from: u32, to: u32 },
 }
 
-/// The rows for `history`, newest first. `local` is the object as it is in
-/// the editor; when it differs from the newest (not deleted) server version
-/// it comes first as "your unsaved changes".
-pub fn build_entries(history: &ObjectHistory, local: Option<&ObjectState>) -> Vec<HistoryEntry> {
+/// The rows for `history`, newest first. Local edits come first, compared
+/// with what was downloaded (so that other people's newer edits are not
+/// counted as yours), or with the newest server version if that is unknown.
+pub fn build_entries(history: &ObjectHistory, local: Option<&LocalObject>) -> Vec<HistoryEntry> {
     let mut entries = Vec::new();
 
     if let (Some(local), Some(latest)) = (local, history.latest()) {
-        if latest.visible {
-            let change = diff_states(Some(&latest.state), local);
-            if !change.is_empty() {
-                entries.push(HistoryEntry::Local { change });
+        let baseline = local
+            .baseline
+            .as_ref()
+            .map(|(_, state)| state)
+            .or_else(|| latest.visible.then_some(&latest.state));
+        if let Some(baseline) = baseline {
+            let deleted = local.current.is_none();
+            let empty = ObjectState::default();
+            let mut change = diff_states(Some(baseline), local.current.as_ref().unwrap_or(&empty));
+            change.nodes_moved = local.nodes_moved;
+            if deleted || !change.is_empty() {
+                entries.push(HistoryEntry::Local { change, deleted });
+            }
+        }
+        if let Some((copy, _)) = local.baseline {
+            if copy < latest.version {
+                entries.push(HistoryEntry::Outdated {
+                    copy,
+                    latest: latest.version,
+                });
             }
         }
     }
@@ -488,6 +541,8 @@ pub enum HistoryError {
     /// Every version is hidden.
     Empty,
     Cancelled,
+    /// Too many of a way's nodes changed to look up each one's history.
+    TooManyNodes(usize),
 }
 
 impl From<HttpError> for HistoryError {
@@ -527,6 +582,9 @@ impl HistoryError {
             }
             HistoryError::Empty => tr!("object_history.error.empty").to_string(),
             HistoryError::Cancelled => tr!("object_history.error.cancelled").to_string(),
+            HistoryError::TooManyNodes(count) => {
+                tr!("object_history.error.too_many_nodes", count = count).to_string()
+            }
         }
     }
 }
@@ -867,19 +925,60 @@ mod tests {
     fn unsaved_local_changes_come_first_and_only_when_different() {
         let h = parse_history(WAY_HISTORY, FeatureKind::Way, 9).unwrap();
         let latest = h.latest().unwrap().state.clone();
-        assert_eq!(build_entries(&h, Some(&latest)).len(), 2);
+        let version = h.latest().unwrap().version;
+        let local = |current: Option<ObjectState>, copy: u32| LocalObject {
+            current,
+            baseline: Some((copy, latest.clone())),
+            ..LocalObject::default()
+        };
+        let same = local(Some(latest.clone()), version);
+        assert_eq!(build_entries(&h, Some(&same)).len(), 2);
 
         let mut edited = latest.clone();
         edited.tags.insert("surface", "asphalt");
         edited.tags.insert("highway", "primary");
         edited.nodes.push(9);
-        let entries = build_entries(&h, Some(&edited));
+        let entries = build_entries(&h, Some(&local(Some(edited), version)));
         assert_eq!(entries.len(), 3);
-        let HistoryEntry::Local { change } = &entries[0] else {
+        let HistoryEntry::Local { change, deleted } = &entries[0] else {
             panic!("local first")
         };
+        assert!(!deleted);
         assert_eq!(change.tags.len(), 2);
         assert_eq!(change.nodes_added, 1);
+
+        // Moving a way's nodes is a change even though the way's own data is
+        // the same.
+        let mut moved = same.clone();
+        moved.nodes_moved = 2;
+        assert!(matches!(
+            build_entries(&h, Some(&moved))[0],
+            HistoryEntry::Local { deleted: false, .. }
+        ));
+
+        assert!(matches!(
+            build_entries(&h, Some(&local(None, version)))[0],
+            HistoryEntry::Local { deleted: true, .. }
+        ));
+    }
+
+    #[test]
+    fn an_old_copy_is_not_counted_as_local_edits() {
+        let h = parse_history(WAY_HISTORY, FeatureKind::Way, 9).unwrap();
+        let first = h.versions[0].clone();
+        let latest = h.latest().unwrap().version;
+        let local = LocalObject {
+            current: Some(first.state.clone()),
+            baseline: Some((first.version, first.state)),
+            ..LocalObject::default()
+        };
+        assert_eq!(
+            build_entries(&h, Some(&local))[0],
+            HistoryEntry::Outdated {
+                copy: first.version,
+                latest
+            }
+        );
     }
 
     #[test]

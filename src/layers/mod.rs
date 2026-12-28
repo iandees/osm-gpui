@@ -417,6 +417,14 @@ pub trait EditableLayer {
     /// deleted here: known to the layer's baseline, absent from its data.
     fn is_locally_deleted(&self, kind: crate::selection::FeatureKind, id: i64) -> bool;
 
+    /// `(kind, id)` as it is here and as it was downloaded, for showing what
+    /// has been edited locally.
+    fn local_object(
+        &self,
+        kind: crate::selection::FeatureKind,
+        id: i64,
+    ) -> crate::object_history::LocalObject;
+
     /// The server version `(kind, id)` was downloaded at (the base version an
     /// upload would be checked against), if the layer holds the object.
     fn feature_version(&self, _kind: crate::selection::FeatureKind, _id: i64) -> Option<i32> {

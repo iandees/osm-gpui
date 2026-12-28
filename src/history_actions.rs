@@ -11,16 +11,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use gpui::{actions, AppContext as _, Context, Entity, Subscription, Window};
+use gpui::{
+    actions, fill, px, size, App, AppContext as _, Bounds, Context, Entity, PathBuilder, Pixels,
+    Subscription, Window,
+};
+use gpui_component::ActiveTheme as _;
 use osm_gpui::auth;
+use osm_gpui::geometry_change::fetch_way_shape;
 use osm_gpui::object_history::{
-    parse_response, tag_revert_edits, HistoryError, LastEdit, ObjectHistory, ObjectState,
+    parse_response, tag_revert_edits, HistoryError, LastEdit, LocalObject, ObjectHistory,
 };
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::settings_store;
 use osm_gpui::tags::Tags;
 use osm_gpui::tr;
 use osm_gpui::ui::object_history_view::{LoadState, ObjectHistoryView, ViewEvent};
+use osm_gpui::viewport::Viewport;
 
 use crate::undo::UndoableAction;
 use crate::MapViewer;
@@ -36,6 +42,8 @@ pub(crate) struct HistoryState {
     feature: Option<FeatureRef>,
     /// Set to abandon the running request.
     cancel: Option<Arc<AtomicBool>>,
+    /// Set to abandon the running lookup of old node positions.
+    geometry_cancel: Option<Arc<AtomicBool>>,
     /// Identifies the current request, so a late answer to an older one is
     /// ignored.
     request: u64,
@@ -103,6 +111,10 @@ impl MapViewer {
                     ViewEvent::RevertTags { version, tags } => {
                         this.revert_tags_to_version(*version, tags, cx)
                     }
+                    ViewEvent::FetchGeometry { version } => {
+                        this.start_geometry_request(*version, cx)
+                    }
+                    ViewEvent::GeometryChanged => cx.notify(),
                 },
             );
         self.object_history.view = Some(view);
@@ -116,6 +128,9 @@ impl MapViewer {
     /// Close the view and abandon its request.
     pub(crate) fn close_object_history(&mut self, cx: &mut Context<Self>) {
         if let Some(cancel) = self.object_history.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        if let Some(cancel) = self.object_history.geometry_cancel.take() {
             cancel.store(true, Ordering::Relaxed);
         }
         self.object_history.request += 1;
@@ -180,6 +195,105 @@ impl MapViewer {
         .detach();
     }
 
+    /// Look up where the nodes of a way version were, on a worker thread.
+    fn start_geometry_request(&mut self, version: u32, cx: &mut Context<Self>) {
+        let Some(view) = self.object_history.view.clone() else {
+            return;
+        };
+        let LoadState::Loaded(history) = view.read(cx).state().clone() else {
+            return;
+        };
+        if let Some(old) = self.object_history.geometry_cancel.take() {
+            old.store(true, Ordering::Relaxed);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.object_history.geometry_cancel = Some(cancel.clone());
+        let http = self.http.clone();
+        let api = settings_store::api_base_url();
+        let (tx, rx) = mpsc::channel();
+        let worker_cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(fetch_way_shape(
+                http.as_ref(),
+                &api,
+                &history,
+                version,
+                &worker_cancel,
+            ));
+        });
+        // The view is weak: closing it drops the answer.
+        let view = view.downgrade();
+        cx.spawn(async move |_, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            match rx.try_recv() {
+                Ok(result) => {
+                    if !cancel.load(Ordering::Relaxed) {
+                        let _ = view.update(cx, |view, cx| view.set_geometry(version, result, cx));
+                    }
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) if !cancel.load(Ordering::Relaxed) => {}
+                Err(_) => break,
+            }
+        })
+        .detach();
+    }
+
+    /// Draw the geometry change chosen in the history view over the map.
+    pub(crate) fn paint_history_geometry(
+        &self,
+        viewport: &Viewport,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &App,
+    ) {
+        let Some(shape) = self
+            .object_history
+            .view
+            .as_ref()
+            .and_then(|view| view.read(cx).shape_to_draw())
+        else {
+            return;
+        };
+        let theme = cx.theme();
+        for (points, color, dashed) in [
+            (&shape.before, theme.danger, true),
+            (&shape.after, theme.success, false),
+        ] {
+            let screen: Vec<_> = points
+                .iter()
+                .map(|p| bounds.origin + viewport.geo_to_screen(*p))
+                .collect();
+            if let Some(first) = screen.first().filter(|_| screen.len() > 1) {
+                let mut path = PathBuilder::stroke(px(3.));
+                if dashed {
+                    path = path.dash_array(&[px(8.), px(6.)]);
+                }
+                path.move_to(*first);
+                for point in &screen[1..] {
+                    path.line_to(*point);
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+            }
+            // The old points are larger, so they show around a new one that
+            // has not moved.
+            let radius = px(if dashed { 6. } else { 4. });
+            for center in screen {
+                window.paint_quad(
+                    fill(
+                        Bounds::centered_at(center, size(radius * 2., radius * 2.)),
+                        color,
+                    )
+                    .corner_radii(radius),
+                );
+            }
+        }
+    }
+
     fn finish_history_request(
         &mut self,
         request: u64,
@@ -198,7 +312,7 @@ impl MapViewer {
         self.object_history.cancel = None;
         match result {
             Ok(history) => {
-                let local = self.local_object_state(&feat);
+                let local = self.local_object(&feat);
                 self.remember_last_edits(&history);
                 view.update(cx, |view, cx| view.set_loaded(history, local, cx));
             }
@@ -307,33 +421,13 @@ impl MapViewer {
         auth::oauth_base_for(&settings_store::api_base_url())
     }
 
-    /// `feat` as the editor has it now, for diffing against the server.
-    pub(crate) fn local_object_state(&self, feat: &FeatureRef) -> Option<ObjectState> {
+    /// `feat` as the editor has it now and as it was downloaded.
+    pub(crate) fn local_object(&self, feat: &FeatureRef) -> Option<LocalObject> {
         let editable = self
             .layer_manager
             .find_layer(feat.layer_id)?
             .as_editable()?;
-        let tags = editable.feature_tags(feat)?;
-        let mut state = ObjectState {
-            tags,
-            ..ObjectState::default()
-        };
-        match feat.kind {
-            FeatureKind::Node => {
-                state.position = editable.node_lat_lon(osm_gpui::ids::NodeId(feat.id))
-            }
-            FeatureKind::Way => {
-                state.nodes = osm_gpui::ids::NodeId::to_raw_vec(
-                    &editable.way_node_ids(osm_gpui::ids::WayId(feat.id))?,
-                )
-            }
-            FeatureKind::Relation => {
-                state.members = editable
-                    .relation(osm_gpui::ids::RelationId(feat.id))?
-                    .members
-            }
-        }
-        Some(state)
+        Some(editable.local_object(feat.kind, feat.id))
     }
 
     /// Keep the view's "your unsaved changes" row in step with edits made
@@ -346,7 +440,7 @@ impl MapViewer {
         ) else {
             return;
         };
-        let local = self.local_object_state(&feat);
+        let local = self.local_object(&feat);
         view.update(cx, |view, cx| view.set_local(local, cx));
     }
 
@@ -490,8 +584,12 @@ mod tests {
         feat
     }
 
+    fn way_state(view: &MapViewer, feat: &FeatureRef) -> osm_gpui::object_history::ObjectState {
+        view.local_object(feat).unwrap().current.unwrap()
+    }
+
     fn way_tags(view: &MapViewer, feat: &FeatureRef) -> Tags {
-        view.local_object_state(feat).unwrap().tags
+        way_state(view, feat).tags
     }
 
     fn canned_history() -> ObjectHistory {
@@ -639,6 +737,32 @@ mod tests {
     }
 
     #[gpui::test]
+    fn moving_and_deleting_a_way_are_local_changes(cx: &mut TestAppContext) {
+        let window = setup(cx);
+        window
+            .update(cx, |view, _window, cx| {
+                let feat = select_way(view, 3001);
+                open_with_history(view, cx);
+                let shown = view.object_history.view.clone().unwrap();
+
+                view.layer_manager
+                    .find_layer_mut(feat.layer_id)
+                    .unwrap()
+                    .as_editable_mut()
+                    .unwrap()
+                    .commit_node_moves(&[(
+                        osm_gpui::ids::NodeId(1003),
+                        LatLon::new(40.7123, -74.0061),
+                    )])
+                    .unwrap();
+                view.sync_history_local(cx);
+                assert_eq!(view.local_object(&feat).unwrap().nodes_moved, 1);
+                assert!(shown.read(cx).has_local_row());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn closing_the_view_abandons_the_request(cx: &mut TestAppContext) {
         let window = setup(cx);
         window
@@ -692,14 +816,14 @@ mod tests {
                 let feat = select_way(view, 3001);
                 open_with_history(view, cx);
                 let before = way_tags(view, &feat);
-                let nodes_before = view.local_object_state(&feat).unwrap().nodes;
+                let nodes_before = way_state(view, &feat).nodes;
                 let v4 = canned_history().version(4).unwrap().state.tags.clone();
 
                 view.revert_tags_to_version(4, &v4, cx);
                 assert_eq!(way_tags(view, &feat), v4);
                 assert_eq!(view.undo_stack.actions.len(), 1);
                 // Tags only: the geometry is untouched.
-                assert_eq!(view.local_object_state(&feat).unwrap().nodes, nodes_before);
+                assert_eq!(way_state(view, &feat).nodes, nodes_before);
                 // The view now shows the difference to the newest version.
                 assert!(view
                     .object_history

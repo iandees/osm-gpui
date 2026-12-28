@@ -1,7 +1,37 @@
 use super::*;
 use crate::coordinates::LatLon;
+use crate::geometry_change::Shape;
+use crate::layers::diff::UNKNOWN_BASELINE_TAG;
+use crate::object_history::{LocalObject, ObjectState};
 use crate::osm::MemberType;
 use crate::tags::Tags;
+use std::collections::HashSet;
+
+/// The version and contents of `(kind, id)` in `data`.
+fn object_state(data: &OsmData, kind: FeatureKind, id: i64) -> Option<(i32, ObjectState)> {
+    let mut state = ObjectState::default();
+    let version = match kind {
+        FeatureKind::Node => {
+            let node = data.nodes.get(&NodeId(id))?;
+            state.tags = node.tags.clone();
+            state.position = Some(LatLon::new(node.lat, node.lon));
+            node.version
+        }
+        FeatureKind::Way => {
+            let way = data.ways.get(&WayId(id))?;
+            state.tags = way.tags.clone();
+            state.nodes = NodeId::to_raw_vec(&way.nodes);
+            way.version
+        }
+        FeatureKind::Relation => {
+            let relation = data.relations.iter().find(|r| r.id.get() == id)?;
+            state.tags = relation.tags.clone();
+            state.members = relation.members.clone();
+            relation.version
+        }
+    };
+    Some((version, state))
+}
 
 impl OsmLayer {
     /// Apply `edit` to the node list of way `way_id`, then bring the way's
@@ -907,6 +937,60 @@ impl EditableLayer for OsmLayer {
             FeatureKind::Relation => original.relations.iter().any(|r| r.id.get() == id),
         };
         known && !EditableLayer::has_feature(self, kind, id)
+    }
+
+    fn local_object(&self, kind: FeatureKind, id: i64) -> LocalObject {
+        let current = self.store.osm_data.as_deref();
+        let original = self.store.original_data.as_deref();
+        let baseline = original
+            .and_then(|data| object_state(data, kind, id))
+            // A loaded file's modified objects have a made-up baseline.
+            .filter(|(_, state)| !state.tags.contains_key(UNKNOWN_BASELINE_TAG))
+            .and_then(|(version, state)| Some((u32::try_from(version).ok()?, state)));
+        let mut nodes_moved = 0;
+        if let (FeatureKind::Way, Some(current), Some(original), Some((_, was))) =
+            (kind, current, original, &baseline)
+        {
+            if let Some(way) = current.ways.get(&WayId(id)) {
+                let was: HashSet<i64> = was.nodes.iter().copied().collect();
+                let moved: HashSet<NodeId> = way
+                    .nodes
+                    .iter()
+                    .copied()
+                    .filter(|n| was.contains(&n.get()))
+                    .filter(|n| match (original.nodes.get(n), current.nodes.get(n)) {
+                        (Some(a), Some(b)) => a.lat != b.lat || a.lon != b.lon,
+                        _ => false,
+                    })
+                    .collect();
+                nodes_moved = moved.len();
+            }
+        }
+        let line = |data: Option<&OsmData>| -> Vec<LatLon> {
+            let Some(data) = data else {
+                return Vec::new();
+            };
+            let position = |n: &NodeId| data.nodes.get(n).map(|n| LatLon::new(n.lat, n.lon));
+            match kind {
+                FeatureKind::Node => position(&NodeId(id)).into_iter().collect(),
+                FeatureKind::Way => data
+                    .ways
+                    .get(&WayId(id))
+                    .map_or_else(Vec::new, |w| w.nodes.iter().filter_map(position).collect()),
+                FeatureKind::Relation => Vec::new(),
+            }
+        };
+        LocalObject {
+            shape: Shape {
+                before: line(baseline.as_ref().and(original)),
+                after: line(current),
+            },
+            current: current
+                .and_then(|data| object_state(data, kind, id))
+                .map(|(_, state)| state),
+            baseline,
+            nodes_moved,
+        }
     }
 
     fn feature_version(&self, kind: FeatureKind, id: i64) -> Option<i32> {
