@@ -194,10 +194,11 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         default_spec: "secondary-f",
         category: ShortcutCategory::Edit,
     },
-    // Not secondary-h: that is Hide on macOS.
+    // JOSM's shortcut for History. The Control key on every platform, since
+    // secondary-h is Hide on macOS.
     ShortcutDef {
         id: "show_history",
-        default_spec: "secondary-shift-h",
+        default_spec: "ctrl-h",
         category: ShortcutCategory::Edit,
     },
     // JOSM's shortcut for adding a tag.
@@ -641,7 +642,11 @@ mod tests {
         for d in SHORTCUTS {
             assert!(!d.default_spec.contains("cmd"), "{}", d.id);
             // Alt-only chords are fine: Alt is Option on macOS, Alt elsewhere.
-            if !is_bare_key(d.default_spec) && !d.default_spec.starts_with("alt-") {
+            // History is Control everywhere: Cmd+H is Hide on macOS.
+            if !is_bare_key(d.default_spec)
+                && !d.default_spec.starts_with("alt-")
+                && d.id != "show_history"
+            {
                 assert!(d.default_spec.starts_with("secondary-"), "{}", d.id);
             }
             assert!(gpui::Keystroke::parse(d.default_spec).is_ok(), "{}", d.id);
