@@ -72,7 +72,7 @@ fn dot(a: Pt, b: Pt) -> f64 {
 
 fn unit(v: Pt) -> Option<Pt> {
     let l = len(v);
-    (l > f64::EPSILON).then(|| (v.0 / l, v.1 / l))
+    (l > f64::EPSILON).then_some((v.0 / l, v.1 / l))
 }
 
 impl Corner {
