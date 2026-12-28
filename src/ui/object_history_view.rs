@@ -25,7 +25,7 @@ use gpui_component::{
 
 use crate::object_history::{
     build_entries, format_date, format_distance, redacted_text, web_changeset_url, web_history_url,
-    web_user_url, HistoryEntry, HistoryError, HistoryVersion, LastEdit, ObjectHistory, ObjectState,
+    web_user_url, HistoryEntry, HistoryError, HistoryVersion, LastEdit, LocalObject, ObjectHistory,
     StateChange, TagChange, INITIAL_VERSIONS_SHOWN, SHOW_MORE_STEP,
 };
 use crate::selection::FeatureKind;
@@ -55,7 +55,7 @@ pub struct ObjectHistoryView {
     id: i64,
     state: LoadState,
     /// The object as it is in the editor now, for "your unsaved changes".
-    local: Option<ObjectState>,
+    local: Option<LocalObject>,
     entries: Vec<HistoryEntry>,
     /// How many of `entries` are drawn.
     shown: usize,
@@ -97,6 +97,9 @@ fn link(
 /// The widest the last-edit line's user name gets before it is cut short
 /// (the full name is in its tooltip).
 const LAST_EDIT_USER_MAX_WIDTH: f32 = 140.0;
+
+/// The width of the tag key column, so that values line up.
+const TAG_KEY_WIDTH: f32 = 130.0;
 
 /// The short form of a last edit for a row in the multi-selection list:
 /// `Name · 3 months ago`.
@@ -221,7 +224,7 @@ impl ObjectHistoryView {
     pub fn set_loaded(
         &mut self,
         history: ObjectHistory,
-        local: Option<ObjectState>,
+        local: Option<LocalObject>,
         cx: &mut Context<Self>,
     ) {
         self.local = local;
@@ -238,7 +241,7 @@ impl ObjectHistoryView {
     }
 
     /// The object changed locally (a revert, an undo): redo the diff.
-    pub fn set_local(&mut self, local: Option<ObjectState>, cx: &mut Context<Self>) {
+    pub fn set_local(&mut self, local: Option<LocalObject>, cx: &mut Context<Self>) {
         if self.local == local {
             return;
         }
@@ -273,62 +276,87 @@ impl ObjectHistoryView {
         }
     }
 
-    fn change_lines(&self, change: &StateChange, cx: &App) -> Vec<AnyElement> {
+    /// One tag change as a row of three columns: a `+`, `−` or `~` mark,
+    /// the key, and the old and new values.
+    fn tag_row(change: &TagChange, cx: &App) -> AnyElement {
         let success = cx.theme().success;
         let danger = cx.theme().danger;
         let muted = cx.theme().muted_foreground;
-        let size = muted_text_size();
-        let mut lines: Vec<AnyElement> = Vec::new();
-        let mut line = |color: Option<gpui::Hsla>, text: String| {
-            let mut d = div().text_size(size).min_w(px(0.)).child(text);
-            if let Some(c) = color {
-                d = d.text_color(c);
+        let (mark, color, key, old, new) = match change {
+            TagChange::Added { key, value } => ("+", success, key, None, Some(value)),
+            TagChange::Removed { key, value } => ("\u{2212}", danger, key, Some(value), None),
+            TagChange::Changed { key, old, new } => {
+                ("~", cx.theme().warning, key, Some(old), Some(new))
             }
-            lines.push(d.into_any_element());
         };
-        for t in &change.tags {
-            match t {
-                TagChange::Added { key, value } => {
-                    line(Some(success), format!("+ {key} = {value}"))
-                }
-                TagChange::Removed { key, value } => {
-                    line(Some(danger), format!("\u{2212} {key} = {value}"))
-                }
-                TagChange::Changed { key, old, new } => {
-                    line(None, format!("{key}: {old} \u{2192} {new}"))
-                }
-            }
-        }
-        if change.unchanged_tags > 0 {
-            line(
-                Some(muted),
-                tr_count!("object_history.unchanged_tags", change.unchanged_tags).to_string(),
-            );
-        }
+        let value = |text: &String, color: gpui::Hsla| {
+            div()
+                .min_w(px(0.))
+                .px_1()
+                .rounded_sm()
+                .bg(color.opacity(0.15))
+                .child(text.clone())
+        };
+        h_flex()
+            .items_start()
+            .gap_2()
+            .text_size(muted_text_size())
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(10.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(color)
+                    .child(mark),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(TAG_KEY_WIDTH))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(key.clone()),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_wrap()
+                    .items_start()
+                    .gap_1()
+                    .when_some(old, |this, old| {
+                        this.child(value(old, danger).line_through().text_color(muted))
+                    })
+                    .when(old.is_some() && new.is_some(), |this| {
+                        this.child(div().text_color(muted).child("\u{2192}"))
+                    })
+                    .when_some(new, |this, new| this.child(value(new, success))),
+            )
+            .into_any_element()
+    }
+
+    /// The tag changes as rows, then what else changed, in words.
+    fn change_lines(&self, change: &StateChange, cx: &App) -> Vec<AnyElement> {
+        let muted = cx.theme().muted_foreground;
+        let mut lines: Vec<AnyElement> = change.tags.iter().map(|t| Self::tag_row(t, cx)).collect();
+
+        let mut other: Vec<String> = Vec::new();
         if let Some(m) = change.moved_m {
-            line(
-                None,
-                tr!("object_history.moved", distance = format_distance(m)).to_string(),
-            );
+            other.push(tr!("object_history.moved", distance = format_distance(m)).to_string());
         }
         if change.nodes_added > 0 {
-            line(
-                Some(success),
-                tr_count!("object_history.nodes_added", change.nodes_added).to_string(),
-            );
+            other.push(tr_count!("object_history.nodes_added", change.nodes_added).to_string());
         }
         if change.nodes_removed > 0 {
-            line(
-                Some(danger),
-                tr_count!("object_history.nodes_removed", change.nodes_removed).to_string(),
-            );
+            other.push(tr_count!("object_history.nodes_removed", change.nodes_removed).to_string());
+        }
+        if change.nodes_moved > 0 {
+            other.push(tr_count!("object_history.nodes_moved", change.nodes_moved).to_string());
         }
         if change.nodes_reordered {
-            line(None, tr!("object_history.nodes_reordered").to_string());
+            other.push(tr!("object_history.nodes_reordered").to_string());
         }
         if let Some((before, after)) = change.member_counts {
-            line(
-                None,
+            other.push(
                 tr!(
                     "object_history.members_count",
                     before = before,
@@ -337,10 +365,24 @@ impl ObjectHistoryView {
                 .to_string(),
             );
         } else if change.members_changed {
-            line(None, tr!("object_history.members_changed").to_string());
+            other.push(tr!("object_history.members_changed").to_string());
         }
         if change.is_empty() && change.unchanged_tags == 0 {
-            line(Some(muted), tr!("object_history.no_changes").to_string());
+            other.push(tr!("object_history.no_changes").to_string());
+        }
+        if change.unchanged_tags > 0 {
+            other.push(
+                tr_count!("object_history.unchanged_tags", change.unchanged_tags).to_string(),
+            );
+        }
+        if !other.is_empty() {
+            lines.push(
+                div()
+                    .text_size(muted_text_size())
+                    .text_color(muted)
+                    .child(other.join(" \u{00b7} "))
+                    .into_any_element(),
+            );
         }
         lines
     }
@@ -377,6 +419,14 @@ impl ObjectHistoryView {
                     .child(tr!("object_history.deleted")),
             );
         }
+        if v.version == 1 && v.visible {
+            title = title.child(
+                div()
+                    .text_color(cx.theme().success)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(tr!("object_history.created")),
+            );
+        }
         title = title.child(hint(when, cx));
 
         let mut who = h_flex()
@@ -409,11 +459,14 @@ impl ObjectHistoryView {
             col = col.children(self.change_lines(change, cx));
         }
         let version = v.version;
+        // Not when the object is deleted here: there are no tags to set.
         let can_revert = v.visible
-            && self
-                .local
-                .as_ref()
-                .is_none_or(|local| local.tags != v.state.tags);
+            && self.local.as_ref().is_none_or(|local| {
+                local
+                    .current
+                    .as_ref()
+                    .is_some_and(|current| current.tags != v.state.tags)
+            });
         if can_revert {
             col = col.child(
                 div().pt_1().flex().flex_row().child(
@@ -443,14 +496,28 @@ impl ObjectHistoryView {
                 continue;
             }
             let row = match entry {
-                HistoryEntry::Local { change } => {
+                HistoryEntry::Local { change, deleted } => {
                     let mut col = v_flex().gap_0p5().pb_2().child(
                         Label::new(tr!("object_history.unsaved"))
                             .font_weight(gpui::FontWeight::SEMIBOLD),
                     );
-                    col = col.children(self.change_lines(change, cx));
+                    col = if *deleted {
+                        col.child(
+                            div()
+                                .text_color(cx.theme().danger)
+                                .child(tr!("object_history.deleted_here")),
+                        )
+                    } else {
+                        col.children(self.change_lines(change, cx))
+                    };
                     col.into_any_element()
                 }
+                HistoryEntry::Outdated { copy, latest } => div()
+                    .pb_2()
+                    .text_size(muted_text_size())
+                    .text_color(cx.theme().warning)
+                    .child(tr!("object_history.outdated", copy = copy, latest = latest))
+                    .into_any_element(),
                 HistoryEntry::Version { index, change } => {
                     version_rows += 1;
                     match history.versions.get(*index) {

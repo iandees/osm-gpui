@@ -928,6 +928,12 @@ object_history:
   unsaved: "Your unsaved changes"
   version: "Version %{version}"
   deleted: "Deleted"
+  created: "Created"
+  deleted_here: "You deleted this object"
+  outdated: "Your copy is version %{copy}; the server now has version %{latest}"
+  nodes_moved:
+    one: "%{count} node moved"
+    other: "%{count} nodes moved"
   unknown_user: "unknown user"
   changeset: "changeset %{id}"
   no_changes: "No tag, geometry or member changes"

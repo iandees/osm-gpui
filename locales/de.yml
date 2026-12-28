@@ -891,6 +891,12 @@ object_history:
   unsaved: "Deine ungespeicherten Änderungen"
   version: "Version %{version}"
   deleted: "Gelöscht"
+  created: "Erstellt"
+  deleted_here: "Du hast dieses Objekt gelöscht"
+  outdated: "Deine Kopie hat Version %{copy}; der Server hat inzwischen Version %{latest}"
+  nodes_moved:
+    one: "%{count} Knoten verschoben"
+    other: "%{count} Knoten verschoben"
   unknown_user: "unbekannter Nutzer"
   changeset: "Changeset %{id}"
   no_changes: "Keine Änderungen an Tags, Geometrie oder Mitgliedern"

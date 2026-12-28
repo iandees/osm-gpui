@@ -14,7 +14,7 @@ use std::time::Duration;
 use gpui::{actions, AppContext as _, Context, Entity, Subscription, Window};
 use osm_gpui::auth;
 use osm_gpui::object_history::{
-    parse_response, tag_revert_edits, HistoryError, LastEdit, ObjectHistory, ObjectState,
+    parse_response, tag_revert_edits, HistoryError, LastEdit, LocalObject, ObjectHistory,
 };
 use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::settings_store;
@@ -198,7 +198,7 @@ impl MapViewer {
         self.object_history.cancel = None;
         match result {
             Ok(history) => {
-                let local = self.local_object_state(&feat);
+                let local = self.local_object(&feat);
                 self.remember_last_edits(&history);
                 view.update(cx, |view, cx| view.set_loaded(history, local, cx));
             }
@@ -307,33 +307,13 @@ impl MapViewer {
         auth::oauth_base_for(&settings_store::api_base_url())
     }
 
-    /// `feat` as the editor has it now, for diffing against the server.
-    pub(crate) fn local_object_state(&self, feat: &FeatureRef) -> Option<ObjectState> {
+    /// `feat` as the editor has it now and as it was downloaded.
+    pub(crate) fn local_object(&self, feat: &FeatureRef) -> Option<LocalObject> {
         let editable = self
             .layer_manager
             .find_layer(feat.layer_id)?
             .as_editable()?;
-        let tags = editable.feature_tags(feat)?;
-        let mut state = ObjectState {
-            tags,
-            ..ObjectState::default()
-        };
-        match feat.kind {
-            FeatureKind::Node => {
-                state.position = editable.node_lat_lon(osm_gpui::ids::NodeId(feat.id))
-            }
-            FeatureKind::Way => {
-                state.nodes = osm_gpui::ids::NodeId::to_raw_vec(
-                    &editable.way_node_ids(osm_gpui::ids::WayId(feat.id))?,
-                )
-            }
-            FeatureKind::Relation => {
-                state.members = editable
-                    .relation(osm_gpui::ids::RelationId(feat.id))?
-                    .members
-            }
-        }
-        Some(state)
+        Some(editable.local_object(feat.kind, feat.id))
     }
 
     /// Keep the view's "your unsaved changes" row in step with edits made
@@ -346,7 +326,7 @@ impl MapViewer {
         ) else {
             return;
         };
-        let local = self.local_object_state(&feat);
+        let local = self.local_object(&feat);
         view.update(cx, |view, cx| view.set_local(local, cx));
     }
 
@@ -490,8 +470,12 @@ mod tests {
         feat
     }
 
+    fn way_state(view: &MapViewer, feat: &FeatureRef) -> osm_gpui::object_history::ObjectState {
+        view.local_object(feat).unwrap().current.unwrap()
+    }
+
     fn way_tags(view: &MapViewer, feat: &FeatureRef) -> Tags {
-        view.local_object_state(feat).unwrap().tags
+        way_state(view, feat).tags
     }
 
     fn canned_history() -> ObjectHistory {
@@ -639,6 +623,32 @@ mod tests {
     }
 
     #[gpui::test]
+    fn moving_and_deleting_a_way_are_local_changes(cx: &mut TestAppContext) {
+        let window = setup(cx);
+        window
+            .update(cx, |view, _window, cx| {
+                let feat = select_way(view, 3001);
+                open_with_history(view, cx);
+                let shown = view.object_history.view.clone().unwrap();
+
+                view.layer_manager
+                    .find_layer_mut(feat.layer_id)
+                    .unwrap()
+                    .as_editable_mut()
+                    .unwrap()
+                    .commit_node_moves(&[(
+                        osm_gpui::ids::NodeId(1003),
+                        LatLon::new(40.7123, -74.0061),
+                    )])
+                    .unwrap();
+                view.sync_history_local(cx);
+                assert_eq!(view.local_object(&feat).unwrap().nodes_moved, 1);
+                assert!(shown.read(cx).has_local_row());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn closing_the_view_abandons_the_request(cx: &mut TestAppContext) {
         let window = setup(cx);
         window
@@ -692,14 +702,14 @@ mod tests {
                 let feat = select_way(view, 3001);
                 open_with_history(view, cx);
                 let before = way_tags(view, &feat);
-                let nodes_before = view.local_object_state(&feat).unwrap().nodes;
+                let nodes_before = way_state(view, &feat).nodes;
                 let v4 = canned_history().version(4).unwrap().state.tags.clone();
 
                 view.revert_tags_to_version(4, &v4, cx);
                 assert_eq!(way_tags(view, &feat), v4);
                 assert_eq!(view.undo_stack.actions.len(), 1);
                 // Tags only: the geometry is untouched.
-                assert_eq!(view.local_object_state(&feat).unwrap().nodes, nodes_before);
+                assert_eq!(way_state(view, &feat).nodes, nodes_before);
                 // The view now shows the difference to the newest version.
                 assert!(view
                     .object_history
