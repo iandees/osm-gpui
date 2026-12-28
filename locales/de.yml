@@ -253,8 +253,8 @@ status:
     adjust_offset: "Ziehen: Luftbild verschieben · Pfeile: schieben (Umschalt: 10 px) · Eingabe: übernehmen · Esc: abbrechen"
     adjust_photo: "Ecke ziehen: strecken (Umschalt: Form behalten) · Im Foto ziehen: verschieben · Pfeile: schieben · Eingabe: übernehmen · Esc: abbrechen"
   pending_edits:
-    one: "%{count} ungesicherte Änderung"
-    other: "%{count} ungesicherte Änderungen"
+    one: "%{count} Änderung hochzuladen"
+    other: "%{count} Änderungen hochzuladen"
   # Tooltip of the unsaved-edits count, which opens the upload dialog.
   upload_tooltip: "Zu OpenStreetMap hochladen …"
   not_signed_in: "Nicht angemeldet"
@@ -297,7 +297,7 @@ status:
   find_selected:
     one: "%{count} Objekt ausgewählt"
     other: "%{count} Objekte ausgewählt"
-  no_data_to_save: "Keine OSM-Daten zum Speichern"
+  no_data_to_save: "Zum Speichern eine Datenebene auswählen"
   saved: "Gespeichert in %{path}"
   save_failed: "Speichern fehlgeschlagen: %{error}"
   nothing_to_upload: "Nichts hochzuladen"
@@ -438,7 +438,7 @@ panel:
     # Markierung der Ebene, in die die Zeichenmodi schreiben.
     editing: "aktiv"
     editing_tip: "Neue Objekte werden zu dieser Ebene hinzugefügt"
-    unsaved_tip: "Ungespeicherte Änderungen"
+    unsaved_tip: "Änderungen noch nicht in einer Datei gespeichert"
     more_actions: "Ebenenaktionen"
     set_active: "Als aktive Ebene festlegen"
     move_up: "Nach oben"

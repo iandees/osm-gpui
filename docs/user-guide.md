@@ -258,7 +258,9 @@ If someone else changed an object you edited, the dialog names it and lets you *
 
 If the app is interrupted during an upload, it warns you the next time you open it so you can check what reached the server.
 
-**File > Save** (`⌘S`) writes the active data layer, including pending edits, back to the `.osm` file you opened it from, as a JOSM-style file that opens here or in JOSM. Each object keeps the `user`, `uid`, `timestamp` and `changeset` it came with, and the file keeps its `<osm>` settings such as `upload="never"`. Uploading from a file marked that way asks for confirmation first. The first save of an opened file keeps the original next to it as `name.osm~`. A layer with no file yet (downloaded data, or a `.pbf`, `.gz` or `.bz2` file) asks where to save.
+A dot after a layer's name in the Layers panel marks changes that are not saved to a file yet.
+
+**File > Save** (`⌘S`) writes the layer you are editing, and only that one, including pending edits, back to the `.osm` file you opened it from, as a JOSM-style file that opens here or in JOSM. Each object keeps the `user`, `uid`, `timestamp` and `changeset` it came with, and the file keeps its `<osm>` settings such as `upload="never"`. Uploading from a file marked that way asks for confirmation first. The first save of an opened file keeps the original next to it as `name.osm~`. A layer with no file yet (downloaded data, or a `.pbf`, `.gz` or `.bz2` file) asks where to save.
 
 **File > Save As…** (`⇧⌘S`) saves to a new file, which later saves then use.
 

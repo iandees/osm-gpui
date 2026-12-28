@@ -51,6 +51,11 @@ fn add_node(view: &mut MapViewer, x: f32) {
     view.set_add_progress(None);
 }
 
+/// Whether the Layers panel marks layer `id` as having changes to save.
+fn marked(view: &MapViewer, id: LayerId) -> bool {
+    view.layer_rows().iter().any(|row| row.1 == id && row.4)
+}
+
 fn unsaved(view: &MapViewer, id: LayerId) -> bool {
     let layer = view.layer_manager.find_layer(id).and_then(|l| l.as_osm());
     view.has_unsaved_work(layer.unwrap())
@@ -70,6 +75,7 @@ fn save_writes_the_opened_file_and_keeps_the_original(cx: &mut TestAppContext) {
             assert!(!unsaved(view, id));
             add_node(view, 100.0);
             assert!(unsaved(view, id));
+            assert!(marked(view, id));
             view.on_save_osm_file(&SaveOsmFile, _w, cx);
             id
         })
@@ -91,6 +97,7 @@ fn save_writes_the_opened_file_and_keeps_the_original(cx: &mut TestAppContext) {
         .update(cx, |view, w, cx| {
             // In the file, but still to be uploaded.
             assert!(!unsaved(view, id));
+            assert!(!marked(view, id));
             assert!(view.has_uploadable_changes());
             add_node(view, 200.0);
             assert!(unsaved(view, id));
@@ -139,4 +146,34 @@ fn a_failed_save_leaves_the_edits_unsaved(cx: &mut TestAppContext) {
             assert_eq!(view.save_target(id), Some(path.as_path()));
         })
         .unwrap();
+}
+
+#[gpui::test]
+fn save_writes_only_the_layer_being_edited(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let first = dir.0.join("first.osm");
+    let second = dir.0.join("second.osm");
+    std::fs::write(&first, FILE).unwrap();
+    std::fs::write(&second, FILE).unwrap();
+    let window = new_window(cx);
+    let (a, b) = (first.clone(), second.clone());
+
+    window
+        .update(cx, move |view, w, cx| {
+            let a_id = open(view, &a, Compression::None);
+            add_node(view, 100.0);
+            let b_id = open(view, &b, Compression::None);
+            add_node(view, 200.0);
+            // No layer being edited: nothing is written.
+            view.active_layer = None;
+            view.on_save_osm_file(&SaveOsmFile, w, cx);
+            assert!(marked(view, a_id) && marked(view, b_id));
+            view.active_layer = Some(b_id);
+            view.on_save_osm_file(&SaveOsmFile, w, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), FILE);
+    assert_ne!(std::fs::read_to_string(&second).unwrap(), FILE);
 }

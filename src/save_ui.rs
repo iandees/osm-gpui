@@ -96,15 +96,12 @@ impl MapViewer {
         }
     }
 
-    /// The layer Save writes: the active data layer, or with none active the
-    /// first one holding data.
+    /// The layer Save writes: the one being edited, never another.
     fn layer_to_save(&self) -> Option<&OsmLayer> {
         self.active_layer
             .and_then(|id| self.layer_manager.find_layer(id))
-            .into_iter()
-            .chain(self.layer_manager.layers().iter().map(|l| l.as_ref()))
-            .filter_map(|l| l.as_osm())
-            .find(|l| l.get_osm_data().is_some())
+            .and_then(|l| l.as_osm())
+            .filter(|l| l.get_osm_data().is_some())
     }
 
     pub(crate) fn on_save_osm_file(
