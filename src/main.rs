@@ -8326,6 +8326,8 @@ impl MapViewer {
                             cx,
                         );
 
+                        this.paint_history_geometry(&viewport_clone, bounds, window, cx);
+
                         this.paint_mode_preview(
                             &modes::PreviewFrame {
                                 viewport: &viewport_clone,

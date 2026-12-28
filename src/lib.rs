@@ -38,6 +38,7 @@ pub mod frame_stats;
 pub mod geocode;
 pub mod geojson;
 pub mod geometry;
+pub mod geometry_change;
 pub mod georeference;
 pub mod gps_traces;
 pub mod gpx;

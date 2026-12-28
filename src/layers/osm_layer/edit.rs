@@ -1,5 +1,6 @@
 use super::*;
 use crate::coordinates::LatLon;
+use crate::geometry_change::Shape;
 use crate::layers::diff::UNKNOWN_BASELINE_TAG;
 use crate::object_history::{LocalObject, ObjectState};
 use crate::osm::MemberType;
@@ -965,7 +966,25 @@ impl EditableLayer for OsmLayer {
                 nodes_moved = moved.len();
             }
         }
+        let line = |data: Option<&OsmData>| -> Vec<LatLon> {
+            let Some(data) = data else {
+                return Vec::new();
+            };
+            let position = |n: &NodeId| data.nodes.get(n).map(|n| LatLon::new(n.lat, n.lon));
+            match kind {
+                FeatureKind::Node => position(&NodeId(id)).into_iter().collect(),
+                FeatureKind::Way => data
+                    .ways
+                    .get(&WayId(id))
+                    .map_or_else(Vec::new, |w| w.nodes.iter().filter_map(position).collect()),
+                FeatureKind::Relation => Vec::new(),
+            }
+        };
         LocalObject {
+            shape: Shape {
+                before: line(baseline.as_ref().and(original)),
+                after: line(current),
+            },
             current: current
                 .and_then(|data| object_state(data, kind, id))
                 .map(|(_, state)| state),

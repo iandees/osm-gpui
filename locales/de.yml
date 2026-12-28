@@ -920,6 +920,11 @@ object_history:
     one: "Mehr anzeigen (%{count} ältere Version)"
     other: "Mehr anzeigen (%{count} ältere Versionen)"
   revert_tags: "Tags auf diese Version zurücksetzen"
+  show_geometry: "Auf der Karte zeigen"
+  hide_geometry: "Auf der Karte ausblenden"
+  geometry_loading: "Alte Form wird geladen …"
+  geometry_legend: "Rot gestrichelt: vorher · Grün: nachher"
+  geometry_same: "Die Form ist davor und danach gleich"
   reverted: "Tags auf Version %{version} gesetzt"
   revert_nothing: "Die Tags entsprechen bereits Version %{version}"
   revert_edits_blocked: "Ein Upload läuft; Tags können erst danach geändert werden"
@@ -933,6 +938,7 @@ object_history:
     parse: "Die Antwort des Servers konnte nicht gelesen werden: %{detail}"
     empty: "Der Server hat keine sichtbaren Versionen geliefert (vielleicht sind alle redigiert)."
     cancelled: "Abgebrochen."
+    too_many_nodes: "Zu viele Knoten dieses Weges wurden geändert (%{count}), um seine alte Form zu rekonstruieren."
 
 # Anzeigenamen der Tastaturkürzel, einer pro Kürzel-ID in
 # `keybindings::SHORTCUTS`. Die IDs selbst sind stabil und nicht übersetzt.

@@ -52,6 +52,8 @@ pub struct LocalObject {
     pub baseline: Option<(u32, ObjectState)>,
     /// Nodes of a way that stayed in it but were moved since the download.
     pub nodes_moved: usize,
+    /// Where it was when downloaded and where it is now.
+    pub shape: crate::geometry_change::Shape,
 }
 
 /// One version of an object as the server recorded it.
@@ -235,10 +237,28 @@ pub fn parse_history(
     kind: FeatureKind,
     id: i64,
 ) -> Result<ObjectHistory, HistoryParseError> {
+    let mut versions: Vec<HistoryVersion> =
+        parse_elements(xml, kind).map(|elements| elements.into_iter().map(|(_, v)| v).collect())?;
+    versions.retain(|v| v.version > 0);
+    versions.sort_by_key(|v| v.version);
+    versions.dedup_by_key(|v| v.version);
+    Ok(ObjectHistory { kind, id, versions })
+}
+
+/// Every element of `kind` in an OSM document, with its id, in order.
+pub fn parse_elements(
+    xml: &str,
+    kind: FeatureKind,
+) -> Result<Vec<(i64, HistoryVersion)>, HistoryParseError> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
-    let mut versions: Vec<HistoryVersion> = Vec::new();
-    let mut current: Option<HistoryVersion> = None;
+    let mut versions: Vec<(i64, HistoryVersion)> = Vec::new();
+    let mut current: Option<(i64, HistoryVersion)> = None;
+    let id_of = |attrs: &[(String, String)]| {
+        get(attrs, "id")
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
     let mut saw_osm = false;
     loop {
         match reader.read_event() {
@@ -247,8 +267,9 @@ pub fn parse_history(
                 if name.as_ref() == "osm" {
                     saw_osm = true;
                 } else if element_kind(name.as_ref()) == Some(kind) {
-                    current = Some(start_version(&attr_map(&e)?, kind));
-                } else if let Some(v) = current.as_mut() {
+                    let attrs = attr_map(&e)?;
+                    current = Some((id_of(&attrs), start_version(&attrs, kind)));
+                } else if let Some((_, v)) = current.as_mut() {
                     add_child(v, name.as_ref(), &attr_map(&e)?);
                 }
             }
@@ -257,8 +278,9 @@ pub fn parse_history(
                 if name.as_ref() == "osm" {
                     saw_osm = true;
                 } else if element_kind(name.as_ref()) == Some(kind) {
-                    versions.push(start_version(&attr_map(&e)?, kind));
-                } else if let Some(v) = current.as_mut() {
+                    let attrs = attr_map(&e)?;
+                    versions.push((id_of(&attrs), start_version(&attrs, kind)));
+                } else if let Some((_, v)) = current.as_mut() {
                     add_child(v, name.as_ref(), &attr_map(&e)?);
                 }
             }
@@ -277,10 +299,7 @@ pub fn parse_history(
     if !saw_osm {
         return Err(HistoryParseError("not an OSM document".to_string()));
     }
-    versions.retain(|v| v.version > 0);
-    versions.sort_by_key(|v| v.version);
-    versions.dedup_by_key(|v| v.version);
-    Ok(ObjectHistory { kind, id, versions })
+    Ok(versions)
 }
 
 /// `2021-03-14T09:26:53Z` as Unix seconds. Offsets other than `Z` and
@@ -522,6 +541,8 @@ pub enum HistoryError {
     /// Every version is hidden.
     Empty,
     Cancelled,
+    /// Too many of a way's nodes changed to look up each one's history.
+    TooManyNodes(usize),
 }
 
 impl From<HttpError> for HistoryError {
@@ -561,6 +582,9 @@ impl HistoryError {
             }
             HistoryError::Empty => tr!("object_history.error.empty").to_string(),
             HistoryError::Cancelled => tr!("object_history.error.cancelled").to_string(),
+            HistoryError::TooManyNodes(count) => {
+                tr!("object_history.error.too_many_nodes", count = count).to_string()
+            }
         }
     }
 }
@@ -905,7 +929,7 @@ mod tests {
         let local = |current: Option<ObjectState>, copy: u32| LocalObject {
             current,
             baseline: Some((copy, latest.clone())),
-            nodes_moved: 0,
+            ..LocalObject::default()
         };
         let same = local(Some(latest.clone()), version);
         assert_eq!(build_entries(&h, Some(&same)).len(), 2);
@@ -946,7 +970,7 @@ mod tests {
         let local = LocalObject {
             current: Some(first.state.clone()),
             baseline: Some((first.version, first.state)),
-            nodes_moved: 0,
+            ..LocalObject::default()
         };
         assert_eq!(
             build_entries(&h, Some(&local))[0],

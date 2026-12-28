@@ -957,6 +957,11 @@ object_history:
     one: "Show more (%{count} older version)"
     other: "Show more (%{count} older versions)"
   revert_tags: "Revert tags to this version"
+  show_geometry: "Show on map"
+  hide_geometry: "Hide from map"
+  geometry_loading: "Loading the old shape…"
+  geometry_legend: "Red dashes: before · Green: after"
+  geometry_same: "The shape is the same before and after"
   reverted: "Tags set to version %{version}"
   revert_nothing: "The tags already match version %{version}"
   revert_edits_blocked: "An upload is running; tags can't be changed until it finishes"
@@ -970,6 +975,7 @@ object_history:
     parse: "The server's reply could not be read: %{detail}"
     empty: "The server returned no visible versions (they may all be redacted)."
     cancelled: "Cancelled."
+    too_many_nodes: "Too many of this way's nodes have changed (%{count}) to rebuild its old shape."
 
 # Keyboard shortcut display names, one per shortcut id in
 # `keybindings::SHORTCUTS`. The ids themselves are stable and not translated.

@@ -23,6 +23,7 @@ use gpui_component::{
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
 
+use crate::geometry_change::Shape;
 use crate::object_history::{
     build_entries, format_date, format_distance, redacted_text, web_changeset_url, web_history_url,
     web_user_url, HistoryEntry, HistoryError, HistoryVersion, LastEdit, LocalObject, ObjectHistory,
@@ -33,7 +34,27 @@ use crate::ui::restore_dialog::age_phrase;
 use crate::ui::style::{body_text_size, hint, muted_text_size};
 use crate::{tr, tr_count};
 
+/// The entry whose geometry change is drawn on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    Local,
+    Version(u32),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Geometry {
+    Loading,
+    /// Local edits are drawn from `local`, which stays current.
+    Local,
+    Ready(Shape),
+    Failed(HistoryError),
+}
+
 pub enum ViewEvent {
+    /// A way version is to be drawn: its old node positions are needed.
+    FetchGeometry { version: u32 },
+    /// What is drawn on the map changed.
+    GeometryChanged,
     /// Closed by the user (this also cancels a running request).
     Close,
     /// The Retry button after a network failure.
@@ -57,6 +78,7 @@ pub struct ObjectHistoryView {
     /// The object as it is in the editor now, for "your unsaved changes".
     local: Option<LocalObject>,
     entries: Vec<HistoryEntry>,
+    geometry: Option<(Which, Geometry)>,
     /// How many of `entries` are drawn.
     shown: usize,
     /// The website matching the API server, for links.
@@ -171,6 +193,18 @@ pub fn last_edit_line(edit: &LastEdit, web_base: &str, now: i64, cx: &App) -> An
         .into_any_element()
 }
 
+/// Where a node was before and after version `number`.
+fn node_shape(history: &ObjectHistory, number: u32) -> Shape {
+    let Some(index) = history.versions.iter().position(|v| v.version == number) else {
+        return Shape::default();
+    };
+    let at = |i: usize| history.versions[i].state.position.into_iter().collect();
+    Shape {
+        before: index.checked_sub(1).map_or_else(Vec::new, at),
+        after: at(index),
+    }
+}
+
 impl ObjectHistoryView {
     pub fn new(
         kind: FeatureKind,
@@ -185,6 +219,7 @@ impl ObjectHistoryView {
             state: LoadState::Loading,
             local: None,
             entries: Vec::new(),
+            geometry: None,
             shown: INITIAL_VERSIONS_SHOWN,
             web_base,
             server,
@@ -217,6 +252,7 @@ impl ObjectHistoryView {
 
     pub fn set_loading(&mut self, cx: &mut Context<Self>) {
         self.state = LoadState::Loading;
+        self.geometry = None;
         self.entries.clear();
         cx.notify();
     }
@@ -258,6 +294,99 @@ impl ObjectHistoryView {
 
     pub fn press_retry(&mut self, cx: &mut Context<Self>) {
         cx.emit(ViewEvent::Retry);
+    }
+
+    /// The geometry change to draw over the map, if any.
+    pub fn shape_to_draw(&self) -> Option<&Shape> {
+        match &self.geometry.as_ref()?.1 {
+            Geometry::Ready(shape) => Some(shape),
+            // Gone once the edits are undone or uploaded.
+            Geometry::Local if self.has_local_row() => self.local.as_ref().map(|l| &l.shape),
+            _ => None,
+        }
+    }
+
+    /// "Show on map" / "Hide from map" on the entry `which`.
+    pub fn press_geometry(&mut self, which: Which, cx: &mut Context<Self>) {
+        if self.geometry.as_ref().is_some_and(|(w, _)| *w == which) {
+            self.geometry = None;
+        } else {
+            let geometry = match which {
+                Which::Local => Geometry::Local,
+                Which::Version(version) => match (&self.state, self.kind) {
+                    (LoadState::Loaded(history), FeatureKind::Node) => {
+                        Geometry::Ready(node_shape(history, version))
+                    }
+                    (LoadState::Loaded(_), FeatureKind::Way) => {
+                        cx.emit(ViewEvent::FetchGeometry { version });
+                        Geometry::Loading
+                    }
+                    _ => return,
+                },
+            };
+            self.geometry = Some((which, geometry));
+        }
+        cx.emit(ViewEvent::GeometryChanged);
+        cx.notify();
+    }
+
+    /// The answer to `ViewEvent::FetchGeometry`.
+    pub fn set_geometry(
+        &mut self,
+        version: u32,
+        result: Result<Shape, HistoryError>,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = Some((Which::Version(version), Geometry::Loading));
+        if self.geometry != waiting {
+            return;
+        }
+        let geometry = match result {
+            Ok(shape) => Geometry::Ready(shape),
+            Err(error) => Geometry::Failed(error),
+        };
+        self.geometry = Some((Which::Version(version), geometry));
+        cx.emit(ViewEvent::GeometryChanged);
+        cx.notify();
+    }
+
+    /// The "Show on map" button of an entry, and under it what the map is
+    /// showing or why it cannot.
+    fn geometry_controls(
+        &self,
+        which: Which,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let selected = self.geometry.as_ref().filter(|(w, _)| *w == which);
+        let id = match which {
+            Which::Local => 0,
+            Which::Version(version) => version as usize,
+        };
+        let button = Button::new(("history-geometry", id))
+            .outline()
+            .small()
+            .icon(IconName::Map)
+            .label(if selected.is_some() {
+                tr!("object_history.hide_geometry")
+            } else {
+                tr!("object_history.show_geometry")
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.press_geometry(which, cx)))
+            .into_any_element();
+        let note = selected.map(|(_, geometry)| {
+            let text = match geometry {
+                Geometry::Loading => tr!("object_history.geometry_loading").to_string(),
+                Geometry::Failed(error) => error.message(&self.server),
+                Geometry::Ready(shape) if shape.before == shape.after => {
+                    tr!("object_history.geometry_same").to_string()
+                }
+                Geometry::Ready(_) | Geometry::Local => {
+                    tr!("object_history.geometry_legend").to_string()
+                }
+            };
+            hint(text, cx).into_any_element()
+        });
+        (button, note)
     }
 
     pub fn press_show_more(&mut self, cx: &mut Context<Self>) {
@@ -467,20 +596,33 @@ impl ObjectHistoryView {
                     .as_ref()
                     .is_some_and(|current| current.tags != v.state.tags)
             });
-        if can_revert {
-            col = col.child(
-                div().pt_1().flex().flex_row().child(
-                    Button::new(("history-revert", index))
-                        .ghost()
-                        .small()
-                        .label(tr!("object_history.revert_tags"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.press_revert(version, cx);
-                        })),
-                ),
-            );
+        // A way's nodes can move without its node list changing, so every
+        // way version can be drawn. A node only where its position changed.
+        let can_draw = match self.kind {
+            FeatureKind::Way => true,
+            FeatureKind::Node => change.moved_m.is_some() || !v.visible || v.version == 1,
+            FeatureKind::Relation => false,
+        };
+        let geometry = can_draw.then(|| self.geometry_controls(Which::Version(version), cx));
+        let (show, note) = geometry.map_or((None, None), |(show, note)| (Some(show), note));
+        if show.is_some() || can_revert {
+            col = col.child(h_flex().pt_1().gap_2().flex_wrap().children(show).when(
+                can_revert,
+                |this| {
+                    this.child(
+                        Button::new(("history-revert", index))
+                            .outline()
+                            .small()
+                            .icon(IconName::Undo)
+                            .label(tr!("object_history.revert_tags"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.press_revert(version, cx);
+                            })),
+                    )
+                },
+            ));
         }
-        col.into_any_element()
+        col.children(note).into_any_element()
     }
 
     fn list(&mut self, history: &ObjectHistory, now: i64, cx: &mut Context<Self>) -> AnyElement {
@@ -510,6 +652,14 @@ impl ObjectHistoryView {
                     } else {
                         col.children(self.change_lines(change, cx))
                     };
+                    let shaped = *deleted
+                        || change.nodes_added + change.nodes_removed + change.nodes_moved > 0
+                        || change.nodes_reordered
+                        || change.moved_m.is_some();
+                    if shaped && self.kind != FeatureKind::Relation {
+                        let (show, note) = self.geometry_controls(Which::Local, cx);
+                        col = col.child(h_flex().pt_1().child(show)).children(note);
+                    }
                     col.into_any_element()
                 }
                 HistoryEntry::Outdated { copy, latest } => div()
