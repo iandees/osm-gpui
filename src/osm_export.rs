@@ -11,6 +11,9 @@
 //! - a locally deleted element is still written, with `action="delete"`
 //!   and without its tags.
 //!
+//! Elements also carry the `user`, `uid`, `timestamp` and `changeset` of the
+//! version they are based on, where `edit_meta` knows them.
+//!
 //! Which elements those are comes from diffing the layer's server baseline
 //! against its current data, the same way an upload is built.
 
@@ -18,9 +21,19 @@ use crate::ids::{NodeId, RelationId, WayId};
 use crate::layers::diff::diff_osm_data;
 use crate::osm::{OsmData, OsmNode, OsmRelation, OsmWay};
 use crate::osm_upload::xml_escape;
+use crate::selection::FeatureKind;
 use crate::tags::Tags;
 use std::collections::HashSet;
 use std::fmt::Write as _;
+
+/// What a layer keeps, beside its data, to write a file as it was read.
+#[derive(Debug, Clone, Default)]
+pub struct ExportContext {
+    /// The API server whose edit metadata belongs to the data.
+    pub meta_server: String,
+    /// See `FileEdits::root_attrs`.
+    pub root_attrs: Vec<(String, String)>,
+}
 
 /// The `action` attribute to write for an element, if any.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,6 +63,35 @@ fn version_attr(id: i64, version: i32) -> String {
     }
 }
 
+/// ` timestamp=… uid=… user=… changeset=…` for the version of an element
+/// `server` sent; empty for what is not known.
+fn meta_attrs(server: Option<&str>, kind: FeatureKind, id: i64, version: i32) -> String {
+    let edit = server.zip(u32::try_from(version).ok());
+    let Some(edit) =
+        edit.and_then(|(server, version)| crate::edit_meta::get(server, kind, id, version))
+    else {
+        return String::new();
+    };
+    let mut out = String::new();
+    let timestamp = edit
+        .timestamp
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0));
+    if let Some(time) = timestamp {
+        let time = time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let _ = write!(out, " timestamp=\"{time}\"");
+    }
+    if let Some(uid) = edit.uid {
+        let _ = write!(out, " uid=\"{uid}\"");
+    }
+    if let Some(user) = &edit.user {
+        let _ = write!(out, " user=\"{}\"", xml_escape(user));
+    }
+    if let Some(changeset) = edit.changeset {
+        let _ = write!(out, " changeset=\"{changeset}\"");
+    }
+    out
+}
+
 /// `<tag>` children in key order, so output is deterministic.
 fn write_tags(out: &mut String, tags: &Tags) {
     for (key, value) in tags.sorted() {
@@ -62,13 +104,14 @@ fn write_tags(out: &mut String, tags: &Tags) {
     }
 }
 
-fn write_node(out: &mut String, node: &OsmNode, action: Action) {
+fn write_node(out: &mut String, node: &OsmNode, action: Action, server: Option<&str>) {
     let _ = write!(
         out,
-        "  <node id=\"{}\"{}{} visible=\"true\" lat=\"{}\" lon=\"{}\"",
+        "  <node id=\"{}\"{}{}{} visible=\"true\" lat=\"{}\" lon=\"{}\"",
         node.id,
         action.attr(),
         version_attr(node.id.get(), node.version),
+        meta_attrs(server, FeatureKind::Node, node.id.get(), node.version),
         node.lat,
         node.lon
     );
@@ -81,13 +124,14 @@ fn write_node(out: &mut String, node: &OsmNode, action: Action) {
     }
 }
 
-fn write_way(out: &mut String, way: &OsmWay, action: Action) {
+fn write_way(out: &mut String, way: &OsmWay, action: Action, server: Option<&str>) {
     let _ = writeln!(
         out,
-        "  <way id=\"{}\"{}{} visible=\"true\">",
+        "  <way id=\"{}\"{}{}{} visible=\"true\">",
         way.id,
         action.attr(),
-        version_attr(way.id.get(), way.version)
+        version_attr(way.id.get(), way.version),
+        meta_attrs(server, FeatureKind::Way, way.id.get(), way.version)
     );
     for node_ref in &way.nodes {
         let _ = writeln!(out, "    <nd ref=\"{node_ref}\"/>");
@@ -98,13 +142,19 @@ fn write_way(out: &mut String, way: &OsmWay, action: Action) {
     out.push_str("  </way>\n");
 }
 
-fn write_relation(out: &mut String, relation: &OsmRelation, action: Action) {
+fn write_relation(out: &mut String, relation: &OsmRelation, action: Action, server: Option<&str>) {
     let _ = writeln!(
         out,
-        "  <relation id=\"{}\"{}{} visible=\"true\">",
+        "  <relation id=\"{}\"{}{}{} visible=\"true\">",
         relation.id,
         action.attr(),
-        version_attr(relation.id.get(), relation.version)
+        version_attr(relation.id.get(), relation.version),
+        meta_attrs(
+            server,
+            FeatureKind::Relation,
+            relation.id.get(),
+            relation.version
+        )
     );
     for member in &relation.members {
         let _ = writeln!(
@@ -124,20 +174,24 @@ fn write_relation(out: &mut String, relation: &OsmRelation, action: Action) {
 /// Serialize a layer as a JOSM-style `.osm` document: everything in
 /// `current`, plus the elements deleted since `original` (the server
 /// baseline), with `action` attributes marking the pending edits. Elements
-/// are written in id order within each kind.
+/// are written in id order within each kind. Carries no edit metadata; see
+/// [`to_osm_xml_with_diff`].
 pub fn to_osm_xml(original: &OsmData, current: &OsmData) -> String {
     let diff = diff_osm_data(original, current);
-    to_osm_xml_with_diff(original, current, &diff)
+    to_osm_xml_with_diff(original, current, &diff, None)
 }
 
 /// [`to_osm_xml`] for a caller that already computed
 /// `diff_osm_data(original, current)` (the autosave counts its edits from the
-/// same diff, and on a large layer the diff is not free).
+/// same diff, and on a large layer the diff is not free). `context` adds the
+/// edit metadata and the `<osm>` attributes.
 pub fn to_osm_xml_with_diff(
     original: &OsmData,
     current: &OsmData,
     diff: &crate::layers::diff::LayerDiff,
+    context: Option<&ExportContext>,
 ) -> String {
+    let server = context.map(|c| c.meta_server.as_str());
     let changed_nodes: HashSet<NodeId> = diff
         .created_nodes
         .iter()
@@ -160,11 +214,15 @@ pub fn to_osm_xml_with_diff(
 
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    let _ = writeln!(
+    let _ = write!(
         out,
-        "<osm version=\"0.6\" generator=\"{}\">",
+        "<osm version=\"0.6\" generator=\"{}\"",
         xml_escape(crate::CREATED_BY)
     );
+    for (key, value) in context.iter().flat_map(|c| &c.root_attrs) {
+        let _ = write!(out, " {key}=\"{}\"", xml_escape(value));
+    }
+    out.push_str(">\n");
     // One `<bounds>` per downloaded rectangle, so the known area survives a
     // save and reload. (Uploads use osmChange, which has none.)
     for bounds in &current.bounds {
@@ -196,7 +254,7 @@ pub fn to_osm_xml_with_diff(
         .collect();
     nodes.sort_by_key(|(node, _)| node.id);
     for (node, action) in nodes {
-        write_node(&mut out, node, action);
+        write_node(&mut out, node, action, server);
     }
 
     let mut ways: Vec<(&OsmWay, Action)> = current
@@ -219,7 +277,7 @@ pub fn to_osm_xml_with_diff(
         .collect();
     ways.sort_by_key(|(way, _)| way.id);
     for (way, action) in ways {
-        write_way(&mut out, way, action);
+        write_way(&mut out, way, action, server);
     }
 
     let mut relations: Vec<(&OsmRelation, Action)> = current
@@ -242,7 +300,7 @@ pub fn to_osm_xml_with_diff(
         .collect();
     relations.sort_by_key(|(relation, _)| relation.id);
     for (relation, action) in relations {
-        write_relation(&mut out, relation, action);
+        write_relation(&mut out, relation, action, server);
     }
 
     out.push_str("</osm>\n");
@@ -599,7 +657,7 @@ mod tests {
         let (original, current) = edited();
         let diff = diff_osm_data(&original, &current);
         assert_eq!(
-            to_osm_xml_with_diff(&original, &current, &diff),
+            to_osm_xml_with_diff(&original, &current, &diff, None),
             to_osm_xml(&original, &current)
         );
     }
@@ -607,7 +665,7 @@ mod tests {
     #[test]
     fn an_empty_diff_marks_nothing_and_leaves_out_deleted_elements() {
         let (original, current) = edited();
-        let xml = to_osm_xml_with_diff(&original, &current, &LayerDiff::default());
+        let xml = to_osm_xml_with_diff(&original, &current, &LayerDiff::default(), None);
         assert!(!xml.contains("action="), "{xml}");
         assert!(!xml.contains("id=\"3\""), "the deleted node is not written");
         assert!(xml.contains("<node id=\"2\" version=\"5\" visible=\"true\" lat=\"40.125\""));
@@ -622,7 +680,7 @@ mod tests {
             modified_ways: vec![original.ways[&WayId(10)].clone()],
             ..Default::default()
         };
-        let xml = to_osm_xml_with_diff(&original, &original, &diff);
+        let xml = to_osm_xml_with_diff(&original, &original, &diff, None);
         assert!(
             xml.contains("<node id=\"2\" action=\"modify\" version=\"5\""),
             "{xml}"
@@ -644,7 +702,7 @@ mod tests {
             deleted_relation_ids: vec![(RelationId(97), 1)],
             ..Default::default()
         };
-        let xml = to_osm_xml_with_diff(&original, &current, &diff);
+        let xml = to_osm_xml_with_diff(&original, &current, &diff, None);
         for id in ["id=\"99\"", "id=\"98\"", "id=\"97\""] {
             assert!(!xml.contains(id), "{id} in {xml}");
         }
@@ -869,5 +927,61 @@ mod tests {
         let xml = "<?xml version=\"1.0\"?>\n<osm version=\"0.6\">\n  <node id=\"1\" version=\"1\" lat=\"1\" lon=\"2\"><tag k=\"name\" v=\"a\u{1}b\"/></node>\n</osm>\n";
         let r = OsmParser::parse_str(xml);
         eprintln!("raw control char parse result ok={}", r.is_ok());
+    }
+
+    #[test]
+    fn root_attributes_survive_a_round_trip() {
+        let file = "<osm version=\"0.6\" generator=\"JOSM\" upload=\"never\" note=\"A &amp; B\">\n</osm>\n";
+        let (data, edits) = OsmParser::parse_str_with_edits(file).unwrap();
+        let context = ExportContext {
+            meta_server: String::new(),
+            root_attrs: edits.root_attrs,
+        };
+        let diff = diff_osm_data(&data, &data);
+        let xml = to_osm_xml_with_diff(&data, &data, &diff, Some(&context));
+        assert!(
+            xml.contains(" upload=\"never\" note=\"A &amp; B\">"),
+            "{xml}"
+        );
+        // Ours, not the file's.
+        assert!(!xml.contains("JOSM"), "{xml}");
+    }
+
+    #[test]
+    fn edit_metadata_survives_a_round_trip() {
+        let server = crate::settings_store::api_base_url();
+        let file = concat!(
+            "<osm version=\"0.6\">\n",
+            "  <node id=\"8800001\" version=\"4\" timestamp=\"2020-02-03T04:05:06Z\" uid=\"42\" ",
+            "user=\"A &amp; B\" changeset=\"77\" lat=\"1\" lon=\"2\"/>\n",
+            "  <way id=\"8800002\" version=\"2\" uid=\"43\" user=\"c\" changeset=\"78\">\n",
+            "    <nd ref=\"8800001\"/>\n",
+            "  </way>\n",
+            "  <relation id=\"8800003\" version=\"1\" timestamp=\"2021-01-01T00:00:00Z\">\n",
+            "    <member type=\"way\" ref=\"8800002\" role=\"\"/>\n",
+            "  </relation>\n",
+            "</osm>\n",
+        );
+        let (data, _) = OsmParser::parse_str_with_edits(file).unwrap();
+        let mut moved = data.clone();
+        moved.nodes.get_mut(&NodeId(8800001)).unwrap().lat = 1.5;
+        let diff = diff_osm_data(&data, &moved);
+        let xml = to_osm_xml_with_diff(
+            &data,
+            &moved,
+            &diff,
+            Some(&ExportContext {
+                meta_server: server,
+                root_attrs: Vec::new(),
+            }),
+        );
+        // A modified element keeps what its base version carried.
+        for expected in [
+            "action=\"modify\" version=\"4\" timestamp=\"2020-02-03T04:05:06Z\" uid=\"42\" user=\"A &amp; B\" changeset=\"77\"",
+            "<way id=\"8800002\" version=\"2\" uid=\"43\" user=\"c\" changeset=\"78\" visible",
+            "<relation id=\"8800003\" version=\"1\" timestamp=\"2021-01-01T00:00:00Z\" visible",
+        ] {
+            assert!(xml.contains(expected), "{expected} not in {xml}");
+        }
     }
 }

@@ -285,6 +285,7 @@ impl Block {
                     .and_then(Result::ok)
                     .filter(|u| !u.is_empty())
                     .map(Into::into),
+                uid: info.uid().map(i64::from),
                 changeset: info.changeset(),
                 timestamp: info.milli_timestamp().map(|ms| ms / 1000),
             },
@@ -360,6 +361,7 @@ fn decode_blob(blob: &osmpbf::Blob) -> Result<Block, OpenError> {
                             version as i64,
                             ElementEdit {
                                 user: i.user().ok().filter(|u| !u.is_empty()).map(Into::into),
+                                uid: Some(i64::from(i.uid())),
                                 changeset: Some(i.changeset()),
                                 timestamp: Some(i.milli_timestamp() / 1000),
                             },

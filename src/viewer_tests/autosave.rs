@@ -85,6 +85,7 @@ fn crashed_session(root: &std::path::Path, layer: &OsmLayer, api: Option<&str>) 
         .write(&Snapshot {
             layer_id: layer.id().0,
             layer_name: layer.name().to_string(),
+            export: layer.export_context().clone(),
             source_path: None,
             api_server: api.map(str::to_string),
             current,

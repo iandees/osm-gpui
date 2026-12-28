@@ -169,6 +169,7 @@ impl MapViewer {
             self.first_dataset_fitted = true;
         }
         self.note_last_layer_source(path);
+        self.note_opened_file(layer_id, path, &report);
         self.data_generation += 1;
         let mut message = tr!(
             "open_file.opened",

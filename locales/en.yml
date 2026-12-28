@@ -21,7 +21,8 @@ menu:
   file:
     title: "File"
     open: "Open…"
-    export: "Export…"
+    save: "Save"
+    save_as: "Save As…"
     download: "Download from OSM"
     download_object: "Download Object…"
     revert_changeset: "Revert Changeset…"
@@ -109,8 +110,8 @@ menu:
     osm_files: "OSM files (.osm, .osm.pbf, .osm.bz2, .osm.gz)"
     image_files: "Photos and scans"
     all_files: "All files"
-  export_dialog:
-    title: "Export OSM data"
+  save_dialog:
+    title: "Save OSM data"
 
 # Edit modes. `name` is the menu item, `label` the short text under the
 # toolbar icon (the toolbar is narrow), `tooltip` the hover description.
@@ -306,9 +307,9 @@ status:
   find_selected:
     one: "%{count} feature selected"
     other: "%{count} features selected"
-  no_data_to_export: "No OSM data to export"
-  exported: "Exported to %{path}"
-  export_failed: "Export failed: %{error}"
+  no_data_to_save: "No OSM data to save"
+  saved: "Saved to %{path}"
+  save_failed: "Save failed: %{error}"
   nothing_to_upload: "Nothing to upload"
   upload_shared_objects: "Not uploaded: %{kind} %{id} (and %{count} in all) is edited in more than one layer. Undo or discard the edit in all but one layer, then upload again."
   uploaded: "Uploaded changes (changeset %{changeset})"
@@ -1300,6 +1301,7 @@ layer_protection:
   reason:
     remote: "a web page's request asked for it to be protected"
     historic: "it shows an old version of an object, for reference"
+    file: "the file it came from is marked do not upload"
   edit:
     title: "Edit a Locked Layer?"
     message: "The layer \"%{layer}\" is locked: %{reason}. Edit it anyway? The layer is unlocked if you confirm."
@@ -1439,7 +1441,7 @@ dialog:
     # `%{version}` is the running version.
     up_to_date: "osm-gpui is up to date (version %{version})."
     available: "Version %{new} is available. You have version %{current}."
-    unsaved_note: "You have unsaved edits. Upload or export them first: installing restarts the app."
+    unsaved_note: "You have unsaved edits. Upload or save them first: installing restarts the app."
     # No package is published for this operating system or processor.
     no_package: "Version %{new} is available, but there is no download for this computer that the app can install by itself. Open the release page to get it."
     downloading: "Downloading the update…"

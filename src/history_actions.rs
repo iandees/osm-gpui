@@ -244,6 +244,7 @@ impl MapViewer {
     ) {
         let server = settings_store::api_base_url();
         let edit = osm_gpui::edit_meta::ElementEdit {
+            uid: None,
             user: auth::stored_display_name(&auth::oauth_base_for(&server)).map(Into::into),
             changeset: i64::try_from(changeset).ok(),
             timestamp: Some(now),

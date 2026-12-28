@@ -60,6 +60,9 @@ mod panel_zoom;
 mod photo_overlay_ui;
 mod relation_download;
 mod remote_control_ui;
+mod save_ui;
+#[cfg(test)]
+mod save_ui_tests;
 use download_object::DownloadObject;
 use modes::AddProgress;
 #[cfg(test)]
@@ -157,7 +160,8 @@ actions!(
         AddTag,
         UploadToOsm,
         Validate,
-        ExportOsmFile,
+        SaveOsmFile,
+        SaveOsmFileAs,
         SelectAll,
         DeselectAll,
         Find,
@@ -295,7 +299,8 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "download_osm" => Some(KeyBinding::new(spec, DownloadFromOsm, None)),
         "download_object" => Some(KeyBinding::new(spec, DownloadObject::default(), None)),
         "upload_osm" => Some(KeyBinding::new(spec, UploadToOsm, None)),
-        "export_osm_file" => Some(KeyBinding::new(spec, ExportOsmFile, None)),
+        "save_osm_file" => Some(KeyBinding::new(spec, SaveOsmFile, None)),
+        "save_osm_file_as" => Some(KeyBinding::new(spec, SaveOsmFileAs, None)),
         "undo" => Some(KeyBinding::new(spec, Undo, Some(MAP_VIEWER_KEY_CONTEXT))),
         "redo" => Some(KeyBinding::new(spec, Redo, Some(MAP_VIEWER_KEY_CONTEXT))),
         // Bare-letter shortcuts: display-only. They sit in the keymap so the
@@ -780,12 +785,12 @@ pub(crate) fn has_unsaved_changes(cx: &App) -> bool {
         .get()
         .and_then(|handle| handle.upgrade())
         .map(|view| {
-            view.read(cx)
-                .layer_manager
+            let view = view.read(cx);
+            view.layer_manager
                 .layers()
                 .iter()
                 .filter_map(|l| l.as_osm())
-                .any(|l| l.is_modified())
+                .any(|l| view.has_unsaved_work(l))
         })
         .unwrap_or(false)
 }
@@ -1042,6 +1047,10 @@ struct MapViewer {
     /// Autosave and crash recovery for this run; `None` when off (see
     /// `autosave_driver`).
     autosave: Option<autosave_driver::AutosaveState>,
+    /// What each data layer's file on disk holds (see `save_ui`).
+    file_saves: std::collections::HashMap<LayerId, save_ui::FileSave>,
+    /// A Save dialog is open or a file is being written.
+    save_in_progress: bool,
     /// The object history view and what was learned from the server's
     /// version history of objects (see `history_actions`).
     object_history: history_actions::HistoryState,
@@ -1323,6 +1332,8 @@ impl MapViewer {
             pointer: Default::default(),
             menu_sync: Default::default(),
             autosave: None,
+            file_saves: Default::default(),
+            save_in_progress: false,
             object_history: Default::default(),
             find_history: Default::default(),
             palette_recent: Vec::new(),
@@ -1663,7 +1674,8 @@ impl MapViewer {
         };
         let (id, name) = (layer.id(), layer.name().to_string());
         let pending = Self::unsaved_edit_count(layer.as_ref());
-        if pending == 0 {
+        let at_risk = layer.as_osm().is_some_and(|o| self.has_unsaved_work(o));
+        if pending == 0 || !at_risk {
             self.delete_layer_now(id, cx);
             // The layer list's context menu held focus and is gone; without
             // focus in the window the View/Edit menu items have no handler
@@ -1746,6 +1758,7 @@ impl MapViewer {
     /// designation. Returns how many history steps went.
     fn forget_layer(&mut self, id: LayerId) -> usize {
         let removed = self.undo_stack.remove_layer(id);
+        self.file_saves.remove(&id);
         let was_active = self.active_layer == Some(id);
         if was_active {
             self.active_layer = None;
@@ -5582,9 +5595,9 @@ impl MapViewer {
             })
     }
 
-    /// The `(name, .osm document)` of the layer File > Export… writes: the
-    /// active OSM layer, or with none active the first layer that has
-    /// anything to export.
+    /// The `(name, .osm document)` of the layer the script command
+    /// `export_layer` writes: the active OSM layer, or with none active the
+    /// first layer that has anything to export.
     fn exportable_layer(&self) -> Option<(String, String)> {
         self.active_layer
             .and_then(|id| self.layer_manager.find_layer(id))
@@ -5596,44 +5609,6 @@ impl MapViewer {
                     .map(|layer| layer.as_ref()),
             )
             .find_map(|layer| Some((layer.name().to_string(), layer.as_osm()?.export_xml()?)))
-    }
-
-    /// File > Export…: write a layer (see `exportable_layer`) to a
-    /// JOSM-style `.osm` file chosen in a save dialog. The file includes
-    /// pending edits, so it can be reopened here or in JOSM and uploaded
-    /// later.
-    fn on_export_osm_file(&mut self, _: &ExportOsmFile, _: &mut Window, cx: &mut Context<Self>) {
-        let Some((layer_name, xml)) = self.exportable_layer() else {
-            self.set_status(tr!("status.no_data_to_export"));
-            cx.notify();
-            return;
-        };
-
-        cx.spawn(async move |this, cx| {
-            let Some(file) = rfd::AsyncFileDialog::new()
-                .add_filter(tr!("menu.open_dialog.osm_files").as_ref(), &["osm"])
-                .set_title(tr!("menu.export_dialog.title").as_ref())
-                .set_file_name(format!("{layer_name}.osm"))
-                .save_file()
-                .await
-            else {
-                return;
-            };
-            let path = file.path().to_path_buf();
-            let write_path = path.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { std::fs::write(&write_path, xml) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                match result {
-                    Ok(()) => this.set_status(tr!("status.exported", path = path.display())),
-                    Err(e) => this.set_status(tr!("status.export_failed", error = e)),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Apply a `LayerRequest`, adding the corresponding layer. Called
@@ -5898,7 +5873,7 @@ impl MapViewer {
             .layers()
             .iter()
             .filter_map(|l| l.as_osm())
-            .any(|l| l.is_modified());
+            .any(|l| self.has_unsaved_work(l));
         match quit_decision(
             osm_gpui::transfer::blocks_edits(self.transfer.as_ref()),
             unsaved,
@@ -8120,7 +8095,8 @@ impl MapViewer {
     /// Register the window-level action handlers (menu and shortcut actions)
     /// on the root element.
     fn attach_view_actions(root: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
-        root.on_action(cx.listener(Self::on_export_osm_file))
+        root.on_action(cx.listener(Self::on_save_osm_file))
+            .on_action(cx.listener(Self::on_save_osm_file_as))
             .on_action(cx.listener(Self::on_select_all))
             .on_action(cx.listener(Self::on_deselect_all))
             .on_action(cx.listener(Self::on_find))

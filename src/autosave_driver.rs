@@ -307,6 +307,7 @@ impl MapViewer {
                 Snapshot {
                     layer_id: id.0,
                     layer_name: layer.name().to_string(),
+                    export: layer.export_context().clone(),
                     source_path: origin.source_path,
                     api_server: origin.api_server,
                     current,

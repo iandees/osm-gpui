@@ -23,6 +23,8 @@ const MAX_ENTRIES: usize = 3_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementEdit {
     pub user: Option<Arc<str>>,
+    /// The user's numeric id.
+    pub uid: Option<i64>,
     pub changeset: Option<i64>,
     /// Seconds since the Unix epoch.
     pub timestamp: Option<i64>,
@@ -30,7 +32,10 @@ pub struct ElementEdit {
 
 impl ElementEdit {
     pub fn is_empty(&self) -> bool {
-        self.user.is_none() && self.changeset.is_none() && self.timestamp.is_none()
+        self.user.is_none()
+            && self.uid.is_none()
+            && self.changeset.is_none()
+            && self.timestamp.is_none()
     }
 }
 
@@ -58,7 +63,7 @@ pub fn record_all(
     entries: impl IntoIterator<Item = (FeatureKind, i64, i64, ElementEdit)>,
 ) {
     with_store(server, |store, others| {
-        for (kind, id, version, edit) in entries {
+        for (kind, id, version, mut edit) in entries {
             let Ok(version) = u32::try_from(version) else {
                 continue;
             };
@@ -67,6 +72,13 @@ pub fn record_all(
             }
             if store.len() + others >= MAX_ENTRIES && !store.contains_key(&(kind, id, version)) {
                 continue;
+            }
+            // Some sources name the user without the uid; keep the one a
+            // fuller source gave.
+            if let Some(old) = store.get(&(kind, id, version)) {
+                if edit.uid.is_none() && old.user == edit.user {
+                    edit.uid = old.uid;
+                }
             }
             store.insert((kind, id, version), edit);
         }
@@ -85,9 +97,22 @@ mod tests {
     fn edit(user: &str, changeset: i64) -> ElementEdit {
         ElementEdit {
             user: Some(user.into()),
+            uid: None,
             changeset: Some(changeset),
             timestamp: Some(10),
         }
+    }
+
+    #[test]
+    fn a_later_record_without_the_uid_keeps_it() {
+        let s = "https://edit-meta-test-uid.example";
+        let full = ElementEdit {
+            uid: Some(7),
+            ..edit("alice", 1)
+        };
+        record_all(s, [(FeatureKind::Node, 1, 1, full.clone())]);
+        record_all(s, [(FeatureKind::Node, 1, 1, edit("alice", 1))]);
+        assert_eq!(get(s, FeatureKind::Node, 1, 1), Some(full));
     }
 
     #[test]
@@ -107,6 +132,7 @@ mod tests {
                     1,
                     ElementEdit {
                         user: None,
+                        uid: None,
                         changeset: None,
                         timestamp: None,
                     },

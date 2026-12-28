@@ -125,6 +125,10 @@ pub struct FileEdits {
     pub deleted_ways: HashMap<WayId, OsmWay>,
     /// Relations marked `action="delete"`; see `deleted_nodes`.
     pub deleted_relations: HashMap<RelationId, OsmRelation>,
+    /// The `<osm>` element's attributes other than `version` and
+    /// `generator` (JOSM's `upload`, `download` and `locked`, an API
+    /// download's `license`, …), in file order, so a save writes them back.
+    pub root_attrs: Vec<(String, String)>,
 }
 
 impl FileEdits {
@@ -340,6 +344,11 @@ impl OsmParser {
             if let Ok(Event::Start(e) | Event::Empty(e)) = &event {
                 Self::note_edit(e, &mut metas)?;
             }
+            if let Ok(Event::Start(e) | Event::Empty(e)) = &event {
+                if e.name().as_ref() == "osm" {
+                    edits.root_attrs = Self::parse_root_attrs(e)?;
+                }
+            }
             match event {
                 Ok(Event::Start(ref e)) => match e.name().as_ref() {
                     "bounds" => {
@@ -426,6 +435,19 @@ impl OsmParser {
         Ok((osm_data, edits))
     }
 
+    /// See `FileEdits::root_attrs`.
+    fn parse_root_attrs(e: &BytesStart) -> Result<Vec<(String, String)>, OsmParseError> {
+        let mut out = Vec::new();
+        for attr in e.attributes() {
+            let attr = attr.map_err(OsmParseError::AttrError)?;
+            let key = attr_str(attr.key.as_ref())?;
+            if key != "version" && key != "generator" {
+                out.push((key.to_string(), Self::unescaped(&attr)?));
+            }
+        }
+        Ok(out)
+    }
+
     /// For a `node`/`way`/`relation` start tag: who made the version it
     /// describes (`user`, `changeset`, `timestamp`), kept for the Selection
     /// panel; see `edit_meta`.
@@ -442,6 +464,7 @@ impl OsmParser {
         let (mut id, mut version) = (None, None);
         let mut edit = ElementEdit {
             user: None,
+            uid: None,
             changeset: None,
             timestamp: None,
         };
@@ -450,6 +473,7 @@ impl OsmParser {
             match attr_str(attr.key.as_ref())? {
                 "id" => id = attr_str(&attr.value)?.parse::<i64>().ok(),
                 "version" => version = attr_str(&attr.value)?.parse::<i64>().ok(),
+                "uid" => edit.uid = attr_str(&attr.value)?.parse().ok(),
                 "changeset" => edit.changeset = attr_str(&attr.value)?.parse().ok(),
                 "timestamp" => {
                     edit.timestamp = crate::object_history::parse_timestamp(attr_str(&attr.value)?)

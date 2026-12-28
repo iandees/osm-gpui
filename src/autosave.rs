@@ -24,7 +24,7 @@
 //!
 //! # What is stored, and why it is enough
 //!
-//! The `.osm` file is the same document File > Export writes (`osm_export`), with
+//! The `.osm` file is the same document File > Save writes (`osm_export`), with
 //! `action="modify"`/`action="delete"` markers and the downloaded `<bounds>`. Reading it with
 //! `OsmParser::parse_str_with_edits` and `baseline_for_loaded_file` rebuilds a baseline against
 //! which `diff_osm_data` yields exactly the creates, modifies, deletes and base versions the layer
@@ -458,6 +458,8 @@ pub fn read_upload_markers(dir: &Path) -> Vec<UploadMarker> {
 /// data.
 #[derive(Clone)]
 pub struct Snapshot {
+    /// See `OsmLayer::export_context`.
+    pub export: crate::osm_export::ExportContext,
     pub layer_id: u64,
     pub layer_name: String,
     pub source_path: Option<String>,
@@ -484,7 +486,12 @@ pub fn render(snap: &Snapshot) -> Option<Rendered> {
     if diff.is_empty() {
         return None;
     }
-    let osm_xml = crate::osm_export::to_osm_xml_with_diff(&snap.original, &snap.current, &diff);
+    let osm_xml = crate::osm_export::to_osm_xml_with_diff(
+        &snap.original,
+        &snap.current,
+        &diff,
+        Some(&snap.export),
+    );
     Some(Rendered {
         manifest: Manifest {
             format: FORMAT,
@@ -1359,6 +1366,7 @@ mod tests {
         Snapshot {
             layer_id: id,
             layer_name: "Edited".into(),
+            export: layer.export_context().clone(),
             source_path: None,
             api_server: Some("https://api.openstreetmap.org/api/0.6".into()),
             current,
