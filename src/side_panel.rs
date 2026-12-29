@@ -1688,7 +1688,7 @@ impl MapViewer {
             interactive_row(("layer-row", index), is_active, cx).on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _ev: &MouseDownEvent, _, cx| {
-                    this.active_layer = Some(layer_id);
+                    this.set_active_layer(layer_id);
                     cx.notify();
                 }),
             )
