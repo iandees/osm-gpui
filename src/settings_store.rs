@@ -156,6 +156,9 @@ pub struct AppSettings {
     /// Draw road lanes on the map when zoomed in far enough, from the lane
     /// tags. Off by default: it adds work to the render path.
     pub show_lanes_on_map: bool,
+    /// Draw LIDAR points among the buildings on the tilted map (see
+    /// `map3d::lidar`). Off by default: it downloads point clouds.
+    pub show_lidar_points: bool,
     /// How opaque the road surface is when lanes are drawn on the map, so the
     /// imagery shows through (see [`AppSettings::lanes_asphalt_opacity`]).
     pub lanes_asphalt_opacity: f32,
@@ -333,6 +336,7 @@ impl Default for AppSettings {
             show_street_names: true,
             show_area_labels: true,
             show_lanes_on_map: false,
+            show_lidar_points: false,
             lanes_asphalt_opacity: 1.0,
             left_hand_traffic: false,
             last_source: String::new(),
@@ -893,6 +897,7 @@ mod tests {
             show_street_names: false,
             show_area_labels: false,
             show_lanes_on_map: true,
+            show_lidar_points: true,
             lanes_asphalt_opacity: 0.4,
             left_hand_traffic: true,
             last_source: "survey; GPS".into(),
@@ -1193,6 +1198,7 @@ mod tests {
             show_street_names: true,
             show_area_labels: true,
             show_lanes_on_map: false,
+            show_lidar_points: false,
             lanes_asphalt_opacity: 1.0,
             left_hand_traffic: false,
             last_source: String::new(),

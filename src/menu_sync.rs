@@ -17,6 +17,8 @@ pub(crate) struct MenuSync {
     pub(crate) label_visibility: osm_gpui::layers::labels::LabelVisibility,
     /// Whether View > Show Lanes on Map was last built checked.
     pub(crate) lanes: bool,
+    /// Whether View > Show LIDAR Points was last built checked.
+    pub(crate) lidar: bool,
     /// Whether the Imagery menu was last built for OpenGeofiction as the
     /// server (it then lists OpenGeofiction's maps).
     pub(crate) ogf_imagery: bool,
@@ -31,6 +33,7 @@ impl Default for MenuSync {
             upload_menu_enabled: false,
             label_visibility: Default::default(),
             lanes: false,
+            lidar: false,
             ogf_imagery: false,
         }
     }

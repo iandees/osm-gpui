@@ -892,6 +892,7 @@ impl OsmLayer {
             .unwrap_or_else(|e| e.into_inner());
         if !viewport.is_perspective() || viewport.zoom_level() < MIN_ZOOM {
             state.release(window);
+            crate::map3d::lidar::pause();
             return;
         }
         for old in state.retired.drain(..) {
@@ -916,7 +917,18 @@ impl OsmLayer {
             .collect();
         state.drawn = visible.iter().map(|&(_, t)| t).collect();
         let mut keys: Vec<u64> = visible.into_iter().map(|(k, _)| k).collect();
-        if keys.is_empty() {
+        // LIDAR points among the buildings, sharing their depth.
+        let lidar = (crate::settings_store::snapshot().show_lidar_points
+            && zoom >= crate::map3d::lidar::MIN_ZOOM)
+            .then(|| crate::map3d::lidar::frame(&proj, (w, h)));
+        match &lidar {
+            // Frames keep coming while nodes load, to put them on screen.
+            Some(l) if l.busy => crate::frame_pacing::request_frame(window),
+            Some(_) => {}
+            None => crate::map3d::lidar::pause(),
+        }
+        let point_keys: &[u64] = lidar.as_ref().map_or(&[], |l| &l.keys);
+        if keys.is_empty() && point_keys.is_empty() {
             state.release(window);
             return;
         }
@@ -943,6 +955,7 @@ impl OsmLayer {
         (w_dev, h_dev, cx.to_bits(), cy.to_bits(), ppm.to_bits()).hash(&mut hasher);
         (viewport.pitch().to_bits(), viewport.bearing().to_bits()).hash(&mut hasher);
         keys.hash(&mut hasher);
+        point_keys.hash(&mut hasher);
         let key = hasher.finish();
         if key != state.picture_key || state.picture.is_none() {
             let view = ViewUniform::new(
@@ -953,7 +966,14 @@ impl OsmLayer {
                 h_dev,
                 (state.origin[0] - cx, state.origin[1] - cy),
             );
-            let frame = crate::map3d::with_renderer(|r| r.render_meshes(view, w_dev, h_dev, &keys));
+            let points = lidar.as_ref().filter(|l| !l.keys.is_empty()).map(|l| {
+                (
+                    view.with_offset((l.origin.0 - cx, l.origin.1 - cy)),
+                    l.keys.as_slice(),
+                )
+            });
+            let frame =
+                crate::map3d::with_renderer(|r| r.render_meshes(view, w_dev, h_dev, &keys, points));
             if let Some(Ok(frame)) = frame {
                 let (gpu_ms, readback_ms) = (frame.gpu_ms, frame.readback_ms);
                 crate::map3d::record_times(|t| {
