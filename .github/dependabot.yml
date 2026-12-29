@@ -8,6 +8,11 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # wasmtime and wasmtime-wasi only build when their versions match, major
+      # releases included. Listed first: a crate joins the first group it fits.
+      wasmtime:
+        patterns:
+          - "wasmtime*"
       cargo-minor-patch:
         update-types:
           - minor
