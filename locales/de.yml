@@ -20,6 +20,7 @@ menu:
     quit: "%{app} beenden"
   file:
     title: "Ablage"
+    new_osm_layer: "Neue OSM-Ebene"
     open: "Öffnen …"
     save: "Speichern"
     save_as: "Speichern unter …"
@@ -441,6 +442,7 @@ panel:
     unsaved_tip: "Änderungen noch nicht in einer Datei gespeichert"
     more_actions: "Ebenenaktionen"
     set_active: "Als aktive Ebene festlegen"
+    new_name: "Neue Ebene"
     move_up: "Nach oben"
     move_down: "Nach unten"
     hide: "Ausblenden"
@@ -1066,6 +1068,15 @@ action:
   relation_count:
     one: "%{count} Relation"
     other: "%{count} Relationen"
+  cut_features:
+    label: "Ausschneiden"
+    hint: "Knoten, Wege oder Relationen zum Ausschneiden wählen"
+    done: "%{features} ausgeschnitten"
+    refused: "Nichts ausgeschnitten. %{reason}"
+    confirm:
+      title: "Ausschneiden und Relationen ändern?"
+      message: "Beim Ausschneiden wird dies auch aus %{relations} entfernt. Trotzdem ausschneiden?"
+      button: "Ausschneiden"
   copy_features:
     label: "Kopieren"
     hint: "Knoten, Wege oder Relationen zum Kopieren wählen"

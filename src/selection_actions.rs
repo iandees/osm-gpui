@@ -581,6 +581,17 @@ pub(crate) const ACTIONS: &[SelectionAction] = &[
         run: Run::Apply(apply_replace_geometry),
     },
     SelectionAction {
+        id: "cut_features",
+        shortcut_id: Some("cut_features"),
+        fixed_shortcut: None,
+        needs_active_layer: false,
+        menu: MenuSlot::EditClipboard,
+        destructive: false,
+        problem: None,
+        is_applicable: crate::clipboard_actions::can_copy,
+        run: Run::Clipboard(ClipboardOp::Cut),
+    },
+    SelectionAction {
         id: "copy_features",
         shortcut_id: Some("copy_features"),
         fixed_shortcut: None,
@@ -3713,8 +3724,8 @@ pub(crate) fn relations_cut_by_segment_delete(
 }
 
 /// The relations the action `id` is about to change in a way worth asking
-/// the user about first: the ones a Delete removes features from, or a
-/// Delete Way Segment cuts a piece out of. Empty for every other action.
+/// the user about first: the ones a Delete or Cut removes features from, or
+/// a Delete Way Segment cuts a piece out of. Empty for every other action.
 pub(crate) fn relations_to_confirm(
     id: &str,
     layers: &LayerManager,
@@ -3723,9 +3734,61 @@ pub(crate) fn relations_to_confirm(
 ) -> Vec<String> {
     match id {
         "delete" => relations_losing_members(layers, selection),
+        "cut_features" => crate::clipboard_actions::source_layer(selection, active, layers)
+            .map(|layer| relations_losing_members(layers, &cut_targets(layers, layer, selection)))
+            .unwrap_or_default(),
         "delete_segment" => relations_cut_by_segment_delete(layers, selection, active),
         _ => Vec::new(),
     }
+}
+
+/// What Cut takes out of `layer`: the selected features there, plus the
+/// nodes of the selected ways that have tags or a relation and that no other
+/// way uses. Delete would leave those behind, while the clipboard holds them
+/// too, so pasting would make a second copy.
+pub(crate) fn cut_targets(
+    layers: &LayerManager,
+    layer: LayerId,
+    selection: &[FeatureRef],
+) -> Vec<FeatureRef> {
+    let mut targets: Vec<FeatureRef> = selection
+        .iter()
+        .copied()
+        .filter(|f| f.layer_id == layer)
+        .collect();
+    let Some(editable) = layers.find_layer(layer).and_then(|l| l.as_editable()) else {
+        return targets;
+    };
+    let ways: Vec<WayId> = targets
+        .iter()
+        .filter(|f| f.kind == FeatureKind::Way)
+        .map(|f| WayId(f.id))
+        .collect();
+    for node_id in ways
+        .iter()
+        .filter_map(|&way| editable.way_node_ids(way))
+        .flatten()
+    {
+        let node = FeatureRef {
+            layer_id: layer,
+            kind: FeatureKind::Node,
+            id: node_id.get(),
+        };
+        let kept_by_delete = editable
+            .feature_tags(&node)
+            .is_some_and(|tags| !tags.is_empty())
+            || !editable.relations_containing_node(node_id).is_empty();
+        if kept_by_delete
+            && !targets.contains(&node)
+            && editable
+                .ways_using_node(node_id)
+                .iter()
+                .all(|way| ways.contains(way))
+        {
+            targets.push(node);
+        }
+    }
+    targets
 }
 
 /// Apply planned relation edits through `rec`. On a refusal the edits made so
@@ -3882,6 +3945,15 @@ fn apply_delete(
     selection: &[FeatureRef],
     _active: Option<LayerId>,
 ) -> Result<ActionOutcome, String> {
+    delete_features(layers, selection).map(|(outcome, _)| outcome)
+}
+
+/// Delete, as `apply_delete` does, also returning why any feature was left
+/// in place, so Cut can take everything or nothing.
+pub(crate) fn delete_features(
+    layers: &mut LayerManager,
+    selection: &[FeatureRef],
+) -> Result<(ActionOutcome, Option<String>), String> {
     let mut recorded: Vec<(LayerId, Vec<EditOp>)> = Vec::new();
     let mut deleted = 0usize;
     let mut changed_relations: Vec<(LayerId, RelationId)> = Vec::new();
@@ -4017,16 +4089,17 @@ fn apply_delete(
             actions: edits,
         }
     };
-    if let Some(reason) = refusal {
+    if let Some(reason) = &refusal {
         status = tr!("status.delete_skipped", done = status, reason = reason).to_string();
     }
-    Ok(ActionOutcome {
+    let outcome = ActionOutcome {
         undo: Some(undo),
         status,
         clear_selection: true,
         select: None,
         continue_way: None,
-    })
+    };
+    Ok((outcome, refusal))
 }
 
 /// Run `edit` on a recording of layer `layer_id` that carries on from the ops
@@ -4705,6 +4778,7 @@ mod tests {
                 "circularize",
                 "reverse",
                 "simplify",
+                "cut_features",
                 "copy_features",
                 "duplicate_features",
                 "rotate",
@@ -4726,6 +4800,7 @@ mod tests {
             [
                 "reverse",
                 "extend",
+                "cut_features",
                 "copy_features",
                 "duplicate_features",
                 "rotate",

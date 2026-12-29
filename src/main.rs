@@ -143,6 +143,7 @@ use osm_gpui::{tr, tr_count};
 actions!(
     osm_gpui,
     [
+        NewOsmLayer,
         OpenOsmFile,
         Quit,
         AddOsmCarto,
@@ -249,13 +250,12 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         // Copy/Paste Tags run the same selection actions as the menus.
         // Scoped to the map like Select All, so they never steal the
         // keys from a focused text input.
-        "copy_tags" | "paste_tags" | "copy_features" | "paste_features" | "duplicate_features" => {
-            Some(KeyBinding::new(
-                spec,
-                RunSelectionAction { id: id.into() },
-                Some(MAP_VIEWER_KEY_CONTEXT),
-            ))
-        }
+        "copy_tags" | "paste_tags" | "cut_features" | "copy_features" | "paste_features"
+        | "duplicate_features" => Some(KeyBinding::new(
+            spec,
+            RunSelectionAction { id: id.into() },
+            Some(MAP_VIEWER_KEY_CONTEXT),
+        )),
         "toggle_lanes" => Some(KeyBinding::new(spec, menu::ToggleLanes, None)),
         "zoom_in" => Some(KeyBinding::new(spec, ZoomIn, None)),
         "zoom_out" => Some(KeyBinding::new(spec, ZoomOut, None)),
@@ -295,6 +295,7 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         )),
         "open_settings" => Some(KeyBinding::new(spec, OpenSettings, None)),
         "quit" => Some(KeyBinding::new(spec, Quit, None)),
+        "new_osm_layer" => Some(KeyBinding::new(spec, NewOsmLayer, None)),
         "open_osm_file" => Some(KeyBinding::new(spec, OpenOsmFile, None)),
         "download_osm" => Some(KeyBinding::new(spec, DownloadFromOsm, None)),
         "download_object" => Some(KeyBinding::new(spec, DownloadObject::default(), None)),
@@ -1870,9 +1871,41 @@ impl MapViewer {
             .filter(|l| l.as_editable().is_some())
             .map(|l| l.id())
         {
-            self.active_layer = Some(id);
+            self.set_active_layer(id);
             cx.notify();
         }
+    }
+
+    /// Edit `id` from now on. A half-drawn feature belongs to the previous
+    /// layer, so switching discards it.
+    fn set_active_layer(&mut self, id: LayerId) {
+        if self.active_layer != Some(id) {
+            self.reset_mode_progress();
+            self.active_layer = Some(id);
+        }
+    }
+
+    /// File > New OSM Layer: add an empty data layer and make it active.
+    fn on_new_osm_layer(&mut self, _: &NewOsmLayer, _: &mut Window, cx: &mut Context<Self>) {
+        self.new_osm_layer(cx);
+    }
+
+    fn new_osm_layer(&mut self, cx: &mut Context<Self>) -> LayerId {
+        let name = self
+            .layer_manager
+            .unique_name(&tr!("panel.layers.new_name"));
+        let layer_id = self.layer_manager.alloc_id();
+        let layer = OsmLayer::new_with_data_styled(
+            layer_id,
+            name,
+            Arc::new(OsmData::default()),
+            osm_gpui::style::custom::active_stylesheet(),
+        );
+        self.layer_manager.add_layer(Box::new(layer));
+        self.set_active_layer(layer_id);
+        self.data_generation += 1;
+        cx.notify();
+        layer_id
     }
 
     /// Handle the `ToggleLayerVisibilityAction` context-menu action: same
@@ -7450,7 +7483,13 @@ impl MapViewer {
         } else {
             tr_count!("action.relation_count", names.len()).to_string()
         };
-        let (title, message, button) = if action == "delete_segment" {
+        let (title, message, button) = if action == "cut_features" {
+            (
+                tr!("action.cut_features.confirm.title"),
+                tr!("action.cut_features.confirm.message", relations = relations),
+                tr!("action.cut_features.confirm.button"),
+            )
+        } else if action == "delete_segment" {
             (
                 tr!("action.delete_segment.confirm.title"),
                 tr!(
@@ -8095,7 +8134,8 @@ impl MapViewer {
     /// Register the window-level action handlers (menu and shortcut actions)
     /// on the root element.
     fn attach_view_actions(root: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
-        root.on_action(cx.listener(Self::on_save_osm_file))
+        root.on_action(cx.listener(Self::on_new_osm_layer))
+            .on_action(cx.listener(Self::on_save_osm_file))
             .on_action(cx.listener(Self::on_save_osm_file_as))
             .on_action(cx.listener(Self::on_select_all))
             .on_action(cx.listener(Self::on_deselect_all))

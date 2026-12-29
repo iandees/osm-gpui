@@ -20,6 +20,7 @@ menu:
     quit: "Quit %{app}"
   file:
     title: "File"
+    new_osm_layer: "New OSM Layer"
     open: "Open…"
     save: "Save"
     save_as: "Save As…"
@@ -467,6 +468,7 @@ panel:
     unsaved_tip: "Changes not saved to a file"
     more_actions: "Layer actions"
     set_active: "Set as active layer"
+    new_name: "New layer"
     move_up: "Move up"
     move_down: "Move down"
     hide: "Hide"
@@ -1103,6 +1105,15 @@ action:
   relation_count:
     one: "%{count} relation"
     other: "%{count} relations"
+  cut_features:
+    label: "Cut"
+    hint: "Select nodes, ways or relations to cut"
+    done: "Cut %{features}"
+    refused: "Nothing cut. %{reason}"
+    confirm:
+      title: "Cut and Change Relations?"
+      message: "Cutting this also removes it from %{relations}. Cut anyway?"
+      button: "Cut"
   copy_features:
     label: "Copy"
     hint: "Select nodes, ways or relations to copy"

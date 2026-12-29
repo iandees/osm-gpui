@@ -1,4 +1,4 @@
-//! The app side of Copy, Paste, Paste at Source Position and Duplicate: the
+//! The app side of Cut, Copy, Paste, Paste at Source Position and Duplicate: the
 //! feature clipboard, whether each action applies, and running them on the
 //! map view. The copying and pasting itself is `osm_gpui::feature_clipboard`.
 //!
@@ -15,8 +15,8 @@ use osm_gpui::limits::Limits;
 use osm_gpui::selection::FeatureRef;
 use osm_gpui::{settings_store, tr, tr_count};
 
-use crate::selection_actions::ActionEnv;
-use crate::undo::UndoableAction;
+use crate::selection_actions::{cut_targets, delete_features, ActionEnv};
+use crate::undo::{EditLabel, UndoableAction};
 use crate::MapViewer;
 use osm_gpui::tags::Tags;
 
@@ -49,6 +49,7 @@ impl Clipboards {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClipboardOp {
+    Cut,
     Copy,
     Paste,
     PasteAtSource,
@@ -96,6 +97,7 @@ pub(crate) fn can_paste(env: &ActionEnv) -> bool {
 impl MapViewer {
     pub(crate) fn run_clipboard_op(&mut self, op: ClipboardOp, cx: &mut Context<Self>) {
         match op {
+            ClipboardOp::Cut => self.cut_features(cx),
             ClipboardOp::Copy => self.copy_features(cx),
             ClipboardOp::Paste => {
                 let position = self.paste_position();
@@ -125,14 +127,60 @@ impl MapViewer {
             self.set_status(tr!("action.copy_features.hint"));
             return;
         };
-        if clip.len() <= MAX_OBJECTS_AS_TEXT {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(clip.to_osm_xml()));
-        }
         self.set_status(tr!(
             "action.copy_features.done",
             features = tr_count!("action.feature_count", clip.len())
         ));
+        self.put_on_clipboard(clip, cx);
+    }
+
+    fn put_on_clipboard(&mut self, clip: FeatureClipboard, cx: &mut Context<Self>) {
+        if clip.len() <= MAX_OBJECTS_AS_TEXT {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(clip.to_osm_xml()));
+        }
         self.clipboards.features = Some(clip);
+    }
+
+    /// Copy the selection and delete it from the layer it came from, as one
+    /// undo step. All or nothing: if anything selected has to stay, nothing
+    /// is deleted and the clipboard is left as it was, so a later paste never
+    /// duplicates a feature.
+    fn cut_features(&mut self, cx: &mut Context<Self>) {
+        let layer = source_layer(&self.selected, self.active_layer, &self.layer_manager);
+        let (Some(layer), Some(clip)) = (layer, self.copy_selection()) else {
+            self.set_status(tr!("action.cut_features.hint"));
+            return;
+        };
+        let targets = cut_targets(&self.layer_manager, layer, &self.selected);
+        let (outcome, refusal) = match delete_features(&mut self.layer_manager, &targets) {
+            Ok(done) => done,
+            Err(reason) => {
+                self.set_status(tr!("action.cut_features.refused", reason = reason));
+                return;
+            }
+        };
+        if let Some(reason) = refusal {
+            if let Some(undo) = &outcome.undo {
+                self.apply_undo_action(undo, false);
+            }
+            self.set_status(tr!("action.cut_features.refused", reason = reason));
+            return;
+        }
+        let status = tr!(
+            "action.cut_features.done",
+            features = tr_count!("action.feature_count", clip.len())
+        );
+        if let Some(mut undo) = outcome.undo {
+            if let UndoableAction::Edit { label, .. } = &mut undo {
+                *label = EditLabel::Text(status.to_string());
+            } else if let UndoableAction::Batch { label, .. } = &mut undo {
+                *label = status.to_string();
+            }
+            self.undo_stack.push(undo);
+        }
+        self.set_selection(Vec::new());
+        self.put_on_clipboard(clip, cx);
+        self.set_status(status);
     }
 
     /// The selection as a clipboard, taken from its source layer.
