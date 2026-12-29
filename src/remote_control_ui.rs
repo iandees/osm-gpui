@@ -617,7 +617,14 @@ impl MapViewer {
         // were not stopped by it.
         if matches!(pending.layer, LayerTarget::New(_)) && pending.protection.is_any() {
             if let Some(id) = self.active_layer {
-                self.update_protection(id, |p| *p = pending.protection.clone());
+                // Added to what the loaded file itself asked for.
+                self.update_protection(id, |p| {
+                    let asked = &pending.protection;
+                    p.locked |= asked.locked;
+                    p.no_upload |= asked.no_upload;
+                    p.no_download |= asked.no_download;
+                    p.reason = asked.reason;
+                });
             }
         }
         if pending.zoom_to_selection && !self.selected.is_empty() {

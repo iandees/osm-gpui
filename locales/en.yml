@@ -21,7 +21,8 @@ menu:
   file:
     title: "File"
     open: "Open…"
-    export: "Export…"
+    save: "Save"
+    save_as: "Save As…"
     download: "Download from OSM"
     download_object: "Download Object…"
     revert_changeset: "Revert Changeset…"
@@ -109,8 +110,8 @@ menu:
     osm_files: "OSM files (.osm, .osm.pbf, .osm.bz2, .osm.gz)"
     image_files: "Photos and scans"
     all_files: "All files"
-  export_dialog:
-    title: "Export OSM data"
+  save_dialog:
+    title: "Save OSM data"
 
 # Edit modes. `name` is the menu item, `label` the short text under the
 # toolbar icon (the toolbar is narrow), `tooltip` the hover description.
@@ -263,9 +264,9 @@ status:
     adjust_offset: "Drag: move imagery · Arrows: nudge (Shift: 10 px) · Enter: keep · Esc: cancel"
     adjust_photo: "Drag corner: stretch (Shift: keep shape) · Drag inside: move · Arrows: nudge · Enter: keep · Esc: cancel"
   pending_edits:
-    one: "%{count} unsaved edit"
-    other: "%{count} unsaved edits"
-  # Tooltip of the unsaved-edits count, which opens the upload dialog.
+    one: "%{count} edit to upload"
+    other: "%{count} edits to upload"
+  # Tooltip of the edits-to-upload count, which opens the upload dialog.
   upload_tooltip: "Upload to OpenStreetMap…"
   not_signed_in: "Not signed in"
   zoom_in_to_download: "Zoom in to download"
@@ -306,9 +307,9 @@ status:
   find_selected:
     one: "%{count} feature selected"
     other: "%{count} features selected"
-  no_data_to_export: "No OSM data to export"
-  exported: "Exported to %{path}"
-  export_failed: "Export failed: %{error}"
+  no_data_to_save: "Select a data layer to save"
+  saved: "Saved to %{path}"
+  save_failed: "Save failed: %{error}"
   nothing_to_upload: "Nothing to upload"
   upload_shared_objects: "Not uploaded: %{kind} %{id} (and %{count} in all) is edited in more than one layer. Undo or discard the edit in all but one layer, then upload again."
   uploaded: "Uploaded changes (changeset %{changeset})"
@@ -463,7 +464,7 @@ panel:
     # Badge on the layer that drawing modes write into.
     editing: "editing"
     editing_tip: "New features are added to this layer"
-    unsaved_tip: "Unsaved edits"
+    unsaved_tip: "Changes not saved to a file"
     more_actions: "Layer actions"
     set_active: "Set as active layer"
     move_up: "Move up"
@@ -1314,6 +1315,7 @@ layer_protection:
   reason:
     remote: "a web page's request asked for it to be protected"
     historic: "it shows an old version of an object, for reference"
+    file: "the file it came from is marked do not upload"
   edit:
     title: "Edit a Locked Layer?"
     message: "The layer \"%{layer}\" is locked: %{reason}. Edit it anyway? The layer is unlocked if you confirm."
@@ -1453,7 +1455,7 @@ dialog:
     # `%{version}` is the running version.
     up_to_date: "osm-gpui is up to date (version %{version})."
     available: "Version %{new} is available. You have version %{current}."
-    unsaved_note: "You have unsaved edits. Upload or export them first: installing restarts the app."
+    unsaved_note: "You have unsaved edits. Upload or save them first: installing restarts the app."
     # No package is published for this operating system or processor.
     no_package: "Version %{new} is available, but there is no download for this computer that the app can install by itself. Open the release page to get it."
     downloading: "Downloading the update…"

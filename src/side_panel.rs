@@ -156,7 +156,7 @@ impl MapViewer {
                     layer.id(),
                     layer.name().to_string(),
                     layer.is_visible(),
-                    osm.is_some_and(|o| o.is_modified()),
+                    osm.is_some_and(|o| self.has_unsaved_work(o)),
                     osm.is_some(),
                     layer.as_imagery().map(|i| i.imagery_offset()),
                 )
@@ -1617,7 +1617,7 @@ impl MapViewer {
     /// actions menu (also on right-click).
     fn render_layer_row(
         &self,
-        (index, layer_id, name, is_visible, is_modified, is_osm, imagery_offset): &LayerRowInfo,
+        (index, layer_id, name, is_visible, is_unsaved, is_osm, imagery_offset): &LayerRowInfo,
         total: usize,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
@@ -1669,8 +1669,8 @@ impl MapViewer {
             })
             .child(name.clone());
 
-        // The dot after the name marks unsaved edits.
-        let unsaved_dot = (*is_modified).then(|| {
+        // The dot after the name marks changes that File > Save would write.
+        let unsaved_dot = (*is_unsaved).then(|| {
             div()
                 .id(("layer-unsaved", index))
                 .flex_shrink_0()

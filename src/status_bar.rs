@@ -72,7 +72,6 @@ pub(crate) fn mode_hint(
     }
 }
 
-/// "N unsaved edit(s)", or `None` when there's nothing to upload.
 /// A button's label at the status bar's own text size: `gpui-component`
 /// buttons pick a fixed size of their own (12 px for `.xsmall()`), which
 /// matches the bar only at the default text size.
@@ -84,6 +83,7 @@ fn bar_text(label: impl Into<SharedString>) -> gpui::Div {
         .child(label.into())
 }
 
+/// "N edit(s) to upload", or `None` when there's nothing to upload.
 pub(crate) fn pending_edits_label(count: usize) -> Option<SharedString> {
     match count {
         0 => None,
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn pending_edits_label_pluralizes() {
         assert_eq!(pending_edits_label(0), None);
-        assert_eq!(pending_edits_label(1).as_deref(), Some("1 unsaved edit"));
-        assert_eq!(pending_edits_label(3).as_deref(), Some("3 unsaved edits"));
+        assert_eq!(pending_edits_label(1).as_deref(), Some("1 edit to upload"));
+        assert_eq!(pending_edits_label(3).as_deref(), Some("3 edits to upload"));
     }
 }

@@ -21,7 +21,8 @@ menu:
   file:
     title: "Ablage"
     open: "Öffnen …"
-    export: "Exportieren …"
+    save: "Speichern"
+    save_as: "Speichern unter …"
     download: "Von OSM herunterladen"
     download_object: "Objekt herunterladen …"
     revert_changeset: "Änderungssatz zurücknehmen …"
@@ -102,8 +103,8 @@ menu:
     osm_files: "OSM-Dateien (.osm, .osm.pbf, .osm.bz2, .osm.gz)"
     image_files: "Fotos und Scans"
     all_files: "Alle Dateien"
-  export_dialog:
-    title: "OSM-Daten exportieren"
+  save_dialog:
+    title: "OSM-Daten speichern"
 
 # Bearbeitungsmodi. `name` ist der Menüeintrag, `label` der kurze Text unter
 # dem Symbol der schmalen Werkzeugleiste, `tooltip` die Hilfe beim Darüberfahren.
@@ -252,8 +253,8 @@ status:
     adjust_offset: "Ziehen: Luftbild verschieben · Pfeile: schieben (Umschalt: 10 px) · Eingabe: übernehmen · Esc: abbrechen"
     adjust_photo: "Ecke ziehen: strecken (Umschalt: Form behalten) · Im Foto ziehen: verschieben · Pfeile: schieben · Eingabe: übernehmen · Esc: abbrechen"
   pending_edits:
-    one: "%{count} ungesicherte Änderung"
-    other: "%{count} ungesicherte Änderungen"
+    one: "%{count} Änderung hochzuladen"
+    other: "%{count} Änderungen hochzuladen"
   # Tooltip of the unsaved-edits count, which opens the upload dialog.
   upload_tooltip: "Zu OpenStreetMap hochladen …"
   not_signed_in: "Nicht angemeldet"
@@ -296,9 +297,9 @@ status:
   find_selected:
     one: "%{count} Objekt ausgewählt"
     other: "%{count} Objekte ausgewählt"
-  no_data_to_export: "Keine OSM-Daten zum Exportieren"
-  exported: "Exportiert nach %{path}"
-  export_failed: "Export fehlgeschlagen: %{error}"
+  no_data_to_save: "Zum Speichern eine Datenebene auswählen"
+  saved: "Gespeichert in %{path}"
+  save_failed: "Speichern fehlgeschlagen: %{error}"
   nothing_to_upload: "Nichts hochzuladen"
   upload_shared_objects: "Nicht hochgeladen: %{kind} %{id} (insgesamt %{count}) wird in mehr als einer Ebene bearbeitet. Mache die Änderung in allen Ebenen bis auf eine rückgängig und lade erneut hoch."
   uploaded: "Änderungen hochgeladen (Änderungssatz %{changeset})"
@@ -437,7 +438,7 @@ panel:
     # Markierung der Ebene, in die die Zeichenmodi schreiben.
     editing: "aktiv"
     editing_tip: "Neue Objekte werden zu dieser Ebene hinzugefügt"
-    unsaved_tip: "Ungespeicherte Änderungen"
+    unsaved_tip: "Änderungen noch nicht in einer Datei gespeichert"
     more_actions: "Ebenenaktionen"
     set_active: "Als aktive Ebene festlegen"
     move_up: "Nach oben"
@@ -1271,6 +1272,7 @@ layer_protection:
   reason:
     remote: "die Anfrage einer Webseite verlangte ihren Schutz"
     historic: "sie zeigt eine alte Version eines Objekts als Referenz"
+    file: "die Herkunftsdatei ist als „nicht hochladen“ markiert"
   edit:
     title: "Gesperrte Ebene bearbeiten?"
     message: "Die Ebene „%{layer}“ ist gesperrt: %{reason}. Trotzdem bearbeiten? Bei Bestätigung wird die Ebene entsperrt."
@@ -1398,7 +1400,7 @@ dialog:
     checking: "Suche nach einer neueren Version …"
     up_to_date: "osm-gpui ist auf dem neuesten Stand (Version %{version})."
     available: "Version %{new} ist verfügbar. Du hast Version %{current}."
-    unsaved_note: "Du hast ungespeicherte Änderungen. Lade sie zuerst hoch oder exportiere sie: Die Installation startet die App neu."
+    unsaved_note: "Du hast ungespeicherte Änderungen. Lade sie zuerst hoch oder speichere sie: Die Installation startet die App neu."
     no_package: "Version %{new} ist verfügbar, aber es gibt keinen Download für diesen Computer, den die App selbst installieren kann. Öffne die Release-Seite, um sie zu holen."
     downloading: "Das Update wird heruntergeladen …"
     installing: "Das Update wird installiert. Die App startet neu."

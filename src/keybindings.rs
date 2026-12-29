@@ -74,7 +74,8 @@ impl ShortcutDef {
             "download_osm" => "menu.file.download",
             "download_object" => "menu.file.download_object",
             "upload_osm" => "menu.file.upload",
-            "export_osm_file" => "menu.file.export",
+            "save_osm_file" => "menu.file.save",
+            "save_osm_file_as" => "menu.file.save_as",
             "undo" => "menu.edit.undo",
             "redo" => "menu.edit.redo",
             "select_all" => "menu.edit.select_all",
@@ -170,8 +171,13 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         category: ShortcutCategory::File,
     },
     ShortcutDef {
-        id: "export_osm_file",
-        default_spec: "secondary-e",
+        id: "save_osm_file",
+        default_spec: "secondary-s",
+        category: ShortcutCategory::File,
+    },
+    ShortcutDef {
+        id: "save_osm_file_as",
+        default_spec: "secondary-shift-s",
         category: ShortcutCategory::File,
     },
     ShortcutDef {

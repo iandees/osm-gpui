@@ -19,11 +19,12 @@ use crate::selection_actions;
 use crate::{
     with_map_viewer, with_map_viewer_in, AddCustomImagery, AddEsriImagery, AddImageryLayer,
     AddOsmCarto, AddSavedCustomImagery, AddTag, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
-    DeselectAll, DownloadFromOsm, EditMode, ExportOsmFile, Find, GoToPlace, HideApp, HideOtherApps,
+    DeselectAll, DownloadFromOsm, EditMode, Find, GoToPlace, HideApp, HideOtherApps,
     ImageryLoadState, LayerRequest, MinimizeWindow, OpenOsmFile, OpenSettings, Quit, Redo,
-    RevertChangeset, RunSelectionAction, ScriptSeedCustomImagery, SelectAll, SetMode, ShowAllApps,
-    ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadToOsm, Validate,
-    ZoomIn, ZoomOut, ZoomToData, ZoomToSelection, ZoomWindow, IMAGERY_INDEX,
+    RevertChangeset, RunSelectionAction, SaveOsmFile, SaveOsmFileAs, ScriptSeedCustomImagery,
+    SelectAll, SetMode, ShowAllApps, ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea,
+    Undo, UploadToOsm, Validate, ZoomIn, ZoomOut, ZoomToData, ZoomToSelection, ZoomWindow,
+    IMAGERY_INDEX,
 };
 
 pub(crate) fn custom_imagery_snapshot() -> Vec<CustomImageryEntry> {
@@ -941,7 +942,8 @@ fn build_menus(
     // the end of File, Settings at the end of Edit, About at the end of Help.
     let mut file_items = vec![
         MenuItem::action(tr!("menu.file.open"), OpenOsmFile),
-        MenuItem::action(tr!("menu.file.export"), ExportOsmFile),
+        MenuItem::action(tr!("menu.file.save"), SaveOsmFile),
+        MenuItem::action(tr!("menu.file.save_as"), SaveOsmFileAs),
         MenuItem::separator(),
         MenuItem::action(tr!("menu.file.download"), DownloadFromOsm),
         MenuItem::action(
@@ -1977,7 +1979,7 @@ mod tests {
         assert!(has::<ShowAbout>(&actions));
         assert!(has::<CheckForUpdates>(&actions));
         assert!(has::<OpenOsmFile>(&actions));
-        assert!(has::<ExportOsmFile>(&actions));
+        assert!(has::<SaveOsmFile>(&actions));
         assert!(has::<DownloadFromOsm>(&actions));
         assert!(has::<UploadToOsm>(&actions));
         assert!(has::<Validate>(&actions));
@@ -2031,8 +2033,8 @@ mod tests {
             .iter()
             .filter(|i| matches!(i, gpui::OwnedMenuItem::Action { .. }))
             .count();
-        // Open, Export, Download, Download Object, Download GPS Traces, Revert
-        // Changeset, Upload.
-        assert_eq!(actions, 7);
+        // Open, Save, Save As, Download, Download Object, Download GPS Traces,
+        // Revert Changeset, Upload.
+        assert_eq!(actions, 8);
     }
 }

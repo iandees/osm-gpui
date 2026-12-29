@@ -159,6 +159,7 @@ fn autosave_and_crash(s: &Session, root: &std::path::Path) {
         .write(&autosave::Snapshot {
             layer_id: s.layer.0,
             layer_name: "Net".into(),
+            export: Default::default(),
             source_path: None,
             api_server: None,
             current,

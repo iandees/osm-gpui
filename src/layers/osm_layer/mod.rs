@@ -12,6 +12,7 @@ use crate::layers::view_direction::{self, Facing};
 use crate::layers::way_stroke::{self, Layer, PathSink};
 use crate::layers::{EditError, EditableLayer, HighlightKind, LayerId, LayerKind, MapLayer};
 use crate::osm::{FileEdits, OsmData, OsmNode, OsmWay};
+use crate::osm_export::ExportContext;
 use crate::osm_upload::UploadResult;
 use crate::selection::{
     nearest_point_on_segment, point_to_segment_distance, DeletedFeatureSnapshot,
@@ -131,6 +132,9 @@ struct Store {
     /// The lowest placeholder (negative) id any layer sharing this counter has used, so layers
     /// uploaded together never share a placeholder. Private outside a `LayerManager`.
     id_floor: Arc<AtomicI64>,
+    /// The server in use when the layer was made, which is the one its data's
+    /// edit metadata was recorded under, and its file's `<osm>` attributes.
+    export: ExportContext,
     /// Stylesheet used to pick per-feature colors/weights from OSM tags.
     stylesheet: Arc<Stylesheet>,
 }
@@ -319,6 +323,10 @@ impl OsmLayer {
                 next_new_id: -1,
                 next_placeholder_way_id: -1,
                 id_floor: Arc::new(AtomicI64::new(0)),
+                export: ExportContext {
+                    meta_server: crate::settings_store::api_base_url(),
+                    root_attrs: Vec::new(),
+                },
                 stylesheet,
             },
             derived: Derived {
@@ -405,6 +413,10 @@ impl OsmLayer {
                 next_new_id,
                 next_placeholder_way_id,
                 id_floor: Arc::new(AtomicI64::new(0)),
+                export: ExportContext {
+                    meta_server: crate::settings_store::api_base_url(),
+                    root_attrs: Vec::new(),
+                },
                 stylesheet,
             },
             derived: Derived {
@@ -442,6 +454,19 @@ impl OsmLayer {
         }
     }
 
+    /// Keep the file's `<osm>` attributes for the next save, and ask before
+    /// uploading from a file marked as not for upload (JOSM's `upload`).
+    fn apply_file_settings(&mut self, edits: &FileEdits) {
+        self.store.export.root_attrs = edits.root_attrs.clone();
+        let no_upload = edits.root_attrs.iter().any(|(key, value)| {
+            key == "upload" && matches!(value.as_str(), "never" | "false" | "blocked")
+        });
+        if no_upload {
+            self.protection.no_upload = true;
+            self.protection.reason = Some("file");
+        }
+    }
+
     /// Build a layer from a loaded file's data and its recorded pending edits (`FileEdits`), so
     /// they stay uploadable after a save and reopen. The baseline comes from
     /// `baseline_for_loaded_file`.
@@ -467,14 +492,21 @@ impl OsmLayer {
         if edits.is_empty() && !has_new_elements(&osm_data) {
             let mut layer = Self::new_with_data_styled(id, name, osm_data, stylesheet);
             layer.store.revision += 1;
+            layer.apply_file_settings(edits);
             return layer;
         }
         let baseline = baseline_for_loaded_file(&osm_data, edits);
         let mut layer = Self::new_with_data_styled(id, name, osm_data.clone(), stylesheet);
         layer.store.modified = !diff_osm_data(&baseline, &osm_data).is_empty();
         layer.store.revision += 1;
+        layer.apply_file_settings(edits);
         layer.store.original_data = Some(Arc::new(baseline));
         layer
+    }
+
+    /// What `osm_export` writes beside this layer's data.
+    pub fn export_context(&self) -> &ExportContext {
+        &self.store.export
     }
 
     /// This layer as a JOSM-style `.osm` document, including its pending
@@ -482,7 +514,13 @@ impl OsmLayer {
     pub fn export_xml(&self) -> Option<String> {
         let current = self.store.osm_data.as_deref()?;
         let original = self.store.original_data.as_deref().unwrap_or(current);
-        Some(crate::osm_export::to_osm_xml(original, current))
+        let diff = diff_osm_data(original, current);
+        Some(crate::osm_export::to_osm_xml_with_diff(
+            original,
+            current,
+            &diff,
+            Some(self.export_context()),
+        ))
     }
 
     /// Load `osm_data`, rebuilding every cache from scratch. It becomes the

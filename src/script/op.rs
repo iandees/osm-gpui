@@ -590,7 +590,7 @@ pub enum Op {
         text: String,
     },
     /// Write the active layer (with its pending edits) to a `.osm` file, as
-    /// File > Export does, without the native save dialog.
+    /// File > Save does, but to the given path.
     ExportLayer {
         path: String,
     },

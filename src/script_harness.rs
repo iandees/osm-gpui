@@ -1221,8 +1221,7 @@ impl MapViewer {
         Ok(())
     }
 
-    /// File > Export without the save dialog: the active layer, with its
-    /// pending edits, to `path`.
+    /// Write the active layer, with its pending edits, to `path`.
     pub(crate) fn script_export_layer(&mut self, path: &std::path::Path) -> Result<(), String> {
         let (_, xml) = self
             .exportable_layer()
