@@ -20,8 +20,8 @@ use crate::{
     with_map_viewer, with_map_viewer_in, AddCustomImagery, AddEsriImagery, AddImageryLayer,
     AddOsmCarto, AddSavedCustomImagery, AddTag, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
     DeselectAll, DownloadFromOsm, EditMode, Find, GoToPlace, HideApp, HideOtherApps,
-    ImageryLoadState, LayerRequest, MinimizeWindow, OpenOsmFile, OpenSettings, Quit, Redo,
-    RevertChangeset, RunSelectionAction, SaveOsmFile, SaveOsmFileAs, ScriptSeedCustomImagery,
+    ImageryLoadState, LayerRequest, MinimizeWindow, NewOsmLayer, OpenOsmFile, OpenSettings, Quit,
+    Redo, RevertChangeset, RunSelectionAction, SaveOsmFile, SaveOsmFileAs, ScriptSeedCustomImagery,
     SelectAll, SetMode, ShowAllApps, ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea,
     Undo, UploadToOsm, Validate, ZoomIn, ZoomOut, ZoomToData, ZoomToSelection, ZoomWindow,
     IMAGERY_INDEX,
@@ -941,6 +941,7 @@ fn build_menus(
     // Off macOS there is no app-name menu (see `build_menus`): Quit goes at
     // the end of File, Settings at the end of Edit, About at the end of Help.
     let mut file_items = vec![
+        MenuItem::action(tr!("menu.file.new_osm_layer"), NewOsmLayer),
         MenuItem::action(tr!("menu.file.open"), OpenOsmFile),
         MenuItem::action(tr!("menu.file.save"), SaveOsmFile),
         MenuItem::action(tr!("menu.file.save_as"), SaveOsmFileAs),
@@ -2033,8 +2034,8 @@ mod tests {
             .iter()
             .filter(|i| matches!(i, gpui::OwnedMenuItem::Action { .. }))
             .count();
-        // Open, Save, Save As, Download, Download Object, Download GPS Traces,
-        // Revert Changeset, Upload.
-        assert_eq!(actions, 8);
+        // New OSM Layer, Open, Save, Save As, Download, Download Object,
+        // Download GPS Traces, Revert Changeset, Upload.
+        assert_eq!(actions, 9);
     }
 }

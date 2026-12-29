@@ -463,6 +463,7 @@ fn tag_copy_and_paste_are_modifier_key_bindings_on_the_map_context() {
     assert_eq!(
         ids,
         [
+            "cut_features",
             "copy_features",
             "paste_features",
             "duplicate_features",

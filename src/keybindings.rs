@@ -70,6 +70,7 @@ impl ShortcutDef {
         let shared = match self.id {
             "open_settings" => "menu.app.settings",
             "command_palette" => "menu.view.command_palette",
+            "new_osm_layer" => "menu.file.new_osm_layer",
             "open_osm_file" => "menu.file.open",
             "download_osm" => "menu.file.download",
             "download_object" => "menu.file.download_object",
@@ -95,6 +96,7 @@ impl ShortcutDef {
             "tilt_down" => "menu.view.tilt_down",
             "rotate_left" => "menu.view.rotate_left",
             "rotate_right" => "menu.view.rotate_right",
+            "cut_features" => "action.cut_features.label",
             "copy_features" => "action.copy_features.label",
             "paste_features" => "action.paste_features.label",
             "duplicate_features" => "action.duplicate_features.label",
@@ -148,6 +150,11 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         id: "quit",
         default_spec: "secondary-q",
         category: ShortcutCategory::General,
+    },
+    ShortcutDef {
+        id: "new_osm_layer",
+        default_spec: "secondary-n",
+        category: ShortcutCategory::File,
     },
     ShortcutDef {
         id: "open_osm_file",
@@ -216,6 +223,11 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
     ShortcutDef {
         id: "change_feature_type",
         default_spec: "secondary-shift-t",
+        category: ShortcutCategory::Edit,
+    },
+    ShortcutDef {
+        id: "cut_features",
+        default_spec: "secondary-x",
         category: ShortcutCategory::Edit,
     },
     ShortcutDef {

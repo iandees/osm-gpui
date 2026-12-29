@@ -16,6 +16,7 @@ fn pinned(slot: MenuSlot) -> Vec<(String, &'static str)> {
 fn every_action_has_the_run_kind_its_id_implies() {
     for action in ACTIONS {
         let expected = match action.id {
+            "cut_features" => Some(Run::Clipboard(ClipboardOp::Cut)),
             "copy_features" => Some(Run::Clipboard(ClipboardOp::Copy)),
             "paste_features" => Some(Run::Clipboard(ClipboardOp::Paste)),
             "paste_features_source" => Some(Run::Clipboard(ClipboardOp::PasteAtSource)),
@@ -102,6 +103,7 @@ fn the_edit_menu_lists_the_clipboard_and_tag_actions() {
     assert_eq!(
         pinned(MenuSlot::EditClipboard),
         vec![
+            (key("cut_features"), "cut_features"),
             (key("copy_features"), "copy_features"),
             (key("paste_features"), "paste_features"),
             (key("paste_features_source"), "paste_features_source"),
@@ -121,6 +123,7 @@ fn the_edit_menu_lists_the_clipboard_and_tag_actions() {
 fn the_tools_menu_lists_every_other_action_but_delete_and_the_edit_ones() {
     let tools: Vec<_> = in_menu(MenuSlot::Tools).map(|a| a.id).collect();
     for hidden in [
+        "cut_features",
         "copy_features",
         "paste_features",
         "paste_features_source",
@@ -131,7 +134,7 @@ fn the_tools_menu_lists_every_other_action_but_delete_and_the_edit_ones() {
     ] {
         assert!(!tools.contains(&hidden), "{hidden} is not a Tools item");
     }
-    assert_eq!(tools.len() + 7, ACTIONS.len());
+    assert_eq!(tools.len() + 8, ACTIONS.len());
 }
 
 #[test]
@@ -245,5 +248,76 @@ mod paste_applicability {
         assert_eq!(any_paste(&features_only), (false, true));
         // Back to the empty env: nothing carried over between calls.
         assert_eq!(any_paste(&empty), (false, false));
+    }
+}
+
+mod cut {
+    use crate::test_support::{editable_layer, nm, with_session, Build, N, W};
+    use gpui::TestAppContext;
+    use osm_gpui::ids::{NodeId, WayId};
+    use osm_gpui::selection::FeatureKind;
+
+    /// A way with a tagged node of its own (2) and an end (3) shared with a
+    /// second way.
+    fn data() -> osm_gpui::osm::OsmData {
+        Build::new()
+            .node(1, &[])
+            .node(2, &[("entrance", "yes")])
+            .nodes(&[3, 4])
+            .way(10, &[1, 2, 3], &[("highway", "path")])
+            .way(11, &[3, 4], &[("highway", "path")])
+            .done()
+    }
+
+    #[gpui::test]
+    fn cut_takes_a_ways_own_nodes_and_leaves_shared_ones(cx: &mut TestAppContext) {
+        with_session(cx, data(), |s| {
+            s.select(&[(W, 10)]);
+            assert!(s.act("cut_features"));
+            assert!(s.editable().way_node_ids(WayId(10)).is_none());
+            assert!(s.editable().node_lat_lon(NodeId(1)).is_none());
+            assert!(s.editable().node_lat_lon(NodeId(2)).is_none());
+            assert!(s.editable().node_lat_lon(NodeId(3)).is_some());
+            assert!(s.view.clipboards.has_features());
+            s.undo();
+            assert!(s.editable().way_node_ids(WayId(10)).is_some());
+            assert!(s.editable().node_lat_lon(NodeId(2)).is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn features_move_to_a_new_layer(cx: &mut TestAppContext) {
+        with_session(cx, data(), |s| {
+            s.select(&[(W, 10)]);
+            let target = s.view.new_osm_layer(s.cx);
+            assert_eq!(s.view.active_layer, Some(target));
+            // The selection is still in the first layer, so Cut takes it there.
+            assert!(s.act("cut_features"));
+            assert!(s.act("paste_features_source"));
+            let pasted = editable_layer(s.view, target);
+            assert_eq!(pasted.all_features().len(), 4);
+            assert!(s.editable().way_node_ids(WayId(10)).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn a_refused_cut_changes_nothing(cx: &mut TestAppContext) {
+        // Node 1 is the only member of relation 100, so it cannot be deleted.
+        let data = Build::new()
+            .nodes(&[1, 2])
+            .relation(100, &[("type", "site")], &[nm(1, "")])
+            .done();
+        with_session(cx, data, |s| {
+            s.select(&[(N, 1), (N, 2)]);
+            assert!(!s.act("cut_features"));
+            assert!(s.editable().node_lat_lon(NodeId(1)).is_some());
+            assert!(s.editable().node_lat_lon(NodeId(2)).is_some());
+            assert!(!s.view.clipboards.has_features());
+            assert!(s.status().starts_with("Nothing cut."), "{}", s.status());
+            assert!(s
+                .editable()
+                .feature_tags(&s.feature(FeatureKind::Node, 2))
+                .is_some());
+        });
     }
 }
