@@ -208,7 +208,7 @@ fn screen_axis(
     let d = (along.0 - c.0, along.1 - c.1);
     let len = d.0.hypot(d.1);
     let ref_len = (across.0 - c.0).hypot(across.1 - c.1);
-    (len.is_finite() && len > 0.0 && len >= ref_len * 0.25).then(|| (d.0 / len, d.1 / len))
+    (len.is_finite() && len > 0.0 && len >= ref_len * 0.25).then_some((d.0 / len, d.1 / len))
 }
 
 impl MapViewer {

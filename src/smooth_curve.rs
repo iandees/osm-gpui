@@ -65,7 +65,7 @@ fn len(v: Pt) -> f64 {
 
 fn unit(v: Pt) -> Option<Pt> {
     let l = len(v);
-    (l > 1e-12).then(|| (v.0 / l, v.1 / l))
+    (l > 1e-12).then_some((v.0 / l, v.1 / l))
 }
 
 /// The (incoming, outgoing) control points of every anchor.
