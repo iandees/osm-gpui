@@ -278,7 +278,7 @@ impl MapViewer {
             .collect::<Vec<_>>()
             .join(", ");
         let values: HashMap<String, Option<String>> = values.into_iter().collect();
-        self.apply_tag_values(&target, values);
+        self.apply_tag_values(std::slice::from_ref(&target), values);
         if summary.is_empty() {
             self.set_status(tr!("overlay.status.cleared"));
         } else {

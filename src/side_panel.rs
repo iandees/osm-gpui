@@ -1413,6 +1413,7 @@ impl MapViewer {
     /// list of the selected features (max ~10 rows visible, then scrolls).
     /// Clicking a row narrows the selection to just that feature.
     fn render_selection_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use gpui_component::Disableable as _;
         use osm_gpui::selection::FeatureKind;
 
         if self.selected.is_empty() {
@@ -1427,7 +1428,24 @@ impl MapViewer {
             .map_or(0, |d| d.as_secs() as i64);
         let last_edit_summary = osm_gpui::ui::object_history_view::last_edit_summary;
 
-        div()
+        // A single feature's header changes its type; this does it for
+        // several at once.
+        let change_type = (self.selected.len() > 1).then(|| {
+            div().px_2().pb_1().child(
+                Button::new("selection-change-type")
+                    .debug_selector(|| "selection-change-type".into())
+                    .outline()
+                    .xsmall()
+                    .w_full()
+                    .label(tr!("panel.fields.change_type"))
+                    .disabled(osm_gpui::transfer::blocks_edits(self.transfer.as_ref()))
+                    .on_click(cx.listener(|_this, _, window, cx| {
+                        window.dispatch_action(Box::new(crate::ChangeFeatureType), cx);
+                    })),
+            )
+        });
+
+        let list = div()
             .id("selection-list")
             .flex()
             .flex_col()
@@ -1556,7 +1574,13 @@ impl MapViewer {
                             }),
                         )
                     }),
-            )
+            );
+
+        div()
+            .flex()
+            .flex_col()
+            .children(change_type)
+            .child(list)
             .into_any_element()
     }
 

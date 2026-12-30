@@ -1225,6 +1225,20 @@ struct RoleEdit {
     input: gpui::Entity<gpui_component::input::InputState>,
 }
 
+/// Every geometry in `required`, once each, in first-seen (best first) order:
+/// what a preset picker over several features searches.
+fn union_geometries(
+    required: &[Vec<osm_gpui::presets::Geometry>],
+) -> Vec<osm_gpui::presets::Geometry> {
+    let mut union = Vec::new();
+    for geometry in required.iter().flatten() {
+        if !union.contains(geometry) {
+            union.push(*geometry);
+        }
+    }
+    union
+}
+
 /// Convert a gpui screen point to the plain `(f32, f32)` pair the pure
 /// `interaction` module operates on.
 fn to_pt(p: gpui::Point<gpui::Pixels>) -> interaction::Pt {
@@ -3498,22 +3512,18 @@ impl MapViewer {
             .active_layer
             .and_then(|id| self.layer_manager.find_layer(id))
             .and_then(|l| l.as_editable());
-        let presets = match self.selected.as_slice() {
-            [] => editable.is_some().then(|| PresetScope {
+        let presets = if self.selected.is_empty() {
+            editable.is_some().then(|| PresetScope {
                 mode: PresetMode::Add,
                 geometries: vec![Geometry::Point],
-            }),
-            [target] => self
-                .layer_manager
-                .find_layer(target.layer_id)
-                .and_then(|l| l.as_editable())
-                .map(|e| e.feature_geometry_candidates(target, osm_gpui::presets::area_keys()))
-                .filter(|g| !g.is_empty())
-                .map(|geometries| PresetScope {
-                    mode: PresetMode::Apply,
-                    geometries,
-                }),
-            _ => None,
+                required: Vec::new(),
+            })
+        } else {
+            self.selection_geometries().map(|required| PresetScope {
+                mode: PresetMode::Apply,
+                geometries: union_geometries(&required),
+                required,
+            })
         };
         PaletteOptions {
             presets,
@@ -3650,8 +3660,27 @@ impl MapViewer {
         self.viewport.set_zoom(zoom.clamp(1.0, 22.0));
     }
 
-    /// A preset picked in the palette: change the one selected feature to
-    /// it, or add a point with its tags at the map centre.
+    /// Each selected feature's candidate preset geometries, in selection
+    /// order. `None` when nothing is selected or some selected feature takes
+    /// no preset.
+    fn selection_geometries(&self) -> Option<Vec<Vec<osm_gpui::presets::Geometry>>> {
+        if self.selected.is_empty() {
+            return None;
+        }
+        self.selected
+            .iter()
+            .map(|target| {
+                self.layer_manager
+                    .find_layer(target.layer_id)?
+                    .as_editable()
+                    .map(|e| e.feature_geometry_candidates(target, osm_gpui::presets::area_keys()))
+                    .filter(|g| !g.is_empty())
+            })
+            .collect()
+    }
+
+    /// A preset picked in the palette: change the selected features to it,
+    /// or add a point with its tags at the map centre.
     fn palette_preset(
         &mut self,
         id: &str,
@@ -3668,17 +3697,19 @@ impl MapViewer {
         };
         match mode {
             PresetMode::Apply => {
-                let [target] = self.selected.as_slice() else {
+                let targets = self.selected.clone();
+                if targets.is_empty() {
                     return;
-                };
-                let target = *target;
+                }
                 // The picker greys such a type out; here it is refused.
-                let hidden = self.hidden_filter_for_type(&target, preset);
+                let hidden = targets
+                    .iter()
+                    .find_map(|t| self.hidden_filter_for_type(t, preset));
                 if self.refuse_hidden_type(hidden) {
                     return;
                 }
                 let geometry = preset.geometry.clone();
-                self.apply_preset(&target, &preset.tags, &geometry, Some(id));
+                self.apply_preset(&targets, &preset.tags, &geometry, Some(id));
             }
             PresetMode::Add => {
                 let hidden = self.hidden_filter_for_new_point(preset);
@@ -4097,7 +4128,7 @@ impl MapViewer {
     }
 
     /// Handle the `ApplyNsiPreset` menu action / keybinding. Only opens the
-    /// dialog when exactly one feature is selected — GPUI has no built-in
+    /// dialog when something is selected — GPUI has no built-in
     /// disabled-menu-item support (see `no_op_imagery_info`), so this is a
     /// no-op otherwise rather than a disabled menu entry.
     fn on_apply_nsi_preset(
@@ -4109,18 +4140,18 @@ impl MapViewer {
         if self.edits_blocked(cx) {
             return;
         }
-        if self.selected.len() != 1 || self.dialogs.nsi_dialog.is_some() {
+        if self.selected.is_empty() || self.dialogs.nsi_dialog.is_some() {
             return;
         }
-        let target = self.selected[0];
+        let targets = self.selected.clone();
 
-        let hidden_types = self.hidden_types_for(&target);
+        let hidden_types: Vec<_> = targets
+            .iter()
+            .filter_map(|t| self.hidden_types_for(t))
+            .collect();
         let dialog = cx.new(|cx| {
-            let dialog = osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx);
-            match hidden_types {
-                Some(check) => dialog.with_hidden_types(check),
-                None => dialog,
-            }
+            osm_gpui::ui::nsi_dialog::NsiPresetDialog::new(window, cx)
+                .with_hidden_types(hidden_types)
         });
         self.open_dialog(
             |d| &mut d.nsi_dialog,
@@ -4128,7 +4159,7 @@ impl MapViewer {
             move |this, _entity, event: &osm_gpui::ui::nsi_dialog::DialogEvent, _cx| {
                 use osm_gpui::ui::nsi_dialog::DialogEvent;
                 if let DialogEvent::Submitted(preset_tags) = event {
-                    this.apply_nsi_preset(&target, preset_tags.clone());
+                    this.apply_nsi_preset(&targets, preset_tags.clone());
                 }
                 true
             },
@@ -4154,9 +4185,9 @@ impl MapViewer {
     }
 
     /// Handle the `ChangeFeatureType` action: opens the preset picker dialog
-    /// for the single selected feature, letting the user override whatever
-    /// `PresetIndex::match_feature` auto-matched. The picker filters its
-    /// results by the feature's geometry candidates.
+    /// for the selected features, letting the user override whatever
+    /// `PresetIndex::match_feature` auto-matched. The picker offers only the
+    /// presets that fit every feature's geometry candidates.
     fn on_change_feature_type(
         &mut self,
         _: &ChangeFeatureType,
@@ -4166,37 +4197,42 @@ impl MapViewer {
         if self.edits_blocked(cx) {
             return;
         }
-        if self.selected.len() != 1 || self.dialogs.preset_picker_dialog.is_some() {
+        if self.dialogs.preset_picker_dialog.is_some() {
             return;
         }
-        let target = self.selected[0];
-
-        let Some(layer) = self.layer_manager.find_layer(target.layer_id) else {
-            return;
-        };
-        let Some(editable) = layer.as_editable() else {
-            return;
-        };
+        let targets = self.selected.clone();
         // A closed way is offered both area and line presets, best first.
-        let geometries =
-            editable.feature_geometry_candidates(&target, osm_gpui::presets::area_keys());
-        if geometries.is_empty() {
+        let Some(required) = self.selection_geometries() else {
             return;
-        }
+        };
+        let geometries = union_geometries(&required);
         // A vertex is offered first what its ways expect on their vertices
         // (e.g. towers and poles on a power line).
-        let suggested = osm_gpui::catalogue::Catalogue::bundled()
-            .expected_vertex_ids(&editable.parent_ways(&target, osm_gpui::presets::area_keys()));
+        let parents: Vec<_> = targets
+            .iter()
+            .filter_map(|t| {
+                let layer = self.layer_manager.find_layer(t.layer_id)?;
+                Some(
+                    layer
+                        .as_editable()?
+                        .parent_ways(t, osm_gpui::presets::area_keys()),
+                )
+            })
+            .flatten()
+            .collect();
+        let suggested = osm_gpui::catalogue::Catalogue::bundled().expected_vertex_ids(&parents);
 
-        let hidden_types = self.hidden_types_for(&target);
+        let hidden_types: Vec<_> = targets
+            .iter()
+            .zip(&required)
+            .filter_map(|(t, g)| Some((self.hidden_types_for(t)?, g.clone())))
+            .collect();
         let dialog = cx.new(|cx| {
-            let dialog = osm_gpui::ui::preset_picker_dialog::PresetPickerDialog::new(
+            osm_gpui::ui::preset_picker_dialog::PresetPickerDialog::new(
                 geometries, suggested, window, cx,
-            );
-            match hidden_types {
-                Some(check) => dialog.with_hidden_types(check),
-                None => dialog,
-            }
+            )
+            .requiring(required)
+            .with_hidden_types(hidden_types)
         });
         self.open_dialog(
             |d| &mut d.preset_picker_dialog,
@@ -4209,7 +4245,7 @@ impl MapViewer {
                     preset_id,
                 } = event
                 {
-                    this.apply_preset(&target, tags, geometry, Some(preset_id.as_str()));
+                    this.apply_preset(&targets, tags, geometry, Some(preset_id.as_str()));
                     osm_gpui::preset_recents::record(
                         &mut osm_gpui::preset_recents::SettingsRecents,
                         preset_id,
@@ -4226,10 +4262,11 @@ impl MapViewer {
     /// Apply a schema preset chosen in the picker: its tags (see
     /// `presets::preset_tag_changes`, which also adds `area=yes` for an
     /// area preset on a closed way that wouldn't otherwise be an area, and
-    /// removes it for a line preset) as one `SetTags` undo step.
+    /// removes it for a line preset) as one `SetTags` undo step for all of
+    /// `targets`.
     fn apply_preset(
         &mut self,
-        target: &osm_gpui::selection::FeatureRef,
+        targets: &[osm_gpui::selection::FeatureRef],
         preset_tags: &Tags,
         preset_geometry: &[osm_gpui::presets::Geometry],
         preset_id: Option<&str>,
@@ -4237,15 +4274,42 @@ impl MapViewer {
         if self.refuse_edit_during_upload() {
             return;
         }
+        let entries: Vec<_> = targets
+            .iter()
+            .flat_map(|target| self.preset_entries(target, preset_tags, preset_geometry, preset_id))
+            .collect();
+        if entries.is_empty() {
+            return;
+        }
+        let entries = write_tag_entries(&mut self.layer_manager, entries);
+        if entries.is_empty() {
+            return;
+        }
+        self.undo_stack.push(UndoableAction::set_tags(entries));
+    }
+
+    /// The tag changes [`Self::apply_preset`] makes to one feature.
+    fn preset_entries(
+        &self,
+        target: &osm_gpui::selection::FeatureRef,
+        preset_tags: &Tags,
+        preset_geometry: &[osm_gpui::presets::Geometry],
+        preset_id: Option<&str>,
+    ) -> Vec<(
+        osm_gpui::selection::FeatureRef,
+        String,
+        Option<String>,
+        Option<String>,
+    )> {
         let Some(editable) = self
             .layer_manager
             .find_layer(target.layer_id)
             .and_then(|l| l.as_editable())
         else {
-            return;
+            return Vec::new();
         };
         let Some(existing) = editable.feature_tags(target) else {
-            return;
+            return Vec::new();
         };
         let closed = editable.feature_is_closed_way(target);
         // The preset the feature matches now: its tags are stripped, as iD does.
@@ -4258,7 +4322,7 @@ impl MapViewer {
             .and_then(|id| index.get(id))
             .and_then(|p| p.add_tags.as_ref())
             .unwrap_or(preset_tags);
-        let entries: Vec<_> = osm_gpui::presets::preset_switch_changes_with(
+        osm_gpui::presets::preset_switch_changes_with(
             old,
             add,
             preset_geometry,
@@ -4271,23 +4335,15 @@ impl MapViewer {
             let before = existing.get(&key).map(str::to_string);
             (*target, key, before, after)
         })
-        .collect();
-        if entries.is_empty() {
-            return;
-        }
-        let entries = write_tag_entries(&mut self.layer_manager, entries);
-        if entries.is_empty() {
-            return;
-        }
-        self.undo_stack.push(UndoableAction::set_tags(entries));
+        .collect()
     }
 
-    /// Apply `preset_tags` to `target` as one `SetTags` undo step (none if
+    /// Apply `preset_tags` to `targets` as one `SetTags` undo step (none if
     /// nothing changes). Existing tags the preset doesn't mention (e.g.
     /// `addr:*`) are left untouched: this only adds or overwrites keys.
-    fn apply_nsi_preset(&mut self, target: &osm_gpui::selection::FeatureRef, preset_tags: Tags) {
+    fn apply_nsi_preset(&mut self, targets: &[osm_gpui::selection::FeatureRef], preset_tags: Tags) {
         let values = preset_tags.into_iter().map(|(k, v)| (k, Some(v))).collect();
-        self.apply_tag_values(target, values);
+        self.apply_tag_values(targets, values);
     }
 
     /// A Fields-section edit: set each key to its value, or remove the tag
@@ -4305,7 +4361,7 @@ impl MapViewer {
                 (k, if v.is_empty() { None } else { Some(v) })
             })
             .collect();
-        self.apply_tag_values(target, values);
+        self.apply_tag_values(std::slice::from_ref(target), values);
     }
 
     /// The shared tag write behind [`Self::apply_nsi_preset`] and
@@ -4314,41 +4370,34 @@ impl MapViewer {
     /// is one `SetTags` undo step (none if nothing changed).
     fn apply_tag_values(
         &mut self,
-        target: &osm_gpui::selection::FeatureRef,
+        targets: &[osm_gpui::selection::FeatureRef],
         preset_tags: std::collections::HashMap<String, Option<String>>,
     ) {
         if self.refuse_edit_during_upload() {
             return;
         }
-        let Some(layer) = self.layer_manager.find_layer(target.layer_id) else {
-            return;
-        };
-        let Some(editable) = layer.as_editable() else {
-            return;
-        };
-        let Some(existing) = editable.feature_tags(target) else {
-            return;
-        };
+        let before = self.feature_tag_snapshots(targets);
 
         let mut keys: Vec<&String> = preset_tags.keys().collect();
         keys.sort();
 
-        let entries: Vec<_> = keys
-            .into_iter()
-            .filter_map(|key| {
-                let after = preset_tags.get(key).cloned().flatten();
-                let before = existing.get(key).map(str::to_string);
-                if before == after {
-                    return None;
-                }
-                Some((*target, key.clone(), before, after))
+        let entries: Vec<_> = before
+            .iter()
+            .flat_map(|(target, existing)| {
+                keys.iter().filter_map(|&key| {
+                    let after = preset_tags.get(key).cloned().flatten();
+                    let was = existing.get(key).map(str::to_string);
+                    if was == after {
+                        return None;
+                    }
+                    Some((*target, key.clone(), was, after))
+                })
             })
             .collect();
         if entries.is_empty() {
             return;
         }
 
-        let before = vec![(*target, existing)];
         let entries = write_tag_entries(&mut self.layer_manager, entries);
         if entries.is_empty() {
             return;

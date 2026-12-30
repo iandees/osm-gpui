@@ -1,5 +1,5 @@
 //! Modal dialog to search vendored iD tagging schema presets and apply one to
-//! the single selected feature, deliberately changing its type.
+//! the selected features, deliberately changing their type.
 
 use crate::tags::Tags;
 use gpui::{
@@ -155,11 +155,13 @@ pub struct PresetPickerDialog {
     /// Ids of the presets to offer first, best first: for a vertex, the
     /// ones its parent ways expect (`Catalogue::expected_vertex_ids`).
     suggested: Vec<String>,
-    /// Set while a Map Features filter is hidden: what is needed to tell
-    /// which presets would move the feature into one.
-    hidden_types: Option<HiddenTypes>,
-    /// The preset the feature matches now, whose tags a switch strips.
-    current: Option<&'static Preset>,
+    /// Each selected feature's candidate geometries; only presets fitting
+    /// all of them are offered (see [`crate::presets::fits_all`]).
+    required: Vec<Vec<Geometry>>,
+    /// Filled while a Map Features filter is hidden: per feature, what is
+    /// needed to tell which presets would move it into one, and the preset
+    /// it matches now, whose tags a switch strips.
+    hidden_types: Vec<(HiddenTypes, Option<&'static Preset>)>,
     /// `blocked_by` per preset id: the answer never changes while the dialog
     /// is open, and every render, key press and Enter asks it for each row.
     blocked_cache:
@@ -186,37 +188,52 @@ impl PresetPickerDialog {
             query,
             geometries,
             suggested,
-            hidden_types: None,
-            current: None,
+            required: Vec::new(),
+            hidden_types: Vec::new(),
             blocked_cache: Default::default(),
             list: PickerList::new(),
             focus_handle,
         }
     }
 
-    /// Disable the presets that would move the feature into a hidden Map
-    /// Features filter (see [`hidden_filter_after`]).
-    pub fn with_hidden_types(mut self, check: HiddenTypes) -> Self {
-        let index = crate::presets::preset_index();
-        self.current = self
-            .geometries
-            .iter()
-            .find_map(|g| index.match_feature(&check.existing, *g));
-        self.hidden_types = Some(check);
+    /// Offer only presets that fit every one of the selected features.
+    pub fn requiring(mut self, required: Vec<Vec<Geometry>>) -> Self {
+        self.required = required;
         self
     }
 
-    /// Name of the hidden filter that choosing `preset` would move the
+    /// Disable the presets that would move a feature into a hidden Map
+    /// Features filter (see [`hidden_filter_after`]). Each check comes with
+    /// its feature's candidate geometries.
+    pub fn with_hidden_types(mut self, checks: Vec<(HiddenTypes, Vec<Geometry>)>) -> Self {
+        let index = crate::presets::preset_index();
+        self.hidden_types = checks
+            .into_iter()
+            .map(|(check, geometries)| {
+                let current = geometries
+                    .iter()
+                    .find_map(|g| index.match_feature(&check.existing, *g));
+                (check, current)
+            })
+            .collect();
+        self
+    }
+
+    /// Name of the hidden filter that choosing `preset` would move a
     /// feature into, if any.
     fn blocked_by(&self, preset: &Preset) -> Option<gpui::SharedString> {
-        let check = self.hidden_types.as_ref()?;
+        if self.hidden_types.is_empty() {
+            return None;
+        }
         self.blocked_cache
             .borrow_mut()
             .entry(preset.id.clone())
             .or_insert_with(|| {
-                let filter =
-                    hidden_filter_after(check, self.current, preset, crate::presets::area_keys())?;
-                Some(check.names.get(filter).cloned().unwrap_or_default())
+                self.hidden_types.iter().find_map(|(check, current)| {
+                    let filter =
+                        hidden_filter_after(check, *current, preset, crate::presets::area_keys())?;
+                    Some(check.names.get(filter).cloned().unwrap_or_default())
+                })
             })
             .clone()
     }
@@ -241,6 +258,7 @@ impl PresetPickerDialog {
             return catalogue
                 .default_presets(&suggested, &frequent, &recents.ids, &self.geometries)
                 .into_iter()
+                .filter(|(_, p)| crate::presets::fits_all(p, &self.required))
                 .take(MAX_RESULTS)
                 .map(|(section, p)| {
                     PickerRow::from_preset(p, &catalogue, Some(section), self.blocked_by(p))
@@ -248,8 +266,11 @@ impl PresetPickerDialog {
                 .collect();
         }
         catalogue
-            .search_presets(&text, &self.geometries, &suggested, &frequent, MAX_RESULTS)
+            // Uncapped here: the cap applies to what fits the selection.
+            .search_presets(&text, &self.geometries, &suggested, &frequent, usize::MAX)
             .into_iter()
+            .filter(|p| crate::presets::fits_all(p, &self.required))
+            .take(MAX_RESULTS)
             .map(|p| PickerRow::from_preset(p, &catalogue, None, self.blocked_by(p)))
             .collect()
     }

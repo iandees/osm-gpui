@@ -802,6 +802,37 @@ fn a_feature_type_hidden_in_map_features_cannot_be_chosen(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_feature_type_is_applied_to_every_selected_point_as_one_undo_step(cx: &mut TestAppContext) {
+    use crate::test_support::{activate_osm_layer, pairs, select_features, sorted_tags, N};
+
+    let window = view_window(cx);
+    let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let view = view_of(window, vcx);
+    let layer = view.update_in(vcx, |view, window, cx| {
+        let data = crate::test_support::Build::new().nodes(&[1, 2]).done();
+        let layer = activate_osm_layer(view, "L", data, EditMode::Select);
+        select_features(view, layer, &[(N, 1), (N, 2)]);
+        view.on_change_feature_type(&ChangeFeatureType, window, cx);
+        assert!(view.dialogs.preset_picker_dialog.is_some(), "it opens");
+        layer
+    });
+    vcx.run_until_parked();
+    let row = vcx
+        .debug_bounds("preset-picker-row-0")
+        .expect("the first row is drawn");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+
+    let tags = |view: &MapViewer| [1, 2].map(|id| sorted_tags(view, layer, N, id).unwrap());
+    view.update_in(vcx, |view, window, cx| {
+        let [first, second] = tags(view);
+        assert!(!first.is_empty(), "the preset's tags are written");
+        assert_eq!(first, second);
+        view.on_undo(&Undo, window, cx);
+        assert_eq!(tags(view), [pairs(&[]), pairs(&[])]);
+    });
+}
+
+#[gpui::test]
 fn a_click_on_a_feature_type_hidden_in_map_features_does_nothing(cx: &mut TestAppContext) {
     use crate::test_support::{pairs, W};
 

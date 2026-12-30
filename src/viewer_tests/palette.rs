@@ -210,13 +210,15 @@ fn with_points_hidden_a_preset_adds_no_point(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn several_selected_features_get_no_preset_rows(cx: &mut TestAppContext) {
+fn several_selected_features_are_offered_presets_to_apply(cx: &mut TestAppContext) {
     let window = setup(cx);
     window
         .update(cx, |view, _window, _cx| {
             let layer = active(view);
             select_features(view, layer, &[(Node, 1), (Node, 2)]);
-            assert!(view.palette_options().presets.is_none());
+            let scope = view.palette_options().presets.expect("preset rows");
+            assert_eq!(scope.mode, PresetMode::Apply);
+            assert_eq!(scope.required.len(), 2, "each point is asked");
             assert!(view.palette_options().find);
         })
         .unwrap();

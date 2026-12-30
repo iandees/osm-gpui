@@ -67,7 +67,7 @@ pub struct PaletteEntry {
 /// What picking a preset row does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresetMode {
-    /// Change the one selected feature to the preset.
+    /// Change the selected features to the preset.
     Apply,
     /// Add a new point with the preset's tags at the map centre.
     Add,
@@ -79,12 +79,15 @@ pub struct PresetScope {
     pub mode: PresetMode,
     /// Presets for any of these geometries, best first.
     pub geometries: Vec<Geometry>,
+    /// Each selected feature's candidate geometries; a preset must fit all
+    /// of them (see [`crate::presets::fits_all`]). Empty when adding.
+    pub required: Vec<Vec<Geometry>>,
 }
 
 /// What the palette may offer besides commands and positions.
 #[derive(Debug, Clone, Default)]
 pub struct PaletteOptions {
-    /// `None`: no preset rows (several features selected, or nowhere to add).
+    /// `None`: no preset rows (nowhere to apply or add one).
     pub presets: Option<PresetScope>,
     /// A data layer is active, so tag queries can be run.
     pub find: bool,
@@ -365,8 +368,10 @@ pub fn build_rows(query: &str, src: &RowSources<'_>) -> Vec<Row> {
     if let Some(scope) = &src.options.presets {
         let mut presets: Vec<(i32, usize, Row)> = src
             .presets
-            .search_geometries_in(src.translations, q, &scope.geometries, 200)
+            // Uncapped here: the cap applies to what fits the selection.
+            .search_geometries_in(src.translations, q, &scope.geometries, usize::MAX)
             .into_iter()
+            .filter(|p| crate::presets::fits_all(p, &scope.required))
             .enumerate()
             .map(|(order, p)| {
                 let name = p.display_name(src.translations);
@@ -1000,6 +1005,7 @@ mod tests {
                     presets: Some(PresetScope {
                         mode: PresetMode::Add,
                         geometries: vec![Geometry::Point],
+                        required: Vec::new(),
                     }),
                     find: true,
                     place_service: Some("nominatim.example.org".into()),
