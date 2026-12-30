@@ -334,7 +334,8 @@ pub fn aggregate_tags(per_feature: &[Tags]) -> Vec<(String, TagValue)> {
 /// The tag changes a tag-edit dialog submission makes across `features`, as
 /// `(feature, key, before, after)` (`None` = absent/removed), omitting no-ops.
 ///
-/// `is_add` (the "Add tag" flow): set `new_key` to `new_value` on every feature.
+/// `is_add` (the "Add tag" flow): set `new_key` to `new_value` on every feature,
+/// except that a blank value leaves an existing `new_key` alone.
 ///
 /// Otherwise this edits an existing row:
 /// - Rename (`new_key != original_key`): each feature that has `original_key`
@@ -358,7 +359,9 @@ pub fn compute_tag_edit_entries(
 
         if is_add {
             let before = current(new_key);
-            if before.as_deref() != Some(new_value) {
+            // A value left blank must not wipe the one already there.
+            let keeps_existing = before.is_some() && new_value.trim().is_empty();
+            if !keeps_existing && before.as_deref() != Some(new_value) {
                 out.push((
                     *feature,
                     new_key.to_string(),
@@ -852,6 +855,16 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn add_with_blank_value_keeps_the_existing_value() {
+        let a = fref(1, FeatureKind::Way, 1);
+        let features = vec![(a, tags(&[("power", "line")]))];
+        for blank in ["", "  "] {
+            let entries = compute_tag_edit_entries(&features, "", "", "power", blank, true);
+            assert!(entries.is_empty(), "{blank:?} overwrote: {entries:?}");
+        }
     }
 
     #[test]
