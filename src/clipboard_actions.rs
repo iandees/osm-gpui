@@ -58,8 +58,8 @@ pub(crate) enum ClipboardOp {
     CopyCoordinates,
 }
 
-/// The `lat,lon` of the selection when it is a single node, to the seven
-/// decimals OSM stores.
+/// The `lat,lon` of the selection when it is a single node, to six decimals
+/// (about 10 cm).
 pub(crate) fn coordinates_text(selection: &[FeatureRef], layers: &LayerManager) -> Option<String> {
     let [feature] = selection else {
         return None;
@@ -71,7 +71,7 @@ pub(crate) fn coordinates_text(selection: &[FeatureRef], layers: &LayerManager) 
         .find_layer(feature.layer_id)?
         .as_editable()?
         .node_lat_lon(NodeId(feature.id))?;
-    Some(format!("{:.7},{:.7}", at.lat, at.lon))
+    Some(format!("{:.6},{:.6}", at.lat, at.lon))
 }
 
 fn is_editable(layers: &LayerManager, id: LayerId) -> bool {
