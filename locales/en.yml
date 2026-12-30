@@ -1129,6 +1129,10 @@ action:
   paste_features_source:
     label: "Paste at Source Position"
     hint: "Copy some features first, then paste them into a data layer"
+  copy_coordinates:
+    label: "Copy Coordinates"
+    hint: "Select a single node to copy its coordinates"
+    done: "Copied %{coordinates}"
   duplicate_features:
     label: "Duplicate"
     hint: "Select nodes, ways or relations to duplicate"

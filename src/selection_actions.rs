@@ -290,6 +290,7 @@ impl SelectionAction {
             | "paste_features"
             | "paste_features_source"
             | "duplicate_features"
+            | "copy_coordinates"
             | "copy_tags"
             | "paste_tags" => ContextGroup::Clipboard,
             "add_to_relation" | "new_relation" | "create_multipolygon" => ContextGroup::Relations,
@@ -328,7 +329,10 @@ impl Run {
     /// Whether running it changes the layers, and so is refused while an
     /// upload runs. Copy only reads.
     pub(crate) fn edits(self) -> bool {
-        !matches!(self, Run::Clipboard(ClipboardOp::Copy) | Run::Todo(_))
+        !matches!(
+            self,
+            Run::Clipboard(ClipboardOp::Copy | ClipboardOp::CopyCoordinates) | Run::Todo(_)
+        )
     }
 }
 
@@ -634,6 +638,19 @@ pub(crate) const ACTIONS: &[SelectionAction] = &[
         problem: None,
         is_applicable: crate::clipboard_actions::can_copy,
         run: Run::Clipboard(ClipboardOp::Duplicate),
+    },
+    SelectionAction {
+        id: "copy_coordinates",
+        shortcut_id: None,
+        fixed_shortcut: None,
+        needs_active_layer: false,
+        menu: MenuSlot::EditClipboard,
+        destructive: false,
+        problem: None,
+        is_applicable: |env| {
+            crate::clipboard_actions::coordinates_text(env.selection, env.layers).is_some()
+        },
+        run: Run::Clipboard(ClipboardOp::CopyCoordinates),
     },
     SelectionAction {
         id: "align",

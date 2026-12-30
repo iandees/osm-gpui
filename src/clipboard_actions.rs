@@ -10,9 +10,10 @@
 
 use gpui::Context;
 use osm_gpui::feature_clipboard::{FeatureClipboard, PastePosition};
+use osm_gpui::ids::NodeId;
 use osm_gpui::layers::{LayerId, LayerManager};
 use osm_gpui::limits::Limits;
-use osm_gpui::selection::FeatureRef;
+use osm_gpui::selection::{FeatureKind, FeatureRef};
 use osm_gpui::{settings_store, tr, tr_count};
 
 use crate::selection_actions::{cut_targets, delete_features, ActionEnv};
@@ -54,6 +55,23 @@ pub(crate) enum ClipboardOp {
     Paste,
     PasteAtSource,
     Duplicate,
+    CopyCoordinates,
+}
+
+/// The `lat,lon` of the selection when it is a single node, to the seven
+/// decimals OSM stores.
+pub(crate) fn coordinates_text(selection: &[FeatureRef], layers: &LayerManager) -> Option<String> {
+    let [feature] = selection else {
+        return None;
+    };
+    if feature.kind != FeatureKind::Node {
+        return None;
+    }
+    let at = layers
+        .find_layer(feature.layer_id)?
+        .as_editable()?
+        .node_lat_lon(NodeId(feature.id))?;
+    Some(format!("{:.7},{:.7}", at.lat, at.lon))
 }
 
 fn is_editable(layers: &LayerManager, id: LayerId) -> bool {
@@ -105,6 +123,7 @@ impl MapViewer {
             }
             ClipboardOp::PasteAtSource => self.paste_features(PastePosition::Source),
             ClipboardOp::Duplicate => self.duplicate_features(),
+            ClipboardOp::CopyCoordinates => self.copy_coordinates(cx),
         }
         cx.notify();
     }
@@ -118,6 +137,20 @@ impl MapViewer {
             .last_mouse_pos
             .unwrap_or_else(|| gpui::point(size.width / 2.0, size.height / 2.0));
         PastePosition::CenterAt(self.viewport.screen_to_geo(at))
+    }
+
+    /// Put the selected node's coordinates on the system clipboard. The
+    /// feature clipboard is left as it was.
+    fn copy_coordinates(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = coordinates_text(&self.selected, &self.layer_manager) else {
+            self.set_status(tr!("action.copy_coordinates.hint"));
+            return;
+        };
+        self.set_status(tr!(
+            "action.copy_coordinates.done",
+            coordinates = text.as_str()
+        ));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
     }
 
     /// Copy the selection to the feature clipboard (and, when it is not
