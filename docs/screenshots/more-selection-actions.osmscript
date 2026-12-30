@@ -59,8 +59,8 @@ assert_selected way -1
 capture out/more-07-split-redone.png
 
 # Merge: box-select the two end nodes of B (no way lies fully inside the box)
-# and press M. The server's node 7202 survives, picks up the crossing tag, and
-# both roads now meet there.
+# and press M. The last node the box picked up (the new one, -7203) survives,
+# keeping the crossing tag, and both roads now meet there.
 click 450,250
 wait_idle 2s
 assert_selected way 5201
@@ -69,7 +69,7 @@ wait_idle 2s
 capture out/more-08-merge-selected.png
 key m
 wait_idle 2s
-assert_selected node 7202
+assert_selected node -7203
 capture out/more-09-merged.png
 click 650,262
 wait_idle 2s

@@ -176,7 +176,7 @@ Select features, then use the **Tools** menu or the right-click menu. Each actio
 
 - **Square** (`Q`) and **Circularize** (`O`) fix corners and round shapes.
 - **Reverse Way** (`R`) flips direction (and direction-dependent tags).
-- **Join Ways** (`C`), **Split Way** (`P`), **Merge Nodes** (`M`) and **Straighten Way** (`T`) change how ways connect.
+- **Join Ways** (`C`), **Split Way** (`P`), **Merge Nodes** (`M`) and **Straighten Way** (`T`) change how ways connect. **Merge Nodes** merges into the node you selected last: it keeps its place and its identity, and the others' tags, ways and relation memberships move to it.
 - **Create Junction** (select two or more ways) adds a shared node, spliced into both ways, wherever they cross without already sharing one. Bridges, tunnels and ways on different `layer`s are left alone.
 - **Terrace…** cuts a selected closed way with exactly four corners, such as a row of houses, into 2 to 50 equal strips across its shorter direction. The first strip stays the original way; the others are new ways with a copy of its tags, and neighbouring strips share their dividing nodes.
 - **Separate Node** (`G`) and **Unjoin Node from Way** pull shared nodes apart; **Extend Way** (`E`) continues a way.

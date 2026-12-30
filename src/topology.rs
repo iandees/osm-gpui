@@ -488,8 +488,8 @@ pub struct MergePlan {
 /// Plan merging `nodes` (in selection order, duplicates ignored) into one.
 /// `ways` holds every way that uses any of them, as `(id, node list)`.
 ///
-/// The node already on the server (positive id) survives if exactly one is;
-/// otherwise the first selected. Tags are unioned (a conflict names its key).
+/// The last selected node survives: the others are merged into it, whether or
+/// not they are on the server. Tags are unioned (a conflict names its key).
 /// Ways use the survivor in place of each removed node, and consecutive
 /// repeats that creates collapse into one. Refused if a way would be left with
 /// fewer than two distinct nodes, or a way that was closed with fewer than
@@ -508,12 +508,7 @@ pub fn plan_merge_nodes(
     if unique.len() < 2 {
         return Err(MergeError::NotEnoughNodes);
     }
-    let positive: Vec<i64> = unique.iter().map(|n| n.id).filter(|&id| id > 0).collect();
-    let keep = if positive.len() == 1 {
-        positive[0]
-    } else {
-        unique[0].id
-    };
+    let keep = unique[unique.len() - 1].id;
     let tags = union_tags(unique.iter().map(|n| &n.tags)).map_err(MergeError::TagConflict)?;
     let remove: Vec<i64> = unique
         .iter()
@@ -1486,14 +1481,11 @@ mod tests {
     }
 
     #[test]
-    fn merge_keeps_the_only_server_node_else_the_first_selected() {
+    fn merge_keeps_the_last_selected_node() {
         let plan = plan_merge_nodes(&[node(-1, &[]), node(7, &[]), node(-2, &[])], &[]).unwrap();
-        assert_eq!((plan.keep, plan.remove), (7, vec![-1, -2]));
-        let plan = plan_merge_nodes(&[node(-3, &[]), node(-1, &[])], &[]).unwrap();
-        assert_eq!((plan.keep, plan.remove), (-3, vec![-1]));
-        // Several server nodes: the first selected wins.
+        assert_eq!((plan.keep, plan.remove), (-2, vec![-1, 7]));
         let plan = plan_merge_nodes(&[node(9, &[]), node(7, &[])], &[]).unwrap();
-        assert_eq!((plan.keep, plan.remove), (9, vec![7]));
+        assert_eq!((plan.keep, plan.remove), (7, vec![9]));
         // Listing a node twice doesn't make it two nodes.
         assert_eq!(
             plan_merge_nodes(&[node(9, &[]), node(9, &[])], &[]),
@@ -1543,7 +1535,7 @@ mod tests {
             (13, &[7, 8]),
         ]);
         // 2 and 3 are neighbours in ways 10 and 12: they collapse to one.
-        let plan = plan_merge_nodes(&[node(2, &[]), node(3, &[])], &w).unwrap();
+        let plan = plan_merge_nodes(&[node(3, &[]), node(2, &[])], &w).unwrap();
         assert_eq!(plan.keep, 2);
         assert_eq!(plan.way_edits.len(), 2);
         assert_eq!(plan.way_edits[0].after, vec![1, 2]);
@@ -1557,7 +1549,7 @@ mod tests {
     #[test]
     fn merge_joins_two_ways_end_to_end_through_the_survivor() {
         let w = ways(&[(10, &[1, 2]), (11, &[3, 4])]);
-        let plan = plan_merge_nodes(&[node(2, &[]), node(3, &[])], &w).unwrap();
+        let plan = plan_merge_nodes(&[node(3, &[]), node(2, &[])], &w).unwrap();
         // Way 10 already ends at the survivor: only way 11 is edited.
         assert_eq!(plan.way_edits.len(), 1);
         assert_eq!(plan.way_edits[0].way_id, 11);

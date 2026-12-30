@@ -43,7 +43,7 @@ fn merge_between_two_full_ways_keeps_both_at_the_limit(cx: &mut TestAppContext) 
         .done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 1000), (N, 3000)]);
+        s.select(&[(N, 3000), (N, 1000)]);
         assert!(s.act("merge"), "{}", s.status());
         assert_eq!(s.way_nodes(10).unwrap().len(), 2000);
         assert_eq!(s.way_nodes(11).unwrap().len(), 2000);
@@ -63,7 +63,7 @@ fn merge_inside_a_full_way_never_grows_it(cx: &mut TestAppContext) {
         let before = s.snap();
         // Far apart: the way keeps its length (the node is simply visited
         // twice).
-        s.select(&[(N, 100), (N, 1500)]);
+        s.select(&[(N, 1500), (N, 100)]);
         assert!(s.act("merge"), "{}", s.status());
         let after = s.way_nodes(10).unwrap();
         assert_eq!(after.len(), 2000);

@@ -341,7 +341,7 @@ fn more_actions_script_targets_hit_their_features_and_actions_apply() {
     ids.sort_by_key(|&(_, id)| id);
     assert_eq!(ids, [(Node, -7203), (Node, 7202)]);
     let merged = run(&mut layers, "merge", &boxed);
-    assert_eq!(merged.select, Some(vec![feature(Node, 7202)]));
+    assert_eq!(merged.select, Some(vec![feature(Node, -7203)]));
     assert_eq!(hit_at(&layers, 650.0, 262.0), Some((Way, 5202)));
 
     // The wobbly track is within the straighten threshold.
