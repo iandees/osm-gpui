@@ -166,7 +166,7 @@ fn check_merged_into(s: &mut Session, keep: i64) {
 fn merging_nodes_in_many_relations_moves_every_membership_to_the_survivor(cx: &mut TestAppContext) {
     with_session(cx, merge_network(), |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 3)]);
+        s.select(&[(N, 3), (N, 2)]);
         assert!(s.act("merge"));
         assert!(s.has_node(2) && !s.has_node(3));
         check_merged_into(s, 2);
@@ -199,7 +199,7 @@ fn merging_in_the_other_order_keeps_the_same_memberships_on_the_other_node(
 ) {
     with_session(cx, merge_network(), |s| {
         let before = s.snap();
-        s.select(&[(N, 3), (N, 2)]);
+        s.select(&[(N, 2), (N, 3)]);
         assert!(s.act("merge"));
         assert!(s.has_node(3) && !s.has_node(2));
         check_merged_into(s, 3);
@@ -225,7 +225,7 @@ fn merging_into_a_survivor_that_is_in_no_relation_still_carries_the_other_nodes_
         .done();
     with_session(cx, data, move |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 3)]);
+        s.select(&[(N, 3), (N, 2)]);
         assert!(s.act("merge"));
         assert_eq!(
             s.typed_members(900),
@@ -781,7 +781,7 @@ fn merge_nodes_unions_tags_with_255_character_keys_and_values_untouched(cx: &mut
         .done();
     with_session(cx, data, move |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 3)]);
+        s.select(&[(N, 3), (N, 2)]);
         assert!(s.act("merge"));
         let tags = s.tags(N, 2);
         // The equal long value appears once, not concatenated or doubled.

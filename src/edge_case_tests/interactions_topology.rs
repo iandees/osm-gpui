@@ -30,7 +30,7 @@ fn merge_of_non_neighbours_in_one_way_makes_the_way_revisit_the_survivor(cx: &mu
         .done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 4)]);
+        s.select(&[(N, 4), (N, 2)]);
         assert!(s.act("merge"), "status: {}", s.status());
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 3, 2]));
         assert!(s.has_node(2) && !s.has_node(4));
@@ -42,7 +42,7 @@ fn merge_of_non_neighbours_in_one_way_makes_the_way_revisit_the_survivor(cx: &mu
 }
 
 #[gpui::test]
-fn merge_of_non_neighbours_with_the_other_node_selected_first_keeps_that_node(
+fn merge_of_non_neighbours_with_the_other_node_selected_last_keeps_that_node(
     cx: &mut TestAppContext,
 ) {
     let data = Build::new()
@@ -50,7 +50,7 @@ fn merge_of_non_neighbours_with_the_other_node_selected_first_keeps_that_node(
         .way(10, &[1, 2, 3, 4], &road())
         .done();
     with_session(cx, data, |s| {
-        s.select(&[(N, 4), (N, 2)]);
+        s.select(&[(N, 2), (N, 4)]);
         assert!(s.act("merge"));
         assert_eq!(s.way_nodes(10), Some(vec![1, 4, 3, 4]));
         assert!(!s.has_node(2));

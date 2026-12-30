@@ -62,7 +62,7 @@ fn merge_nodes_is_one_undo_step_and_redoable(cx: &mut TestAppContext) {
             let layer_id = view.active_layer.unwrap();
             // Node 4 is a crossing shared by ways 101 and 103; merge it
             // into the untagged node 8 at the end of way 103.
-            select(view, Node, &[8, 4]);
+            select(view, Node, &[4, 8]);
             view.run_selection_action("merge", cx);
             assert_eq!(view.undo_stack.actions.len(), 1);
             assert_eq!(way_nodes(view, layer_id, 101), vec![3, 8, 5]);

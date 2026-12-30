@@ -6707,8 +6707,8 @@ mod tests {
     #[test]
     fn merge_rewrites_ways_unions_tags_and_deletes_the_other_nodes() {
         let mut n = net();
-        // Node 4 (a crossing) merged into the untagged node 8, selected first.
-        let out = n.run("merge", &n.nodes(&[8, 4])).unwrap();
+        // Node 4 (a crossing) merged into the untagged node 8, selected last.
+        let out = n.run("merge", &n.nodes(&[4, 8])).unwrap();
         assert_eq!(out.status, "Merged 2 nodes");
         assert_eq!(out.select, Some(n.nodes(&[8])));
         // 101 now passes through 8; 103 would have had 8 twice in a row.
@@ -6739,7 +6739,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_keeps_the_server_node_over_a_new_one() {
+    fn merge_keeps_a_new_node_selected_last_over_a_server_node() {
         let mut n = net();
         let fresh = n
             .layers
@@ -6750,19 +6750,18 @@ mod tests {
             .create_node(LatLon::new(40.5, -74.5), None)
             .unwrap();
         assert!(fresh < NodeId(0));
-        // The new node is selected first but node 6 is on the server.
-        let out = n.run("merge", &n.nodes(&[fresh.get(), 6])).unwrap();
-        assert_eq!(out.select, Some(n.nodes(&[6])));
-        assert_eq!(n.editable().node_lat_lon(fresh), None);
-        // Merging into an existing node leaves no trace of the new one.
-        assert_eq!(n.layer().diff_for_upload().counts(), (0, 0, 0));
+        // Node 6 is on the server, but the new node is selected last.
+        let out = n.run("merge", &n.nodes(&[6, fresh.get()])).unwrap();
+        assert_eq!(out.select, Some(n.nodes(&[fresh.get()])));
+        assert_eq!(n.editable().node_lat_lon(NodeId(6)), None);
+        assert!(n.editable().node_lat_lon(fresh).is_some());
     }
 
     #[test]
     fn merge_survivor_that_is_shared_joins_ways() {
         let mut n = net();
         // Ways 102 [5,6] and 105 [5,10]: merge their far ends, 6 and 10.
-        n.run("merge", &n.nodes(&[6, 10])).unwrap();
+        n.run("merge", &n.nodes(&[10, 6])).unwrap();
         assert_eq!(
             n.editable().way_node_ids(WayId(105)),
             Some(vec![NodeId(5), NodeId(6)])
@@ -6808,8 +6807,8 @@ mod tests {
     fn merge_moves_a_relation_membership_to_the_survivor() {
         let mut n = net();
         // Node 7 is a "stop" in relation 900 (with way 102); with 6 selected
-        // first, 7 is the one removed.
-        let out = n.run("merge", &n.nodes(&[6, 7])).unwrap();
+        // last, 7 is the one removed.
+        let out = n.run("merge", &n.nodes(&[7, 6])).unwrap();
         assert_eq!(n.members(), members_of(&[(102, ""), (6, "stop")]));
         assert_eq!(n.editable().node_lat_lon(NodeId(7)), None);
         // Relation 900, the way untouched, the node gone.
@@ -6823,7 +6822,7 @@ mod tests {
         ));
         // Selected the other way round, the member survives unchanged.
         let mut n = net();
-        n.run("merge", &n.nodes(&[7, 6])).unwrap();
+        n.run("merge", &n.nodes(&[6, 7])).unwrap();
         assert_eq!(n.members(), members_of(&[(102, ""), (7, "stop")]));
         assert_eq!(
             n.editable().way_node_ids(WayId(102)),
@@ -6843,7 +6842,7 @@ mod tests {
                 (Node, 7, "platform"),
             ],
         ));
-        n.run("merge", &n.nodes(&[6, 7])).unwrap();
+        n.run("merge", &n.nodes(&[7, 6])).unwrap();
         // 6/7 collapse where role and neighbours match; the platform keeps
         // its own role.
         assert_eq!(

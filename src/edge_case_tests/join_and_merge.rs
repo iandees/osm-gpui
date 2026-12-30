@@ -278,9 +278,9 @@ fn merge_unions_tags_and_moves_ways_and_relation_roles_to_the_survivor(cx: &mut 
         .done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 3)]);
+        s.select(&[(N, 3), (N, 2)]);
         assert!(s.act("merge"));
-        // Both server nodes: the first selected survives.
+        // The last selected survives.
         assert_eq!(
             s.tags(N, 2),
             pairs(&[("highway", "bus_stop"), ("name", "Main St")])
@@ -309,7 +309,7 @@ fn merge_keeps_both_memberships_of_one_relation_when_the_roles_differ(cx: &mut T
         )
         .done();
     with_session(cx, data, |s| {
-        s.select(&[(N, 1), (N, 3)]);
+        s.select(&[(N, 3), (N, 1)]);
         assert!(s.act("merge"));
         assert_eq!(
             s.members(900),
@@ -326,7 +326,7 @@ fn merge_of_neighbours_in_one_way_does_not_repeat_the_node(cx: &mut TestAppConte
         .done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 3)]);
+        s.select(&[(N, 3), (N, 2)]);
         assert!(s.act("merge"));
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 4]));
         undo_redo(s, &before);
@@ -340,7 +340,7 @@ fn merge_of_the_two_ends_of_an_open_way_closes_it(cx: &mut TestAppContext) {
         .way(10, &[1, 2, 3, 4], &road())
         .done();
     with_session(cx, data, |s| {
-        s.select(&[(N, 1), (N, 4)]);
+        s.select(&[(N, 4), (N, 1)]);
         assert!(s.act("merge"));
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 3, 1]));
     });
@@ -385,7 +385,7 @@ fn merge_must_not_leave_a_degenerate_closed_way(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn merge_prefers_the_server_node_over_a_node_made_in_this_session(cx: &mut TestAppContext) {
+fn merging_a_node_made_in_this_session_into_a_server_node_leaves_no_trace(cx: &mut TestAppContext) {
     let data = Build::new()
         .node(1, &[])
         .node(2, &[])
@@ -396,7 +396,7 @@ fn merge_prefers_the_server_node_over_a_node_made_in_this_session(cx: &mut TestA
     with_session(cx, data, |s| {
         let before = s.snap();
         // Detach way 11 from node 2 (gives it a fresh negative node), then
-        // merge the copy back, selecting the new one first.
+        // merge the copy back, selecting the original last.
         s.select(&[(N, 2), (W, 11)]);
         assert!(s.act("separate"));
         let copy = s.way_nodes(11).unwrap()[0];

@@ -415,7 +415,7 @@ fn merging_relation_member_nodes_is_one_undo_step_and_redoable(cx: &mut TestAppC
         .update(cx, |view, _window, cx| {
             // Relation 900 holds way 102 and node 7 ("stop").
             let original = relation_members(view, 900);
-            select(view, Node, &[6, 7]);
+            select(view, Node, &[7, 6]);
             view.run_selection_action("merge", cx);
             assert_eq!(view.undo_stack.actions.len(), 1);
             let merged = relation_members(view, 900);

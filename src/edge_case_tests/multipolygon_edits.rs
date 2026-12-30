@@ -37,7 +37,7 @@ fn merging_a_node_of_the_outer_ring_with_one_of_the_inner_ring_touches_the_rings
     let data = lake().done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 3), (N, 5)]);
+        s.select(&[(N, 5), (N, 3)]);
         assert!(s.act("merge"), "status: {}", s.status());
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 3, 4, 1]));
         assert_eq!(s.way_nodes(11), Some(vec![3, 6, 7, 3]));
@@ -51,10 +51,10 @@ fn merging_a_node_of_the_outer_ring_with_one_of_the_inner_ring_touches_the_rings
 }
 
 #[gpui::test]
-fn merging_the_inner_node_first_keeps_the_inner_ring_node(cx: &mut TestAppContext) {
+fn merging_the_inner_node_last_keeps_the_inner_ring_node(cx: &mut TestAppContext) {
     let data = lake().done();
     with_session(cx, data, |s| {
-        s.select(&[(N, 5), (N, 3)]);
+        s.select(&[(N, 3), (N, 5)]);
         assert!(s.act("merge"));
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 5, 4, 1]));
         assert_eq!(s.way_nodes(11), Some(vec![5, 6, 7, 5]));
@@ -78,7 +78,7 @@ fn merging_nodes_of_two_different_multipolygons_joins_their_rings(cx: &mut TestA
         .done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 6)]);
+        s.select(&[(N, 6), (N, 2)]);
         assert!(s.act("merge"), "status: {}", s.status());
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 3, 4, 1]));
         assert_eq!(s.way_nodes(20), Some(vec![5, 2, 7, 8, 5]));
@@ -241,7 +241,7 @@ fn merging_two_nodes_of_a_square_ring_leaves_a_valid_triangle(cx: &mut TestAppCo
     let data = lake().done();
     with_session(cx, data, |s| {
         let before = s.snap();
-        s.select(&[(N, 2), (N, 3)]);
+        s.select(&[(N, 3), (N, 2)]);
         assert!(s.act("merge"), "status: {}", s.status());
         assert_eq!(s.way_nodes(10), Some(vec![1, 2, 4, 1]));
         assert_eq!(s.members(900), mem(&[(10, "outer"), (11, "inner")]));
