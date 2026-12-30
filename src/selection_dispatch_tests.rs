@@ -21,6 +21,7 @@ fn every_action_has_the_run_kind_its_id_implies() {
             "paste_features" => Some(Run::Clipboard(ClipboardOp::Paste)),
             "paste_features_source" => Some(Run::Clipboard(ClipboardOp::PasteAtSource)),
             "duplicate_features" => Some(Run::Clipboard(ClipboardOp::Duplicate)),
+            "copy_coordinates" => Some(Run::Clipboard(ClipboardOp::CopyCoordinates)),
             "add_to_relation" => Some(Run::Dialog(Dialog::RelationPicker)),
             "parallel" => Some(Run::Dialog(Dialog::ParallelOffset)),
             "terrace" => Some(Run::Dialog(Dialog::TerraceParts)),
@@ -66,7 +67,10 @@ fn only_copy_and_the_to_do_actions_are_allowed_during_an_upload() {
         .filter(|a| !a.run.edits())
         .map(|a| a.id)
         .collect();
-    assert_eq!(readers, ["copy_features", "todo_add", "todo_done"]);
+    assert_eq!(
+        readers,
+        ["copy_features", "copy_coordinates", "todo_add", "todo_done"]
+    );
 }
 
 #[test]
@@ -108,6 +112,7 @@ fn the_edit_menu_lists_the_clipboard_and_tag_actions() {
             (key("paste_features"), "paste_features"),
             (key("paste_features_source"), "paste_features_source"),
             (key("duplicate_features"), "duplicate_features"),
+            (key("copy_coordinates"), "copy_coordinates"),
         ]
     );
     assert_eq!(
@@ -128,13 +133,14 @@ fn the_tools_menu_lists_every_other_action_but_delete_and_the_edit_ones() {
         "paste_features",
         "paste_features_source",
         "duplicate_features",
+        "copy_coordinates",
         "copy_tags",
         "paste_tags",
         "delete",
     ] {
         assert!(!tools.contains(&hidden), "{hidden} is not a Tools item");
     }
-    assert_eq!(tools.len() + 8, ACTIONS.len());
+    assert_eq!(tools.len() + 9, ACTIONS.len());
 }
 
 #[test]

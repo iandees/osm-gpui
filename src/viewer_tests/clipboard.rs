@@ -93,6 +93,28 @@ fn history_step(view: &mut MapViewer, forward: bool) {
 }
 
 #[gpui::test]
+fn copy_coordinates_puts_the_selected_nodes_lat_lon_on_the_clipboard(cx: &mut TestAppContext) {
+    use osm_gpui::selection::FeatureKind::Node;
+    let window = setup_network(cx);
+    window
+        .update(cx, |view, _window, cx| {
+            select(view, Node, &[8]);
+            view.run_selection_action("copy_coordinates", cx);
+            let text = cx.read_from_clipboard().and_then(|item| item.text());
+            assert_eq!(text.as_deref(), Some("40.0000000,-73.9920000"));
+            assert_eq!(status(view), Some("Copied 40.0000000,-73.9920000"));
+            assert!(view.undo_stack.actions.is_empty());
+
+            // Two nodes have no one position: the clipboard is left alone.
+            select(view, Node, &[1, 2]);
+            view.run_selection_action("copy_coordinates", cx);
+            let after = cx.read_from_clipboard().and_then(|item| item.text());
+            assert_eq!(after, text);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn copy_and_paste_features_is_one_undo_step_with_the_same_ids_on_redo(cx: &mut TestAppContext) {
     use osm_gpui::selection::FeatureKind::{Node, Way};
     let window = setup_network(cx);

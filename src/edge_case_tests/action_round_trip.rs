@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 const NOT_STEPS: &[&str] = &[
     // Read the clipboard or the pointer position, which a test has none of.
     "copy_features",
+    "copy_coordinates",
     "paste_features",
     "paste_features_source",
     "duplicate_features",

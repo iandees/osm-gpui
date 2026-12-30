@@ -1091,6 +1091,10 @@ action:
   paste_features_source:
     label: "An Ursprungsposition einsetzen"
     hint: "Zuerst Objekte kopieren, dann in eine Datenebene einsetzen"
+  copy_coordinates:
+    label: "Koordinaten kopieren"
+    hint: "Einen einzelnen Knoten wählen, um seine Koordinaten zu kopieren"
+    done: "%{coordinates} kopiert"
   duplicate_features:
     label: "Duplizieren"
     hint: "Knoten, Wege oder Relationen zum Duplizieren wählen"
