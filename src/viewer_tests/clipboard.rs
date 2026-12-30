@@ -101,8 +101,8 @@ fn copy_coordinates_puts_the_selected_nodes_lat_lon_on_the_clipboard(cx: &mut Te
             select(view, Node, &[8]);
             view.run_selection_action("copy_coordinates", cx);
             let text = cx.read_from_clipboard().and_then(|item| item.text());
-            assert_eq!(text.as_deref(), Some("40.000000,-73.992000"));
-            assert_eq!(status(view), Some("Copied 40.000000,-73.992000"));
+            assert_eq!(text.as_deref(), Some("40.0000000,-73.9920000"));
+            assert_eq!(status(view), Some("Copied 40.0000000,-73.9920000"));
             assert!(view.undo_stack.actions.is_empty());
 
             // Two nodes have no one position: the clipboard is left alone.
