@@ -774,6 +774,15 @@ pub fn way_geometry(tags: &Tags, closed: bool, area_keys: &AreaKeys) -> Geometry
     }
 }
 
+/// Whether `preset` can be applied to several features at once, `required`
+/// holding each one's candidate geometries: it must take one of every
+/// feature's.
+pub fn fits_all(preset: &Preset, required: &[Vec<Geometry>]) -> bool {
+    required
+        .iter()
+        .all(|candidates| candidates.iter().any(|g| preset.geometry.contains(g)))
+}
+
 /// Geometries whose presets the picker offers for a way, best first. An
 /// open way is only ever a line. A closed way can be either (a roundabout or
 /// a fence loop is a closed line), so both are offered, ordered by

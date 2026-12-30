@@ -43,9 +43,9 @@ pub enum DialogEvent {
 
 pub struct NsiPresetDialog {
     query: Entity<InputState>,
-    /// Set while a Map Features filter is hidden: what is needed to tell
-    /// which brands would move the feature into one.
-    hidden_types: Option<HiddenTypes>,
+    /// Filled while a Map Features filter is hidden: per selected feature,
+    /// what is needed to tell which brands would move it into one.
+    hidden_types: Vec<HiddenTypes>,
     list: PickerList,
     focus_handle: FocusHandle,
 }
@@ -68,16 +68,16 @@ impl NsiPresetDialog {
         query.update(cx, |state, cx| state.focus(window, cx));
         Self {
             query,
-            hidden_types: None,
+            hidden_types: Vec::new(),
             list: PickerList::new(),
             focus_handle,
         }
     }
 
-    /// Disable the brands whose tags would move the feature into a hidden
+    /// Disable the brands whose tags would move a feature into a hidden
     /// Map Features filter (see [`hidden_filter_after_adding`]).
-    pub fn with_hidden_types(mut self, check: HiddenTypes) -> Self {
-        self.hidden_types = Some(check);
+    pub fn with_hidden_types(mut self, checks: Vec<HiddenTypes>) -> Self {
+        self.hidden_types = checks;
         self
     }
 
@@ -89,7 +89,7 @@ impl NsiPresetDialog {
             .search_brands(&text, MAX_RESULTS)
             .into_iter()
             .map(|entry| {
-                let blocked = self.hidden_types.as_ref().and_then(|check| {
+                let blocked = self.hidden_types.iter().find_map(|check| {
                     let filter = hidden_filter_after_adding(check, &entry.tags)?;
                     Some(check.names.get(filter).cloned().unwrap_or_default())
                 });
