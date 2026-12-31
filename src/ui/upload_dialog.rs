@@ -349,6 +349,8 @@ pub struct UploadDialog {
     locale: String,
     /// A script-only preview: shown to look at, can never upload.
     preview: bool,
+    /// For an upload of the selection: how many changes it leaves pending.
+    left_out: Option<usize>,
 }
 
 impl EventEmitter<DialogEvent> for UploadDialog {}
@@ -372,6 +374,7 @@ impl UploadDialog {
             recent_open: false,
             locale: crate::i18n::current_locale(),
             preview: false,
+            left_out: None,
             summaries,
             comment,
             focus_handle,
@@ -382,6 +385,18 @@ impl UploadDialog {
             in_flight: 0,
             validation: Report::default(),
         }
+    }
+
+    /// Present this as an upload of the selection that leaves `left_out`
+    /// changes pending; `None` for an upload of everything.
+    pub fn set_selection_only(&mut self, left_out: Option<usize>, cx: &mut Context<Self>) {
+        self.left_out = left_out;
+        cx.notify();
+    }
+
+    /// How many changes an upload of the selection leaves pending.
+    pub fn left_out(&self) -> Option<usize> {
+        self.left_out
     }
 
     /// Offer to select the `count` pending objects that were in the changeset
@@ -1045,14 +1060,24 @@ impl Render for UploadDialog {
             }
         }
 
+        let mut pending = v_flex()
+            .gap_1()
+            .child(style::hint(tr!("dialog.upload.pending_changes"), cx))
+            .child(summary_list);
+        if let Some(left_out) = self.left_out.filter(|&n| n > 0) {
+            pending = pending.child(style::hint(
+                tr_count!("dialog.upload.selection_only", left_out),
+                cx,
+            ));
+        }
+        let title = match self.left_out {
+            Some(_) => tr!("dialog.upload.selection_title"),
+            None => tr!("dialog.upload.title"),
+        };
+
         let mut body = v_flex()
             .gap_3()
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(style::hint(tr!("dialog.upload.pending_changes"), cx))
-                    .child(summary_list),
-            )
+            .child(pending)
             .child(self.render_comment(cx))
             .child(self.render_extras(cx));
 
@@ -1171,18 +1196,13 @@ impl Render for UploadDialog {
 
         // The body scrolls when the window is too short for it, so the title
         // and the buttons stay on screen.
-        let frame = modal::card(
-            cx,
-            gpui::px(modal::WIDTH_M),
-            tr!("dialog.upload.title"),
-            body,
-        )
-        .scroll_body(
-            "upload-body",
-            window.viewport_size().height - gpui::px(170.0),
-        )
-        .footer(footer)
-        .build();
+        let frame = modal::card(cx, gpui::px(modal::WIDTH_M), title, body)
+            .scroll_body(
+                "upload-body",
+                window.viewport_size().height - gpui::px(170.0),
+            )
+            .footer(footer)
+            .build();
 
         modal::scrim(&self.focus_handle, cx.listener(Self::on_key_down), frame)
     }

@@ -108,7 +108,7 @@ use crate::menu::{
     add_imagery_layer, add_osm_carto, add_saved_custom_imagery, download_from_osm,
     no_op_imagery_info, open_custom_imagery_dialog, open_esri_layer_dialog, open_osm_file,
     open_pmtiles_dialog, open_settings, quit, rebuild_menus, revert_changeset,
-    toggle_debug_overlay, upload_to_osm, validate, CheckForUpdates, ShowAbout,
+    toggle_debug_overlay, upload_selection, upload_to_osm, validate, CheckForUpdates, ShowAbout,
 };
 use crate::script_harness::{LiveApp, ScriptBus, KEYSTROKE_QUEUE, SCRIPT_ACTIVE, SCRIPT_BUS};
 use crate::undo::{
@@ -137,6 +137,7 @@ use osm_gpui::tags::Tags;
 use osm_gpui::tile_cache::TileCache;
 use osm_gpui::tiles;
 use osm_gpui::transfer::{TransferHandle, TransferKind, TransferPhase};
+use osm_gpui::upload_scope::UploadScope;
 use osm_gpui::viewport::Viewport;
 use osm_gpui::{tr, tr_count};
 
@@ -160,6 +161,7 @@ actions!(
         ChangeFeatureType,
         AddTag,
         UploadToOsm,
+        UploadSelection,
         Validate,
         SaveOsmFile,
         SaveOsmFileAs,
@@ -1089,6 +1091,9 @@ struct MapViewer {
     /// The sources text kept when the upload dialog closed without
     /// uploading; `None` means prefill the last uploaded one.
     upload_source_draft: Option<String>,
+    /// Set while the upload being prepared or sent is limited to the
+    /// selection; `None` uploads everything pending.
+    upload_scope: Option<UploadScope>,
     fields_panel: side_panel_state::FieldsState,
     tag_edit: side_panel_state::TagEditState,
     /// Current width of the side panel in pixels (user-resizable).
@@ -1362,6 +1367,7 @@ impl MapViewer {
             upload_comment_draft: String::new(),
             last_uploaded_changeset: None,
             upload_source_draft: None,
+            upload_scope: None,
             fields_panel: Default::default(),
             tag_edit: Default::default(),
             // Scripted runs use the default width, not the user's saved one,
@@ -6023,6 +6029,101 @@ impl MapViewer {
         self.open_upload_dialog_as(signed_in_name.as_deref(), window, cx);
     }
 
+    /// Open the upload dialog again for the same set of changes, after a
+    /// confirmation interrupted it.
+    pub(crate) fn reopen_upload_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let signed_in_name =
+            auth::stored_display_name(&auth::oauth_base_for(&settings_store::api_base_url()));
+        self.open_upload_dialog_with(signed_in_name.as_deref(), false, window, cx);
+    }
+
+    /// File > Upload Selection: the upload dialog limited to the selected
+    /// objects' changes and what they depend on (see `upload_scope`).
+    pub(crate) fn open_upload_selection_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let signed_in_name =
+            auth::stored_display_name(&auth::oauth_base_for(&settings_store::api_base_url()));
+        self.open_upload_selection_dialog_as(signed_in_name.as_deref(), window, cx);
+    }
+
+    fn open_upload_selection_dialog_as(
+        &mut self,
+        signed_in_name: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dialogs.upload_dialog.is_some() {
+            return;
+        }
+        let mut scope = UploadScope::default();
+        for layer in self
+            .layer_manager
+            .layers()
+            .iter()
+            .filter_map(|l| l.as_osm())
+        {
+            if let Some((current, original)) = layer.autosave_snapshot() {
+                scope.add_layer(
+                    layer.id(),
+                    &original,
+                    &current,
+                    &layer.diff_for_upload(),
+                    &self.selected,
+                );
+            }
+        }
+        self.upload_scope = Some(scope);
+        if self.pending_uploads().is_empty() {
+            self.set_status(tr!("status.nothing_selected_to_upload"));
+            cx.notify();
+            return;
+        }
+        self.open_upload_dialog_with(signed_in_name, false, window, cx);
+    }
+
+    /// What the upload being prepared would send: each modified layer's id,
+    /// name and changes, limited to `upload_scope` when there is one.
+    fn pending_uploads(&self) -> Vec<(LayerId, String, osm_gpui::layers::diff::LayerDiff)> {
+        self.layer_manager
+            .layers()
+            .iter()
+            .filter_map(|l| l.as_osm())
+            .filter(|l| l.is_modified())
+            .filter_map(|l| {
+                let diff = l.diff_for_upload();
+                let diff = match &self.upload_scope {
+                    Some(scope) => scope.filter(l.id(), diff),
+                    None => diff,
+                };
+                (!diff.is_empty()).then(|| (l.id(), l.name().to_string(), diff))
+            })
+            .collect()
+    }
+
+    /// How many pending changes an upload of the selection leaves behind;
+    /// `None` when everything is being uploaded.
+    fn changes_left_out_of_upload(&self) -> Option<usize> {
+        self.upload_scope.as_ref()?;
+        let total = |(c, m, d): (usize, usize, usize)| c + m + d;
+        let all: usize = self
+            .layer_manager
+            .layers()
+            .iter()
+            .filter_map(|l| l.as_osm())
+            .filter(|l| l.is_modified())
+            .map(|l| total(l.diff_for_upload().counts()))
+            .sum();
+        let sent: usize = self
+            .pending_uploads()
+            .iter()
+            .map(|(_, _, d)| total(d.counts()))
+            .sum();
+        Some(all.saturating_sub(sent))
+    }
+
     /// Whether any layer has changes to upload (enables File > Upload to OSM).
     pub(crate) fn has_uploadable_changes(&self) -> bool {
         self.layer_manager
@@ -6080,6 +6181,17 @@ impl MapViewer {
         self.open_upload_dialog(window, cx);
     }
 
+    /// Window-scoped handler for File > Upload Selection (see
+    /// `on_upload_to_osm`).
+    fn on_upload_selection(
+        &mut self,
+        _: &UploadSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_upload_selection_dialog(window, cx);
+    }
+
     /// Run the validator on the pending changes of every modified layer.
     /// Only created and modified objects (and what they affect) are checked.
     pub(crate) fn validation_report(&self) -> osm_gpui::validator::Report {
@@ -6126,6 +6238,9 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.dialogs.upload_dialog.is_none() {
+            self.upload_scope = None;
+        }
         self.open_upload_dialog_with(signed_in_name, false, window, cx);
     }
 
@@ -6137,6 +6252,9 @@ impl MapViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.dialogs.upload_dialog.is_none() {
+            self.upload_scope = None;
+        }
         self.open_upload_dialog_with(Some("preview"), true, window, cx);
     }
 
@@ -6166,25 +6284,13 @@ impl MapViewer {
             }
         }
 
-        let pending: Vec<(LayerId, osm_gpui::layers::diff::LayerDiff)> = self
-            .layer_manager
-            .layers()
+        let pending = self.pending_uploads();
+        let summaries: Vec<osm_gpui::ui::upload_dialog::LayerSummary> = pending
             .iter()
-            .filter_map(|l| l.as_osm())
-            .filter(|l| l.is_modified())
-            .map(|l| (l.id(), l.diff_for_upload()))
-            .collect();
-        let summaries: Vec<osm_gpui::ui::upload_dialog::LayerSummary> = self
-            .layer_manager
-            .layers()
-            .iter()
-            .filter_map(|l| l.as_osm())
-            .filter(|l| l.is_modified())
-            .zip(&pending)
-            .map(|(l, (_, diff))| {
+            .map(|(_, name, diff)| {
                 let (created, modified, deleted) = diff.counts();
                 osm_gpui::ui::upload_dialog::LayerSummary {
-                    layer_name: l.name().to_string(),
+                    layer_name: name.clone(),
                     created,
                     modified,
                     deleted,
@@ -6199,11 +6305,11 @@ impl MapViewer {
         // changesets.
         let limits = osm_gpui::limits::Limits::for_server(&settings_store::api_base_url());
         let diffs: Vec<&osm_gpui::layers::diff::LayerDiff> =
-            pending.iter().map(|(_, d)| d).collect();
+            pending.iter().map(|(_, _, d)| d).collect();
         if let Err(violation) = osm_gpui::limits::check_upload(&diffs, &limits) {
             self.refuse_upload(
                 &violation,
-                pending.iter().map(|(id, _)| *id).collect(),
+                pending.iter().map(|(id, ..)| *id).collect(),
                 window,
                 cx,
             );
@@ -6258,8 +6364,22 @@ impl MapViewer {
             });
         }
         // Validated once, before the first changeset is opened.
-        let report = self.validation_report();
+        // An upload of the selection is checked on what it sends.
+        let report = if self.upload_scope.is_some() {
+            let mut report = osm_gpui::validator::Report::default();
+            for (id, _, diff) in &pending {
+                let layer = self.layer_manager.find_layer(*id).and_then(|l| l.as_osm());
+                if let Some(data) = layer.and_then(|l| l.get_osm_data()) {
+                    report.add_layer(*id, &data, diff);
+                }
+            }
+            report
+        } else {
+            self.validation_report()
+        };
         dialog.update(cx, |dialog, cx| dialog.set_validation(report, cx));
+        let left_out = self.changes_left_out_of_upload();
+        dialog.update(cx, |dialog, cx| dialog.set_selection_only(left_out, cx));
         // A draft typed earlier wins over what an extension suggests (a
         // MapRoulette challenge's check-in comment).
         let draft = if self.upload_comment_draft.is_empty() {
@@ -6526,25 +6646,13 @@ impl MapViewer {
         }
         // Layers are looked up by `LayerId`, not name (names aren't unique); the name is
         // captured only for the changeset XML.
-        let modified: Vec<(LayerId, String)> = self
-            .layer_manager
-            .layers()
-            .iter()
-            .filter_map(|l| l.as_osm())
-            .filter(|l| l.is_modified())
-            .map(|l| (l.id(), l.name().to_string()))
-            .collect();
-        let diffs: Vec<osm_gpui::layers::diff::LayerDiff> = modified
-            .iter()
-            .filter_map(|(id, _)| {
-                self.layer_manager
-                    .find_layer(*id)
-                    .and_then(|l| l.as_osm())
-                    .map(|l| l.diff_for_upload())
-            })
-            .collect();
+        let (layer_ids, diffs): (Vec<LayerId>, Vec<osm_gpui::layers::diff::LayerDiff>) = self
+            .pending_uploads()
+            .into_iter()
+            .map(|(id, _, diff)| (id, diff))
+            .unzip();
 
-        if diffs.iter().all(|d| d.is_empty()) {
+        if diffs.is_empty() {
             self.set_status(tr!("status.nothing_to_upload"));
             cx.notify();
             return None;
@@ -6553,8 +6661,18 @@ impl MapViewer {
         // The same server object edited in two layers would be modified
         // twice in one changeset (the server answers 409), or one layer's
         // copy would get the other's new version. Refuse and say why.
+        // Every pending edit counts, sent or not: applying the result to one
+        // layer would also mark the other layer's edit as uploaded.
         let shared = {
-            let refs: Vec<&osm_gpui::layers::diff::LayerDiff> = diffs.iter().collect();
+            let all: Vec<osm_gpui::layers::diff::LayerDiff> = self
+                .layer_manager
+                .layers()
+                .iter()
+                .filter_map(|l| l.as_osm())
+                .filter(|l| l.is_modified())
+                .map(|l| l.diff_for_upload())
+                .collect();
+            let refs: Vec<&osm_gpui::layers::diff::LayerDiff> = all.iter().collect();
             osm_gpui::layers::diff::LayerDiff::shared_real_ids(&refs)
         };
         if let Some(&(kind, id)) = shared.first() {
@@ -6574,7 +6692,6 @@ impl MapViewer {
             return None;
         }
 
-        let layer_ids: Vec<LayerId> = modified.iter().map(|(id, _)| *id).collect();
         Some((layer_ids, diffs))
     }
 
@@ -6668,6 +6785,13 @@ impl MapViewer {
                     osm_gpui::upload_chunks::Step::Apply(done) => {
                         let layer_ids = layer_ids.clone();
                         let applied = this.update(cx, |this, cx| {
+                            // What stays behind may refer to a new object by
+                            // its placeholder id in an undo step; find those
+                            // before the ids change.
+                            let orphaned = this.referrers_left_behind(&layer_ids, &done.chunk);
+                            if let Some(scope) = &mut this.upload_scope {
+                                scope.remap(&done.result);
+                            }
                             for id in &layer_ids {
                                 if let Some(layer) = this.layer_manager.find_layer_mut(*id) {
                                     osm_gpui::upload_chunks::apply_to_layer(layer, &done);
@@ -6687,8 +6811,9 @@ impl MapViewer {
                             // History that names objects the server has now
                             // created or deleted can't be replayed (it holds
                             // placeholder ids or deleted objects).
-                            this.undo_stack
-                                .remove_touching(&uploaded_taint(&layer_ids, &done.chunk));
+                            let mut taint = uploaded_taint(&layer_ids, &done.chunk);
+                            taint.extend(orphaned);
+                            this.undo_stack.remove_touching(&taint);
                             this.data_generation += 1;
                             // The autosave must reflect the chunk just
                             // applied, now: a crash from here on must not
@@ -6729,6 +6854,58 @@ impl MapViewer {
         .detach();
     }
 
+    /// For an upload of the selection: the ways and relations staying behind
+    /// that refer to an object `chunk` creates, whose history can't be
+    /// replayed once that object has its server id.
+    fn referrers_left_behind(
+        &self,
+        layers: &[LayerId],
+        chunk: &osm_gpui::layers::diff::LayerDiff,
+    ) -> Vec<osm_gpui::selection::FeatureRef> {
+        use osm_gpui::selection::{FeatureKind, FeatureRef};
+        if self.upload_scope.is_none() {
+            return Vec::new();
+        }
+        let nodes: std::collections::HashSet<NodeId> =
+            chunk.created_nodes.iter().map(|n| n.id).collect();
+        let ways: std::collections::HashSet<i64> =
+            chunk.created_ways.iter().map(|w| w.id.get()).collect();
+        let mut out = Vec::new();
+        for &layer_id in layers {
+            let layer = self.layer_manager.find_layer(layer_id);
+            let Some(data) = layer.and_then(|l| l.as_osm()?.get_osm_data()) else {
+                continue;
+            };
+            out.extend(
+                data.ways
+                    .values()
+                    .filter(|w| w.nodes.iter().any(|n| nodes.contains(n)))
+                    .map(|w| FeatureRef {
+                        layer_id,
+                        kind: FeatureKind::Way,
+                        id: w.id.get(),
+                    }),
+            );
+            out.extend(
+                data.relations
+                    .iter()
+                    .filter(|r| {
+                        r.members.iter().any(|m| match m.member_type {
+                            osm_gpui::MemberType::Node => nodes.contains(&NodeId(m.reference)),
+                            osm_gpui::MemberType::Way => ways.contains(&m.reference),
+                            osm_gpui::MemberType::Relation => false,
+                        })
+                    })
+                    .map(|r| FeatureRef {
+                        layer_id,
+                        kind: FeatureKind::Relation,
+                        id: r.id.get(),
+                    }),
+            );
+        }
+        out
+    }
+
     /// Final step of `start_upload`, run on the foreground once the chunk loop
     /// ends: on success, close the dialog and report the changeset; on a stop,
     /// leave the dialog open on the conflict or error.
@@ -6752,7 +6929,11 @@ impl MapViewer {
             None => {
                 this.dialogs.upload_dialog = None;
                 this.upload_comment_draft.clear();
-                this.remote_changeset = None;
+                // What an outside program suggested still applies to the
+                // changes an upload of the selection left behind.
+                if this.upload_scope.take().is_none() || !this.has_uploadable_changes() {
+                    this.remote_changeset = None;
+                }
                 this.last_uploaded_changeset = Some(last_changeset).filter(|&c| c > 0);
                 if last_changeset > 0 {
                     this.extensions_upload_finished(vec![last_changeset as i64], cx);
@@ -6851,17 +7032,10 @@ impl MapViewer {
         dialog: &gpui::Entity<osm_gpui::ui::upload_dialog::UploadDialog>,
         cx: &mut Context<Self>,
     ) {
-        let pending: Vec<(String, osm_gpui::layers::diff::LayerDiff)> = self
-            .layer_manager
-            .layers()
-            .iter()
-            .filter_map(|l| l.as_osm())
-            .filter(|l| l.is_modified())
-            .map(|l| (l.name().to_string(), l.diff_for_upload()))
-            .collect();
+        let pending = self.pending_uploads();
         let summaries: Vec<osm_gpui::ui::upload_dialog::LayerSummary> = pending
             .iter()
-            .map(|(name, diff)| {
+            .map(|(_, name, diff)| {
                 let (created, modified, deleted) = diff.counts();
                 osm_gpui::ui::upload_dialog::LayerSummary {
                     layer_name: name.clone(),
@@ -6874,12 +7048,14 @@ impl MapViewer {
             .collect();
         let limits = osm_gpui::limits::Limits::for_server(&settings_store::api_base_url());
         let diffs: Vec<&osm_gpui::layers::diff::LayerDiff> =
-            pending.iter().map(|(_, d)| d).collect();
+            pending.iter().map(|(_, _, d)| d).collect();
         let changesets = osm_gpui::upload_chunks::plan_chunks(&diffs, limits.changeset_elements)
             .map(|c| c.len())
             .unwrap_or(1);
+        let left_out = self.changes_left_out_of_upload();
         dialog.update(cx, |dialog, cx| {
-            dialog.set_pending(summaries, changesets, cx)
+            dialog.set_pending(summaries, changesets, cx);
+            dialog.set_selection_only(left_out, cx);
         });
     }
 
@@ -8299,6 +8475,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_add_tag))
             .on_action(cx.listener(Self::on_quit))
             .on_action(cx.listener(Self::on_upload_to_osm))
+            .on_action(cx.listener(Self::on_upload_selection))
             .on_action(cx.listener(Self::on_validate))
             .on_action(cx.listener(Self::on_open_custom_imagery_dialog))
             .on_action(cx.listener(Self::on_open_esri_layer_dialog))
@@ -8988,6 +9165,7 @@ fn register_global_actions(cx: &mut App) {
     cx.on_action(menu::add_photo_overlay);
     cx.on_action(open_settings);
     cx.on_action(upload_to_osm);
+    cx.on_action(upload_selection);
     cx.on_action(validate);
     cx.on_action(quit);
     menu::register_app_actions(cx);

@@ -92,13 +92,19 @@ impl MapViewer {
         true
     }
 
-    /// The layers with changes that are marked do not upload.
+    /// The layers with changes about to be uploaded that are marked do not
+    /// upload.
     pub(crate) fn protected_upload_layers(&self) -> Vec<LayerId> {
         self.layer_manager
             .layers()
             .iter()
             .filter_map(|l| l.as_osm())
             .filter(|l| l.is_modified() && l.protection().no_upload)
+            .filter(|l| {
+                self.upload_scope
+                    .as_ref()
+                    .is_none_or(|s| s.has_layer(l.id()))
+            })
             .map(|l| l.id())
             .collect()
     }
@@ -116,7 +122,7 @@ impl MapViewer {
             return;
         }
         if std::mem::take(&mut self.dialogs.reopen_upload) {
-            self.open_upload_dialog(window, cx);
+            self.reopen_upload_dialog(window, cx);
             return;
         }
         let Some(prompt) = self.dialogs.pending_protection.take() else {

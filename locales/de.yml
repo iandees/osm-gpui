@@ -28,6 +28,7 @@ menu:
     download_object: "Objekt herunterladen …"
     revert_changeset: "Änderungssatz zurücknehmen …"
     upload: "Auf OSM hochladen …"
+    upload_selection: "Auswahl hochladen …"
   edit:
     title: "Bearbeiten"
     undo: "Widerrufen"
@@ -302,6 +303,7 @@ status:
   saved: "Gespeichert in %{path}"
   save_failed: "Speichern fehlgeschlagen: %{error}"
   nothing_to_upload: "Nichts hochzuladen"
+  nothing_selected_to_upload: "Nichts Ausgewähltes hat Änderungen zum Hochladen"
   upload_shared_objects: "Nicht hochgeladen: %{kind} %{id} (insgesamt %{count}) wird in mehr als einer Ebene bearbeitet. Mache die Änderung in allen Ebenen bis auf eine rückgängig und lade erneut hoch."
   uploaded: "Änderungen hochgeladen (Änderungssatz %{changeset})"
   upload_blocks_edits: "Ein Upload läuft. Warte, bis er abgeschlossen ist, bevor du weiter bearbeitest."
@@ -1339,6 +1341,10 @@ dialog:
     title: "Auf OpenStreetMap hochladen"
     confirm: "Hochladen"
     pending_changes: "Ausstehende Änderungen"
+    selection_title: "Auswahl hochladen"
+    selection_only:
+      one: "Nur die Auswahl und was davon abhängt. %{count} weitere Änderung bleibt ausstehend."
+      other: "Nur die Auswahl und was davon abhängt. %{count} weitere Änderungen bleiben ausstehend."
     no_changes: "Keine ausstehenden Änderungen."
     layer_summary: "%{layer}: %{created} erstellt, %{modified} geändert, %{deleted} gelöscht"
     comment_label: "Kommentar zum Änderungssatz"
