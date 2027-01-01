@@ -90,6 +90,7 @@ impl ShortcutDef {
             "zoom_to_selection" => "menu.view.zoom_to_selection",
             "zoom_to_active_layer" => "menu.view.zoom_to_active_layer",
             "previous_view" => "menu.view.previous_view",
+            "next_view" => "menu.view.next_view",
             "go_to_place" => "menu.view.go_to_place",
             "toggle_lanes" => "menu.view.show_lanes",
             "reset_north" => "menu.view.reset_north",
@@ -282,10 +283,15 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
         default_spec: "secondary-shift-j",
         category: ShortcutCategory::View,
     },
-    // Like a browser's Back.
+    // Like a browser's Back and Forward.
     ShortcutDef {
         id: "previous_view",
         default_spec: "secondary-[",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "next_view",
+        default_spec: "secondary-]",
         category: ShortcutCategory::View,
     },
     // The place-search palette. Like a browser's address bar.
@@ -489,7 +495,8 @@ pub fn is_bare_key(spec: &str) -> bool {
 }
 
 /// The View shortcuts the map's key handler matches when they are bare keys.
-pub const MAP_VIEW_SHORTCUTS: [&str; 4] = [
+pub const MAP_VIEW_SHORTCUTS: [&str; 5] = [
+    "next_view",
     "zoom_to_data",
     "zoom_to_active_layer",
     "zoom_to_selection",
@@ -576,6 +583,7 @@ const JOSM_KEYMAP: &[(&str, &str)] = &[
     ("zoom_to_active_layer", "2"),
     ("zoom_to_selection", "3"),
     ("previous_view", "8"),
+    ("next_view", "9"),
 ];
 
 impl Keymap {

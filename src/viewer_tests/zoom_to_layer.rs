@@ -2,7 +2,7 @@
 
 use super::{setup, CENTER_LAT, CENTER_LON};
 use crate::modes::keys::MapKey;
-use crate::{PreviousView, ZoomToActiveLayer, ZoomToLayer};
+use crate::{NextView, PreviousView, ZoomToActiveLayer, ZoomToLayer};
 use gpui::{Modifiers, TestAppContext};
 use osm_gpui::coordinates::LatLon;
 use osm_gpui::edit_mode::EditMode;
@@ -48,7 +48,7 @@ fn previous_view_undoes_the_last_jump_even_after_panning(cx: &mut TestAppContext
     let window = setup(cx);
     window
         .update(cx, |view, window, cx| {
-            view.view_history.clear();
+            view.view_history = Default::default();
             view.viewport.pan_to(far_away());
             let start = (view.viewport.center(), view.viewport.zoom_level());
 
@@ -57,11 +57,25 @@ fn previous_view_undoes_the_last_jump_even_after_panning(cx: &mut TestAppContext
             view.on_zoom_to_active_layer(&ZoomToActiveLayer, window, cx);
             view.viewport
                 .pan_to(LatLon::new(CENTER_LAT - 5.0, CENTER_LON));
+            let panned = (view.viewport.center(), view.viewport.zoom_level());
             view.on_previous_view(&PreviousView, window, cx);
             assert_eq!((view.viewport.center(), view.viewport.zoom_level()), start);
 
             view.on_previous_view(&PreviousView, window, cx);
             assert_eq!(view.viewport.center(), start.0);
+            assert!(view.status_message.is_some());
+
+            // Forward again is to where Previous View was used from.
+            view.on_next_view(&NextView, window, cx);
+            assert_eq!((view.viewport.center(), view.viewport.zoom_level()), panned);
+
+            // A new jump leaves nothing to go forward to.
+            view.on_previous_view(&PreviousView, window, cx);
+            view.on_zoom_to_active_layer(&ZoomToActiveLayer, window, cx);
+            let here = view.viewport.center();
+            view.status_message = None;
+            view.on_next_view(&NextView, window, cx);
+            assert_eq!(view.viewport.center(), here);
             assert!(view.status_message.is_some());
         })
         .unwrap();
@@ -77,6 +91,7 @@ fn josm_digits_are_view_keys() {
         ("2", "zoom_to_active_layer"),
         ("3", "zoom_to_selection"),
         ("8", "previous_view"),
+        ("9", "next_view"),
     ] {
         let meaning = MapKey::classify(
             key,

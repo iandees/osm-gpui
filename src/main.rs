@@ -176,6 +176,7 @@ actions!(
         ZoomToSelection,
         ZoomToActiveLayer,
         PreviousView,
+        NextView,
         MinimizeWindow,
         ZoomWindow,
         HideApp,
@@ -271,6 +272,7 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "zoom_to_selection" => Some(KeyBinding::new(spec, ZoomToSelection, None)),
         "zoom_to_active_layer" => Some(KeyBinding::new(spec, ZoomToActiveLayer, None)),
         "previous_view" => Some(KeyBinding::new(spec, PreviousView, None)),
+        "next_view" => Some(KeyBinding::new(spec, NextView, None)),
         // Scoped to the map like Select All: a focused text input keeps
         // its own alt-arrow word moves.
         "reset_north" => Some(KeyBinding::new(
@@ -338,6 +340,7 @@ fn view_menu_binding(id: &str, spec: &str) -> Option<KeyBinding> {
         "zoom_to_selection" => KeyBinding::new(spec, ZoomToSelection, ctx),
         "zoom_to_active_layer" => KeyBinding::new(spec, ZoomToActiveLayer, ctx),
         "previous_view" => KeyBinding::new(spec, PreviousView, ctx),
+        "next_view" => KeyBinding::new(spec, NextView, ctx),
         _ => return None,
     })
 }
@@ -1048,8 +1051,8 @@ struct MapViewer {
     /// `osm_gpui::http::install_default_client`); cloned into worker tasks.
     http: Arc<dyn osm_gpui::http::HttpClient>,
     first_dataset_fitted: bool,
-    /// Views jumped away from, newest last; see `view_history`.
-    view_history: Vec<(LatLon, f64)>,
+    /// Views to step back and forward through; see `view_history`.
+    view_history: view_history::ViewHistory,
     /// The main window's bounds as last rendered, saved on quit.
     window_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     status_message: Option<(SharedString, Instant)>,
@@ -1365,7 +1368,7 @@ impl MapViewer {
             tile_cache,
             http: osm_gpui::http::default_client(),
             first_dataset_fitted: false,
-            view_history: Vec::new(),
+            view_history: Default::default(),
             window_bounds: None,
             status_message: None,
             transfer: None,
@@ -8279,6 +8282,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_zoom_to_selection))
             .on_action(cx.listener(Self::on_zoom_to_active_layer))
             .on_action(cx.listener(Self::on_previous_view))
+            .on_action(cx.listener(Self::on_next_view))
             .on_action(cx.listener(Self::on_zoom_to_layer))
             .on_action(cx.listener(Self::on_toggle_downloaded_area))
             .on_action(cx.listener(Self::on_download_gps_traces))

@@ -79,6 +79,7 @@ menu:
     zoom_to_selection: "Zoom to Selection"
     zoom_to_active_layer: "Zoom to Active Layer"
     previous_view: "Previous View"
+    next_view: "Next View"
     go_to_place: "Go to Place…"
     # Turn the map back so north is up, keeping any tilt.
     reset_north: "Reset North"
@@ -306,6 +307,7 @@ status:
   no_data_to_zoom: "No OSM data to zoom to"
   layer_nothing_to_zoom: "That layer has nothing to zoom to"
   no_previous_view: "No previous view to go back to"
+  no_next_view: "No next view to go forward to"
   nothing_selected: "Nothing selected"
   find_no_layer: "There is no data layer to search"
   find_no_matches: "No matches"

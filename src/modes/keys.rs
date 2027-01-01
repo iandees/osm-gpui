@@ -6,7 +6,7 @@ use osm_gpui::edit_mode::EditMode;
 use osm_gpui::settings_store::AppSettings;
 
 use crate::{
-    selection_actions, MapViewer, PreviousView, SetMode, ZoomToActiveLayer, ZoomToData,
+    selection_actions, MapViewer, NextView, PreviousView, SetMode, ZoomToActiveLayer, ZoomToData,
     ZoomToSelection,
 };
 
@@ -179,6 +179,7 @@ impl MapViewer {
                 }
                 "zoom_to_selection" => self.on_zoom_to_selection(&ZoomToSelection, window, cx),
                 "previous_view" => self.on_previous_view(&PreviousView, window, cx),
+                "next_view" => self.on_next_view(&NextView, window, cx),
                 _ => {}
             },
             MapKey::Ignored | MapKey::Space | MapKey::Other => {}
