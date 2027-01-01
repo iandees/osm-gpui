@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, Bounds, Path, Pixels, Point, Window};
 
+use crate::coordinates::GeoBounds;
 use crate::layers::paint::{intersects_view, PaintFrame, PathBatch};
 use crate::layers::way_stroke::{self, Polyline, Pt, Shape, TriSink};
 use crate::layers::{LayerHit, LayerId, LayerKind, MapLayer};
@@ -167,9 +168,16 @@ pub struct VectorTileLayer {
     min_zoom: u32,
     max_zoom: u32,
     store: VectorTileStore,
+    /// The area the archive says it covers.
+    coverage: Option<GeoBounds>,
 }
 
 impl VectorTileLayer {
+    pub fn with_coverage(mut self, coverage: GeoBounds) -> Self {
+        self.coverage = Some(coverage);
+        self
+    }
+
     pub fn new(
         id: LayerId,
         name: String,
@@ -184,6 +192,7 @@ impl VectorTileLayer {
             min_zoom,
             max_zoom,
             store,
+            coverage: None,
         }
     }
 
@@ -484,6 +493,10 @@ impl MapLayer for VectorTileLayer {
 
     fn kind(&self) -> LayerKind {
         LayerKind::VectorTile
+    }
+
+    fn extent(&self) -> Option<GeoBounds> {
+        self.coverage
     }
 
     fn is_visible(&self) -> bool {

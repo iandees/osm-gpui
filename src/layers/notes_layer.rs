@@ -114,6 +114,16 @@ impl MapLayer for NotesLayer {
         self.visible = visible;
     }
 
+    fn extent(&self) -> Option<crate::coordinates::GeoBounds> {
+        self.store.with(|s| {
+            let mut bounds = None;
+            for note in &s.notes {
+                crate::coordinates::GeoBounds::extend(&mut bounds, note.at);
+            }
+            bounds
+        })
+    }
+
     fn hit_test_point(&self, viewport: &Viewport, point: Point<Pixels>) -> Option<LayerHit> {
         hit_test(&self.store, viewport, point).map(LayerHit::Note)
     }

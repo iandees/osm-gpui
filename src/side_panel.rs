@@ -22,7 +22,7 @@ use osm_gpui::{tr, tr_count};
 use crate::imagery_offset_ui::{AdjustLayerImageryOffset, ResetLayerImageryOffset};
 use crate::{
     DeleteLayer, FindTagQuery, MapViewer, MoveLayer, OpenTagUrl, PendingTagEditOpen,
-    SetActiveLayer, ToggleLayerVisibilityAction,
+    SetActiveLayer, ToggleLayerVisibilityAction, ZoomToLayer,
 };
 
 use crate::side_panel_layout as layout;
@@ -1750,6 +1750,19 @@ impl MapViewer {
             .as_ref()
             .and_then(crate::layer_protection_ui::badge_text);
 
+        // By kind, not `extent()`: that walks the layer's data, every frame.
+        let zoomable = self.layer_manager.layers().get(index).is_some_and(|l| {
+            use osm_gpui::layers::LayerKind;
+            matches!(
+                l.kind(),
+                LayerKind::Osm
+                    | LayerKind::Notes
+                    | LayerKind::Reference
+                    | LayerKind::VectorTile
+                    | LayerKind::ImageOverlay
+            )
+        });
+
         // One menu for both right-click and the "⋯" button.
         let menu_builder = std::rc::Rc::new(
             move |menu: gpui_component::menu::PopupMenu,
@@ -1770,6 +1783,7 @@ impl MapViewer {
                         protected,
                         shifted: shifted.is_some(),
                         trace_style,
+                        zoomable,
                     },
                 )
             },
@@ -2525,6 +2539,8 @@ struct LayerMenuInfo {
         osm_gpui::trace_style::TraceStyle,
         osm_gpui::reference::Format,
     )>,
+    /// Whether this kind of layer covers an area Zoom to Layer can show.
+    zoomable: bool,
 }
 
 /// The actions menu of a Layers row, shared by right-click and the "⋯" button.
@@ -2545,10 +2561,17 @@ fn layer_row_menu(
         protected,
         shifted,
         trace_style,
+        zoomable,
     } = info;
     let mut menu = menu;
     if let Some(style) = trace_style {
         menu = crate::gps_traces_ui::trace_style_menu(menu, index, style, window, cx).separator();
+    }
+    if zoomable {
+        menu = menu.menu(
+            tr!("panel.layers.zoom_to_layer"),
+            Box::new(ZoomToLayer { index }),
+        );
     }
     if is_osm && !is_active {
         menu = menu.menu(

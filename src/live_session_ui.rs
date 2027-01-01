@@ -1418,10 +1418,9 @@ impl MapViewer {
 
     fn fly_to(&mut self, at: LonLat, cx: &mut Context<Self>) {
         self.live.follow = None;
-        self.viewport.pan_to(LatLon::new(at[1], at[0]));
-        if self.viewport.zoom_level() < 16.0 {
-            self.viewport.set_zoom(17.0);
-        }
+        let zoom = self.viewport.zoom_level();
+        let zoom = if zoom < 16.0 { 17.0 } else { zoom };
+        self.jump_to(LatLon::new(at[1], at[0]), zoom);
         cx.notify();
     }
 

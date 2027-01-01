@@ -5,7 +5,10 @@ use gpui::{Context, Modifiers, Window};
 use osm_gpui::edit_mode::EditMode;
 use osm_gpui::settings_store::AppSettings;
 
-use crate::{selection_actions, MapViewer, SetMode};
+use crate::{
+    selection_actions, MapViewer, NextView, PreviousView, SetMode, ZoomToActiveLayer, ZoomToData,
+    ZoomToSelection,
+};
 
 /// What a key press on the map means, decided before anything is changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +33,8 @@ pub(crate) enum MapKey {
     Mode(EditMode),
     /// A bare key bound to a selection action (by action id).
     SelectionAction(&'static str),
+    /// A bare key bound to a view shortcut (by shortcut id).
+    View(&'static str),
     Other,
 }
 
@@ -71,6 +76,11 @@ impl MapKey {
             MapKey::Mode(mode)
         } else if let Some(action) = selection_actions::find_by_key(settings, key) {
             MapKey::SelectionAction(action.id)
+        } else if let Some(id) = osm_gpui::keybindings::MAP_VIEW_SHORTCUTS
+            .into_iter()
+            .find(|id| key == osm_gpui::keybindings::effective_spec(settings, id))
+        {
+            MapKey::View(id)
         } else {
             MapKey::Other
         }
@@ -162,6 +172,16 @@ impl MapViewer {
             }
             MapKey::Mode(mode) => self.on_set_mode(&SetMode { mode }, window, cx),
             MapKey::SelectionAction(id) => self.run_selection_action(id, cx),
+            MapKey::View(id) => match id {
+                "zoom_to_data" => self.on_zoom_to_data(&ZoomToData, window, cx),
+                "zoom_to_active_layer" => {
+                    self.on_zoom_to_active_layer(&ZoomToActiveLayer, window, cx)
+                }
+                "zoom_to_selection" => self.on_zoom_to_selection(&ZoomToSelection, window, cx),
+                "previous_view" => self.on_previous_view(&PreviousView, window, cx),
+                "next_view" => self.on_next_view(&NextView, window, cx),
+                _ => {}
+            },
             MapKey::Ignored | MapKey::Space | MapKey::Other => {}
         }
     }
