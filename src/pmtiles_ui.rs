@@ -127,7 +127,8 @@ impl MapViewer {
             u32::from(archive.header.min_zoom),
             u32::from(archive.header.max_zoom),
             store.clone(),
-        );
+        )
+        .with_coverage(archive.header.bounds);
         self.layer_manager.add_layer(Box::new(layer));
         self.pmtiles.overlays.push(Overlay {
             layer: id,

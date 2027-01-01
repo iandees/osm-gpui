@@ -88,6 +88,9 @@ impl ShortcutDef {
             "zoom_out" => "menu.view.zoom_out",
             "zoom_to_data" => "menu.view.zoom_to_data",
             "zoom_to_selection" => "menu.view.zoom_to_selection",
+            "zoom_to_active_layer" => "menu.view.zoom_to_active_layer",
+            "previous_view" => "menu.view.previous_view",
+            "next_view" => "menu.view.next_view",
             "go_to_place" => "menu.view.go_to_place",
             "toggle_lanes" => "menu.view.show_lanes",
             "reset_north" => "menu.view.reset_north",
@@ -273,6 +276,22 @@ pub const SHORTCUTS: &[ShortcutDef] = &[
     ShortcutDef {
         id: "zoom_to_selection",
         default_spec: "secondary-j",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "zoom_to_active_layer",
+        default_spec: "secondary-shift-j",
+        category: ShortcutCategory::View,
+    },
+    // Like a browser's Back and Forward.
+    ShortcutDef {
+        id: "previous_view",
+        default_spec: "secondary-[",
+        category: ShortcutCategory::View,
+    },
+    ShortcutDef {
+        id: "next_view",
+        default_spec: "secondary-]",
         category: ShortcutCategory::View,
     },
     // The place-search palette. Like a browser's address bar.
@@ -475,6 +494,20 @@ pub fn is_bare_key(spec: &str) -> bool {
     !spec.contains('-')
 }
 
+/// The View shortcuts the map's key handler matches when they are bare keys.
+pub const MAP_VIEW_SHORTCUTS: [&str; 5] = [
+    "next_view",
+    "zoom_to_data",
+    "zoom_to_active_layer",
+    "zoom_to_selection",
+    "previous_view",
+];
+
+/// Whether `id` on `spec` is one the map's key handler matches itself.
+pub fn is_map_view_key(id: &str, spec: &str) -> bool {
+    MAP_VIEW_SHORTCUTS.contains(&id) && is_bare_key(spec)
+}
+
 /// If `spec` is already used by a *different* shortcut's effective
 /// binding, return that shortcut's label.
 pub fn conflict(settings: &AppSettings, id: &str, spec: &str) -> Option<SharedString> {
@@ -542,8 +575,16 @@ const ID_KEYMAP: &[(&str, &str)] = &[
 ];
 
 /// Shortcuts that differ in the JOSM keymap: Extrude is `e` there, which
-/// moves Extend to the key Extrude vacates.
-const JOSM_KEYMAP: &[(&str, &str)] = &[("mode_extrude", "e"), ("action_extend", "x")];
+/// moves Extend to the key Extrude vacates, and the views are on the digits.
+const JOSM_KEYMAP: &[(&str, &str)] = &[
+    ("mode_extrude", "e"),
+    ("action_extend", "x"),
+    ("zoom_to_data", "1"),
+    ("zoom_to_active_layer", "2"),
+    ("zoom_to_selection", "3"),
+    ("previous_view", "8"),
+    ("next_view", "9"),
+];
 
 impl Keymap {
     pub const ALL: [Keymap; 3] = [Self::Default, Self::Id, Self::Josm];

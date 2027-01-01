@@ -1,6 +1,7 @@
 use gpui::*;
 use std::collections::HashSet;
 
+use crate::coordinates::GeoBounds;
 use crate::ids::{NodeId, RelationId, WayId};
 use crate::tags::Tags;
 use crate::viewport::Viewport;
@@ -74,6 +75,12 @@ pub trait MapLayer: Send + Sync {
     fn is_visible(&self) -> bool;
 
     fn set_visible(&mut self, visible: bool);
+
+    /// The box around what this layer holds, for Zoom to Layer. `None` when
+    /// it holds nothing yet, or (imagery) has no extent of its own.
+    fn extent(&self) -> Option<GeoBounds> {
+        None
+    }
 
     /// What this layer has under `point` (view-relative pixels), within the
     /// reach the layer itself defines. The OSM data layer answers `None`: its

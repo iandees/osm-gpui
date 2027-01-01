@@ -391,6 +391,10 @@ impl MapLayer for ReferenceLayer {
         LayerKind::Reference
     }
 
+    fn extent(&self) -> Option<crate::coordinates::GeoBounds> {
+        self.data().extent()
+    }
+
     fn as_reference(&self) -> Option<&ReferenceLayer> {
         Some(self)
     }

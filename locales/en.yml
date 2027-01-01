@@ -77,6 +77,9 @@ menu:
     zoom_out: "Zoom Out"
     zoom_to_data: "Zoom to Data"
     zoom_to_selection: "Zoom to Selection"
+    zoom_to_active_layer: "Zoom to Active Layer"
+    previous_view: "Previous View"
+    next_view: "Next View"
     go_to_place: "Go to Place…"
     # Turn the map back so north is up, keeping any tilt.
     reset_north: "Reset North"
@@ -302,6 +305,9 @@ status:
   # A delete that skipped some features: what was done, then why the rest wasn't.
   delete_skipped: "%{done}; %{reason}"
   no_data_to_zoom: "No OSM data to zoom to"
+  layer_nothing_to_zoom: "That layer has nothing to zoom to"
+  no_previous_view: "No previous view to go back to"
+  no_next_view: "No next view to go forward to"
   nothing_selected: "Nothing selected"
   find_no_layer: "There is no data layer to search"
   find_no_matches: "No matches"
@@ -468,6 +474,7 @@ panel:
     unsaved_tip: "Changes not saved to a file"
     more_actions: "Layer actions"
     set_active: "Set as active layer"
+    zoom_to_layer: "Zoom to layer"
     new_name: "New layer"
     move_up: "Move up"
     move_down: "Move down"

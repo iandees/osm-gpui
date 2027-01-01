@@ -28,6 +28,7 @@ mod upload_dialog;
 mod upload_guards;
 mod validation_section;
 mod vertex_preview;
+mod zoom_to_layer;
 
 use crate::test_support::{
     add_osm_layer, centered_viewport, editable_layer_mut, layer_diff, node_lat_lon, osm_window,

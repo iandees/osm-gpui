@@ -711,6 +711,16 @@ impl MapLayer for OsmLayer {
         self.visible = visible;
     }
 
+    fn extent(&self) -> Option<crate::coordinates::GeoBounds> {
+        let mut bounds = None;
+        for node in self.store.osm_data.as_ref()?.nodes.values() {
+            if let Some(at) = validate_coords(crate::coordinates::LatLon::new(node.lat, node.lon)) {
+                crate::coordinates::GeoBounds::extend(&mut bounds, at);
+            }
+        }
+        bounds
+    }
+
     fn as_osm(&self) -> Option<&OsmLayer> {
         Some(self)
     }
