@@ -100,6 +100,7 @@ mod todo_tests;
 mod todo_ui;
 mod undo;
 mod validation_panel;
+mod view_history;
 #[cfg(test)]
 mod viewer_tests;
 mod welcome;
@@ -174,6 +175,7 @@ actions!(
         ZoomToData,
         ZoomToSelection,
         ZoomToActiveLayer,
+        PreviousView,
         MinimizeWindow,
         ZoomWindow,
         HideApp,
@@ -220,6 +222,11 @@ pub(crate) fn key_bindings_from_settings(
 /// The live binding for the modifier shortcut `id`, or `None` for the
 /// bare-key categories, which the map canvas's key handler matches instead.
 fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
+    // A view shortcut on a bare key (the JOSM keymap's digits) is also the map
+    // key handler's job, so that it is not taken from a text input.
+    if osm_gpui::keybindings::is_map_view_key(id, spec) {
+        return view_menu_binding(id, spec);
+    }
     match id {
         "select_all" => Some(KeyBinding::new(
             spec,
@@ -262,6 +269,8 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
         "zoom_out" => Some(KeyBinding::new(spec, ZoomOut, None)),
         "zoom_to_data" => Some(KeyBinding::new(spec, ZoomToData, None)),
         "zoom_to_selection" => Some(KeyBinding::new(spec, ZoomToSelection, None)),
+        "zoom_to_active_layer" => Some(KeyBinding::new(spec, ZoomToActiveLayer, None)),
+        "previous_view" => Some(KeyBinding::new(spec, PreviousView, None)),
         // Scoped to the map like Select All: a focused text input keeps
         // its own alt-arrow word moves.
         "reset_north" => Some(KeyBinding::new(
@@ -320,6 +329,18 @@ fn key_binding_for(id: &'static str, spec: &str) -> Option<KeyBinding> {
 /// Nothing else is under it, so they never fire while typing into a text input
 /// or on the map; they only act while a menu is open.
 const MENU_DISPLAY_ONLY_KEY_CONTEXT: &str = "PopupMenu";
+
+/// The display-only binding for a view shortcut on a bare key.
+fn view_menu_binding(id: &str, spec: &str) -> Option<KeyBinding> {
+    let ctx = Some(MENU_DISPLAY_ONLY_KEY_CONTEXT);
+    Some(match id {
+        "zoom_to_data" => KeyBinding::new(spec, ZoomToData, ctx),
+        "zoom_to_selection" => KeyBinding::new(spec, ZoomToSelection, ctx),
+        "zoom_to_active_layer" => KeyBinding::new(spec, ZoomToActiveLayer, ctx),
+        "previous_view" => KeyBinding::new(spec, PreviousView, ctx),
+        _ => return None,
+    })
+}
 
 /// The display-only binding for the bare-key shortcut `id` (`mode_*` /
 /// `action_*`), on the menu action it is shown next to.
@@ -1027,6 +1048,8 @@ struct MapViewer {
     /// `osm_gpui::http::install_default_client`); cloned into worker tasks.
     http: Arc<dyn osm_gpui::http::HttpClient>,
     first_dataset_fitted: bool,
+    /// Views jumped away from, newest last; see `view_history`.
+    view_history: Vec<(LatLon, f64)>,
     /// The main window's bounds as last rendered, saved on quit.
     window_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     status_message: Option<(SharedString, Instant)>,
@@ -1342,6 +1365,7 @@ impl MapViewer {
             tile_cache,
             http: osm_gpui::http::default_client(),
             first_dataset_fitted: false,
+            view_history: Vec::new(),
             window_bounds: None,
             status_message: None,
             transfer: None,
@@ -1575,8 +1599,7 @@ impl MapViewer {
                 screen_height,
             );
 
-            self.viewport.pan_to(center);
-            self.viewport.set_zoom(zoom_level);
+            self.jump_to(center, zoom_level);
         }
     }
 
@@ -3665,9 +3688,8 @@ impl MapViewer {
             self.fit_to_extent(bounds);
             return;
         }
-        self.viewport.pan_to(LatLon::new(lat, lon));
         let zoom = zoom.unwrap_or_else(|| self.viewport.zoom_level().max(17.0));
-        self.viewport.set_zoom(zoom.clamp(1.0, 22.0));
+        self.jump_to(LatLon::new(lat, lon), zoom.clamp(1.0, 22.0));
     }
 
     /// Each selected feature's candidate preset geometries, in selection
@@ -5681,8 +5703,7 @@ impl MapViewer {
             size.width.to_f64(),
             size.height.to_f64(),
         );
-        self.viewport.pan_to(center);
-        self.viewport.set_zoom(zoom);
+        self.jump_to(center, zoom);
     }
 
     /// The topmost visible reference feature under `screen_pt`, described
@@ -8257,6 +8278,7 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_zoom_to_data))
             .on_action(cx.listener(Self::on_zoom_to_selection))
             .on_action(cx.listener(Self::on_zoom_to_active_layer))
+            .on_action(cx.listener(Self::on_previous_view))
             .on_action(cx.listener(Self::on_zoom_to_layer))
             .on_action(cx.listener(Self::on_toggle_downloaded_area))
             .on_action(cx.listener(Self::on_download_gps_traces))

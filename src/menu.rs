@@ -20,11 +20,11 @@ use crate::{
     with_map_viewer, with_map_viewer_in, AddCustomImagery, AddEsriImagery, AddImageryLayer,
     AddOsmCarto, AddSavedCustomImagery, AddTag, ApplyNsiPreset, ChangeFeatureType, DeleteSelection,
     DeselectAll, DownloadFromOsm, EditMode, Find, GoToPlace, HideApp, HideOtherApps,
-    ImageryLoadState, LayerRequest, MinimizeWindow, NewOsmLayer, OpenOsmFile, OpenSettings, Quit,
-    Redo, RevertChangeset, RunSelectionAction, SaveOsmFile, SaveOsmFileAs, ScriptSeedCustomImagery,
-    SelectAll, SetMode, ShowAllApps, ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea,
-    Undo, UploadToOsm, Validate, ZoomIn, ZoomOut, ZoomToActiveLayer, ZoomToData, ZoomToSelection,
-    ZoomWindow, IMAGERY_INDEX,
+    ImageryLoadState, LayerRequest, MinimizeWindow, NewOsmLayer, OpenOsmFile, OpenSettings,
+    PreviousView, Quit, Redo, RevertChangeset, RunSelectionAction, SaveOsmFile, SaveOsmFileAs,
+    ScriptSeedCustomImagery, SelectAll, SetMode, ShowAllApps, ShowCommandPalette,
+    ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadToOsm, Validate, ZoomIn, ZoomOut,
+    ZoomToActiveLayer, ZoomToData, ZoomToSelection, ZoomWindow, IMAGERY_INDEX,
 };
 
 pub(crate) fn custom_imagery_snapshot() -> Vec<CustomImageryEntry> {
@@ -1124,6 +1124,7 @@ fn build_menus(
                 MenuItem::action(tr!("menu.view.zoom_to_data"), ZoomToData),
                 MenuItem::action(tr!("menu.view.zoom_to_selection"), ZoomToSelection),
                 MenuItem::action(tr!("menu.view.zoom_to_active_layer"), ZoomToActiveLayer),
+                MenuItem::action(tr!("menu.view.previous_view"), PreviousView),
                 MenuItem::action(tr!("menu.view.go_to_place"), GoToPlace),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.reset_north"), camera::ResetNorth),

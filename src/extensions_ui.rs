@@ -761,8 +761,7 @@ impl MapViewer {
                 } => self.show_extension_canvas(id, canvas_id, canvas, cx),
                 Effect::Status(message) => self.set_status(message),
                 Effect::FlyTo { at, zoom } => {
-                    self.viewport.pan_to(LatLon::new(at.lat, at.lon));
-                    self.viewport.set_zoom(zoom.clamp(1.0, 22.0));
+                    self.jump_to(LatLon::new(at.lat, at.lon), zoom.clamp(1.0, 22.0));
                 }
                 Effect::DownloadArea(area) => match from_ext_bounds(&area) {
                     Some(bounds) => self.request_download_of(bounds, cx),
