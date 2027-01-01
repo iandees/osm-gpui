@@ -23,8 +23,8 @@ use crate::{
     ImageryLoadState, LayerRequest, MinimizeWindow, NewOsmLayer, NextView, OpenOsmFile,
     OpenSettings, PreviousView, Quit, Redo, RevertChangeset, RunSelectionAction, SaveOsmFile,
     SaveOsmFileAs, ScriptSeedCustomImagery, SelectAll, SetMode, ShowAllApps, ShowCommandPalette,
-    ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadToOsm, Validate, ZoomIn, ZoomOut,
-    ZoomToActiveLayer, ZoomToData, ZoomToSelection, ZoomWindow, IMAGERY_INDEX,
+    ToggleDebugOverlay, ToggleDownloadedArea, Undo, UploadSelection, UploadToOsm, Validate, ZoomIn,
+    ZoomOut, ZoomToActiveLayer, ZoomToData, ZoomToSelection, ZoomWindow, IMAGERY_INDEX,
 };
 
 pub(crate) fn custom_imagery_snapshot() -> Vec<CustomImageryEntry> {
@@ -173,6 +173,15 @@ pub(crate) fn revert_changeset(action: &RevertChangeset, cx: &mut App) {
 // was in the dispatch path (e.g. nothing focused).
 pub(crate) fn upload_to_osm(_: &UploadToOsm, cx: &mut App) {
     cx.defer(|cx| with_map_viewer_in(cx, |v, window, cx| v.open_upload_dialog(window, cx)));
+}
+
+// Global fallback, deferred; see `upload_to_osm`.
+pub(crate) fn upload_selection(_: &UploadSelection, cx: &mut App) {
+    cx.defer(|cx| {
+        with_map_viewer_in(cx, |v, window, cx| {
+            v.open_upload_selection_dialog(window, cx)
+        })
+    });
 }
 
 // Global fallback for Tools > Validate, for the same reason as
@@ -961,6 +970,8 @@ fn build_menus(
             RevertChangeset::default(),
         ),
         MenuItem::action(tr!("menu.file.upload"), UploadToOsm).disabled(!toggles.can_upload),
+        MenuItem::action(tr!("menu.file.upload_selection"), UploadSelection)
+            .disabled(!toggles.can_upload),
         MenuItem::separator(),
         MenuItem::submenu(Menu {
             name: tr!("live.menu.title"),
@@ -2038,7 +2049,7 @@ mod tests {
             .filter(|i| matches!(i, gpui::OwnedMenuItem::Action { .. }))
             .count();
         // New OSM Layer, Open, Save, Save As, Download, Download Object,
-        // Download GPS Traces, Revert Changeset, Upload.
-        assert_eq!(actions, 9);
+        // Download GPS Traces, Revert Changeset, Upload, Upload Selection.
+        assert_eq!(actions, 10);
     }
 }

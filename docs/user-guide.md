@@ -259,6 +259,8 @@ Supported: selectors on `node`, `way`, `relation`, `area` and `*` with tag tests
 
 If someone else changed an object you edited, the dialog names it and lets you **keep your version** or **use theirs**. Taking theirs drops your change to it and clears the undo history.
 
+To upload only part of your edits, select the objects and choose **File > Upload Selection…**; everything else stays pending. A selected node sends its own change. A way also sends its new, moved and deleted nodes, the other pieces it was split into and the ways joined into it. A relation sends its new members. Whatever the server needs to accept those comes along, so the dialog can list more objects than you selected. A deleted object can't be selected: it goes with the way it was removed from, or with an ordinary upload.
+
 If the app is interrupted during an upload, it warns you the next time you open it so you can check what reached the server.
 
 A dot after a layer's name in the Layers panel marks changes that are not saved to a file yet.

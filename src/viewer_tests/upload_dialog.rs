@@ -102,6 +102,70 @@ fn upload_without_changes_shows_a_status_message(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn upload_selection_sends_only_the_selected_changes(cx: &mut TestAppContext) {
+    use osm_gpui::selection::{FeatureKind, FeatureRef};
+    cx.update(gpui_component::init);
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| MapViewer::new(window, cx));
+        gpui_component::Root::new(view, window, cx)
+    });
+    let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let root = window.root(vcx).unwrap();
+    let view: gpui::Entity<MapViewer> = root
+        .read_with(vcx, |root, _| root.view().clone())
+        .downcast::<MapViewer>()
+        .unwrap();
+    view.update_in(vcx, |view, window, cx| {
+        let layer_id = view.layer_manager.alloc_id();
+        let layer = OsmLayer::new_with_data(
+            layer_id,
+            "L".to_string(),
+            Arc::new(way_fixture(CENTER_LAT, CENTER_LON)),
+        );
+        view.layer_manager.add_layer(Box::new(layer));
+        view.active_layer = Some(layer_id);
+        let editable = view
+            .layer_manager
+            .find_layer_mut(layer_id)
+            .and_then(|l| l.as_editable_mut())
+            .unwrap();
+        let picked = editable.add_node(LatLon::new(CENTER_LAT, CENTER_LON));
+        let other = editable.add_node(LatLon::new(CENTER_LAT, CENTER_LON));
+        let feature = |id: NodeId| FeatureRef {
+            layer_id,
+            kind: FeatureKind::Node,
+            id: id.get(),
+        };
+
+        // Nothing selected: no dialog.
+        view.open_upload_selection_dialog_as(Some("me"), window, cx);
+        assert!(view.dialogs.upload_dialog.is_none());
+        assert_eq!(
+            view.status_message.as_ref().map(|(m, _)| m.as_str()),
+            Some("Nothing selected has changes to upload")
+        );
+
+        view.set_selection(vec![feature(picked)]);
+        view.open_upload_selection_dialog_as(Some("me"), window, cx);
+        let dialog = view.dialogs.upload_dialog.clone().expect("dialog opens");
+        assert_eq!(dialog.read(cx).left_out(), Some(1));
+        let (layers, diffs) = view.upload_preflight(cx).expect("ready to send");
+        assert_eq!(layers, [layer_id]);
+        assert_eq!(diffs[0].counts(), (1, 0, 0));
+        assert_eq!(diffs[0].created_nodes[0].id, picked);
+        assert_ne!(picked, other);
+
+        // The ordinary upload afterwards takes everything again.
+        view.dialogs.upload_dialog = None;
+        view.open_upload_dialog_as(Some("me"), window, cx);
+        let dialog = view.dialogs.upload_dialog.clone().expect("dialog opens");
+        assert_eq!(dialog.read(cx).left_out(), None);
+        let (_, diffs) = view.upload_preflight(cx).expect("ready to send");
+        assert_eq!(diffs[0].counts(), (2, 0, 0));
+    });
+}
+
+#[gpui::test]
 fn the_upload_comment_survives_closing_the_dialog(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let window = cx.add_window(|window, cx| {

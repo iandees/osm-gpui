@@ -28,6 +28,7 @@ menu:
     download_object: "Download Object…"
     revert_changeset: "Revert Changeset…"
     upload: "Upload to OSM…"
+    upload_selection: "Upload Selection…"
   edit:
     title: "Edit"
     undo: "Undo"
@@ -318,6 +319,7 @@ status:
   saved: "Saved to %{path}"
   save_failed: "Save failed: %{error}"
   nothing_to_upload: "Nothing to upload"
+  nothing_selected_to_upload: "Nothing selected has changes to upload"
   upload_shared_objects: "Not uploaded: %{kind} %{id} (and %{count} in all) is edited in more than one layer. Undo or discard the edit in all but one layer, then upload again."
   uploaded: "Uploaded changes (changeset %{changeset})"
   upload_blocks_edits: "An upload is in progress. Wait for it to finish before editing."
@@ -1389,6 +1391,10 @@ dialog:
     title: "Upload to OpenStreetMap"
     confirm: "Upload"
     pending_changes: "Pending changes"
+    selection_title: "Upload Selection"
+    selection_only:
+      one: "Only the selection and what it depends on. %{count} other change stays pending."
+      other: "Only the selection and what it depends on. %{count} other changes stay pending."
     no_changes: "No pending changes."
     layer_summary: "%{layer}: %{created} created, %{modified} modified, %{deleted} deleted"
     comment_label: "Changeset comment"
