@@ -7,6 +7,35 @@ Each release's section is written just before tagging, with one line per
 change and a link to its pull request. Feature pull requests do not edit this
 file.
 
+## 0.24.0
+
+### Collaboration
+
+- Live sessions let others watch your pointer, unuploaded edits, chat and sketches in real time, from a browser, osm-gpui or JOSM. ([#654](https://github.com/iandees/osm-gpui/pull/654))
+
+### Map
+
+- Zoom to a single layer, step back and forth with Previous and Next View, and zoom to the selection from the map's right-click menu; the JOSM-like keymap puts the views on JOSM's number keys (choose it again in Settings to get them). ([#670](https://github.com/iandees/osm-gpui/pull/670))
+- The built-in overlays are listed in Settings, and you can replace one with your own version. ([#652](https://github.com/iandees/osm-gpui/pull/652))
+
+### Editing
+
+- Upload only the selected changes, and what they depend on, with File > Upload Selection. ([#669](https://github.com/iandees/osm-gpui/pull/669))
+- Move features between layers with Edit > Cut and File > New OSM Layer. ([#658](https://github.com/iandees/osm-gpui/pull/658))
+- Apply a preset to several selected features at once. ([#666](https://github.com/iandees/osm-gpui/pull/666))
+- Merge Nodes keeps the last selected node. ([#667](https://github.com/iandees/osm-gpui/pull/667))
+- Copy the selected node's coordinates as `lat,lon`. ([#668](https://github.com/iandees/osm-gpui/pull/668))
+- Adding a tag with a blank value no longer overwrites the existing value. ([#665](https://github.com/iandees/osm-gpui/pull/665))
+- Object history changes are easier to read and more complete, and Show Object History is now Control+H. ([#657](https://github.com/iandees/osm-gpui/pull/657))
+
+### Files
+
+- Opened `.osm` files can be saved back with File > Save and Save As, which replace File > Export. ([#656](https://github.com/iandees/osm-gpui/pull/656))
+
+### Development
+
+- Dependency updates (wasmtime 52, quick-xml 0.43, pollster 1.0), one fewer build warning on macOS, and wasmtime crates now updated together. ([#650](https://github.com/iandees/osm-gpui/pull/650), [#651](https://github.com/iandees/osm-gpui/pull/651), [#655](https://github.com/iandees/osm-gpui/pull/655), [#659](https://github.com/iandees/osm-gpui/pull/659), [#662](https://github.com/iandees/osm-gpui/pull/662), [#663](https://github.com/iandees/osm-gpui/pull/663), [#649](https://github.com/iandees/osm-gpui/pull/649), [#664](https://github.com/iandees/osm-gpui/pull/664))
+
 ## 0.23.0
 
 ### Map
