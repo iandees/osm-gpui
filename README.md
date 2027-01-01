@@ -30,7 +30,7 @@ See the [user guide](docs/user-guide.md) for signing in, downloading data, editi
 
 Get a build for macOS, Windows or Linux from the [releases page](https://github.com/iandees/osm-gpui/releases). macOS is the primary and best-tested platform.
 
-The macOS app is only ad-hoc signed, so Gatekeeper blocks the first launch of a downloaded copy. Right-click the app and choose Open, or run `xattr -dr com.apple.quarantine osm-gpui.app`.
+The macOS app is signed and notarized. Releases up to 0.24.0 are only ad-hoc signed, so Gatekeeper blocks their first launch: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine osm-gpui.app`.
 
 ## Development
 

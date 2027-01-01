@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build "osm-gpui.app" from an already-built dist-profile binary and ad-hoc sign it.
+# Build "osm-gpui.app" from an already-built dist-profile binary and sign it.
 #
 # Usage:
 #   cargo build --profile dist
@@ -9,8 +9,12 @@
 #           or target/dist/osm-gpui). Pass a lipo'd universal binary here.
 # --out     directory the .app is created in (default: ./dist)
 #
-# The bundle is only ad-hoc signed (there is no Developer ID certificate), so it
-# is not notarized: on first launch macOS asks for right-click > Open.
+# Environment (all optional; without them the bundle is only ad-hoc signed and
+# macOS blocks the first launch of a downloaded copy):
+# CODESIGN_IDENTITY  a "Developer ID Application: ..." identity to sign with
+# NOTARY_PROFILE     a `notarytool store-credentials` profile; notarizes
+# NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER
+#                    instead of a profile: an App Store Connect API key (.p8)
 set -euo pipefail
 
 APP_NAME="osm-gpui"
@@ -128,8 +132,39 @@ PLIST
 
 plutil -lint "$APP/Contents/Info.plist"
 
-# Ad-hoc sign so the bundle launches on Apple Silicon.
-codesign --force --deep --sign - "$APP"
+if [[ -z "${CODESIGN_IDENTITY:-}" ]]; then
+  # Ad-hoc sign so the bundle launches on Apple Silicon.
+  codesign --force --sign - "$APP"
+else
+  # Notarization requires the hardened runtime and a secure timestamp.
+  codesign --force --options runtime --timestamp \
+    --entitlements "$ROOT/packaging/macos/entitlements.plist" \
+    --sign "$CODESIGN_IDENTITY" "$APP"
+fi
 codesign --verify --deep --strict "$APP"
+
+notary_args=()
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  notary_args=(--keychain-profile "$NOTARY_PROFILE")
+elif [[ -n "${NOTARY_KEY:-}" ]]; then
+  notary_args=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+fi
+
+if [[ ${#notary_args[@]} -gt 0 ]]; then
+  upload="$OUT/$APP_NAME-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$upload"
+  result="$(xcrun notarytool submit "$upload" "${notary_args[@]}" --wait --output-format json)"
+  rm "$upload"
+  echo "$result"
+  # notarytool can exit 0 for a rejected submission, so check the status.
+  if [[ "$(plutil -extract status raw -o - - <<<"$result")" != "Accepted" ]]; then
+    id="$(plutil -extract id raw -o - - <<<"$result")"
+    xcrun notarytool log "$id" "${notary_args[@]}" >&2
+    exit 1
+  fi
+  # Attach the ticket to the bundle so first launch works offline.
+  xcrun stapler staple "$APP"
+  spctl --assess --type execute --verbose=2 "$APP"
+fi
 
 echo "Built $APP (version $VERSION)"
