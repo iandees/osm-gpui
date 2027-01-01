@@ -74,6 +74,7 @@ menu:
     zoom_out: "Verkleinern"
     zoom_to_data: "Auf Daten zoomen"
     zoom_to_selection: "Auf Auswahl zoomen"
+    zoom_to_active_layer: "Auf aktive Ebene zoomen"
     go_to_place: "Gehe zu Ort …"
     reset_north: "Nach Norden ausrichten"
     reset_tilt: "Neigung zurücksetzen"
@@ -292,6 +293,7 @@ status:
   # Löschen, bei dem einige Objekte übersprungen wurden: was getan wurde, dann warum der Rest nicht.
   delete_skipped: "%{done}; %{reason}"
   no_data_to_zoom: "Keine OSM-Daten zum Zoomen"
+  layer_nothing_to_zoom: "In dieser Ebene gibt es nichts zum Zoomen"
   nothing_selected: "Nichts ausgewählt"
   find_no_layer: "Es gibt keine Datenebene zum Durchsuchen"
   find_no_matches: "Keine Treffer"
@@ -442,6 +444,7 @@ panel:
     unsaved_tip: "Änderungen noch nicht in einer Datei gespeichert"
     more_actions: "Ebenenaktionen"
     set_active: "Als aktive Ebene festlegen"
+    zoom_to_layer: "Auf Ebene zoomen"
     new_name: "Neue Ebene"
     move_up: "Nach oben"
     move_down: "Nach unten"

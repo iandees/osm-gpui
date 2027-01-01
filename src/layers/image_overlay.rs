@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use gpui::{div, img, prelude::*, AnyElement, App, Bounds, ObjectFit, Pixels, RenderImage, Window};
 use image::RgbaImage;
 
-use crate::coordinates::Mercator;
+use crate::coordinates::{mercator_to_lat_lon, GeoBounds, Mercator};
 use crate::download_bounds::MercRect;
 use crate::georeference::{self, Corners};
 use crate::layers::{LayerId, LayerKind, MapLayer};
@@ -162,6 +162,13 @@ impl MapLayer for ImageOverlayLayer {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
+    }
+
+    fn extent(&self) -> Option<GeoBounds> {
+        let b = self.rendered.as_ref()?.bounds;
+        let min = mercator_to_lat_lon(Mercator::new(b.min_x, b.min_y));
+        let max = mercator_to_lat_lon(Mercator::new(b.max_x, b.max_y));
+        Some(GeoBounds::new(min.lat, max.lat, min.lon, max.lon))
     }
 
     fn as_image_overlay(&self) -> Option<&ImageOverlayLayer> {

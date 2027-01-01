@@ -173,6 +173,7 @@ actions!(
         ZoomOut,
         ZoomToData,
         ZoomToSelection,
+        ZoomToActiveLayer,
         MinimizeWindow,
         ZoomWindow,
         HideApp,
@@ -397,6 +398,15 @@ struct DeleteLayer {
 #[action(namespace = layers)]
 #[serde(deny_unknown_fields)]
 struct SetActiveLayer {
+    index: usize,
+}
+
+/// Action to fit everything the layer at `index` holds in view (the Layers
+/// list's menu).
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = layers)]
+#[serde(deny_unknown_fields)]
+struct ZoomToLayer {
     index: usize,
 }
 
@@ -3952,6 +3962,37 @@ impl MapViewer {
         cx.notify();
     }
 
+    /// View > Zoom to Active Layer.
+    fn on_zoom_to_active_layer(
+        &mut self,
+        _: &ZoomToActiveLayer,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let extent = self
+            .active_layer
+            .and_then(|id| self.layer_manager.find_layer(id))
+            .and_then(|layer| layer.extent());
+        self.zoom_to_layer_extent(extent, cx);
+    }
+
+    fn on_zoom_to_layer(&mut self, action: &ZoomToLayer, _: &mut Window, cx: &mut Context<Self>) {
+        let extent = self
+            .layer_manager
+            .layers()
+            .get(action.index)
+            .and_then(|layer| layer.extent());
+        self.zoom_to_layer_extent(extent, cx);
+    }
+
+    fn zoom_to_layer_extent(&mut self, extent: Option<GeoBounds>, cx: &mut Context<Self>) {
+        match extent {
+            Some(extent) => self.fit_to_extent(extent),
+            None => self.set_status(tr!("status.layer_nothing_to_zoom")),
+        }
+        cx.notify();
+    }
+
     fn on_zoom_to_selection(
         &mut self,
         _: &ZoomToSelection,
@@ -5361,6 +5402,11 @@ impl MapViewer {
                 previous = Some(group);
                 menu = menu.item(item(action));
             }
+            let zoom_label = tr!("menu.view.zoom_to_selection");
+            menu = menu.separator().item(
+                PopupMenuItem::element(move |_, _| div().child(zoom_label.clone()))
+                    .action(Box::new(ZoomToSelection)),
+            );
             if split_here {
                 let label = tr!("action.split_here.label");
                 menu = menu.separator().item(
@@ -8210,6 +8256,8 @@ impl MapViewer {
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_to_data))
             .on_action(cx.listener(Self::on_zoom_to_selection))
+            .on_action(cx.listener(Self::on_zoom_to_active_layer))
+            .on_action(cx.listener(Self::on_zoom_to_layer))
             .on_action(cx.listener(Self::on_toggle_downloaded_area))
             .on_action(cx.listener(Self::on_download_gps_traces))
             .on_action(cx.listener(Self::on_toggle_notes))

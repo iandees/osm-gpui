@@ -23,8 +23,8 @@ use crate::{
     ImageryLoadState, LayerRequest, MinimizeWindow, NewOsmLayer, OpenOsmFile, OpenSettings, Quit,
     Redo, RevertChangeset, RunSelectionAction, SaveOsmFile, SaveOsmFileAs, ScriptSeedCustomImagery,
     SelectAll, SetMode, ShowAllApps, ShowCommandPalette, ToggleDebugOverlay, ToggleDownloadedArea,
-    Undo, UploadToOsm, Validate, ZoomIn, ZoomOut, ZoomToData, ZoomToSelection, ZoomWindow,
-    IMAGERY_INDEX,
+    Undo, UploadToOsm, Validate, ZoomIn, ZoomOut, ZoomToActiveLayer, ZoomToData, ZoomToSelection,
+    ZoomWindow, IMAGERY_INDEX,
 };
 
 pub(crate) fn custom_imagery_snapshot() -> Vec<CustomImageryEntry> {
@@ -1123,6 +1123,7 @@ fn build_menus(
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.zoom_to_data"), ZoomToData),
                 MenuItem::action(tr!("menu.view.zoom_to_selection"), ZoomToSelection),
+                MenuItem::action(tr!("menu.view.zoom_to_active_layer"), ZoomToActiveLayer),
                 MenuItem::action(tr!("menu.view.go_to_place"), GoToPlace),
                 MenuItem::separator(),
                 MenuItem::action(tr!("menu.view.reset_north"), camera::ResetNorth),
